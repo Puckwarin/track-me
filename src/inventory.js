@@ -52,7 +52,7 @@ export function mountInventory(el) {
   activeInvTab = 'stock';
   root.innerHTML=`
   <section class="card space-y-4 lg:col-span-2">
-    <header class="flex flex-wrap items-start justify-between gap-2"><div><h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('inventory', { size: 18, className: 'text-brand shrink-0' })}<span>ของใช้ &amp; สต๊อก</span></h2><p class="text-xs text-slate-500">อาหาร/ขนมของคนและสัตว์เลี้ยง สกินแคร์ และของใช้ในบ้าน · กด − / + ปรับสต๊อกได้ทันที</p></div><span class="text-xs text-slate-600 bg-lav-soft/70 px-2.5 py-1 rounded-lg">📌 รอบเปลี่ยนของย้ายไปที่เมนู <b>บันทึกเตือน</b></span></header>
+    <header class="flex flex-wrap items-start justify-between gap-2"><div><h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('inventory', { size: 18, className: 'text-brand shrink-0' })}<span>ของใช้ &amp; สต๊อก</span></h2><p class="text-xs text-slate-500">อาหาร/ขนมของคนและสัตว์เลี้ยง สกินแคร์ และของใช้ในบ้าน · กด − / + ปรับสต๊อกได้ทันที</p></div><button type="button" data-page-go="remind" class="chip min-h-[44px] text-xs text-slate-700 bg-lav-soft/70 hover:bg-lav-soft px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 shrink-0">${iconSvg('pin', { size: 14, className: 'text-brand shrink-0' })}<span>รอบเปลี่ยนของย้ายไปที่ <b>บันทึกเตือน</b></span>${iconSvg('chevron-right', { size: 13 })}</button></header>
     <div id="inventory-summary" class="grid grid-cols-3 gap-2" aria-live="polite"></div>
     <div class="tm-seg tm-seg--3" role="tablist" aria-label="หมวดคลังของใช้">
       <button type="button" role="tab" data-inv-tab="stock" aria-selected="true" class="tm-seg-btn is-active">สต๊อก & ซื้อของ</button>
@@ -63,7 +63,7 @@ export function mountInventory(el) {
     <div id="inv-panel-stock" class="space-y-3">
       <div class="flex flex-col sm:flex-row gap-2"><input id="inv-search" class="input" aria-label="ค้นหาของใช้ในสต๊อก" placeholder="ค้นหาของที่บันทึกไว้"><select id="inv-filter" class="input sm:max-w-xs" aria-label="กรองตามหมวดหมู่"><option value="">ทุกหมวดหมู่</option>${categories.map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>
       <div id="shopping-list" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2"></div>
-      <p id="inv-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
+      <p id="inv-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
       <div id="inv-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3 tm-swipe-list--grid"></div>
     </div>
 

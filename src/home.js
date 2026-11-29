@@ -250,6 +250,7 @@ function buildDailyOverviewHtml(today, foods, targets) {
           </div>
         </div>
       </div>
+      ${!isFoodLoading && foods.length > 0 && pie.totalKcal > 0 && donut.legendHtml ? `<div class="hx-hero-legend">${donut.legendHtml}</div>` : ''}
     </section>`;
 }
 

@@ -26,7 +26,7 @@ function renderLoadingSkeleton(message) {
   body.innerHTML = `<div class="card lg:col-span-3" role="status" aria-live="polite">${loadingState({ label: message })}</div>`;
 }
 
-function inventoryAndReminderSummary(today) {
+export function inventoryAndReminderSummary(today = localDateStr()) {
   const products = state.trackedProducts || [];
   const lowCount = products.filter(p => p.quantity != null && p.lowAt != null && Number(p.quantity) <= Number(p.lowAt)).length;
   const expiringCount = products.filter(p => {
@@ -38,7 +38,7 @@ function inventoryAndReminderSummary(today) {
   return { total: products.length, lowCount, expiringCount, activeCount: active.length, overdueCount, scheduledTotal: trackedSources().length };
 }
 
-function buildFoodInsights({ foodError, loggedCount, totalDays, periodLabel, avgP, targetProtein, over, under, periodMetrics, compareEnd, today, weightCompareLabel }) {
+export function buildFoodInsights({ foodError, loggedCount, totalDays, periodLabel, avgP, targetProtein, over, under, periodMetrics, compareEnd, today, weightCompareLabel }) {
   const tips = [];
   if (foodError) tips.push('ไม่สามารถดึงข้อมูลอาหารจากเซิร์ฟเวอร์ได้ในขณะนี้ (แสดงเฉพาะข้อมูลส่วนอื่นในเครื่อง)');
   else if (!loggedCount) tips.push(`${periodLabel}ยังไม่มีบันทึกอาหาร`);
@@ -61,7 +61,7 @@ function buildFoodInsights({ foodError, loggedCount, totalDays, periodLabel, avg
   const wSum = periodMetrics.workouts.summary;
   const ws = periodMetrics.workouts.list;
   if (ws.length === 0 && compareEnd < today) tips.push(`${periodLabel}ไม่ได้ออกกำลังกายตามที่บันทึก`);
-  if (ws.length >= (totalDays > 10 ? 8 : 3)) tips.push(`ออกกำลังกาย ${ws.length} ครั้ง เยี่ยมมาก`);
+  if (ws.length >= (totalDays > 45 ? 16 : totalDays > 10 ? 8 : 3)) tips.push(`ออกกำลังกาย ${ws.length} ครั้ง เยี่ยมมาก`);
   if ((wSum.avgSessionRpe != null && wSum.avgSessionRpe >= 8.5) || ws.some(w => w.feeling === 'exhausted' || w.effortLevel === 'very_hard' || w.nextDayRecovery === 'sore_multi')) {
     tips.push('ความเหนื่อยสะสมจากการออกกำลังกายค่อนข้างสูง ลองจัดวันพักฟื้นหรือลดความหนักสลับกัน');
   }
@@ -76,23 +76,27 @@ function buildFoodInsights({ foodError, loggedCount, totalDays, periodLabel, avg
   return tips;
 }
 
-function renderUnifiedPeriodBody({
-  mode,
-  foodError,
-  loggedCount,
-  totalDays,
-  avgCal,
-  avgP,
-  over,
-  under,
+export function buildUnifiedOverviewHtml({
+  foodError = false,
+  foodBadge = '',
+  loggedCount = 0,
+  totalDays = 7,
+  avgCal = null,
+  avgP = null,
+  over = 0,
+  under = 0,
   targets,
-  chartHtml,
+  chartHtml = '',
   metrics,
   fin,
   invRem,
-  tips,
-  weightCompareLabel,
-  periodNoun
+  tips = [],
+  weightCompareLabel = 'เทียบช่วงก่อน',
+  periodNoun = 'ช่วงนี้',
+  weightExtraHtml = '',
+  workoutExtraHtml = '',
+  financeExtraHtml = '',
+  bottomExtraHtml = ''
 }) {
   const palette = getChartPalette();
   const stat = (label, val, sub = '') => `
@@ -104,14 +108,15 @@ function renderUnifiedPeriodBody({
 
   const { weight, sleep, steps, workouts, symptomDays, periodCount } = metrics;
   const wSum = workouts.summary;
-  const foodHeading = mode === 'monthly' ? 'อาหาร & โภชนาการรายเดือน' : 'อาหาร & โภชนาการรายสัปดาห์';
-  const financeHeading = mode === 'monthly' ? 'การเงินเดือนนี้' : 'การเงินสัปดาห์นี้';
 
-  $('#wk-body', root).innerHTML = `
+  return `
     <div class="card space-y-3 lg:col-span-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('food', { size: 17, className: 'text-brand' })}<span>${foodHeading}</span></h3>
-        ${foodError ? '<span class="tm-badge tm-badge-warning">โหลดบันทึกอาหารไม่สำเร็จ</span>' : ''}
+        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('food', { size: 17, className: 'text-brand' })}<span>อาหาร &amp; โภชนาการ</span></h3>
+        <div class="flex flex-wrap items-center gap-1.5">
+          ${foodBadge ? `<span class="text-xs font-medium text-slate-500 tabular-nums">${esc(foodBadge)}</span>` : ''}
+          ${foodError ? '<span class="tm-badge tm-badge-warning">โหลดบันทึกอาหารไม่สำเร็จ</span>' : ''}
+        </div>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
         ${stat('วันที่บันทึกอาหาร', `${loggedCount}/${totalDays} วัน`)}
@@ -134,20 +139,22 @@ function renderUnifiedPeriodBody({
           ${sleep.avg !== null ? `<p>นอนเฉลี่ย <b>${sleep.avg}</b> ชม./คืน (${sleep.count} คืน)</p>` : ''}
           ${steps.avg !== null ? `<p>ก้าวเดินเฉลี่ย <b>${steps.avg.toLocaleString()}</b> ก้าว/วัน (รวม ${steps.total.toLocaleString()})</p>` : ''}
         </div>` : ''}
+        ${weightExtraHtml}
       </div>
 
       <div class="card space-y-2">
         <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('workout', { size: 17, className: 'text-brand' })}<span>ออกกำลังกาย</span></h3>
         ${wSum.count
-          ? `<p class="text-lg font-bold tabular-nums">${wSum.count} ครั้ง <span class="text-xs font-normal text-slate-500">${wSum.totalMinutes ? `· ${wSum.totalMinutes} นาที รวม` : ''}${wSum.totalKcal ? ` · ~${wSum.totalKcal} kcal` : ''}</span></p>
+          ? `<p class="text-lg font-bold tabular-nums">${wSum.count} ครั้ง <span class="text-xs font-normal text-slate-500">${wSum.totalMinutes ? `· ${wSum.totalMinutes.toLocaleString()} นาที รวม` : ''}${wSum.totalKcal ? ` · ~${wSum.totalKcal.toLocaleString()} kcal` : ''}</span></p>
              ${Object.entries(wSum.byType).map(([t, n]) => `<p class="text-xs text-slate-600 tabular-nums">${esc(TYPES[t] || t)}: ${n} ครั้ง</p>`).join('')}
              ${workouts.intensityText ? `<p class="text-xs text-slate-600 tabular-nums">ความหนัก: ${esc(workouts.intensityText)}</p>` : ''}
              ${workouts.evalText ? `<p class="text-xs text-brand-dark tabular-nums">${esc(workouts.evalText)}</p>` : ''}`
           : `<p class="text-xs text-slate-500">ยังไม่มีบันทึกออกกำลังกายใน${periodNoun}</p>`}
+        ${workoutExtraHtml}
       </div>
 
       <div class="card space-y-2">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('period', { size: 17, className: 'text-pink-500' })}<span>ประจำเดือน & อาการ</span></h3>
+        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('period', { size: 17, className: 'text-pink-500' })}<span>ประจำเดือน &amp; อาการ</span></h3>
         <div class="text-xs text-slate-600 space-y-1 tabular-nums">
           <p>รอบประจำเดือนในช่วงนี้: <b>${periodCount}</b> รอบ</p>
           <p>วันที่มีบันทึกอาการ: <b>${symptomDays}</b> วัน</p>
@@ -155,17 +162,18 @@ function renderUnifiedPeriodBody({
       </div>
 
       <div class="card space-y-2">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('expense', { size: 17, className: 'text-brand' })}<span>${financeHeading}</span></h3>
+        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('expense', { size: 17, className: 'text-brand' })}<span>การเงิน</span></h3>
         ${fin.count
           ? `<p class="text-sm tabular-nums">รับ <b class="text-emerald-700">฿${fmtMoney(fin.income)}</b> · จ่าย <b class="text-rose-600">฿${fmtMoney(fin.expense)}</b></p>
              <p class="text-xs text-slate-600 tabular-nums">สุทธิ: <b class="${fin.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${fin.net >= 0 ? '+' : ''}฿${fmtMoney(fin.net)}</b> (${fin.count} รายการ)</p>
              ${fin.topCats.length ? `<p class="text-[11px] text-slate-500 tabular-nums">ใช้จ่ายหลัก: ${fin.topCats.map(([c, v]) => `${esc(c)} ฿${fmtMoney(v)}`).join(' · ')}</p>` : ''}`
           : `<p class="text-xs text-slate-500">ไม่มีรายการรายรับ-รายจ่ายใน${periodNoun}</p>`}
+        ${financeExtraHtml}
       </div>
 
       <div class="card space-y-1.5">
         <div class="flex items-center justify-between gap-2">
-          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('inventory', { size: 17, className: 'text-brand' })}<span>สต๊อก & แจ้งเตือน</span></h3>
+          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('inventory', { size: 17, className: 'text-brand' })}<span>สต๊อก &amp; แจ้งเตือน</span></h3>
           <span class="tm-badge tm-badge-info">ณ ปัจจุบัน</span>
         </div>
         <p class="text-xs text-slate-600 tabular-nums">สต๊อกทั้งหมด <b>${invRem.total}</b> · ใกล้หมด <b>${invRem.lowCount}</b> · ใกล้หมดอายุ <b>${invRem.expiringCount}</b></p>
@@ -179,22 +187,54 @@ function renderUnifiedPeriodBody({
         ? `<ul class="list-disc pl-5 text-sm text-slate-700 space-y-1">${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`
         : '<p class="text-sm text-slate-600">ทุกอย่างอยู่ในเกณฑ์ที่ตั้งไว้</p>'}
       <p class="text-[11px] text-slate-500 mt-2">สรุปจากข้อมูลที่บันทึกเท่านั้น ไม่ใช่คำแนะนำทางการแพทย์</p>
-    </div>`;
+    </div>
+    ${bottomExtraHtml}`;
+}
+
+function renderUnifiedPeriodBody(params) {
+  const body = $('#wk-body', root);
+  if (!body) return;
+  body.innerHTML = buildUnifiedOverviewHtml(params);
   bindChartInspector($('#wk-food-chart', root), { hint: 'แตะแท่งกราฟเพื่อดูแคลอรี่แต่ละวัน' });
+}
+
+let controlsHost;
+
+function getControlsHost() {
+  if (controlsHost?.isConnected) return controlsHost;
+  controlsHost = root?.closest?.('.db-page') || root;
+  return controlsHost;
+}
+
+function isWeeklyPaneHidden() {
+  if (!root) return true;
+  if (root.classList.contains('hidden')) return true;
+  if (root.closest?.('.page')?.classList.contains('hidden')) return true;
+  const scope = root.closest?.('.db-page')?.dataset?.scope;
+  return scope === '3' || scope === '6' || scope === '12';
+}
+
+export function setSummaryMode(mode) {
+  summaryMode = mode === 'monthly' ? 'monthly' : 'weekly';
+  void renderWeekly();
 }
 
 export function mountWeekly(el) {
   root = el;
-  root.innerHTML = `
+  const pageHost = el.closest?.('.db-page');
+  controlsHost = pageHost || el;
+  const hasUnifiedControls = Boolean(pageHost && $('#wk-prev', pageHost) && $('#wk-range', pageHost) && $('#wk-next', pageHost));
+
+  root.innerHTML = hasUnifiedControls
+    ? `<div id="wk-body" class="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6"></div>`
+    : `
   <div class="space-y-4">
-    <div class="card !py-3.5 !px-4 sm:!px-5 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-2 min-w-0">
-        <button id="wk-prev" type="button" class="btn btn-ghost !px-3 min-w-[44px] min-h-[44px]" aria-label="ช่วงก่อน">${iconSvg('chevron-left', { size: 16 })}</button>
-        <div class="min-w-0">
-          <h3 id="wk-title" class="font-bold text-slate-800 inline-flex items-center gap-1.5 text-base">${iconSvg('weekly', { size: 17, className: 'text-brand' })}<span>สรุปช่วงเวลา</span></h3>
-          <p id="wk-range" class="text-xs sm:text-sm text-slate-600 tabular-nums"></p>
-        </div>
-        <button id="wk-next" type="button" class="btn btn-ghost !px-3 min-w-[44px] min-h-[44px]" aria-label="ช่วงถัดไป">${iconSvg('chevron-right', { size: 16 })}</button>
+    <div class="card !py-2.5 !px-3.5 sm:!px-4 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <button id="wk-prev" type="button" class="btn btn-ghost !px-2.5 min-w-[44px] min-h-[44px]" aria-label="ช่วงก่อน">${iconSvg('chevron-left', { size: 16 })}</button>
+        <p id="wk-range" class="text-sm font-bold text-slate-800 tabular-nums px-1 truncate"></p>
+        <button id="wk-next" type="button" class="btn btn-ghost !px-2.5 min-w-[44px] min-h-[44px]" aria-label="ช่วงถัดไป">${iconSvg('chevron-right', { size: 16 })}</button>
+        <button id="wk-today" type="button" class="btn btn-soft btn-sm hidden shrink-0">ปัจจุบัน</button>
       </div>
       <div class="tm-seg tm-seg--2 shrink-0" role="tablist" aria-label="ช่วงสรุปข้อมูล">
         <button id="sum-week" type="button" role="tab" aria-selected="true" class="tm-seg-btn is-active">รายสัปดาห์</button>
@@ -203,27 +243,48 @@ export function mountWeekly(el) {
     </div>
     <div id="wk-body" class="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6"></div>
   </div>`;
-  $('#wk-prev', root).addEventListener('click', () => {
-    if (summaryMode === 'monthly') {
-      selectedMonth = shiftMonth(selectedMonth, -1);
+
+  const host = getControlsHost();
+  const prevBtn = $('#wk-prev', host);
+  const nextBtn = $('#wk-next', host);
+  const todayBtn = $('#wk-today', host);
+  if (prevBtn) {
+    prevBtn.onclick = () => {
+      if (summaryMode === 'monthly') selectedMonth = shiftMonth(selectedMonth, -1);
+      else weekStart = addDays(weekStart, -7);
       void renderWeekly();
-    } else {
-      weekStart = addDays(weekStart, -7);
+    };
+  }
+  if (nextBtn) {
+    nextBtn.onclick = () => {
+      if (summaryMode === 'monthly') selectedMonth = shiftMonth(selectedMonth, 1);
+      else weekStart = addDays(weekStart, 7);
       void renderWeekly();
-    }
-  });
-  $('#wk-next', root).addEventListener('click', () => {
-    if (summaryMode === 'monthly') {
-      selectedMonth = shiftMonth(selectedMonth, 1);
+    };
+  }
+  if (todayBtn) {
+    todayBtn.onclick = () => {
+      resetWeeklyToToday();
       void renderWeekly();
-    } else {
-      weekStart = addDays(weekStart, 7);
-      void renderWeekly();
-    }
-  });
-  $('#sum-week', root).onclick = () => { summaryMode = 'weekly'; void renderWeekly(); };
-  $('#sum-month', root).onclick = () => { summaryMode = 'monthly'; void renderWeekly(); };
-  window.addEventListener('trackme:overview-refresh', () => { if (root?.isConnected) void renderWeekly(); });
+    };
+  }
+  if (!hasUnifiedControls) {
+    const wBtn = $('#sum-week', host);
+    const mBtn = $('#sum-month', host);
+    if (wBtn) wBtn.onclick = () => setSummaryMode('weekly');
+    if (mBtn) mBtn.onclick = () => setSummaryMode('monthly');
+  }
+  if (!window.__tmWeeklyListenersBound) {
+    window.__tmWeeklyListenersBound = true;
+    window.addEventListener('trackme:overview-refresh', () => {
+      if (root?.isConnected && !isWeeklyPaneHidden()) void renderWeekly();
+    });
+    window.addEventListener('trackme:weekly-mode', e => {
+      if (!root?.isConnected) return;
+      const mode = e.detail?.mode;
+      if (mode === 'weekly' || mode === 'monthly') setSummaryMode(mode);
+    });
+  }
   void renderWeekly();
 }
 
@@ -235,22 +296,40 @@ export function resetWeeklyToToday() {
 
 export async function renderWeekly() {
   if (!root || (!state.uid && !isPreviewMode())) return;
-  const weekBtn = $('#sum-week', root);
-  const monthBtn = $('#sum-month', root);
-  weekBtn.className = `tm-seg-btn ${summaryMode === 'weekly' ? 'is-active' : ''}`;
-  monthBtn.className = `tm-seg-btn ${summaryMode === 'monthly' ? 'is-active' : ''}`;
-  weekBtn.setAttribute('aria-selected', String(summaryMode === 'weekly'));
-  monthBtn.setAttribute('aria-selected', String(summaryMode === 'monthly'));
-  $('#wk-prev', root).setAttribute('aria-label', summaryMode === 'monthly' ? 'เดือนก่อน' : 'สัปดาห์ก่อน');
-  $('#wk-next', root).setAttribute('aria-label', summaryMode === 'monthly' ? 'เดือนถัดไป' : 'สัปดาห์ถัดไป');
+  const host = getControlsHost();
+  const pageScope = root.closest?.('.db-page')?.dataset?.scope;
+  if (pageScope === 'weekly' || pageScope === 'monthly') summaryMode = pageScope;
+  if (isWeeklyPaneHidden()) return;
+
+  if (!root.closest?.('.db-page')) {
+    const weekBtn = $('#sum-week', host);
+    const monthBtn = $('#sum-month', host);
+    if (weekBtn && monthBtn) {
+      weekBtn.className = `tm-seg-btn ${summaryMode === 'weekly' ? 'is-active' : ''}`;
+      monthBtn.className = `tm-seg-btn ${summaryMode === 'monthly' ? 'is-active' : ''}`;
+      weekBtn.setAttribute('aria-selected', String(summaryMode === 'weekly'));
+      monthBtn.setAttribute('aria-selected', String(summaryMode === 'monthly'));
+    }
+  }
+  const prevBtn = $('#wk-prev', host);
+  const nextBtn = $('#wk-next', host);
+  if (prevBtn) prevBtn.setAttribute('aria-label', summaryMode === 'monthly' ? 'เดือนก่อน' : 'สัปดาห์ก่อน');
+  if (nextBtn) nextBtn.setAttribute('aria-label', summaryMode === 'monthly' ? 'เดือนถัดไป' : 'สัปดาห์ถัดไป');
   if (summaryMode === 'monthly') return renderMonthly();
 
   const my = ++seq;
   const end = addDays(weekStart, 6);
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const today = localDateStr();
-  $('#wk-range', root).textContent = `${fmtDate(weekStart)} – ${fmtDate(end)}${weekStart === mondayOf(today) ? ' (สัปดาห์นี้)' : ''}`;
-  $('#wk-next', root).disabled = weekStart >= mondayOf(today);
+  const isCurrentWeek = weekStart >= mondayOf(today);
+  const rangeEl = $('#wk-range', host);
+  if (rangeEl) rangeEl.textContent = `${fmtDate(weekStart)} – ${fmtDate(end)}${weekStart === mondayOf(today) ? ' (สัปดาห์นี้)' : ''}`;
+  if (nextBtn) nextBtn.disabled = isCurrentWeek;
+  const todayBtn = $('#wk-today', host);
+  if (todayBtn) {
+    todayBtn.textContent = 'สัปดาห์นี้';
+    todayBtn.classList.toggle('hidden', isCurrentWeek);
+  }
   renderLoadingSkeleton('กำลังโหลดสรุปรายสัปดาห์...');
 
   let food = [];
@@ -369,8 +448,17 @@ async function renderMonthly() {
   const prevStart = `${prevYm}-01`;
   const prevEnd = monthEndDate(prevYm);
   const today = localDateStr();
-  $('#wk-range', root).textContent = new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
-  $('#wk-next', root).disabled = selectedMonth >= today.slice(0, 7);
+  const host = getControlsHost();
+  const isCurrentMonth = selectedMonth >= today.slice(0, 7);
+  const rangeEl = $('#wk-range', host);
+  const nextBtn = $('#wk-next', host);
+  const todayBtn = $('#wk-today', host);
+  if (rangeEl) rangeEl.textContent = new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
+  if (nextBtn) nextBtn.disabled = isCurrentMonth;
+  if (todayBtn) {
+    todayBtn.textContent = 'เดือนนี้';
+    todayBtn.classList.toggle('hidden', isCurrentMonth);
+  }
   renderLoadingSkeleton('กำลังโหลดสรุปรายเดือน...');
 
   let food = [];

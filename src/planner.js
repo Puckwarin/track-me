@@ -544,10 +544,10 @@ function renderDayReminderBanner(dateStr) {
   return `
     <div class="rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
       <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-        <span class="font-bold text-amber-900">🔔 นัดหมาย/เตือนวันนี้:</span>
+        <span class="font-bold text-amber-900 inline-flex items-center gap-1">${iconSvg('notifications', { size: 14, className: 'text-amber-800 shrink-0' })}<span>นัดหมาย/เตือนวันนี้:</span></span>
         ${dayReminders.map(r => `
           <button type="button" data-pl-go="remind" class="inline-flex items-center gap-1 rounded-lg bg-white border border-amber-200 px-2 py-0.5 text-amber-950 font-medium hover:bg-amber-100/60">
-            <span>${r.icon}</span>
+            ${r.iconKey ? iconSvg(r.iconKey, { size: 12, className: 'text-amber-800 shrink-0' }) : `<span>${r.icon}</span>`}
             ${r.dueTime ? `<span class="text-rose-700 font-semibold">${esc(r.dueTime)} น.</span>` : ''}
             <span class="truncate max-w-[180px]">${esc(r.label)}</span>
           </button>`).join('')}
@@ -930,7 +930,7 @@ function renderDesktopBoardHtml(weekDays, today) {
             </div>
             <div class="pl-day-col-meta tabular-nums">
               <span class="${allDone ? 'text-emerald-700 font-semibold' : ''}">${m.items.length ? `${m.done}/${m.items.length} เสร็จ` : 'ว่าง'}</span>
-              ${m.remCount ? `<span class="pl-col-rem-badge" title="มีนัดหมาย/แจ้งเตือน ${m.remCount} รายการ">🔔 ${m.remCount}</span>` : ''}
+              ${m.remCount ? `<span class="pl-col-rem-badge inline-flex items-center gap-0.5" title="มีนัดหมาย/แจ้งเตือน ${m.remCount} รายการ">${iconSvg('notifications', { size: 12 })}<span>${m.remCount}</span></span>` : ''}
             </div>
             <div class="pl-day-col-list">
               ${m.items.length

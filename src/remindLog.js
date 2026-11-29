@@ -9,10 +9,10 @@ import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows, detailsToggleHtml } from './ui.js';
 
 const KINDS = [
-  ['สัตว์เลี้ยง', '🐾 สัตว์เลี้ยง'],
-  ['เปลี่ยนของ', '🔄 เปลี่ยนของใช้'],
-  ['เอกสาร/ประกัน/ภาษี', '📄 เอกสาร/ภาษี/ประกัน'],
-  ['นัดหมาย/อื่น ๆ', '📌 นัดหมาย & อื่น ๆ']
+  ['สัตว์เลี้ยง', 'สัตว์เลี้ยง'],
+  ['เปลี่ยนของ', 'เปลี่ยนของใช้'],
+  ['เอกสาร/ประกัน/ภาษี', 'เอกสาร/ภาษี/ประกัน'],
+  ['นัดหมาย/อื่น ๆ', 'นัดหมาย & อื่น ๆ']
 ];
 
 const SMART_EXAMPLES = [
@@ -148,7 +148,10 @@ export function mountRemind(el) {
     <section class="card space-y-4 lg:col-span-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('planner', { size: 17, className: 'text-brand' })}<span>รายการที่บันทึกไว้</span></h3>
-        <label class="text-xs text-slate-600 flex items-center gap-1.5 cursor-pointer min-h-[44px]"><input id="rm-show-done" type="checkbox"> แสดงที่ทำเสร็จแล้ว</label>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="text-xs text-slate-600 flex items-center gap-1.5 cursor-pointer min-h-[44px]"><input id="rm-show-done" type="checkbox"> แสดงที่ทำเสร็จแล้ว</label>
+          <button type="button" data-page-go="notifications" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ดูแจ้งเตือนถึงกำหนด</span></button>
+        </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <input id="rm-search" class="input" aria-label="ค้นหารายการแจ้งเตือน" placeholder="ค้นหารายการ...">
@@ -169,7 +172,7 @@ export function mountRemind(el) {
         <select id="rm-bulk-remind" aria-label="ระยะเวลาแจ้งเตือนล่วงหน้าแบบหลายรายการ" class="input !w-auto text-xs">${REMIND_OPTIONS.map(([v, t]) => `<option value="${v}" ${v === 7 ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <button id="rm-bulk-apply" type="button" class="chip min-h-[44px] bg-sky-soft text-blue-700" disabled>ตั้งเตือนรายการที่เลือก</button>
       </div>
-      <p id="rm-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
+      <p id="rm-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
       <div id="rm-list" class="tm-swipe-list tm-swipe-list--cards"></div>
     </section>
   </div>`;
@@ -280,10 +283,10 @@ function updateSmartPreview(reparse = true) {
     </div>
     <p class="text-sm font-bold text-slate-800">${esc(effective.title)}</p>
     <div class="flex flex-wrap gap-1.5 tabular-nums">
-      <span class="rounded-lg bg-white px-2 py-1 text-slate-700">📅 <b>${esc(fmtDate(effective.nextDate))}</b></span>
-      ${effective.dueTime ? `<span class="rounded-lg bg-white px-2 py-1 text-blue-700">⏰ <b>${esc(effective.dueTime)} น.</b></span>` : ''}
-      <span class="rounded-lg bg-white px-2 py-1 text-brand-dark">🔁 ${esc(ruleText)}</span>
-      <span class="rounded-lg bg-white px-2 py-1 text-slate-700">🔔 ${esc(remindLabel(effective.remindDays))}</span>
+      <span class="rounded-lg bg-white px-2 py-1 text-slate-700 inline-flex items-center gap-1">${iconSvg('weekly', { size: 13, className: 'text-brand' })}<b>${esc(fmtDate(effective.nextDate))}</b></span>
+      ${effective.dueTime ? `<span class="rounded-lg bg-white px-2 py-1 text-blue-700 inline-flex items-center gap-1">${iconSvg('clock', { size: 13 })}<b>${esc(effective.dueTime)} น.</b></span>` : ''}
+      <span class="rounded-lg bg-white px-2 py-1 text-brand-dark inline-flex items-center gap-1">${iconSvg('repeat', { size: 13 })}${esc(ruleText)}</span>
+      <span class="rounded-lg bg-white px-2 py-1 text-slate-700 inline-flex items-center gap-1">${iconSvg('notifications', { size: 13, className: 'text-brand' })}${esc(remindLabel(effective.remindDays))}</span>
     </div>
     ${unlinkedWarn}`;
 }
@@ -523,12 +526,12 @@ export function renderRemind() {
   $r('#rm-bulk-apply').disabled = selectedKeys.size === 0;
 
   const today = localDateStr();
-  const iconOf = kind => kind === 'สัตว์เลี้ยง' ? '🐾' : kind === 'เปลี่ยนของ' ? '🔄' : kind === 'เอกสาร/ประกัน/ภาษี' ? '📄' : '📌';
+  const iconKeyOf = kind => kind === 'สัตว์เลี้ยง' ? 'care' : kind === 'เปลี่ยนของ' ? 'cycle' : kind === 'เอกสาร/ประกัน/ภาษี' ? 'report' : 'pin';
   const showDone = Boolean($r('#rm-show-done')?.checked);
   const emptyMsg = !allList.length
     ? 'ยังไม่มีบันทึกแจ้งเตือน — พิมพ์รายการใหม่ทางด้านซ้ายได้เลย'
     : (!showDone && allList.every(x => x.done))
-      ? 'ทุกรายการทำเสร็จแล้ว 🎉 (ติ๊ก “แสดงที่ทำเสร็จแล้ว” เพื่อดูย้อนหลัง)'
+      ? 'ทุกรายการทำเสร็จแล้ว (ติ๊ก “แสดงที่ทำเสร็จแล้ว” เพื่อดูย้อนหลัง)'
       : 'ไม่พบบันทึกแจ้งเตือนที่ตรงกับเงื่อนไขการค้นหาหรือช่วงวันที่';
 
   const listEl = $r('#rm-list');
@@ -556,11 +559,11 @@ export function renderRemind() {
             <input type="checkbox" class="mt-1 shrink-0" data-rm-sel="${esc(x.uidKey)}" ${selectedKeys.has(x.uidKey) ? 'checked' : ''}>
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-sm font-bold text-slate-800">${iconOf(x.kind)} ${esc(x.title)}</span>
+                <span class="text-sm font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg(iconKeyOf(x.kind), { size: 15, className: 'text-brand shrink-0' })}<span>${esc(x.title)}</span></span>
                 <span class="text-[11px] text-slate-500">· ${esc(x.kind)}</span>
                 ${statusBadge}
               </div>
-              <p class="text-xs text-slate-600 mt-0.5">ทำล่าสุด ${esc(fmtDate(x.date))}${due ? ` · ครบกำหนด <b>${esc(fmtDate(due))}</b>` : ''}${x.dueTime ? ` · ⏰ <b>${esc(x.dueTime)} น.</b>` : ''}${rep ? ` · 🔁 ${esc(rep)}` : ''}</p>
+              <p class="text-xs text-slate-600 mt-0.5 inline-flex flex-wrap items-center gap-x-1"><span>ทำล่าสุด ${esc(fmtDate(x.date))}</span>${due ? `<span>· ครบกำหนด <b>${esc(fmtDate(due))}</b></span>` : ''}${x.dueTime ? `<span class="inline-flex items-center gap-0.5">· ${iconSvg('clock', { size: 12 })} <b>${esc(x.dueTime)} น.</b></span>` : ''}${rep ? `<span class="inline-flex items-center gap-0.5">· ${iconSvg('repeat', { size: 12 })} ${esc(rep)}</span>` : ''}</p>
               ${x.note ? `<p class="text-xs text-slate-500 mt-0.5">${esc(x.note)}</p>` : ''}
             </div>
           </label>

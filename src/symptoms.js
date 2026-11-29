@@ -73,9 +73,12 @@ export function mountSymptoms(el) {
   activeSymptomsTab = 'symptoms';
   root.innerHTML = `
     <div class="card space-y-3 lg:col-span-3">
-      <div>
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('file-heart', { size: 18, className: 'text-pink-500' })}<span>บันทึกอาการรายวัน & ผิว</span></h3>
-        <p class="text-xs text-slate-500 mt-0.5">บันทึกได้ทุกวัน — เลือกวันเดียวกันเพื่อจดทั้งอาการทั่วไปและอาการผิว</p>
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('file-heart', { size: 18, className: 'text-pink-500' })}<span>บันทึกอาการรายวัน &amp; ผิว</span></h3>
+          <p class="text-xs text-slate-500 mt-0.5">บันทึกได้ทุกวัน — เลือกวันเดียวกันเพื่อจดทั้งอาการทั่วไปและอาการผิว</p>
+        </div>
+        <button type="button" data-page-go="period" class="btn btn-soft btn-sm min-h-[44px] text-xs shrink-0">${iconSvg('period', { size: 14, className: 'text-pink-500' })}<span>ปฏิทินรอบเดือน</span></button>
       </div>
       <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
         <label class="w-full sm:w-32 shrink-0 text-sm font-medium text-slate-700" for="s-date">วันที่</label>
@@ -108,7 +111,7 @@ export function mountSymptoms(el) {
       </div>
       <div class="card space-y-2.5 lg:col-span-2">
         <h4 class="text-sm font-bold text-slate-800">บันทึกล่าสุด</h4>
-        <p id="s-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
+        <p id="s-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
         <div id="s-list" class="tm-swipe-list tm-swipe-list--cards text-sm"></div>
       </div>
     </div>
@@ -133,7 +136,7 @@ export function mountSymptoms(el) {
       </div>
       <div class="card space-y-2.5 lg:col-span-2">
         <h4 class="text-sm font-bold text-slate-800">บันทึกผิวล่าสุด</h4>
-        <p id="skin-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
+        <p id="skin-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
         <div id="skin-list" class="tm-swipe-list tm-swipe-list--cards text-sm"></div>
       </div>
     </section>`;

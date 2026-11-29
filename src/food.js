@@ -75,10 +75,12 @@ export function mountFood(el) {
             <div id="f-total" class="hx-hero-kcal tabular-nums"><span>กำลังโหลด...</span></div>
             <p id="f-remain" class="hx-hero-left tabular-nums"></p>
             <p id="f-burn" class="hidden text-xs text-slate-500 mt-1 tabular-nums"></p>
+            <button type="button" id="f-jump-list" class="hidden chip bg-sky-soft text-brand-dark font-semibold min-h-[44px] mt-1.5 self-start md:hidden">${iconSvg('list', { size: 14 })}<span>ดูรายการวันนี้</span></button>
           </div>
           <div id="f-meals-pie-ring" class="hx-hero-ring"></div>
           <div id="f-macro-strip" class="hx-macros"></div>
         </div>
+        <div id="f-meals-legend" class="hx-hero-legend hidden"></div>
         <div id="f-pie-wrap" class="mt-4 pt-3.5 border-t border-[var(--hx-line)]">
           <div id="f-advice" class="p-3 sm:p-3.5 rounded-xl text-xs leading-relaxed" aria-label="คำแนะนำโภชนาการ"></div>
         </div>
@@ -154,7 +156,7 @@ export function mountFood(el) {
           </div>
         </div>
 
-        <div class="card space-y-3 min-w-0">
+        <div id="f-list-card" class="card space-y-3 min-w-0">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('list', { size: 17, className: 'text-brand' })}<span>รายการอาหารของวัน</span></h3>
             <button id="f-hist-search" type="button" class="btn btn-ghost min-h-[44px] px-3.5 py-2 text-xs">${iconSvg('search', { size: 14 })} ประวัติอาหาร</button>
@@ -166,8 +168,8 @@ export function mountFood(el) {
             <button id="f-bulk-move" type="button" class="btn btn-ghost min-h-[44px] px-3 py-1.5 text-xs font-semibold" disabled>${iconSvg('swap', { size: 14 })} ย้ายไปมื้อนี้</button>
           </div>
           <div id="f-drag-targets" class="tm-drag-drop-bar hidden" aria-label="วางเพื่อย้ายไปมื้ออื่น"></div>
+          <p id="f-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายเพื่อแก้ไข/ลบ · ปัดขวาเพื่อบันทึกโปรด · ลากที่ไอคอน ⠿ เพื่อย้ายมื้อ</p>
           <div id="f-body" class="space-y-3"></div>
-          <p id="f-swipe-hint" class="hidden lg:hidden text-[11px] text-slate-400">ปัดซ้ายเพื่อแก้ไข/ลบ · ปัดขวาเพื่อบันทึกโปรด · ลากที่ไอคอน ⠿ เพื่อย้ายมื้อ</p>
         </div>
       </div>
     </section>
@@ -198,6 +200,9 @@ export function mountFood(el) {
     stripScrollMode = 'preserve';
     $('#f-date', root).value = b.dataset.stripDay;
     watchDay();
+  });
+  $('#f-jump-list', root)?.addEventListener('click', () => {
+    $('#f-list-card', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   $('#f-fav-strip', root).addEventListener('click', e => {
     const btn = e.target.closest('[data-fav-idx]');
@@ -937,6 +942,7 @@ function setupFoodBodyGestures() {
       row.classList.remove('is-open-left', 'is-swiping');
       row.removeAttribute('data-swipe-dir');
       row.style.setProperty('--swipe-x', '0px');
+      row.querySelector('[data-swipe-reveal]')?.setAttribute('aria-expanded', 'false');
     });
   };
 
@@ -946,6 +952,25 @@ function setupFoodBodyGestures() {
     else if (dx > 4) row.setAttribute('data-swipe-dir', 'right');
     else row.removeAttribute('data-swipe-dir');
   };
+
+  body.addEventListener('click', e => {
+    const revealBtn = e.target.closest('[data-swipe-reveal]');
+    if (!revealBtn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const row = revealBtn.closest('.tm-swipe-row');
+    if (!row) return;
+    if (row.classList.contains('is-open-left')) {
+      row.classList.remove('is-open-left', 'is-swiping');
+      setSwipeX(row, 0);
+      revealBtn.setAttribute('aria-expanded', 'false');
+    } else {
+      closeAllSwipes(row);
+      row.classList.add('is-open-left');
+      setSwipeX(row, -136);
+      revealBtn.setAttribute('aria-expanded', 'true');
+    }
+  });
 
   // HTML5 Drag & Drop (เดสก์ท็อป) — ลากเฉพาะผ่านไอคอนจับลากเพื่อไม่ชนกับการปัดซ้าย-ขวา
   body.addEventListener('dragstart', e => {
@@ -1124,14 +1149,23 @@ function editFoodQuantity(id) {
   const currentQuantity = foodLogQuantity(item);
   const inferredGrams = item.gramsPerUnit > 0 ? item.gramsPerUnit : (getPresets().find(p => p.name === foodLogName(item.name))?.gramsPerUnit || gramsInUnit(item.portionUnit));
   const unitG = !isGross && !isGrams && inferredGrams > 0 ? inferredGrams : 1;   // กรัมต่อหน่วย: ถ้ามี ให้แก้เป็นกรัมได้
+  const mealList = getMeals();
+  const currentMealName = item.meal || 'ไม่ระบุมื้อ';
+  const currentMealObj = mealList.find(m => m.id === item.mealId || m.name === currentMealName);
+  const mealOptions = currentMealObj
+    ? mealList
+    : [...mealList, { id: item.mealId || currentMealName, name: currentMealName }];
+  const selectedMealVal = currentMealObj ? currentMealObj.id : (item.mealId || currentMealName);
   const m = openModal(`
-    <div class="flex justify-between items-center mb-3"><h3 class="font-bold text-lg text-slate-800">แก้จำนวนอาหาร</h3><button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button></div>
+    <div class="flex justify-between items-center mb-3"><h3 class="font-bold text-lg text-slate-800">แก้ไขรายการอาหาร</h3><button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button></div>
     <p class="text-sm font-semibold text-slate-700 mb-3">${esc(foodLogName(item.name))}</p>
+    <label class="lbl" for="fl-meal">มื้ออาหาร</label>
+    <select id="fl-meal" class="input min-h-[44px] mb-3">${mealOptions.map(ml => `<option value="${esc(ml.id)}"${ml.id === selectedMealVal ? ' selected' : ''}>${esc(ml.name)}</option>`).join('')}</select>
     <label class="lbl" for="fl-amount">${isGross ? 'น้ำหนักที่ชั่งรวม (g)' : isGrams || unitG > 1 ? (unitG > 1 ? 'น้ำหนักที่กิน (กรัม)' : 'ปริมาณ (กรัม)') : 'จำนวน (หน่วยเดิม)'}</label>
     <input id="fl-amount" type="number" min="0.01" step="${isGross||isGrams||unitG > 1 ? '1' : '0.01'}" inputmode="decimal" class="input min-h-[44px]" value="${isGross ? item.weighedGrams : unitG > 1 ? round1(currentQuantity * unitG) : currentQuantity}">
     ${isGross ? `<label class="lbl mt-3" for="fl-edible">สัดส่วนที่กินได้โดยประมาณ (%)</label><input id="fl-edible" type="number" min="1" max="100" step="1" inputmode="decimal" class="input min-h-[44px]" value="${Math.round(item.edibleFraction * 100)}">` : ''}
     <p id="fl-estimate" class="mt-2 text-sm text-slate-600 tabular-nums" aria-live="polite"></p>
-    <div class="flex justify-end gap-2 mt-4"><button data-close type="button" class="btn btn-ghost min-h-[44px]">ยกเลิก</button><button id="fl-save" type="button" class="btn btn-primary min-h-[44px]">${iconSvg('check', { size: 15 })} บันทึกจำนวน</button></div>`);
+    <div class="flex justify-end gap-2 mt-4"><button data-close type="button" class="btn btn-ghost min-h-[44px]">ยกเลิก</button><button id="fl-save" type="button" class="btn btn-primary min-h-[44px]">${iconSvg('check', { size: 15 })} บันทึกการแก้ไข</button></div>`);
   const updateEstimate = () => {
     const grams = toNum($('#fl-amount', m.el).value) || 0;
     const percent = isGross ? (toNum($('#fl-edible', m.el).value) || 0) : null;
@@ -1151,8 +1185,12 @@ function editFoodQuantity(id) {
     const edibleFraction = isGross ? percent / 100 : null;
     const quantity = isGross ? amount * edibleFraction / item.edibleUnitGrams : amount / unitG;
     const unitNutrition = unitNutritionFor(item, currentQuantity);
+    const mealSel = $('#fl-meal', m.el);
+    const nextMealId = mealSel?.value || item.mealId;
+    const nextMealName = mealSel?.selectedOptions?.[0]?.textContent || item.meal;
     const updates = {
       name: foodLogName(item.name), quantity, unitNutrition,
+      mealId: nextMealId, meal: nextMealName,
       calories: Math.round(unitNutrition.calories * quantity),
       protein: round1(unitNutrition.protein * quantity), carbs: round1(unitNutrition.carbs * quantity), fat: round1(unitNutrition.fat * quantity),
       updatedAt: new Date()
@@ -1165,8 +1203,8 @@ function editFoodQuantity(id) {
     }
     const saving = updateFoodRecord(state.uid, id, updates);
     m.close();
-    saving.then(() => toast('ปรับจำนวนและสารอาหารแล้ว'))
-      .catch(err => toast('แก้จำนวนไม่สำเร็จ: ' + err.message, 'err'));
+    saving.then(() => toast('บันทึกการแก้ไขอาหารแล้ว'))
+      .catch(err => toast('แก้รายการไม่สำเร็จ: ' + err.message, 'err'));
   });
 }
 
@@ -1234,7 +1272,7 @@ function renderDay() {
               + (i.sugar != null ? ` · น้ำตาล ${round1(num(i.sugar))}g` : '')
               + (i.sodium != null ? ` · Na ${Math.round(num(i.sodium))}mg` : '');
             return `
-              <div class="tm-swipe-row" data-food-id="${esc(i.id)}">
+              <div class="tm-swipe-row has-swipe-reveal" data-food-id="${esc(i.id)}">
                 <div class="tm-swipe-fav ${fav ? 'is-saved' : ''}" aria-hidden="true">
                   ${iconSvg('star', { size: 15 })}
                   <span>${fav ? 'นำออกจากโปรด' : 'บันทึกโปรด'}</span>
@@ -1274,6 +1312,7 @@ function renderDay() {
                       </button>
                     </div>
                   </div>
+                  <button type="button" data-swipe-reveal class="tm-swipe-reveal-btn" aria-label="ตัวเลือกเพิ่มเติม ${esc(nameText)}" aria-expanded="false">${iconSvg('ellipsis', { size: 16 })}</button>
                 </div>
               </div>`;
           }).join('')}
@@ -1292,6 +1331,11 @@ function renderDay() {
   const sum = k => items.reduce((a, i) => a + num(i[k]), 0);
   const t = { cal: sum('calories'), p: sum('protein'), c: sum('carbs'), f: sum('fat'), sugar: sum('sugar'), na: sum('sodium') };
   const hasItems = items.length > 0;
+  const jumpBtn = $('#f-jump-list', root);
+  if (jumpBtn) {
+    jumpBtn.classList.toggle('hidden', !hasItems);
+    if (hasItems) jumpBtn.innerHTML = `${iconSvg('list', { size: 14 })}<span>ดูรายการวันนี้ (${items.length})</span>`;
+  }
   const totalEl = $('#f-total', root);
   if (totalEl) {
     if (hasItems) {
@@ -1377,6 +1421,12 @@ function renderDay() {
   });
   const pieRingEl = $('#f-meals-pie-ring', root);
   if (pieRingEl) pieRingEl.innerHTML = donut.ringHtml;
+  const pieLegendEl = $('#f-meals-legend', root);
+  if (pieLegendEl) {
+    const showLegend = hasItems && pie.totalKcal > 0 && !!donut.legendHtml;
+    pieLegendEl.classList.toggle('hidden', !showLegend);
+    pieLegendEl.innerHTML = showLegend ? donut.legendHtml : '';
+  }
   bindChartInspector($('#f-summary-hero', root), { showReadout: false });
 
   const advice = buildFoodAdvice(

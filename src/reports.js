@@ -32,9 +32,8 @@ export function mountReport(el) {
   <div class="db-page space-y-5">
     <header class="db-header no-print">
       <div class="db-heading">
-        <div class="db-eyebrow">TRACK ME · HISTORY &amp; REPORTS</div>
         <h2>ประวัติ &amp; รายงาน</h2>
-        <p>รวมสรุปรายสัปดาห์/รายเดือน และแนวโน้มระยะยาวครบทุกหมวด พร้อมส่งออกรายงานในที่เดียว</p>
+        <p class="hidden sm:block">สรุปรายสัปดาห์ รายเดือน แนวโน้มระยะยาว และส่งออกรายงานในหน้าเดียว</p>
       </div>
       <div class="db-controls">
         <div class="tm-seg tm-seg--2" role="tablist" aria-label="สลับมุมมองประวัติและรายงาน">

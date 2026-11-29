@@ -55,10 +55,10 @@ export function mountCare(el) {
   root.innerHTML = `
   <section class="card space-y-3 lg:col-span-2">
     <header class="flex flex-wrap items-start justify-between gap-2">
-      <div><h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('care', { size: 18, className: 'text-brand shrink-0' })}<span>Pet Health &amp; Care</span></h2><p class="text-xs text-slate-500">ข้อมูลสุขภาพ น้ำหนัก อาหาร การแพ้ และผลเลือดของน้อง</p></div>
-      <span class="text-xs text-slate-600 bg-lav-soft/70 px-2.5 py-1 rounded-lg">📌 ตารางนัด/วัคซีนอยู่ที่เมนู <b>บันทึกเตือน</b></span>
+      <div><h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('care', { size: 18, className: 'text-brand shrink-0' })}<span>สุขภาพและการดูแลสัตว์เลี้ยง</span></h2><p class="text-xs text-slate-500">ข้อมูลสุขภาพ น้ำหนัก อาหาร การแพ้ และผลเลือดของน้อง</p></div>
+      <span class="inline-flex items-center gap-1.5 text-xs text-slate-600 bg-sky-soft/80 border border-slate-200 px-2.5 py-1 rounded-lg">${iconSvg('remind', { size: 14, className: 'text-brand shrink-0' })}<span>ตารางนัดและวัคซีนอยู่ที่เมนู <b>บันทึกเตือน</b></span></span>
     </header>
-    <div id="pet-profile" class="rounded-xl bg-amber-50 border border-amber-200/70 p-3 text-sm tabular-nums text-slate-800"></div>
+    <div id="pet-profile" class="rounded-xl bg-sky-soft/50 border border-slate-200 p-3 text-sm tabular-nums text-slate-800"></div>
     <div class="tm-seg tm-seg--3" role="tablist" aria-label="หมวดดูแลสัตว์เลี้ยง">
       <button type="button" role="tab" data-care-tab="care" aria-selected="true" class="tm-seg-btn is-active">ดูแล & อาหาร</button>
       <button type="button" role="tab" data-care-tab="symptoms" aria-selected="false" class="tm-seg-btn">อาการน้อง</button>
@@ -81,7 +81,7 @@ export function mountCare(el) {
           <button id="pet-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึก</button>
         </div>
       </details>
-      <section id="pet-daily-care" class="rounded-2xl border border-amber-200 bg-amber-50/50 p-3 space-y-3" aria-labelledby="pet-daily-care-title">
+      <section id="pet-daily-care" class="rounded-2xl border border-slate-200 bg-slate-50/80 p-3 space-y-3" aria-labelledby="pet-daily-care-title">
         <div class="flex items-start justify-between gap-2"><div><h3 id="pet-daily-care-title" class="font-semibold text-sm text-slate-800">วันนี้ดูแลอะไรแล้วบ้าง</h3><p class="text-xs text-slate-500">แตะครั้งเดียวเพื่อบันทึกงานประจำวัน</p></div><span id="pet-care-done-count" class="shrink-0 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-semibold tabular-nums text-slate-700"></span></div>
         <div id="pet-care-actions" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
         <div id="pet-care-timeline" class="space-y-2"></div>
@@ -110,7 +110,7 @@ export function mountCare(el) {
         <div><label class="lbl" for="pet-food-notes">อาการ / รายละเอียด</label><input id="pet-food-notes" class="input" placeholder="เช่น คราบน้ำตา, โปรตีน 28%"></div>
       </div>
       <button id="pet-food-save" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึก</button>
-      <p id="pet-food-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อลบ</p>
+      <p id="pet-food-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อลบ</p>
       <div id="pet-food-list" class="tm-swipe-list tm-swipe-list--cards text-sm"></div>
       <p class="text-xs text-slate-500">ค่าพลังงานเป็นเพียงจุดเริ่มต้นโดยประมาณ ควรปรับตามสภาพร่างกายและคำแนะนำสัตวแพทย์</p>
     </section>
@@ -120,7 +120,7 @@ export function mountCare(el) {
     <section id="pet-sx-card" class="card space-y-4 lg:col-span-3">
       <header class="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 class="text-base sm:text-lg font-bold text-slate-800 flex items-center gap-2">${iconSvg('care', { size: 18, className: 'text-brand shrink-0' })}<span>บันทึกอาการน้องหมา</span></h3>
+          <h3 class="text-base sm:text-lg font-bold text-slate-800 flex items-center gap-2">${iconSvg('care', { size: 18, className: 'text-brand shrink-0' })}<span>บันทึกอาการน้อง</span></h3>
           <p class="text-xs text-slate-500">ติดตามความผิดปกติรายวัน เช่น กินอาหาร การขับถ่าย ซึม คัน อาเจียน และอุณหภูมิ</p>
         </div>
       </header>
@@ -137,7 +137,7 @@ export function mountCare(el) {
     </section>
     <section class="card space-y-2.5 lg:col-span-2">
       <h4 class="font-semibold text-sm text-slate-700">ประวัติอาการล่าสุด</h4>
-      <p id="pet-sx-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
+      <p id="pet-sx-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
       <div id="pet-sx-list" class="tm-swipe-list tm-swipe-list--cards text-sm"></div>
     </section>
   </div>

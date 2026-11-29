@@ -184,13 +184,24 @@ function playRestChime() {
   }
 }
 
+const SECTION_BADGE = {
+  warmup: 'วอร์มอัพ',
+  main: 'ท่าหลัก',
+  cooldown: 'คูลดาวน์'
+};
+
 function imageMarkup(r) {
   const validImg = safeHttpUrl(r.imageUrl);
+  const badge = SECTION_BADGE[r.section] || '';
   if (validImg) {
-    return `<button type="button" data-zoom-img="${esc(validImg)}" data-zoom-name="${esc(r.name)}" class="w-full h-full block focus-visible:outline-2 focus-visible:outline-brand cursor-zoom-in" aria-label="ขยายภาพท่า ${esc(r.name)}"><img data-exercise-image src="${esc(validImg)}" alt="ตัวอย่างท่า ${esc(r.name)}" loading="lazy" referrerpolicy="no-referrer" class="w-full h-full object-contain bg-white p-1"></button>`;
+    return `<button type="button" data-zoom-img="${esc(validImg)}" data-zoom-name="${esc(r.name)}" class="wa-media-stage group" aria-label="ขยายภาพท่า ${esc(r.name)}">
+      <img data-exercise-image src="${esc(validImg)}" alt="ตัวอย่างท่า ${esc(r.name)}" loading="lazy" referrerpolicy="no-referrer" class="w-full h-full object-contain">
+      ${badge ? `<span class="wa-stage-badge">${esc(badge)}</span>` : ''}
+      <span class="wa-stage-zoom" aria-hidden="true">${iconSvg('search', { size: 14 })}</span>
+    </button>`;
   }
-  const hintText = r.imageHint ? 'รอลิงก์รูปเต็ม' : 'ไม่มีรูป';
-  return `<div data-image-placeholder class="w-full h-full bg-slate-100 text-slate-400 flex flex-col items-center justify-center gap-1 px-1.5 text-center text-[11px] leading-tight"><span class="text-xl" aria-hidden="true">🏋️</span><span>${hintText}</span></div>`;
+  const hintText = r.imageHint ? 'รอลิงก์รูปเต็ม' : 'ไม่มีภาพประกอบ';
+  return `<div data-image-placeholder class="wa-media-empty">${iconSvg('workout', { size: 18 })}<span>${hintText}</span></div>`;
 }
 
 function refMarkup(r) {
@@ -241,7 +252,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   let defaultRestSec = readNumPref(REST_PRESET_KEY, 60);
   let autoRestEnabled = readBoolPref(AUTO_REST_KEY, true);
   let activeSection = 'all';
-  let viewMode = 'list'; // 'list' | 'focus'
+  let viewMode = 'focus'; // 'focus' (slide/YouTube) | 'list'
   let focusIndex = 0;
   let showCompletedCards = false;
   let step = 'play'; // 'play' | 'reflect'
@@ -266,61 +277,61 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
       const checks = Array.from({ length: count }, (_, si) => `
         <label class="wa-set-btn" data-set-label="${ri}:${si}">
           <input type="checkbox" data-done data-ri="${ri}" data-si="${si}" class="sr-only">
-          <span class="inline-flex shrink-0 opacity-60" data-set-icon aria-hidden="true">${iconSvg('circle', { size: 15 })}</span>
+          <span class="inline-flex shrink-0 opacity-60" data-set-icon aria-hidden="true">${iconSvg('circle', { size: 13 })}</span>
           <span class="whitespace-nowrap">เซต ${si + 1}</span>
         </label>`).join('');
 
       return `
-        <article class="wa-card p-4 sm:p-5 lg:p-6 flex flex-col gap-3.5 min-w-0" data-ex-card="${ri}" data-ex-sec="${section}" data-ex-sets="${count}">
-          <div class="flex items-start gap-3.5 sm:gap-4 lg:gap-5 min-w-0">
-            <div class="w-20 h-20 sm:w-24 sm:h-24 lg:w-28 lg:h-28 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">${imageMarkup(r)}</div>
-            <div class="min-w-0 flex-1 space-y-1.5">
+        <article class="wa-card overflow-hidden flex flex-col min-w-0" data-ex-card="${ri}" data-ex-sec="${section}" data-ex-sets="${count}">
+          ${imageMarkup(r)}
+          <div class="p-3 sm:p-4 flex flex-col gap-2.5 min-w-0">
+            <div class="space-y-1 min-w-0">
               <div class="flex items-start justify-between gap-2 min-w-0">
-                <h4 class="text-base sm:text-lg lg:text-xl font-bold text-slate-800 leading-snug break-words [overflow-wrap:anywhere] min-w-0">
+                <h4 class="text-base sm:text-lg font-bold text-slate-800 leading-snug break-words [overflow-wrap:anywhere] min-w-0">
                   <span class="text-brand tabular-nums mr-1">${idx + 1}.</span>${esc(r.name)}
                 </h4>
-                <span class="hidden text-xs lg:text-sm font-semibold text-green-700 shrink-0 whitespace-nowrap" data-card-done-badge>✓ ครบ</span>
+                <span class="hidden text-xs font-semibold text-emerald-700 shrink-0 whitespace-nowrap" data-card-done-badge>✓ ครบ</span>
               </div>
-              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums text-sm sm:text-base lg:text-[1.05rem] leading-snug">
+              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums text-xs sm:text-sm leading-snug">
                 ${weightText ? `<span class="font-semibold text-brand-dark">${esc(weightText)}</span><span class="text-slate-300" aria-hidden="true">·</span>` : ''}
                 <strong class="font-bold text-slate-800">${esc(setRepText)}</strong>
-                ${r.note ? `<span class="text-slate-300" aria-hidden="true">·</span><span class="font-normal text-slate-600 text-xs sm:text-sm lg:text-[0.95rem] break-words [overflow-wrap:anywhere]">${esc(r.note)}</span>` : ''}
+                ${r.note ? `<span class="text-slate-300" aria-hidden="true">·</span><span class="font-normal text-slate-600 break-words [overflow-wrap:anywhere]">${esc(r.note)}</span>` : ''}
               </div>
               ${refMarkup(r)}
             </div>
-          </div>
-          <div class="space-y-2.5 pt-0.5">
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs lg:text-sm text-slate-500">
-              <span class="tabular-nums font-medium" data-card-progress="${ri}">0 / ${count} เซต</span>
-              <div class="flex flex-wrap items-center gap-2">
-                <button type="button" data-next-set="${ri}" class="wa-next-set-btn">${iconSvg('check', { size: 15 })}<span>เสร็จเซตที่ 1</span></button>
-                ${count > 1 ? `<button type="button" data-toggle-all="${ri}" class="btn btn-ghost btn-sm min-h-[44px] text-xs whitespace-nowrap">เลือกครบทุกเซต</button>` : ''}
+            <div class="space-y-2 pt-0.5 border-t border-slate-100">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1.5">
+                <span class="tabular-nums font-semibold text-slate-700" data-card-progress="${ri}">0 / ${count} เซต</span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" data-next-set="${ri}" class="wa-next-set-btn">${iconSvg('check', { size: 14 })}<span>เสร็จเซตที่ 1</span></button>
+                  ${count > 1 ? `<button type="button" data-toggle-all="${ri}" class="wa-mini-btn">เลือกครบทุกเซต</button>` : ''}
+                </div>
               </div>
+              <div class="flex flex-wrap gap-1.5">${checks}</div>
             </div>
-            <div class="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">${checks}</div>
           </div>
         </article>`;
     }).join('');
 
     return `
-      <section class="space-y-3" data-wa-section="${section}">
-        <div class="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b border-slate-200">
-          <h3 class="text-sm sm:text-base lg:text-lg font-bold text-slate-800">${esc(SECTION_TITLES[section])}</h3>
-          <span data-wa-sec-count="${section}" class="text-xs lg:text-sm text-slate-500 tabular-nums">${members.length} ท่า</span>
+      <section class="space-y-2.5" data-wa-section="${section}">
+        <div class="wa-sec-heading flex items-baseline justify-between gap-2 pb-1 border-b border-slate-200/80">
+          <h3 class="text-xs sm:text-sm font-bold text-slate-700">${esc(SECTION_TITLES[section])}</h3>
+          <span data-wa-sec-count="${section}" class="text-[11px] text-slate-500 tabular-nums">${members.length} ท่า</span>
         </div>
-        <div class="grid grid-cols-1 gap-3.5 sm:gap-4">${cards}</div>
-        <p data-wa-sec-done-msg="${section}" class="hidden rounded-xl bg-white/80 border border-slate-200 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-700 font-medium">✓ ทำครบทุกท่าในช่วงนี้แล้ว</p>
+        <div class="grid grid-cols-1 gap-3">${cards}</div>
+        <p data-wa-sec-done-msg="${section}" class="hidden rounded-xl bg-white/80 border border-slate-200 px-3 py-2 text-xs text-emerald-700 font-medium">✓ ทำครบทุกท่าในช่วงนี้แล้ว</p>
       </section>`;
   }).join('');
 
   const subtitleParts = [
     meta.muscleGroup ? meta.muscleGroup.trim() : '',
-    meta.durationMin ? `ประมาณ ${meta.durationMin} นาที` : '',
+    meta.durationMin ? `~${meta.durationMin} น.` : '',
     `${rows.length} ท่า`
   ].filter(Boolean);
 
   const sectionTabsHtml = activeSections.length > 1
-    ? `<div class="flex items-center gap-1 p-1 rounded-xl bg-slate-100 overflow-x-auto" role="tablist" aria-label="ช่วงการฝึก">
+    ? `<div class="wa-sec-tablist flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 overflow-x-auto" role="tablist" aria-label="ช่วงการฝึก">
         <button type="button" role="tab" aria-selected="true" data-sec-tab="all" class="wa-sec-tab is-active">ทั้งหมด (${rows.length})</button>
         ${activeSections.map(sec => {
           const cnt = rows.filter(r => r.section === sec).length;
@@ -330,92 +341,83 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     : '';
 
   const m = openModal(
-    `<header class="wa-header shrink-0 px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-3 space-y-2.5">
-      <div class="flex items-start justify-between gap-3 min-w-0">
-        <div class="min-w-0 flex-1 space-y-0.5">
-          <h3 id="wa-modal-title" class="font-bold text-lg sm:text-xl lg:text-2xl text-slate-800 leading-snug break-words [overflow-wrap:anywhere]">${esc(meta.title || 'กำลังออกกำลังกาย')}</h3>
-          <p id="wa-modal-sub" class="text-xs sm:text-sm text-slate-500 break-words">${esc(subtitleParts.join(' · '))}</p>
+    `<header class="wa-header shrink-0 px-3 sm:px-5 py-2 space-y-1.5">
+      <div class="flex items-center justify-between gap-2 min-w-0">
+        <div class="min-w-0 flex-1">
+          <h3 id="wa-modal-title" class="font-bold text-sm sm:text-base text-slate-800 leading-tight truncate">${esc(meta.title || 'กำลังออกกำลังกาย')}</h3>
+          <p id="wa-modal-sub" class="text-[11px] text-slate-500 truncate">${esc(subtitleParts.join(' · '))}</p>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <div class="text-right">
-            <span class="block text-[11px] text-slate-500 leading-none">เวลาฝึก</span>
-            <b id="active-time" class="text-xl sm:text-2xl font-bold tabular-nums text-slate-800 leading-tight">00:00</b>
-          </div>
-          <button type="button" data-wa-close class="icon-btn min-w-[44px] min-h-[44px]" aria-label="ปิดหน้าต่างฝึก">${iconSvg('close', { size: 18 })}</button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <b id="active-time" class="text-xs sm:text-sm font-bold tabular-nums text-slate-800 px-2 py-1 rounded-lg bg-slate-100">00:00</b>
+          <button type="button" id="wa-view-mode-btn" class="wa-mini-btn">${iconSvg('list', { size: 13 })}<span>ดูทั้งหมด</span></button>
+          <button type="button" id="wa-toggle-done-cards" class="hidden wa-mini-btn"></button>
+          <button type="button" data-wa-close class="wa-close-btn" aria-label="ปิดหน้าต่างฝึก">${iconSvg('close', { size: 16 })}</button>
         </div>
       </div>
 
-      <div id="wa-play-controls" class="space-y-2">
-        <div class="space-y-1">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 tabular-nums">
-            <span id="active-progress-text" class="font-semibold">ความคืบหน้า: 0 / ${totalSetsAll} เซต (0%)</span>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button type="button" id="wa-view-mode-btn" class="chip bg-slate-100 text-slate-700 hover:bg-sky-soft !min-h-[44px] text-xs font-semibold">${iconSvg('target', { size: 14 })}<span>โฟกัสทีละท่า</span></button>
-              <button type="button" id="wa-toggle-done-cards" class="hidden chip bg-slate-100 text-slate-700 hover:bg-slate-200 !min-h-[44px] text-xs"></button>
-            </div>
-          </div>
-          <div class="progress h-2"><span id="active-progress-bar" style="width:0%"></span></div>
+      <div id="wa-play-controls" class="space-y-1.5">
+        <div class="flex items-center gap-2">
+          <div class="progress h-1 flex-1"><span id="active-progress-bar" style="width:0%"></span></div>
+          <span id="active-progress-text" class="text-[11px] font-semibold text-slate-600 tabular-nums shrink-0">0/${totalSetsAll} เซต (0%)</span>
         </div>
         ${sectionTabsHtml}
       </div>
     </header>
 
-    <div class="wa-body flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
-      <div id="wa-play-view" class="space-y-5 max-w-4xl mx-auto">
-        <div id="wa-focus-bar" class="hidden flex items-center justify-between gap-2 rounded-2xl bg-white border border-slate-200 px-3 py-2">
-          <button type="button" id="wa-focus-prev" class="btn btn-ghost btn-sm min-h-[44px]">${iconSvg('chevron-left', { size: 15 })}<span>ท่าก่อน</span></button>
-          <span id="wa-focus-label" class="text-xs sm:text-sm font-bold text-slate-800 tabular-nums text-center">ท่าที่ 1 / ${rows.length}</span>
-          <button type="button" id="wa-focus-next" class="btn btn-ghost btn-sm min-h-[44px]"><span>ท่าถัดไป</span>${iconSvg('chevron-right', { size: 15 })}</button>
+    <div class="wa-body flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-2.5 sm:py-3.5" data-view-mode="focus">
+      <div id="wa-play-view" class="space-y-2.5 max-w-3xl mx-auto">
+        <div id="wa-focus-bar" class="flex items-center justify-between gap-1.5 rounded-xl bg-white border border-slate-200 px-2 py-1">
+          <button type="button" id="wa-focus-prev" class="wa-slide-nav-btn">${iconSvg('chevron-left', { size: 14 })}<span>ท่าก่อน</span></button>
+          <span id="wa-focus-label" class="text-xs font-bold text-slate-800 tabular-nums text-center">ท่าที่ 1 / ${rows.length}</span>
+          <button type="button" id="wa-focus-next" class="wa-slide-nav-btn"><span>ท่าถัดไป</span>${iconSvg('chevron-right', { size: 14 })}</button>
         </div>
-        <div id="wa-all-done-banner" class="hidden rounded-2xl bg-white border border-emerald-200 p-5 text-center space-y-2">
-          <p class="text-base sm:text-lg font-bold text-emerald-700">🎉 ทำครบทุกท่าในแผนนี้แล้ว</p>
-          <p class="text-xs sm:text-sm text-slate-600">กด "จบและประเมินผล" ด้านล่าง หรือกด "แสดงท่าที่เสร็จแล้ว" ด้านบนหากต้องการแก้ไขเซต</p>
+        <div id="wa-all-done-banner" class="hidden rounded-2xl bg-white border border-emerald-200 p-4 text-center space-y-1.5">
+          <p class="text-sm sm:text-base font-bold text-emerald-700 inline-flex items-center justify-center gap-1.5">${iconSvg('check-circle', { size: 18 })}<span>ทำครบทุกท่าในแผนนี้แล้ว</span></p>
+          <p class="text-xs text-slate-600">กด "จบและประเมินผล" ด้านล่าง หรือกด "แสดงท่าที่เสร็จแล้ว" ด้านบนหากต้องการแก้ไขเซต</p>
         </div>
         ${groups}
       </div>
-      <div id="wa-reflect-view" class="hidden space-y-5 max-w-4xl mx-auto"></div>
+      <div id="wa-reflect-view" class="hidden space-y-4 max-w-3xl mx-auto"></div>
     </div>
 
-    <section id="wa-rest-dock" class="wa-rest-dock shrink-0 space-y-2" aria-label="ตัวจับเวลาพักระหว่างเซต">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 mr-0.5 whitespace-nowrap">${iconSvg('clock', { size: 14 })}<span>พักระหว่างเซต:</span></span>
-          <button type="button" data-rest-sec="30" class="wa-rest-btn ${defaultRestSec === 30 ? 'is-active' : ''}">30 วิ</button>
-          <button type="button" data-rest-sec="60" id="active-rest" class="wa-rest-btn ${defaultRestSec === 60 ? 'is-active' : ''}">60 วิ</button>
-          <button type="button" data-rest-sec="90" class="wa-rest-btn ${defaultRestSec === 90 ? 'is-active' : ''}">90 วิ</button>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 ml-auto">
+    <section id="wa-rest-dock" class="wa-rest-dock shrink-0 space-y-1.5" aria-label="ตัวจับเวลาพักระหว่างเซต">
+      <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <div class="flex items-center gap-1">
+          <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 mr-0.5 whitespace-nowrap">${iconSvg('clock', { size: 13 })}<span>พัก:</span></span>
+          <button type="button" data-rest-sec="30" class="wa-rest-btn ${defaultRestSec === 30 ? 'is-active' : ''}">30วิ</button>
+          <button type="button" data-rest-sec="60" id="active-rest" class="wa-rest-btn ${defaultRestSec === 60 ? 'is-active' : ''}">60วิ</button>
+          <button type="button" data-rest-sec="90" class="wa-rest-btn ${defaultRestSec === 90 ? 'is-active' : ''}">90วิ</button>
           <label class="wa-auto-pill">
             <input type="checkbox" id="wa-auto-rest" class="accent-brand" ${autoRestEnabled ? 'checked' : ''}>
-            <span>เริ่มพักอัตโนมัติ</span>
+            <span>อัตโนมัติ</span>
           </label>
-          <span id="active-rest-time" class="wa-rest-time text-base sm:text-lg font-bold tabular-nums whitespace-nowrap min-w-[4.5rem] text-right" aria-live="polite">พร้อม (${formatRestClock(defaultRestSec)})</span>
         </div>
+        <span id="active-rest-time" class="wa-rest-time text-xs sm:text-sm font-bold tabular-nums whitespace-nowrap ml-auto text-right" aria-live="polite">พร้อม ${formatRestClock(defaultRestSec)}</span>
       </div>
-      <div id="wa-rest-running-bar" class="hidden flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5">
-          <button type="button" id="active-rest-minus" class="btn btn-ghost btn-sm min-h-[44px]" aria-label="ลดเวลาพัก 15 วินาที">${iconSvg('minus', { size: 14 })}<span>15 วิ</span></button>
-          <button type="button" id="active-rest-plus" class="btn btn-ghost btn-sm min-h-[44px]" aria-label="เพิ่มเวลาพัก 15 วินาที">${iconSvg('plus', { size: 14 })}<span>15 วิ</span></button>
+      <div id="wa-rest-running-bar" class="hidden flex items-center justify-between gap-1.5">
+        <div class="flex items-center gap-1">
+          <button type="button" id="active-rest-minus" class="wa-mini-btn" aria-label="ลดเวลาพัก 15 วินาที">${iconSvg('minus', { size: 12 })}<span>15วิ</span></button>
+          <button type="button" id="active-rest-plus" class="wa-mini-btn" aria-label="เพิ่มเวลาพัก 15 วินาที">${iconSvg('plus', { size: 12 })}<span>15วิ</span></button>
         </div>
-        <div class="flex items-center gap-1.5 ml-auto">
-          <button type="button" id="active-rest-pause" class="btn btn-soft btn-sm min-h-[44px]">${iconSvg('pause', { size: 14 })}<span>พักชั่วคราว</span></button>
-          <button type="button" id="active-rest-stop" class="btn btn-ghost btn-sm min-h-[44px]">${iconSvg('forward', { size: 14 })}<span>ข้าม</span></button>
+        <div class="flex items-center gap-1 ml-auto">
+          <button type="button" id="active-rest-pause" class="wa-mini-btn is-soft">${iconSvg('pause', { size: 12 })}<span>พัก</span></button>
+          <button type="button" id="active-rest-stop" class="wa-mini-btn">${iconSvg('forward', { size: 12 })}<span>ข้าม</span></button>
         </div>
       </div>
     </section>
 
-    <footer id="wa-play-footer" class="wa-footer shrink-0 px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-      <span id="active-summary" class="text-xs sm:text-sm lg:text-base font-medium text-slate-600 tabular-nums">ทำแล้ว 0 / ${totalSetsAll} เซต</span>
-      <div class="flex items-center gap-2 ml-auto">
-        <button type="button" data-wa-close class="btn btn-ghost min-h-[44px]">ปิด</button>
-        <button type="button" id="active-finish" class="btn btn-primary min-h-[44px]">${iconSvg('check', { size: 15 })} จบและประเมินผล</button>
+    <footer id="wa-play-footer" class="wa-footer shrink-0 px-3 sm:px-5 py-2 flex items-center justify-between gap-2">
+      <span id="active-summary" class="text-xs font-semibold text-slate-600 tabular-nums truncate">ทำแล้ว 0/${totalSetsAll} เซต</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" data-wa-close class="btn btn-ghost btn-sm">ปิด</button>
+        <button type="button" id="active-finish" class="btn btn-primary btn-sm">${iconSvg('check', { size: 14 })} จบและประเมินผล</button>
       </div>
     </footer>
-    <footer id="wa-reflect-footer" class="wa-footer hidden shrink-0 px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-2">
-      <button type="button" id="wa-back-play" class="btn btn-ghost min-h-[44px] text-xs sm:text-sm" aria-label="ย้อนกลับไปแก้ไขเซต">${iconSvg('arrow-left', { size: 15 })}<span>ย้อนกลับ</span></button>
+    <footer id="wa-reflect-footer" class="wa-footer hidden shrink-0 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <button type="button" id="wa-back-play" class="btn btn-ghost btn-sm text-xs sm:text-sm" aria-label="ย้อนกลับไปแก้ไขเซต">${iconSvg('arrow-left', { size: 15 })}<span>ย้อนกลับ</span></button>
       <div class="flex items-center gap-2 ml-auto">
-        <button type="button" id="wa-skip-save" class="btn btn-ghost min-h-[44px] text-xs sm:text-sm">ข้ามและบันทึกเลย</button>
-        <button type="button" id="wa-save-all" class="btn btn-primary min-h-[44px]">${iconSvg('check', { size: 15 })} บันทึกผลทั้งหมด</button>
+        <button type="button" id="wa-skip-save" class="btn btn-ghost btn-sm text-xs sm:text-sm">ข้ามและบันทึกเลย</button>
+        <button type="button" id="wa-save-all" class="btn btn-primary btn-sm">${iconSvg('check', { size: 15 })} บันทึกผลทั้งหมด</button>
       </div>
     </footer>`,
     { size: 'xl', flush: true, staticBackdrop: true, boxClass: 'wa-modal-box' }
@@ -455,6 +457,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     timeEl.textContent = formatRestClock(n);
   }, 1000);
 
+  const bodyEl = m.el.querySelector('.wa-body');
   const syncRestDockUI = () => {
     const running = restTimer !== null || restPaused;
     restDock?.classList.toggle('is-running', running && !restExpired);
@@ -463,8 +466,8 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     restRunningBar?.classList.toggle('hidden', !running);
     if (restPauseBtn) {
       restPauseBtn.innerHTML = restPaused
-        ? `${iconSvg('play', { size: 14 })}<span>เดินต่อ</span>`
-        : `${iconSvg('pause', { size: 14 })}<span>พักชั่วคราว</span>`;
+        ? `${iconSvg('play', { size: 12 })}<span>เดินต่อ</span>`
+        : `${iconSvg('pause', { size: 12 })}<span>พัก</span>`;
     }
     m.el.querySelectorAll('[data-rest-sec]').forEach(b => {
       b.classList.toggle('is-active', Number(b.dataset.restSec) === defaultRestSec);
@@ -472,9 +475,9 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     if (restExpired) {
       restEl.textContent = 'พักครบแล้ว ✓';
     } else if (running) {
-      restEl.textContent = `${restPaused ? 'หยุดชั่วคราว ' : 'พัก '}${formatRestClock(restSeconds)}`;
+      restEl.textContent = `${restPaused ? 'หยุด ' : 'พัก '}${formatRestClock(restSeconds)}`;
     } else {
-      restEl.textContent = `พร้อม (${formatRestClock(defaultRestSec)})`;
+      restEl.textContent = `พร้อม ${formatRestClock(defaultRestSec)}`;
     }
   };
 
@@ -561,9 +564,10 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   const syncProgressUI = () => {
     const checked = getCheckedCount();
     const pct = totalSetsAll ? Math.round((checked / totalSetsAll) * 100) : 0;
-    progressText.textContent = `ความคืบหน้า: ${checked} / ${totalSetsAll} เซต (${pct}%)`;
+    progressText.textContent = `${checked}/${totalSetsAll} เซต (${pct}%)`;
     progressBar.style.width = `${pct}%`;
-    summaryEl.textContent = `ทำแล้ว ${checked} / ${totalSetsAll} เซต`;
+    summaryEl.textContent = `ทำแล้ว ${checked}/${totalSetsAll} เซต`;
+    if (bodyEl) bodyEl.dataset.viewMode = viewMode;
 
     let completedCardsCount = 0;
     const secStats = {};
@@ -603,7 +607,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
         lbl.classList.toggle('is-done', done);
         if (icon) {
           icon.className = done ? 'inline-flex shrink-0' : 'inline-flex shrink-0 opacity-60';
-          icon.innerHTML = iconSvg(done ? 'check-circle' : 'circle', { size: 15 });
+          icon.innerHTML = iconSvg(done ? 'check-circle' : 'circle', { size: 13 });
         }
       });
     });
@@ -640,7 +644,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
       const countEl = m.el.querySelector(`[data-wa-sec-count="${sec}"]`);
       if (countEl) {
         countEl.textContent = st.done > 0 && !showCompletedCards
-          ? `เหลือ ${remaining} / ${st.total} ท่า`
+          ? `เหลือ ${remaining}/${st.total} ท่า`
           : `${st.total} ท่า`;
       }
       const doneMsgEl = m.el.querySelector(`[data-wa-sec-done-msg="${sec}"]`);
@@ -652,21 +656,22 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
         const secAllowed = activeSection === 'all' || sec === activeSection;
         const hasVisibleCard = viewMode !== 'focus' || focusPool.some(ri => m.el.querySelector(`[data-ex-card="${ri}"]`)?.dataset.exSec === sec);
         secEl.classList.toggle('hidden', !(secAllowed && hasVisibleCard));
+        secEl.querySelector('.wa-sec-heading')?.classList.toggle('hidden', viewMode === 'focus');
       }
     }
 
     if (viewModeBtn) {
       viewModeBtn.innerHTML = viewMode === 'focus'
-        ? `${iconSvg('list', { size: 14 })}<span>ดูทั้งหมด</span>`
-        : `${iconSvg('target', { size: 14 })}<span>โฟกัสทีละท่า</span>`;
+        ? `${iconSvg('list', { size: 13 })}<span>ดูทั้งหมด</span>`
+        : `${iconSvg('target', { size: 13 })}<span>สไลด์</span>`;
     }
 
     if (toggleDoneCardsBtn) {
       toggleDoneCardsBtn.classList.toggle('hidden', completedCardsCount === 0);
       if (completedCardsCount > 0) {
         toggleDoneCardsBtn.textContent = showCompletedCards
-          ? `ซ่อนท่าที่เสร็จแล้ว (${completedCardsCount})`
-          : `แสดงท่าที่เสร็จแล้ว (${completedCardsCount})`;
+          ? `ซ่อนเสร็จแล้ว (${completedCardsCount})`
+          : `ดูเสร็จแล้ว (${completedCardsCount})`;
       }
     }
     if (allDoneBanner) {
@@ -723,7 +728,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
             </div>
           </div>
 
-          ${suggestion ? `<div class="rounded-xl border px-3 py-2 text-xs lg:text-sm font-medium ${badgeTone}">💡 แนะนำรอบหน้า: ${esc(suggestion.label)}</div>` : ''}
+          ${suggestion ? `<div class="rounded-xl border px-3 py-2 text-xs lg:text-sm font-medium inline-flex items-center gap-1.5 ${badgeTone}">${iconSvg('lightbulb', { size: 15, className: 'shrink-0' })}<span>แนะนำรอบหน้า: ${esc(suggestion.label)}</span></div>` : ''}
         </div>`;
     }).join('');
 
@@ -1042,15 +1047,40 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     }
   });
 
+  let swipeStartX = 0;
+  let swipeStartY = 0;
+  playView?.addEventListener('touchstart', e => {
+    if (viewMode !== 'focus' || e.touches.length !== 1) return;
+    swipeStartX = e.touches[0].clientX;
+    swipeStartY = e.touches[0].clientY;
+  }, { passive: true });
+  playView?.addEventListener('touchend', e => {
+    if (viewMode !== 'focus' || !swipeStartX || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - swipeStartX;
+    const dy = e.changedTouches[0].clientY - swipeStartY;
+    swipeStartX = 0;
+    swipeStartY = 0;
+    if (Math.abs(dx) < 52 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    const pool = visibleFocusIndices();
+    const idx = pool.indexOf(focusIndex);
+    if (dx < 0 && idx >= 0 && idx < pool.length - 1) {
+      focusIndex = pool[idx + 1];
+      syncProgressUI();
+    } else if (dx > 0 && idx > 0) {
+      focusIndex = pool[idx - 1];
+      syncProgressUI();
+    }
+  }, { passive: true });
+
   m.el.addEventListener('error', e => {
     if (!e.target.matches('[data-exercise-image]')) return;
-    const holder = e.target.closest('div');
-    e.target.closest('button')?.remove() || e.target.remove();
-    const placeholder = document.createElement('div');
-    placeholder.dataset.imagePlaceholder = '';
-    placeholder.className = 'w-full h-full bg-slate-100 text-slate-400 flex flex-col items-center justify-center gap-1 px-1.5 text-center text-[11px] leading-tight';
-    placeholder.innerHTML = '<span class="text-xl" aria-hidden="true">🏋️</span><span>เปิดรูปไม่ได้</span>';
-    holder?.append(placeholder);
+    const holder = e.target.closest('button, div');
+    if (!holder) return;
+    const empty = document.createElement('div');
+    empty.dataset.imagePlaceholder = '';
+    empty.className = 'wa-media-empty';
+    empty.innerHTML = `${iconSvg('workout', { size: 18 })}<span>เปิดรูปไม่ได้</span>`;
+    holder.replaceWith(empty);
   }, true);
 
   syncProgressUI();

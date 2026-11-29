@@ -105,7 +105,7 @@ export function seedDemoState() {
 }
 
 function isDemoNavigation(target) {
-  return Boolean(target.closest('[data-nav], [data-sub], [data-go], [data-page-go], [data-day], [data-ov-range], #db-range-3, #db-range-6, #db-range-12, #db-refresh, #btn-logo, #btn-bell, #btn-settings, #demo-exit, #ov-refresh, #sum-week, #sum-month, #wk-prev, #wk-next, #r-gen, #r-print, #r-csv, details > summary'));
+  return Boolean(target.closest('[data-nav], [data-sub], [data-go], [data-page-go], [data-day], [data-ov-range], #db-month-span, #btn-logo, #btn-bell, #btn-settings, #demo-exit, #ov-refresh, #sum-week, #sum-month, #wk-prev, #wk-next, #wk-today, #r-gen, #r-print, #r-csv, details > summary'));
 }
 
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
@@ -113,7 +113,7 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
     if (!active) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
-    if (target.closest('input, select, textarea')) {
+    if (target.closest('input, select, textarea') && !isDemoNavigation(target)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       return;
@@ -128,6 +128,8 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
   for (const eventName of ['submit', 'input', 'change']) {
     document.addEventListener(eventName, event => {
       if (!active) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (eventName === 'change' && target && isDemoNavigation(target)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     }, true);

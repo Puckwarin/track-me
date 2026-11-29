@@ -106,26 +106,45 @@ describe('UI Overhaul Phases 1–3: Tokens, Scoped Period, Charts & Structural C
     }
   });
 
-  it('separates single-period vs multi-month architecture in dashboard.js and unifies 5 categories + live badge in weekly.js', () => {
+  it('unifies weekly, 1-month, and multi-month views under 2 tabs + month dropdown without refresh button', () => {
     const dashboardSrc = readSrc('src/dashboard.js');
-    expect(dashboardSrc).toContain('let root, dashboardData = null, loading = false, activeMonthCount = 6;');
+    expect(dashboardSrc).toContain("activeScope = 'weekly'");
     expect(dashboardSrc).toContain('aggregateMonthlyOverview');
-    expect(dashboardSrc).toContain('ส่วนที่ 1 · สรุปช่วงเวลาเดียว');
-    expect(dashboardSrc).toContain('ส่วนที่ 2 · แนวโน้มระยะยาวข้ามเดือน');
-    expect(dashboardSrc).toContain('class="db-section"');
-    expect(dashboardSrc).toContain('class="db-metrics"');
+    expect(dashboardSrc).toContain('buildUnifiedOverviewHtml');
+    expect(dashboardSrc).toContain('class="db-toolbar"');
+    expect(dashboardSrc).toContain('class="tm-seg tm-seg--2 db-scope-seg"');
+    expect(dashboardSrc).toContain('id="db-month-span"');
+    expect(dashboardSrc).toContain('setOverviewScope');
+    expect(dashboardSrc).toContain('id="wk-today"');
+    expect(dashboardSrc).not.toContain('db-refresh');
+    expect(dashboardSrc).not.toContain('db-range-3');
+    expect(dashboardSrc).not.toContain('ส่วนที่ 1');
+    expect(dashboardSrc).not.toContain('ส่วนที่ 2');
+    expect(dashboardSrc).not.toContain('class="db-section"');
     expect(dashboardSrc).toContain('loadingState(');
 
     const css = readSrc('src/style.css');
-    expect(css).toContain('.db-section {');
-    expect(css).toContain('.db-section-head {');
+    expect(css).toContain('.db-toolbar {');
+    expect(css).toContain('.db-scope-seg {');
+    expect(css).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
+    expect(css).toContain('.db-month-select {');
+    expect(css).toContain('.db-period-bar {');
+    expect(css).not.toContain('.db-section {');
+    expect(css).not.toContain('.db-refresh');
 
     const weeklySrc = readSrc('src/weekly.js');
-    expect(weeklySrc).toContain('summarizeFinanceRange');
-    expect(weeklySrc).toContain('summarizePeriodMetrics');
-    expect(weeklySrc).toContain('ประจำเดือน & อาการ');
+    expect(weeklySrc).toContain('export function buildUnifiedOverviewHtml');
+    expect(weeklySrc).toContain('อาหาร &amp; โภชนาการ');
+    expect(weeklySrc).toContain('น้ำหนัก · การนอน · ก้าวเดิน');
+    expect(weeklySrc).toContain('ออกกำลังกาย');
+    expect(weeklySrc).toContain('ประจำเดือน &amp; อาการ');
+    expect(weeklySrc).toContain('การเงิน');
     expect(weeklySrc).toContain('ณ ปัจจุบัน');
     expect(weeklySrc).toContain('ข้อสังเกต');
+    expect(weeklySrc).toContain('summarizeFinanceRange');
+    expect(weeklySrc).toContain('summarizePeriodMetrics');
+    expect(weeklySrc).toContain('getControlsHost');
+    expect(weeklySrc).toContain('setSummaryMode');
     expect(weeklySrc).not.toContain('สรุปรายเดือน</h3>');
 
     const summarySrc = readSrc('src/summary.js');
@@ -138,14 +157,14 @@ describe('UI Overhaul Phases 1–3: Tokens, Scoped Period, Charts & Structural C
     expect(chatSrc).toContain('<span class="tm-badge tm-badge-info');
   });
 
-  it('keeps package.json, package-lock.json, and src/version.js synced at v6.4.0', () => {
+  it('keeps package.json, package-lock.json, and src/version.js synced at v6.5.0', () => {
     const pkg = JSON.parse(readSrc('package.json'));
     const lock = JSON.parse(readSrc('package-lock.json'));
     const versionSrc = readSrc('src/version.js');
-    expect(pkg.version).toBe('6.4.0');
-    expect(lock.version).toBe('6.4.0');
-    expect(lock.packages?.['']?.version).toBe('6.4.0');
-    expect(versionSrc).toContain("'6.4.0'");
+    expect(pkg.version).toBe('6.5.0');
+    expect(lock.version).toBe('6.5.0');
+    expect(lock.packages?.['']?.version).toBe('6.5.0');
+    expect(versionSrc).toContain("'6.5.0'");
   });
 
   it('measures mobile bottom-nav overhang including .nav-plus and scrolls obscured focused inputs clear', () => {
@@ -196,7 +215,8 @@ describe('UI Overhaul Phases 1–3: Tokens, Scoped Period, Charts & Structural C
     expect(css).toContain('--mobile-nav-clearance:');
     expect(css).toContain('scroll-padding-bottom: calc(var(--mobile-nav-clearance) + 1.5rem);');
     expect(css).toContain('scroll-margin-bottom: calc(var(--mobile-nav-clearance) + 1.5rem);');
-    expect(css).toContain('font-size: 16px;');
+    expect(css).toContain('font-size: 0.875rem;');
+    expect(css).toContain('height: 2.5rem;');
   });
 
   it('tracks state.loaded.todayFood, separates home ring loading/empty states, moves push status out of #home-head, and groups upper workout form', () => {

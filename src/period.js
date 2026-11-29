@@ -62,6 +62,7 @@ export function mountPeriod(el) {
         <span class="inline-flex items-center gap-1.5"><span class="inline-block w-2 h-2 rounded-full period-legend-dot"></span> มีบันทึกอาการ</span>
       </div>
       <div id="c-selected-bar" class="hidden rounded-2xl border period-selected-bar p-3 flex flex-wrap items-center justify-between gap-2"></div>
+      <p id="c-tap-hint" class="text-[11px] text-slate-500">แตะวันที่บนปฏิทินเพื่อดูหรือบันทึกอาการ &amp; ผิวของวันนั้น</p>
     </div>
   </div>
 
@@ -75,7 +76,7 @@ export function mountPeriod(el) {
     <div class="card space-y-3 lg:col-span-2">
       <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('list', { size: 17, className: 'text-pink-500' })}<span>ประวัติประจำเดือน</span></h3>
       <div id="p-history-wrap">
-        <p id="p-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อลบ</p>
+        <p id="p-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อลบ</p>
         <div id="p-mobile-list" class="lg:hidden tm-swipe-list tm-swipe-list--cards tabular-nums"></div>
         <div class="hidden lg:block overflow-x-auto"><table class="w-full text-left text-sm">
           <thead class="period-table-head"><tr><th class="p-3">เริ่ม</th><th class="p-3">สิ้นสุด</th><th class="p-3 text-right">มา (วัน)</th><th class="p-3 text-right">รอบ (วัน)</th><th class="p-3">หมายเหตุ</th><th class="p-3 text-center">ลบ</th></tr></thead>
@@ -126,7 +127,7 @@ export function mountPeriod(el) {
       renderCalendar();
       renderSelectedBar();
       void import('./symptoms.js').then(m => m.setDateOnly?.(ds));
-      toast(`เลือกวันที่ ${fmtDate(ds)} สำหรับอาการ & ผิวแล้ว`);
+      toast(`เลือกวันที่ ${fmtDate(ds)}`);
     }
   });
   $('#c-selected-bar', root)?.addEventListener('click', e => {
@@ -205,8 +206,10 @@ function getSelectedCalendarDate() {
 function renderSelectedBar() {
   if (!root) return;
   const bar = $('#c-selected-bar', root);
+  const tapHint = $('#c-tap-hint', root);
   if (!bar) return;
   const sel = getSelectedCalendarDate();
+  if (tapHint) tapHint.classList.toggle('hidden', Boolean(sel));
   if (!sel) {
     bar.classList.add('hidden');
     bar.innerHTML = '';
@@ -220,12 +223,13 @@ function renderSelectedBar() {
   bar.classList.remove('hidden');
   bar.innerHTML = `
     <div class="min-w-0 flex-1 space-y-0.5">
-      <p class="text-xs font-bold text-slate-800">วันที่เลือก: ${esc(fmtDate(sel))}</p>
+      <p class="text-xs font-bold text-slate-800">${esc(fmtDate(sel))}</p>
       <p class="text-[11px] text-slate-600">${esc(statusText)}</p>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
       <button type="button" data-c-go-symptoms class="btn btn-pink btn-sm min-h-[44px]">
-        <span>เปิดอาการ &amp; ผิว</span>
+        ${iconSvg('symptoms', { size: 14 })}
+        <span>${hasSx || hasSkin ? 'ดู / แก้อาการ' : 'บันทึกอาการ'}</span>
         ${iconSvg('chevron-right', { size: 14 })}
       </button>
       <button type="button" data-c-clear-sel class="tm-modal-close shrink-0" aria-label="ล้างวันที่เลือก" title="ล้างวันที่เลือก">
@@ -344,7 +348,7 @@ export function checkReminder() {
   if (until < -7 || until > days) return;
   const text = until === 0 ? 'วันนี้ประจำเดือนน่าจะมา (ค่าประมาณ)' : until < 0 ? `เลยวันคาดการณ์ประจำเดือนมา ${-until} วัน (~${fmtDate(s.next)})` : `ประจำเดือนน่าจะมาในอีก ${until} วัน (~${fmtDate(s.next)}) · ค่าประมาณ`;
   if (localStorage.getItem('reminder_dismissed') !== s.next) {
-    banner.innerHTML = `<div class="max-w-6xl mx-auto px-4 py-2 flex items-center justify-between gap-3 text-sm"><span>🔔 ${esc(text)}</span><button id="rem-x" class="text-pink-700 underline text-xs">ปิด</button></div>`;
+    banner.innerHTML = `<div class="max-w-6xl mx-auto px-4 py-1.5 flex items-center justify-between gap-3 text-sm"><span class="inline-flex items-center gap-2 min-w-0">${iconSvg('period', { size: 16, className: 'text-pink-600 shrink-0' })}<span>${esc(text)}</span></span><button id="rem-x" type="button" class="text-pink-700 underline text-xs font-semibold min-h-[44px] px-2 shrink-0">ปิด</button></div>`;
     banner.classList.remove('hidden');
     $('#rem-x', banner).addEventListener('click', () => {
       localStorage.setItem('reminder_dismissed', s.next);

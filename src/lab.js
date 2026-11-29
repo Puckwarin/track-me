@@ -500,7 +500,7 @@ export function render() {
 
   const hasAny = (state.labs || []).length > 0;
   const listEl = $('#lb-list', root);
-  listEl.innerHTML = cards.length ? `<p class="tm-swipe-hint">ปัดซ้ายที่รายการเพื่อลบ</p>` + cards.map(rows => {
+  listEl.innerHTML = cards.length ? `<p class="tm-swipe-hint">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อลบ</p>` + cards.map(rows => {
     const last = rows[rows.length - 1], f = labFlag(last), prev = rows[rows.length - 2];
     const arrow = prev ? (last.value > prev.value ? '↑' : last.value < prev.value ? '↓' : '→') : '';
     const displayRows = mode === 'abnormal'

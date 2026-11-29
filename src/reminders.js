@@ -5,7 +5,7 @@ import { $, esc, fmtDate, localDateStr, daysBetween, toast, addMonthsLocal } fro
 import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
 import { syncPeriodRemindToPush } from './push.js';
 import { resolveRuleNextDate } from './reminderParser.js';
-import { iconSvg } from './icons.js';
+import { iconBubble, iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 
 let root;
@@ -42,6 +42,7 @@ export function trackedSources() {
       remindDays,
       dismissedFor: x.dismissedFor || null,
       icon: '🐾',
+      iconKey: 'care',
       label: `${x.type || 'นัดสัตว์เลี้ยง'} · ${petName(x.petId)}`,
       detail: x.rule?.summary && x.rule.kind !== 'once' ? x.rule.summary : (x.note || 'ตารางนัดและดูแล')
     });
@@ -53,6 +54,7 @@ export function trackedSources() {
     const remindDays = x.remindDays !== undefined && x.remindDays !== null ? Number(x.remindDays) : 7;
     const cat = x.category || 'เปลี่ยนของ';
     const icon = cat === 'เอกสาร/ประกัน/ภาษี' ? '📄' : cat === 'นัดหมาย/อื่น ๆ' ? '📌' : '🔄';
+    const iconKey = cat === 'เอกสาร/ประกัน/ภาษี' ? 'report' : cat === 'นัดหมาย/อื่น ๆ' ? 'pin' : 'cycle';
     rows.push({
       uidKey: `replacement_records:${x.id}`,
       col: 'replacement_records',
@@ -62,6 +64,7 @@ export function trackedSources() {
       remindDays,
       dismissedFor: x.dismissedFor || null,
       icon,
+      iconKey,
       label: `${x.name} · ${cat}`,
       detail: x.rule?.summary && x.rule.kind !== 'once' ? x.rule.summary : (x.note || 'บันทึกแจ้งเตือน')
     });
@@ -80,6 +83,7 @@ export function trackedSources() {
         remindDays,
         dismissedFor: p.dismissedFor || null,
         icon: '📅',
+        iconKey: 'weekly',
         label: `${p.name} · ใกล้หมดอายุ`,
         detail: exp < localDateStr() ? 'เลยกำหนดแล้ว' : 'ควรใช้ก่อน'
       });
@@ -112,6 +116,7 @@ export function collectReminders() {
         date: today,
         remindDays: null,
         icon: '📦',
+        iconKey: 'inventory',
         label: `${p.name} · สต๊อกใกล้หมด`,
         detail: `เหลือ ${p.quantity} ${p.unit || 'หน่วย'}`
       });
@@ -129,6 +134,7 @@ export function collectReminders() {
         date: cycle.next,
         remindDays: pLead,
         icon: '🌸',
+        iconKey: 'period',
         label: 'ประจำเดือนใกล้ถึงรอบ',
         detail: until === 0 ? 'คาดว่ามาวันนี้ (ค่าประมาณ)' : until < 0 ? `เลยวันคาดการณ์ ${-until} วัน (ค่าประมาณ)` : `อีก ${until} วัน (ค่าประมาณ)`
       });
@@ -151,6 +157,7 @@ export function remindersForDate(dateStr) {
       date: cycle.next,
       dueTime: '',
       icon: '🌸',
+      iconKey: 'period',
       label: 'คาดการณ์รอบเดือน',
       detail: 'ค่าประมาณ'
     });
@@ -349,10 +356,10 @@ export function renderReminders() {
     const when = x.kind === 'low' ? 'ถึงเกณฑ์เตือนสต๊อก' : diff < 0 ? `เลยกำหนด ${-diff} วัน` : diff === 0 ? 'ครบกำหนดวันนี้' : `อีก ${diff} วัน`;
     return `<article class="rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-3 tabular-nums ${isOverdue ? 'border-rose-200 bg-rose-50/50' : isToday ? 'border-amber-200 bg-amber-50/45' : 'bg-slate-50 border-slate-100'}">
       <div class="flex gap-3 items-center min-w-0">
-        <span class="emoji-bubble">${x.icon}</span>
+        ${iconBubble(x.iconKey || 'notifications', { small: true })}
         <div class="min-w-0">
           <b class="text-sm block truncate text-slate-800">${esc(x.label)}</b>
-          <p class="text-xs text-slate-600">${esc(fmtDate(x.date))}${x.dueTime ? ` · ⏰ ${esc(x.dueTime)} น.` : ''} · <span class="${isOverdue ? 'text-rose-700 font-semibold' : isToday ? 'text-amber-800 font-semibold' : ''}">${esc(when)}</span> · ${esc(x.detail)}</p>
+          <p class="text-xs text-slate-600 inline-flex flex-wrap items-center gap-1"><span>${esc(fmtDate(x.date))}</span>${x.dueTime ? `<span class="inline-flex items-center gap-0.5">· ${iconSvg('clock', { size: 12 })} ${esc(x.dueTime)} น.</span>` : ''}<span>· <span class="${isOverdue ? 'text-rose-700 font-semibold' : isToday ? 'text-amber-800 font-semibold' : ''}">${esc(when)}</span> · ${esc(x.detail)}</span></p>
         </div>
       </div>
       <button data-nt-dismiss="${esc(x.uidKey)}" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700 shrink-0">รับทราบ / ปิดรอบนี้</button>
@@ -362,8 +369,8 @@ export function renderReminders() {
   const urgentRows = active.filter(x => x.kind === 'low' || daysBetween(today, x.date) <= 0);
   const upcomingRows = active.filter(x => x.kind !== 'low' && daysBetween(today, x.date) > 0);
   const activeHtml = active.length
-    ? `${urgentRows.length ? `<div class="space-y-2"><p class="text-xs font-semibold text-rose-700">⚡ เลยกำหนด / ถึงกำหนดวันนี้ (${urgentRows.length})</p>${urgentRows.map(renderActiveCard).join('')}</div>` : ''}
-       ${upcomingRows.length ? `<div class="space-y-2 ${urgentRows.length ? 'pt-2 border-t border-slate-100' : ''}"><p class="text-xs font-semibold text-slate-600">📅 กำลังจะถึงเร็ว ๆ นี้ (${upcomingRows.length})</p>${upcomingRows.map(renderActiveCard).join('')}</div>` : ''}`
+    ? `${urgentRows.length ? `<div class="space-y-2"><p class="text-xs font-semibold text-rose-700 inline-flex items-center gap-1">${iconSvg('zap', { size: 14 })}<span>เลยกำหนด / ถึงกำหนดวันนี้ (${urgentRows.length})</span></p>${urgentRows.map(renderActiveCard).join('')}</div>` : ''}
+       ${upcomingRows.length ? `<div class="space-y-2 ${urgentRows.length ? 'pt-2 border-t border-slate-100' : ''}"><p class="text-xs font-semibold text-slate-600 inline-flex items-center gap-1">${iconSvg('weekly', { size: 14, className: 'text-brand' })}<span>กำลังจะถึงเร็ว ๆ นี้ (${upcomingRows.length})</span></p>${upcomingRows.map(renderActiveCard).join('')}</div>` : ''}`
     : '';
 
   const configHtml = sources.map(x => {
@@ -371,7 +378,7 @@ export function renderReminders() {
     return `<div class="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 flex flex-wrap items-center justify-between gap-2 tabular-nums">
       <label class="flex items-center gap-2.5 min-w-0 cursor-pointer flex-1 min-h-[44px]">
         <input type="checkbox" data-nt-sel="${esc(x.uidKey)}" ${selectedKeys.has(x.uidKey) ? 'checked' : ''}>
-        <span class="text-base">${x.icon}</span>
+        <span class="text-brand shrink-0">${iconSvg(x.iconKey || 'notifications', { size: 16 })}</span>
         <span class="min-w-0">
           <b class="text-xs sm:text-sm block truncate text-slate-800">${esc(x.label)}</b>
           <span class="text-[11px] text-slate-500">ครบกำหนด ${esc(fmtDate(x.date))}${x.dueTime ? ` (${esc(x.dueTime)} น.)` : ''} · ${diff < 0 ? `เลย ${-diff} วัน` : diff === 0 ? 'วันนี้' : `อีก ${diff} วัน`}</span>
@@ -385,13 +392,17 @@ export function renderReminders() {
     <section class="card space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('notifications', { size: 19, className: 'text-brand' })}<span>แจ้งเตือนที่ถึงกำหนด (${active.length})</span></h2>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-page-go="remind" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('plus', { size: 14 })}<span>เพิ่ม/จัดการรายการเตือน</span></button>
+          <button type="button" data-page-go="settings" data-focus="st-push-card" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('settings', { size: 14 })}<span>ตั้งค่าแจ้งเตือน 12:15 น.</span></button>
+        </div>
       </div>
       <p class="text-xs text-slate-500">แสดงเฉพาะรายการที่อยู่ในช่วงแจ้งเตือนล่วงหน้าที่ตั้งค่าไว้ กด “รับทราบ / ปิดรอบนี้” เพื่อเคลียร์เลขบนกระดิ่งได้</p>
-      <div class="space-y-3">${activeHtml || '<p class="rounded-2xl bg-ok-soft p-4 text-sm text-green-800">🌼 ยังไม่มีรายการแจ้งเตือนค้างอยู่ค่ะ</p>'}</div>
+      <div class="space-y-3">${activeHtml || `<p class="rounded-2xl bg-ok-soft p-4 text-sm text-green-800 inline-flex items-center gap-2 w-full">${iconSvg('check-circle', { size: 17, className: 'text-emerald-700 shrink-0' })}<span>ยังไม่มีรายการแจ้งเตือนค้างอยู่</span></p>`}</div>
     </section>
 
     <section class="card space-y-3">
-      <h3 class="font-bold text-slate-800">🌸 แจ้งเตือนรอบเดือน</h3>
+      <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('period', { size: 17, className: 'text-pink-500' })}<span>แจ้งเตือนรอบเดือน</span></h3>
       <div class="rounded-2xl bg-pink-soft/50 border border-pink-100 p-3 flex flex-wrap items-center justify-between gap-3 tabular-nums">
         <div class="text-sm space-y-0.5">
           <p class="font-semibold text-slate-800">${cycle?.next ? `คาดการณ์รอบถัดไป ~ ${esc(fmtDate(cycle.next))} (อีก ${daysBetween(today, cycle.next)} วัน)` : 'บันทึกรอบเดือนอย่างน้อย 2 ครั้งเพื่อคำนวณวันคาดการณ์'}</p>
@@ -406,9 +417,11 @@ export function renderReminders() {
     </section>
 
     <section class="card space-y-3">
-      <div>
-        <h3 class="font-bold text-slate-800">⚙️ ตั้งค่าระยะเวลาแจ้งเตือนล่วงหน้า (รายตัว / หลายรายการ)</h3>
-        <p class="text-xs text-slate-500">เลือกปรับแจ้งเตือนล่วงหน้า 2 เดือน, 1 เดือน, 2 วีค, 1 วีค, 3 วัน, 2 วัน, 1 วัน หรือปิดแจ้งเตือนได้ทั้งรายตัวและหลายรายการพร้อมกัน</p>
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('sliders', { size: 17, className: 'text-brand' })}<span>ตั้งค่าระยะเวลาแจ้งเตือนล่วงหน้า (รายตัว / หลายรายการ)</span></h3>
+          <p class="text-xs text-slate-500">เลือกปรับแจ้งเตือนล่วงหน้า 2 เดือน, 1 เดือน, 2 วีค, 1 วีค, 3 วัน, 2 วัน, 1 วัน หรือปิดแจ้งเตือนได้ทั้งรายตัวและหลายรายการพร้อมกัน</p>
+        </div>
       </div>
       <div class="rounded-xl bg-slate-50 border border-slate-100 p-2.5 flex flex-wrap items-center gap-2 text-xs tabular-nums">
         <label class="flex items-center gap-1.5 cursor-pointer min-h-[44px]"><input id="nt-sel-all" type="checkbox" ${sources.length > 0 && sources.every(x => selectedKeys.has(x.uidKey)) ? 'checked' : ''} ${sources.length === 0 ? 'disabled' : ''}> เลือกทั้งหมด (${sources.length})</label>
@@ -417,7 +430,10 @@ export function renderReminders() {
         <button id="nt-bulk-apply" type="button" class="chip min-h-[44px] bg-sky-soft text-blue-700" ${selectedKeys.size === 0 ? 'disabled' : ''}>ตั้งเตือนรายการที่เลือก</button>
       </div>
       <div class="space-y-2">${configHtml || '<p class="text-xs text-slate-500 py-2">ยังไม่มีรายการที่มีวันครบกำหนดในบันทึกเตือนหรือสต๊อก</p>'}</div>
-      <p class="text-[11px] text-slate-500">สามารถเปิดรับการแจ้งเตือนอัตโนมัติเวลา 12:15 น. แม้ไม่ได้เปิดแอปได้ที่ปุ่ม “เปิดรับการแจ้งเตือน” บนหน้า Home หรือในหน้า ตั้งค่า</p>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-[11px] text-slate-500">
+        <span>รับแจ้งเตือนอัตโนมัติเวลา 12:15 น. แม้ไม่ได้เปิดแอปได้ในหน้าตั้งค่า</span>
+        <button type="button" data-page-go="settings" data-focus="st-push-card" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ตั้งค่า Push 12:15 น.</span></button>
+      </div>
     </section>
   </div>`;
 }

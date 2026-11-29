@@ -174,13 +174,13 @@ function renderImageFrame(r, sizeClass = 'w-16 h-16') {
     </div>`;
   }
   if (r.imageHint) {
-    return `<div data-img-frame class="${sizeClass} shrink-0 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 flex flex-col items-center justify-center p-1 text-center text-[10px] leading-tight">
-      <span class="text-base">🔗</span>
+    return `<div data-img-frame class="${sizeClass} shrink-0 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 flex flex-col items-center justify-center p-1 text-center text-[10px] leading-tight gap-0.5">
+      ${iconSvg('link', { size: 16 })}
       <span>รอลิงก์เต็ม</span>
     </div>`;
   }
-  return `<div data-img-frame class="${sizeClass} shrink-0 rounded-xl border border-slate-200 bg-slate-100 text-slate-400 flex flex-col items-center justify-center p-1 text-center text-[10px] leading-tight">
-    <span class="text-base">🏋️</span>
+  return `<div data-img-frame class="${sizeClass} shrink-0 rounded-xl border border-slate-200 bg-slate-100 text-slate-400 flex flex-col items-center justify-center p-1 text-center text-[10px] leading-tight gap-0.5">
+    ${iconSvg('workout', { size: 16 })}
     <span>ไม่มีรูป</span>
   </div>`;
 }
@@ -290,9 +290,9 @@ export function mountWorkout(el) {
       </div>
 
       <div id="w-form-core" class="rounded-2xl border border-slate-200/90 bg-slate-50/40 p-3.5 space-y-3">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-bold text-slate-700 inline-flex items-center gap-1.5">${iconSvg('sliders', { size: 14, className: 'text-brand' })}<span>ข้อมูลพื้นฐาน</span></span>
-          <span class="text-[11px] text-slate-500">เลือกข้อมูลหลักเพื่อบันทึกได้เร็ว</span>
+          <span class="text-[11px] text-slate-500">เชื่อมกับแถบวันด้านบน (เลือกย้อนหลังได้)</span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-6 gap-3">
           <div class="col-span-1 sm:col-span-2"><label class="lbl" for="w-date">วันที่</label><input type="date" id="w-date" class="input"></div>
@@ -318,12 +318,14 @@ export function mountWorkout(el) {
 
       <div id="w-sections" class="space-y-5"></div>
       <div><label class="lbl" for="w-note">หมายเหตุ</label><input id="w-note" class="input" placeholder="เช่น รู้สึกเหนื่อยง่าย, ปรับลดน้ำหนักลง, เพิ่มท่า"></div>
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" id="w-edit-cancel" class="btn btn-ghost hidden mr-auto">${iconSvg('close', { size: 15 })} ยกเลิกการแก้ไข</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="w-edit-cancel" class="btn btn-ghost hidden">${iconSvg('close', { size: 15 })} ยกเลิกการแก้ไข</button>
+          <button type="button" id="w-copy-tpl" class="btn btn-ghost btn-sm min-h-[44px]">${iconSvg('copy', { size: 15 })} คัดลอก Template</button>
+          <button type="button" id="w-tpl-save" class="btn btn-ghost btn-sm min-h-[44px]">${iconSvg('bookmark', { size: 15 })} บันทึกเป็นเทมเพลต</button>
+        </div>
         <div class="flex flex-wrap justify-end gap-2 ml-auto">
-          <button type="button" id="w-copy-tpl" class="btn btn-ghost">${iconSvg('copy', { size: 15 })} คัดลอก Template</button>
-          <button type="button" id="w-active" class="btn btn-soft">${iconSvg('play', { size: 15 })} เริ่มตามแผน</button>
-          <button type="button" id="w-tpl-save" class="btn btn-soft">${iconSvg('bookmark', { size: 15 })} บันทึกเป็นเทมเพลต</button>
+          <button type="button" id="w-active" class="btn btn-sky">${iconSvg('play', { size: 15 })} เริ่มตามแผน</button>
           <button type="button" id="w-save" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึกการออกกำลังกาย</button>
         </div>
       </div>
@@ -350,7 +352,7 @@ export function mountWorkout(el) {
           </div>
         </details>
       </div>
-      <p id="w-history-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
+      <p id="w-history-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
       <div id="w-history" class="tm-swipe-list tm-swipe-list--cards"></div>
     </div>
   </div>
@@ -365,7 +367,7 @@ export function mountWorkout(el) {
           ${iconSvg('note', { size: 14 })} วางข้อความ / ตารางสร้าง Template
         </button>
       </div>
-      <p id="w-tpl-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
+      <p id="w-tpl-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
       <div id="w-tpl-list" class="tm-swipe-list tm-swipe-list--cards"></div>
     </div>
   </div>`;
@@ -395,7 +397,7 @@ export function mountWorkout(el) {
     const frame = e.target.closest('[data-img-frame]');
     if (!frame) return;
     frame.className = frame.className.replace(/bg-white/g, 'bg-slate-100');
-    frame.innerHTML = '<div class="text-slate-400 flex flex-col items-center justify-center p-1 text-center text-[10px] leading-tight"><span class="text-base">🏋️</span><span>เปิดรูปไม่ได้</span></div>';
+    frame.innerHTML = `<div class="text-slate-400 flex flex-col items-center justify-center p-1 text-center text-[10px] leading-tight gap-0.5">${iconSvg('workout', { size: 16 })}<span>เปิดรูปไม่ได้</span></div>`;
   }, true);
 
   $('#w-sections', root).addEventListener('input', onInput);
@@ -1088,11 +1090,11 @@ function renderRefBadge(r, editKey = '', recordEditId = '') {
   const searchUrl = 'https://www.google.com/search?q=' + encodeURIComponent(title);
   return `<div class="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
     <span class="inline-flex items-center gap-1 rounded-lg bg-slate-100 border border-slate-200 px-2 py-0.5 text-slate-600 max-w-full">
-      <span>🔗</span><span class="truncate max-w-[220px]">${esc(title)}</span>
+      ${iconSvg('link', { size: 12, className: 'shrink-0' })}<span class="truncate max-w-[220px]">${esc(title)}</span>
     </span>
-    <a href="${esc(searchUrl)}" target="_blank" rel="noopener noreferrer" class="text-blue-700 hover:underline font-medium">🔍 ค้นหา</a>
-    ${editKey ? `<button type="button" data-ref-edit="${esc(editKey)}" class="text-brand-dark hover:underline">✏️ เพิ่ม URL</button>` : ''}
-    ${recordEditId ? `<button type="button" data-edit-workout="${esc(recordEditId)}" class="text-brand-dark hover:underline">✏️ เพิ่ม URL</button>` : ''}
+    <a href="${esc(searchUrl)}" target="_blank" rel="noopener noreferrer" class="text-blue-700 hover:underline font-medium inline-flex items-center gap-1">${iconSvg('search', { size: 12 })}<span>ค้นหา</span></a>
+    ${editKey ? `<button type="button" data-ref-edit="${esc(editKey)}" class="text-brand-dark hover:underline inline-flex items-center gap-1">${iconSvg('edit', { size: 12 })}<span>เพิ่ม URL</span></button>` : ''}
+    ${recordEditId ? `<button type="button" data-edit-workout="${esc(recordEditId)}" class="text-brand-dark hover:underline inline-flex items-center gap-1">${iconSvg('edit', { size: 12 })}<span>เพิ่ม URL</span></button>` : ''}
   </div>`;
 }
 
@@ -1970,7 +1972,7 @@ function renderHistory() {
                 <span class="tabular-nums text-slate-700 font-medium">${esc(rowText(r))}</span>
               </div>
               ${r.note ? `<p class="text-[11px] text-slate-600 leading-relaxed break-words">${esc(r.note)}</p>` : ''}
-              ${exFbText ? `<p class="text-[11px] text-brand-dark font-medium">${esc(exFbText)}${exFb.nextLabel ? ` · 💡 ${esc(exFb.nextLabel)}` : ''}</p>` : ''}
+              ${exFbText ? `<p class="text-[11px] text-brand-dark font-medium inline-flex flex-wrap items-center gap-1"><span>${esc(exFbText)}</span>${exFb.nextLabel ? `<span class="inline-flex items-center gap-1">· ${iconSvg('lightbulb', { size: 12 })} ${esc(exFb.nextLabel)}</span>` : ''}</p>` : ''}
               ${renderRefBadge(r, '', w.id)}
             </div>
           </div>`;

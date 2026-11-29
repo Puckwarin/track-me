@@ -7,6 +7,7 @@ import {
   clearOverviewCacheForUid,
   readOverviewCache,
   summarizeFinanceRange,
+  summarizeFoodDays,
   summarizePeriodMetrics,
   writeOverviewCache
 } from './overviewLogic.js';
@@ -115,12 +116,24 @@ describe('overviewLogic monthly dashboard aggregation and localStorage cache', (
       latestWeight: 53.9,
       weightChange: -1.5,
       avgCalPerDay: 1800,
+      avgProteinPerDay: 90,
       totalLoggedDays: 2,
       totalWorkouts: 2,
       totalWorkoutMinutes: 75,
       totalExpense: 2000,
       totalIncome: 30000
     });
+
+    const foodSummary = summarizeFoodDays([
+      { date: '2026-10-01', calories: 600, protein: 30 },
+      { date: '2026-10-01', calories: 1000, protein: 50 },
+      { date: '2026-10-02', calories: 2200, protein: 110 }
+    ], { start: '2026-10-01', end: '2026-10-31', targetKcal: 1800 });
+    expect(foodSummary.loggedCount).toBe(2);
+    expect(foodSummary.avgCal).toBe(1900);
+    expect(foodSummary.avgP).toBe(95);
+    expect(foodSummary.over).toBe(1);
+    expect(foodSummary.under).toBe(0);
   });
 
   it('summarizes finance ranges without counting transfers and aggregates period metrics consistently', () => {

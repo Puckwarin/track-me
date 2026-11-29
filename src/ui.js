@@ -508,6 +508,7 @@ function resetSwipeRow(row) {
   row.classList.remove('is-open-left', 'is-swiping');
   row.removeAttribute('data-swipe-dir');
   row.style.setProperty('--swipe-x', '0px');
+  row.querySelector?.('[data-swipe-reveal]')?.setAttribute('aria-expanded', 'false');
 }
 
 export function closeAllSwipeRows(scope = document, exceptRow = null) {
@@ -566,10 +567,11 @@ function ensureGlobalSwipeListeners() {
       if (baseX < 0) resetSwipeRow(row);
       return;
     }
-    const threshold = Math.min(56, Math.round(openWidth * 0.45));
+      const threshold = Math.min(56, Math.round(openWidth * 0.45));
     if (dx <= -threshold) {
       row.classList.add('is-open-left');
       setRowSwipeX(row, -openWidth);
+      row.querySelector?.('[data-swipe-reveal]')?.setAttribute('aria-expanded', 'true');
     } else if (dx >= 68 && s.allowRight) {
       resetSwipeRow(row);
       const cb = swipeContainerCallbacks.get(container)?.onSwipeRight;
@@ -589,9 +591,29 @@ function ensureGlobalSwipeListeners() {
   });
 }
 
+function hydrateSwipeRevealButtons(container, selector) {
+  if (typeof document === 'undefined' || !container?.querySelectorAll) return;
+  container.querySelectorAll(selector).forEach(row => {
+    const actionsEl = row.querySelector?.('.tm-swipe-actions');
+    const cardEl = row.querySelector?.('.tm-swipe-card');
+    if (!actionsEl || !cardEl) return;
+    row.classList.add('has-swipe-reveal');
+    if (cardEl.querySelector?.('[data-swipe-reveal]')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tm-swipe-reveal-btn';
+    btn.setAttribute('data-swipe-reveal', '');
+    btn.setAttribute('aria-label', 'เปิดเมนูแก้ไขหรือลบ');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.innerHTML = iconSvg('ellipsis', { size: 16 });
+    cardEl.appendChild(btn);
+  });
+}
+
 export function bindSwipeRows(container, { selector = '.tm-swipe-row', onSwipeRight } = {}) {
   if (!container || typeof window === 'undefined') return;
   swipeContainerCallbacks.set(container, { onSwipeRight });
+  hydrateSwipeRevealButtons(container, selector);
   if (boundSwipeContainers.has(container)) return;
   boundSwipeContainers.add(container);
   ensureGlobalSwipeListeners();
@@ -601,6 +623,25 @@ export function bindSwipeRows(container, { selector = '.tm-swipe-row', onSwipeRi
     if (swipedRow?.dataset.justSwiped === '1') {
       e.preventDefault();
       e.stopPropagation();
+      return;
+    }
+    const revealBtn = e.target.closest?.('[data-swipe-reveal]');
+    if (revealBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const row = revealBtn.closest(selector);
+      if (!row) return;
+      if (row.classList.contains('is-open-left')) {
+        resetSwipeRow(row);
+      } else {
+        closeAllSwipeRows(document, row);
+        const actionsEl = row.querySelector('.tm-swipe-actions');
+        const isSingle = actionsEl?.classList.contains('tm-swipe-actions--single');
+        const openWidth = Math.round(actionsEl?.getBoundingClientRect().width || actionsEl?.offsetWidth || (isSingle ? 72 : 136)) || (isSingle ? 72 : 136);
+        row.classList.add('is-open-left');
+        setRowSwipeX(row, -openWidth);
+        revealBtn.setAttribute('aria-expanded', 'true');
+      }
       return;
     }
     const actionBtn = e.target.closest?.('.tm-swipe-actions button');

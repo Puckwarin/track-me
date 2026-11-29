@@ -109,6 +109,10 @@
 .tm-donut-legend-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tm-donut-legend-pct { color: var(--hx-muted); font-size: .7rem; font-weight: 700; flex: none; }
 .tm-donut-empty-note { text-align: center; font-size: .75rem; color: var(--hx-muted); }
+.hx-hero-legend { margin-top: .85rem; padding-top: .75rem; border-top: 1px solid var(--hx-line); }
+.hx-hero-legend.hidden { display: none; }
+.hx-hero-legend .tm-donut-legend { justify-content: flex-start; gap: .35rem; }
+.hx-hero-legend .tm-donut-legend-item { padding: .28rem .65rem; font-size: .72rem; }
 
 /* Macros: 4 tiles — 2x2 on mobile, 4-in-a-row on tablet, stacked rows beside donut on desktop */
 .hx-macros { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }

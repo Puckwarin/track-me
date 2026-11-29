@@ -227,11 +227,11 @@ export function mountExpense(el) {
   <div class="lg:col-span-3 flex flex-wrap items-center justify-between gap-2.5">
     <div class="tm-seg tm-seg--3 w-full sm:w-auto sm:flex-1 max-w-xl" role="tablist" aria-label="หมวดรายรับ-รายจ่าย">
       <button type="button" role="tab" data-ex-tab="log" aria-selected="true" class="tm-seg-btn is-active">บันทึก & นำเข้า</button>
-      <button type="button" role="tab" data-ex-tab="summary" aria-selected="false" class="tm-seg-btn">สรุป & งบ & ประจำ</button>
+      <button type="button" role="tab" data-ex-tab="summary" aria-selected="false" class="tm-seg-btn">สรุป & งบประมาณ</button>
       <button type="button" role="tab" data-ex-tab="history" aria-selected="false" class="tm-seg-btn">ประวัติ</button>
     </div>
     <div class="flex items-center gap-2 shrink-0">
-      <label class="text-xs text-slate-500" for="ex-month">เดือน</label>
+      <label class="text-xs text-slate-500" for="ex-month">เดือนที่ดู</label>
       <input id="ex-month" type="month" class="input !w-auto text-xs">
     </div>
   </div>
@@ -260,6 +260,7 @@ export function mountExpense(el) {
           <div><label class="lbl" for="ex-date">วันที่ *</label><input id="ex-date" type="date" class="input"></div>
           <div><label class="lbl" for="ex-time">เวลา</label><input id="ex-time" type="time" class="input"></div>
         </div>
+        <p id="ex-date-month-hint" class="hidden text-[11px] text-blue-700 bg-sky-soft/70 rounded-lg px-2.5 py-1.5"></p>
         <details id="ex-optional-fields" class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2">
           <summary class="tm-details-summary cursor-pointer text-xs font-semibold text-slate-700 select-none"><span>ตัวเลือกเพิ่มเติม · ร้านค้าและหมายเหตุ</span>${detailsToggleHtml({ compact: true })}</summary>
           <div class="mt-3 space-y-3">
@@ -319,6 +320,7 @@ export function mountExpense(el) {
     <section class="card space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('overview', { size: 17, className: 'text-brand' })}<span>สรุปประจำเดือน</span></h3>
+        <span data-ex-month-badge class="tm-badge tm-badge-info"></span>
       </div>
       <div id="ex-summary" class="grid grid-cols-3 gap-2.5"></div>
       <div id="ex-breakdown" class="space-y-1.5 pt-1"></div>
@@ -340,7 +342,10 @@ export function mountExpense(el) {
   <div id="ex-panel-history" class="hidden lg:col-span-3 space-y-4">
     <section class="card space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('report', { size: 17, className: 'text-brand' })}<span>ประวัติรายรับ-รายจ่าย</span></h3>
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('report', { size: 17, className: 'text-brand' })}<span>ประวัติรายรับ-รายจ่าย</span></h3>
+          <span data-ex-month-badge class="tm-badge tm-badge-info"></span>
+        </div>
         <div class="flex items-center gap-2">
           <span id="ex-count" class="text-xs text-slate-500"></span>
           <button type="button" id="ex-export-csv" class="btn btn-soft !px-3 text-xs min-h-[44px]">${iconSvg('csv', { size: 14 })} ส่งออก CSV</button>
@@ -355,7 +360,7 @@ export function mountExpense(el) {
         </select>
         <select id="ex-filter-cat" class="input text-xs" aria-label="กรองตามหมวดหมู่"><option value="">ทุกหมวดหมู่</option></select>
       </div>
-      <p id="ex-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
+      <p id="ex-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
       <div id="ex-list" class="tm-swipe-list tm-swipe-list--cards"></div>
     </section>
   </div>`;
@@ -537,6 +542,7 @@ export function mountExpense(el) {
     selectedMonth = $r('#ex-month').value || localDateStr().slice(0, 7);
     renderExpense();
   });
+  $r('#ex-date').addEventListener('change', renderExpense);
   ['ex-search', 'ex-filter-type', 'ex-filter-cat'].forEach(id => {
     $r('#' + id).addEventListener('input', renderExpense);
     $r('#' + id).addEventListener('change', renderExpense);
@@ -1233,6 +1239,23 @@ export function renderExpense() {
   syncExpenseSettings();
   applyManualCategorySuggestion();
   const curMonth = $r('#ex-month')?.value || selectedMonth;
+  const formatMonthLabel = ym => {
+    if (!/^\d{4}-\d{2}$/.test(ym || '')) return ym || '';
+    const [yy, mm] = ym.split('-').map(Number);
+    return new Date(yy, mm - 1, 1).toLocaleDateString('th-TH', { month: 'short', year: '2-digit' });
+  };
+  const monthLabel = formatMonthLabel(curMonth);
+  root.querySelectorAll('[data-ex-month-badge]').forEach(el => { el.textContent = monthLabel ? `เดือน ${monthLabel}` : ''; });
+  const dateHintEl = $r('#ex-date-month-hint');
+  const formDate = $r('#ex-date')?.value || '';
+  if (dateHintEl) {
+    const formMonth = formDate.slice(0, 7);
+    const mismatch = /^\d{4}-\d{2}$/.test(formMonth) && formMonth !== curMonth;
+    dateHintEl.classList.toggle('hidden', !mismatch);
+    dateHintEl.textContent = mismatch
+      ? `รายการนี้จะบันทึกเข้าเดือน ${formatMonthLabel(formMonth)} และสลับตัวกรองด้านบนตามให้อัตโนมัติ`
+      : '';
+  }
   const inMonth = monthItems(curMonth);
 
   const hasMonthItems = inMonth.length > 0;
@@ -1284,7 +1307,7 @@ export function renderExpense() {
 
   const estimateBanner = (recurringExpenses.length || analyzedRecurringCandidates.length)
     ? `<div class="rounded-xl bg-lav-soft/60 border border-brand/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-        <span class="font-semibold text-slate-700">📌 ประมาณการรายจ่ายซ้ำต่อเดือน: <b class="text-brand-dark text-sm">${fmtMoney(monthlyEstimate.totalMonthly)} ฿/เดือน</b></span>
+        <span class="font-semibold text-slate-700 inline-flex items-center gap-1.5">${iconSvg('pin', { size: 14, className: 'text-brand shrink-0' })}<span>ประมาณการรายจ่ายซ้ำต่อเดือน: <b class="text-brand-dark text-sm">${fmtMoney(monthlyEstimate.totalMonthly)} ฿/เดือน</b></span></span>
         <span class="text-slate-500">ตั้งไว้ ${fmtMoney(monthlyEstimate.plannedMonthly)} ฿${monthlyEstimate.detectedMonthly ? ` · วิเคราะห์เพิ่ม ~${fmtMoney(monthlyEstimate.detectedMonthly)} ฿` : ''}</span>
       </div>`
     : '';
@@ -1317,7 +1340,7 @@ export function renderExpense() {
 
   const detectedHtml = analyzedRecurringCandidates.length
     ? `<div class="pt-2 border-t border-slate-100 space-y-2">
-        <p class="text-xs font-semibold text-slate-600">🔍 ระบบวิเคราะห์ยอดที่จ่ายซ้ำทุกเดือน (${analyzedRecurringCandidates.length} รายการ)</p>
+        <p class="text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5">${iconSvg('search', { size: 14, className: 'text-brand shrink-0' })}<span>ระบบวิเคราะห์ยอดที่จ่ายซ้ำทุกเดือน (${analyzedRecurringCandidates.length} รายการ)</span></p>
         ${analyzedRecurringCandidates.map((cand, idx) => `
           <article class="rounded-xl border border-dashed border-sky-300 bg-sky-50/40 p-2.5 flex flex-wrap items-center justify-between gap-2 tabular-nums">
             <div class="min-w-0">

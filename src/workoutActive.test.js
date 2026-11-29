@@ -93,8 +93,10 @@ describe('workoutActive helpers', () => {
     expect(formatRestClock(-4)).toBe('00:00');
   });
 
-  it('uses single-column layout, focus mode toggle, per-card next-set CTA, and sticky rest dock without raw back arrows', () => {
+  it('uses slide-first hero media stage, single-column layout, focus mode toggle, per-card next-set CTA, and sticky rest dock without raw back arrows', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/workoutActive.js'), 'utf8');
+    expect(src).toContain("let viewMode = 'focus';");
+    expect(src).toContain('class="wa-media-stage');
     expect(src).toContain('id="wa-view-mode-btn"');
     expect(src).toContain('id="wa-focus-bar"');
     expect(src).toContain('id="wa-rest-dock"');

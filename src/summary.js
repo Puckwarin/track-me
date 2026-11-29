@@ -9,6 +9,7 @@ import { summarizeWorkoutCollection, formatIntensityBreakdown } from './workoutC
 import { summarizeFinanceRange } from './overviewLogic.js';
 
 let current = null;
+let showEmptyCards = false;
 const cacheKey = () => 'summary_cache_' + state.uid;
 const fmtMoney = n => Math.round(n || 0).toLocaleString();
 
@@ -62,8 +63,10 @@ export function renderSummary() {
   current = s;
 
   let hasAnyValue = false;
+  let emptyCount = 0;
   const card = (iconName, colorCls, title, main, sub, hasValue = true, targetTab = '') => {
     if (hasValue) hasAnyValue = true;
+    else emptyCount += 1;
     const cls = `summary-kpi bg-slate-50 border border-slate-100 rounded-2xl p-3 text-left w-full${hasValue ? '' : ' summary-kpi-empty'}${targetTab ? ' cursor-pointer' : ''}`;
     if (targetTab) {
       return `<button type="button" data-page-go="${targetTab}" class="${cls}">
@@ -165,7 +168,25 @@ export function renderSummary() {
       <p class="text-xs text-slate-500 leading-relaxed">เริ่มบันทึกน้ำหนัก สัดส่วน การนอน ก้าวเดิน ออกกำลังกาย หรือรายรับ-รายจ่าย เพื่อดูสรุปภาพรวมทั้งหมดที่นี่</p>
     </div>`;
 
-  grid.innerHTML = c1 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + desktopEmptyState;
+  const emptyToggleBtn = emptyCount > 0 ? `
+    <div class="col-span-full flex justify-start pt-0.5">
+      <button type="button" id="summary-empty-toggle" class="summary-empty-toggle" aria-expanded="${showEmptyCards ? 'true' : 'false'}">
+        ${iconSvg(showEmptyCards ? 'chevron-up' : 'chevron-down', { size: 14 })}
+        <span>${showEmptyCards ? 'ซ่อนหมวดที่ยังไม่มีข้อมูล' : `แสดงหมวดที่ยังไม่มีข้อมูล (${emptyCount})`}</span>
+      </button>
+    </div>` : '';
+
+  grid.classList.toggle('is-show-empty', showEmptyCards);
+  grid.innerHTML = c1 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + desktopEmptyState + emptyToggleBtn;
+  if (!grid.dataset.emptyToggleBound) {
+    grid.dataset.emptyToggleBound = '1';
+    grid.addEventListener('click', e => {
+      const btn = e.target.closest('#summary-empty-toggle');
+      if (!btn) return;
+      showEmptyCards = !showEmptyCards;
+      renderSummary();
+    });
+  }
   renderSyncStatus();
 }
 

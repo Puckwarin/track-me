@@ -65,26 +65,24 @@ export function mountSettings(el) {
 
     <section class="card space-y-4 lg:col-span-2" id="st-home-widget-settings" aria-labelledby="st-home-widget-title">
       <header class="flex items-start justify-between gap-3">
-        <h3 id="st-home-widget-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('more', { size: 18, className: 'text-brand' })}<span>ปรับแต่งหน้าแรก</span></h3>
-        <button type="button" class="pl-collapse-btn" data-st-collapse="home-widgets" aria-expanded="true" aria-controls="st-home-widget-controls" aria-label="หุบปรับแต่งหน้าแรก" title="หุบ">${iconSvg('chevron-up', { size: 16 })}</button>
-      </header>
-      <div id="st-home-widget-controls"></div>
-    </section>
-
-    <section class="card space-y-4 lg:col-span-2" id="st-nav-customize" aria-labelledby="st-nav-title">
-      <header class="flex items-start justify-between gap-3">
         <div>
-          <h3 id="st-nav-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('compass', { size: 18, className: 'text-brand' })}<span>เมนูและทางลัด</span></h3>
-          <p class="text-xs text-slate-500 mt-1">จัดทางลัดหน้าแรก ลำดับเมนูย่อย และหน้าที่เปิดเมื่อเริ่มใช้งาน การตั้งค่านี้เก็บในอุปกรณ์นี้</p>
+          <h3 id="st-home-widget-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('compass', { size: 18, className: 'text-brand' })}<span>ปรับแต่งหน้าแรก เมนู และทางลัด</span></h3>
+          <p class="text-xs text-slate-500 mt-1">เลือกส่วนที่แสดงบนหน้าแรก ปักหมุดทางลัด และจัดลำดับเมนูย่อย (เก็บเฉพาะอุปกรณ์นี้)</p>
         </div>
-        <button type="button" class="pl-collapse-btn" data-st-collapse="nav" aria-expanded="true" aria-controls="st-nav-body" aria-label="หุบเมนูและทางลัด" title="หุบ">${iconSvg('chevron-up', { size: 16 })}</button>
+        <button type="button" class="pl-collapse-btn" data-st-collapse="home-widgets" aria-expanded="true" aria-controls="st-home-and-nav-body" aria-label="หุบปรับแต่งหน้าแรก เมนู และทางลัด" title="หุบ">${iconSvg('chevron-up', { size: 16 })}</button>
       </header>
-      <div id="st-nav-body" class="space-y-4">
-        <div><label class="lbl" for="st-nav-landing">หน้าเริ่มต้น</label><select id="st-nav-landing" class="input"></select></div>
-        <div><h4 class="text-sm font-semibold text-slate-700 mb-2">ทางลัดบนหน้าหลัก</h4><p class="text-xs text-slate-500 mb-2">เลือกได้สูงสุด 8 รายการ และใช้ปุ่มลูกศรจัดลำดับได้</p><div id="st-nav-favorites" class="nav-pref-list"></div></div>
-        <div><h4 class="text-sm font-semibold text-slate-700 mb-2">เมนูย่อย</h4><p class="text-xs text-slate-500 mb-2">จัดลำดับหรือซ่อนรายการเสริมได้ ตั้งค่าและแจ้งเตือนยังคงเข้าถึงได้เสมอ</p><div id="st-nav-submenus" class="space-y-4"></div></div>
-        <button type="button" id="st-nav-reset" class="btn btn-ghost text-sm">รีเซ็ตเมนูเป็นค่าเริ่มต้น</button>
-        <p class="text-xs text-slate-500" id="st-nav-storage-note">การปรับแต่งเมนูจะไม่เปลี่ยนข้อมูลสุขภาพหรือบัญชี</p>
+      <div id="st-home-and-nav-body" class="space-y-5">
+        <div id="st-home-widget-controls"></div>
+        <hr class="border-slate-200">
+        <div id="st-nav-customize" class="space-y-4">
+          <div><label class="lbl" for="st-nav-landing">หน้าเริ่มต้นเมื่อเปิดแอป</label><select id="st-nav-landing" class="input"></select></div>
+          <div><h4 class="text-sm font-semibold text-slate-700 mb-1">ทางลัดบนหน้าหลัก</h4><p class="text-xs text-slate-500 mb-2">เลือกได้สูงสุด 8 รายการ และใช้ปุ่มลูกศรจัดลำดับได้</p><div id="st-nav-favorites" class="nav-pref-list"></div></div>
+          <div><h4 class="text-sm font-semibold text-slate-700 mb-1">เมนูย่อย</h4><p class="text-xs text-slate-500 mb-2">จัดลำดับหรือซ่อนรายการเสริมได้ ตั้งค่าและแจ้งเตือนยังคงเข้าถึงได้เสมอ</p><div id="st-nav-submenus" class="space-y-4"></div></div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" id="st-nav-reset" class="btn btn-ghost text-sm">รีเซ็ตเมนูเป็นค่าเริ่มต้น</button>
+            <p class="text-xs text-slate-500" id="st-nav-storage-note">การปรับแต่งเมนูจะไม่เปลี่ยนข้อมูลสุขภาพหรือบัญชี</p>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -99,9 +97,10 @@ export function mountSettings(el) {
         <b>สำหรับ iPhone / iPad (iOS 16.4+):</b> กรุณากดปุ่ม <b>แชร์ (Share)</b> → <b>เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</b> แล้วเปิดแอปจากไอคอนบนหน้าจอก่อนจึงจะกดเปิดรับการแจ้งเตือนได้
       </div>
       <div id="st-vapid-wrap" class="hidden space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
-        <label class="lbl !mb-0" for="st-vapid">VAPID Public Key (ใส่กรณีไม่ได้ตั้งใน GitHub Secrets)</label>
+        <label class="lbl !mb-0" for="st-vapid">คีย์ระบบแจ้งเตือน (สำหรับผู้ดูแลระบบ)</label>
+        <p class="text-[11px] text-slate-500">ใช้เฉพาะกรณีที่เซิร์ฟเวอร์ยังไม่ได้ตั้งค่าคีย์แจ้งเตือนไว้ล่วงหน้า</p>
         <div class="flex gap-2">
-          <input id="st-vapid" class="input min-h-[44px] text-xs flex-1" placeholder="วาง VAPID Public Key ที่สร้างจาก web-push">
+          <input id="st-vapid" class="input min-h-[44px] text-xs flex-1" placeholder="วาง VAPID Public Key">
           <button type="button" id="st-vapid-save" class="btn btn-soft btn-sm min-h-[44px] whitespace-nowrap">${iconSvg('save', { size: 14 })} บันทึกคีย์</button>
         </div>
       </div>
@@ -113,6 +112,10 @@ export function mountSettings(el) {
       </div>
       <p id="st-notif-state" class="text-xs text-slate-500"></p>
       <p id="st-pwa-state" class="text-xs text-slate-500"></p>
+      <div class="flex flex-wrap gap-2 pt-1 border-t border-slate-100">
+        <button type="button" data-page-go="notifications" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ดูแจ้งเตือนที่ถึงกำหนด</span></button>
+        <button type="button" data-page-go="remind" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('remind', { size: 14 })}<span>จัดการรายการเตือน</span></button>
+      </div>
     </div>
 
     <div class="card space-y-3" id="st-backup"></div>
@@ -144,8 +147,11 @@ export function mountSettings(el) {
           <section class="rounded-xl border border-[#D0DBF7] bg-[#D0DBF7]/35 p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800">Groq AI (สำรอง)</h4><p class="text-xs text-slate-500">ระบบค้นหารุ่นข้อความ/ภาพที่บัญชีใช้งานได้ แล้วใช้เป็นแหล่งสำรองถัดจาก Gemini</p><input type="password" id="st-groq" class="input min-h-[44px]" aria-label="Groq API Key" placeholder="Groq API Key" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-groq-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ Groq</button><button id="st-groq-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-groq-status" class="text-xs text-slate-500"></p></section>
           <section class="rounded-xl border border-slate-200 bg-white p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800">OpenRouter AI (สำรองแบบเลือกโมเดลฟรี)</h4><p class="text-xs text-slate-500">ระบบค้นหาโมเดลฟรีที่รองรับเครื่องมืออัตโนมัติ · ขอคีย์ได้ที่ <a class="underline" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai</a></p><input type="password" id="st-openrouter" class="input min-h-[44px]" aria-label="OpenRouter API Key" placeholder="OpenRouter API Key (ไม่บังคับ)" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-openrouter-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ OpenRouter</button><button id="st-openrouter-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-openrouter-status" class="text-xs text-slate-500"></p></section>
           <p class="text-xs text-slate-600">ลำดับสำรอง AI: Gemini → Groq → OpenRouter (เลือกเฉพาะโมเดลฟรี) · ค้นหาโภชนาการ: คลังในเครื่อง → USDA → Open Food Facts → AI · งานอ่านฉลากใช้ OCR ในเครื่องเมื่อโควตา AI เต็ม</p>
-          <section class="rounded-xl border border-[#D7EBF6] bg-[#E3F1FB] p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800 inline-flex items-center gap-1.5">${iconSvg('database', { size: 15, className: 'text-slate-800' })}<span>USDA FoodData Central</span></h4><p class="text-xs text-slate-500">ค้นหาได้ทันทีด้วย DEMO_KEY; ใส่ API Key ฟรีของตัวเองเพื่อเพิ่มโควตาได้ที่ <a class="underline" href="https://fdc.nal.usda.gov/api-key-signup/" target="_blank" rel="noopener noreferrer">fdc.nal.usda.gov</a></p><input type="password" id="st-usda" class="input min-h-[44px]" aria-label="USDA API Key" placeholder="USDA API Key (เว้นว่างเพื่อใช้ DEMO_KEY)" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-usda-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ USDA</button><button id="st-usda-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-usda-status" class="text-xs text-slate-500"></p></section>
-          <p class="text-xs text-slate-500">Google Search เปิดแยกเป็นลิงก์; Google Custom Search API ปิดรับผู้ใช้ใหม่. ChatGPT API ไม่รวมในแผน ChatGPT ฟรีและอาจมีค่าใช้จ่าย จึงไม่เรียกจากแอปนี้ · OpenRouter ใช้เฉพาะโมเดลฟรี · ไม่มีการสร้างหรือใส่คีย์ให้แทน</p>
+          <section class="rounded-xl border border-[#D7EBF6] bg-[#E3F1FB] p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800 inline-flex items-center gap-1.5">${iconSvg('database', { size: 15, className: 'text-slate-800' })}<span>USDA FoodData Central</span></h4><p class="text-xs text-slate-500">ค้นหาข้อมูลโภชนาการได้ทันที หรือใส่คีย์ฟรีของตัวเองเพื่อเพิ่มโควตาได้ที่ <a class="underline" href="https://fdc.nal.usda.gov/api-key-signup/" target="_blank" rel="noopener noreferrer">fdc.nal.usda.gov</a></p><input type="password" id="st-usda" class="input min-h-[44px]" aria-label="USDA API Key" placeholder="USDA API Key (เว้นว่างเพื่อใช้ค่าเริ่มต้น)" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-usda-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ USDA</button><button id="st-usda-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-usda-status" class="text-xs text-slate-500"></p></section>
+          <details class="tm-details rounded-xl border border-slate-200 bg-white/80 p-2.5">
+            <summary class="tm-details-summary cursor-pointer min-h-[44px] text-xs font-semibold text-slate-600 select-none"><span>รายละเอียดเพิ่มเติมเกี่ยวกับระบบสำรอง AI</span>${detailsToggleHtml({ compact: true })}</summary>
+            <p class="mt-2 text-xs text-slate-500 leading-relaxed">Google Search เปิดแยกเป็นลิงก์ · Google Custom Search API ปิดรับผู้ใช้ใหม่ · ChatGPT API ไม่รวมในแผนฟรีจึงไม่เรียกใช้งาน · OpenRouter ใช้เฉพาะโมเดลฟรีและไม่มีการสร้างคีย์ให้แทน</p>
+          </details>
         </div>
       </details>
     </div>

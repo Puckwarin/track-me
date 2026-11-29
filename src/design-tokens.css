@@ -486,15 +486,20 @@
 /* ---- Responsive utilities ---- */
 @media (max-width: 767px) {
   .tm-input, .tm-select {
-    font-size: 16px;
+    font-size: 0.875rem;
     line-height: 1.375;
-    height: 44px;
-    min-height: 44px;
-    padding-top: 10px;
-    padding-bottom: 10px;
+    height: 2.5rem;
+    min-height: 2.5rem;
+    padding-top: 0.38rem;
+    padding-bottom: 0.38rem;
     box-sizing: border-box;
   }
-  textarea.tm-input { height: auto; }
+  textarea.tm-input {
+    height: auto;
+    min-height: 2.5rem;
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+  }
   .tm-btn, .tm-icon-btn, .tm-chip, .tm-tab { min-height: 44px; }
   .tm-icon-btn { width: 44px; height: 44px; }
 }

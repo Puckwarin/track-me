@@ -159,7 +159,9 @@ export function aggregateMonthlyOverview({
   const calMonths = months.filter(m => m.calAvgPerLoggedDay !== null);
   const totalLoggedDays = months.reduce((s, m) => s + m.foodDays, 0);
   const weightedCalSum = months.reduce((s, m) => s + (m.calAvgPerLoggedDay || 0) * m.foodDays, 0);
+  const weightedProteinSum = months.reduce((s, m) => s + (m.proteinAvgPerLoggedDay || 0) * m.foodDays, 0);
   const avgCalPerDay = totalLoggedDays ? Math.round(weightedCalSum / totalLoggedDays) : null;
+  const avgProteinPerDay = totalLoggedDays ? round1(weightedProteinSum / totalLoggedDays) : null;
 
   return {
     months,
@@ -169,6 +171,7 @@ export function aggregateMonthlyOverview({
       latestWeight,
       weightChange,
       avgCalPerDay,
+      avgProteinPerDay,
       foodMonthCount: calMonths.length,
       totalLoggedDays,
       totalWorkouts: months.reduce((s, m) => s + m.workoutCount, 0),
@@ -177,6 +180,26 @@ export function aggregateMonthlyOverview({
       totalIncome: months.reduce((s, m) => s + m.incomeTotal, 0)
     }
   };
+}
+
+export function summarizeFoodDays(food = [], { start = '', end = '', targetKcal = 1800 } = {}) {
+  const byDay = new Map();
+  for (const row of Array.isArray(food) ? food : []) {
+    const d = String(row?.date || '');
+    if (!d || (start && d < start) || (end && d > end)) continue;
+    const prev = byDay.get(d) || { cal: 0, p: 0, n: 0 };
+    prev.cal += num(row.calories);
+    prev.p += num(row.protein);
+    prev.n += 1;
+    byDay.set(d, prev);
+  }
+  const days = [...byDay.values()].filter(x => x.n > 0);
+  const loggedCount = days.length;
+  const avgCal = loggedCount ? days.reduce((a, x) => a + x.cal, 0) / loggedCount : null;
+  const avgP = loggedCount ? days.reduce((a, x) => a + x.p, 0) / loggedCount : null;
+  const over = days.filter(x => x.cal > targetKcal * 1.1).length;
+  const under = days.filter(x => x.cal < targetKcal * 0.8).length;
+  return { byDay, loggedCount, avgCal, avgP, over, under };
 }
 
 export function summarizeFinanceRange(expenses = [], start, end) {

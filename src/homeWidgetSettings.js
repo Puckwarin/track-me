@@ -18,7 +18,7 @@ function render(root, config) {
           if (!widget) return '';
           const hidden = config.hidden.has(id);
           const subNote = id === 'shortcuts'
-            ? `<span class="block text-[11px] font-normal text-slate-500">${shortcutCount ? `ปักหมุดไว้ ${shortcutCount} รายการ` : 'ยังไม่ได้เลือกทางลัด · เลือกได้ที่การ์ด เมนูและทางลัด ด้านล่าง'}</span>`
+            ? `<span class="block text-[11px] font-normal text-slate-500">${shortcutCount ? `ปักหมุดไว้ ${shortcutCount} รายการ` : 'ยังไม่ได้เลือกทางลัด · เลือกได้ที่ส่วน ทางลัดบนหน้าหลัก ด้านล่าง'}</span>`
             : '';
           return `<div class="nav-pref-row" data-widget-row="${id}">
             <div class="flex items-center gap-1.5 min-w-0 flex-1">

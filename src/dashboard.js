@@ -2,135 +2,193 @@ import { getDocs, query, where } from 'firebase/firestore';
 import { userCol } from './firebase.js';
 import { state } from './state.js';
 import { getPreviewRecordsInRange, isPreviewMode } from './preview.js';
-import { $, esc, localDateStr, round1 } from './util.js';
+import { $, daysBetween, esc, localDateStr, monthEndDate, shiftMonth } from './util.js';
 import { iconSvg } from './icons.js';
+import { getTargets } from './profile.js';
 import { bindChartInspector, detailsToggleHtml, emptyState, errorState, loadingState } from './ui.js';
-import { formatIntensityBreakdown } from './workoutConstants.js';
-import { aggregateMonthlyOverview, buildMonthKeys } from './overviewLogic.js';
+import {
+  aggregateMonthlyOverview,
+  buildMonthKeys,
+  summarizeFinanceRange,
+  summarizeFoodDays,
+  summarizePeriodMetrics
+} from './overviewLogic.js';
+import { buildFoodInsights, buildUnifiedOverviewHtml, inventoryAndReminderSummary } from './weekly.js';
 import { barChartSvg, getChartPalette, lineChartSvg } from './chartPrimitives.js';
 
-let root, dashboardData = null, loading = false, activeMonthCount = 6;
+let root, dashboardData = null, dashboardDirty = true, loading = false, activeScope = 'weekly', activeMonthCount = 1;
 
-function syncRangeButtons(count) {
+const LONGTERM_RANGES = [3, 6, 12];
+const isLongTermScope = scope => LONGTERM_RANGES.includes(Number(scope));
+
+function formatMonthRangeCaption(monthCount) {
+  const keys = buildMonthKeys(monthCount, localDateStr());
+  const fmtMonth = ym => {
+    const [y, m] = ym.split('-').map(Number);
+    return new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'short', year: 'numeric' });
+  };
+  return `${fmtMonth(keys[0])} – ${fmtMonth(keys[keys.length - 1])}`;
+}
+
+function syncScopeUI() {
   if (!root) return;
-  [3, 6, 12].forEach(r => {
-    const b = $('#db-range-' + r, root);
-    if (!b) return;
-    const on = r === count;
-    b.setAttribute('aria-pressed', String(on));
+  const page = $('.db-page', root);
+  const longTerm = isLongTermScope(activeScope);
+  const monthlyActive = activeScope === 'monthly' || longTerm;
+  if (page) page.dataset.scope = String(activeScope);
+
+  const states = [
+    ['#sum-week', activeScope === 'weekly'],
+    ['#sum-month', monthlyActive]
+  ];
+  for (const [sel, on] of states) {
+    const b = $(sel, root);
+    if (!b) continue;
     b.classList.toggle('is-active', on);
-  });
+    b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-selected', String(on));
+  }
+
+  const spanSelect = $('#db-month-span', root);
+  if (spanSelect) {
+    spanSelect.classList.toggle('hidden', !monthlyActive);
+    const val = longTerm ? String(activeMonthCount) : '1';
+    if (spanSelect.value !== val) spanSelect.value = val;
+  }
+
+  $('#db-period-nav', root)?.classList.toggle('hidden', longTerm);
+  $('#db-longterm-meta', root)?.classList.toggle('hidden', !longTerm);
+  $('#db-weekly', root)?.classList.toggle('hidden', longTerm);
+  $('#db-content', root)?.classList.toggle('hidden', !longTerm);
+
+  if (longTerm) {
+    const spanEl = $('#db-longterm-span', root);
+    if (spanEl) spanEl.textContent = formatMonthRangeCaption(activeMonthCount);
+  }
+}
+
+export function setOverviewScope(scope) {
+  const numeric = Number(scope);
+  const normalized = scope === 'weekly'
+    ? 'weekly'
+    : (LONGTERM_RANGES.includes(numeric) ? numeric : 'monthly');
+  activeScope = normalized;
+  activeMonthCount = isLongTermScope(normalized) ? numeric : 1;
+  if (!root) return;
+  syncScopeUI();
+  if (isLongTermScope(activeScope)) {
+    if (dashboardDirty || !dashboardData || dashboardData._monthsCount !== activeMonthCount) {
+      void loadAndRender(activeMonthCount);
+    }
+  } else {
+    window.dispatchEvent(new CustomEvent('trackme:weekly-mode', { detail: { mode: activeScope } }));
+  }
 }
 
 export function mountDashboard(el) {
   root = el;
-  activeMonthCount = 6;
+  activeScope = 'weekly';
+  activeMonthCount = 1;
+  dashboardDirty = true;
   root.innerHTML = `
-  <div class="db-page lg:col-span-3">
+  <div class="db-page lg:col-span-3" data-scope="weekly">
     <header class="db-header">
       <div class="db-heading">
-        <div class="db-eyebrow">TRACK ME · HISTORY &amp; REPORTS</div>
         <h2>ประวัติ &amp; รายงาน</h2>
-        <p>แยกมุมมองสรุปช่วงเวลาเฉพาะสัปดาห์/เดือน ออกจากแนวโน้มระยะยาวข้ามเดือน และส่งออกรายงานได้ในที่เดียว</p>
+        <p class="hidden sm:block">สรุปรายสัปดาห์ รายเดือน แนวโน้มระยะยาว และส่งออกรายงานในหน้าเดียว</p>
       </div>
       <div class="db-controls">
         <div class="tm-seg tm-seg--2" role="tablist" aria-label="สลับมุมมองประวัติและรายงาน">
           <button type="button" role="tab" id="db-view-overview" data-page-go="overview" aria-pressed="true" aria-selected="true" class="tm-seg-btn is-active">ภาพรวม &amp; สรุป</button>
           <button type="button" role="tab" id="db-view-report" data-page-go="report" aria-pressed="false" aria-selected="false" class="tm-seg-btn">${iconSvg('report', { size: 14 })}<span>รายงาน (PDF / CSV)</span></button>
         </div>
-        <button type="button" id="db-refresh" class="db-refresh">${iconSvg('rotate-right', { size: 14 })}<span>รีเฟรช</span></button>
       </div>
     </header>
 
-    <section id="db-section-1" class="db-section" aria-labelledby="db-period-title">
-      <div class="db-section-head">
-        <div class="min-w-0 space-y-0.5">
-          <div class="db-section-kicker">ส่วนที่ 1 · สรุปช่วงเวลาเดียว</div>
-          <h3 id="db-period-title" class="font-bold text-slate-800 inline-flex items-center gap-1.5 text-base">${iconSvg('weekly', { size: 18, className: 'text-brand' })}<span>สรุปรายสัปดาห์ / รายเดือน</span></h3>
-          <p class="text-xs text-slate-500">เลือกดูข้อมูลทีละสัปดาห์หรือทีละเดือน พร้อมสถานะสต๊อกและแจ้งเตือน ณ ปัจจุบัน</p>
+    <section class="db-toolbar" aria-label="เลือกช่วงเวลาดูประวัติสุขภาพ">
+      <div class="tm-seg tm-seg--2 db-scope-seg" role="tablist" aria-label="ช่วงเวลาสรุปและแนวโน้ม">
+        <button type="button" id="sum-week" role="tab" aria-selected="true" aria-pressed="true" class="tm-seg-btn is-active">รายสัปดาห์</button>
+        <button type="button" id="sum-month" role="tab" aria-selected="false" aria-pressed="false" class="tm-seg-btn">รายเดือน</button>
+      </div>
+      <div class="db-period-bar">
+        <select id="db-month-span" class="input db-month-select hidden shrink-0" aria-label="เลือกระยะเวลารายเดือน">
+          <option value="1">เดือนเดียว</option>
+          <option value="3">ย้อนหลัง 3 เดือน</option>
+          <option value="6">ย้อนหลัง 6 เดือน</option>
+          <option value="12">ย้อนหลัง 12 เดือน</option>
+        </select>
+        <div id="db-period-nav" class="db-period-nav">
+          <button id="wk-prev" type="button" class="btn btn-ghost !px-2.5 min-w-[44px] min-h-[44px]" aria-label="ช่วงก่อน">${iconSvg('chevron-left', { size: 16 })}</button>
+          <p id="wk-range" class="text-sm font-bold text-slate-800 tabular-nums px-1 truncate flex-1"></p>
+          <button id="wk-next" type="button" class="btn btn-ghost !px-2.5 min-w-[44px] min-h-[44px]" aria-label="ช่วงถัดไป">${iconSvg('chevron-right', { size: 16 })}</button>
+          <button id="wk-today" type="button" class="btn btn-soft btn-sm hidden shrink-0">ปัจจุบัน</button>
+        </div>
+        <div id="db-longterm-meta" class="db-longterm-meta hidden">
+          <span id="db-longterm-span" class="text-sm font-bold text-slate-800 tabular-nums"></span>
+          <span class="text-xs text-slate-500">แตะกราฟเพื่อดูค่าแต่ละเดือน</span>
         </div>
       </div>
-      <div id="db-weekly" class="space-y-4" aria-live="polite"></div>
     </section>
 
-    <section id="db-section-2" class="db-section" aria-labelledby="db-longterm-title">
-      <div class="db-section-head">
-        <div class="min-w-0 space-y-0.5">
-          <div class="db-section-kicker">ส่วนที่ 2 · แนวโน้มระยะยาวข้ามเดือน</div>
-          <h3 id="db-longterm-title" class="font-bold text-slate-800 inline-flex items-center gap-1.5 text-base">${iconSvg('overview', { size: 18, className: 'text-brand' })}<span>แนวโน้มระยะยาวรายเดือน</span></h3>
-          <p class="text-xs text-slate-500">เปรียบเทียบพัฒนาการต่อเนื่อง 3 / 6 / 12 เดือนด้านน้ำหนัก แคลอรี่/วัน ออกกำลังกาย และการเงิน</p>
-        </div>
-        <div class="db-range tm-seg tm-seg--3 shrink-0" role="group" aria-label="ช่วงเวลาแนวโน้มระยะยาว">
-          <button type="button" id="db-range-3" class="tm-seg-btn" aria-pressed="false">3 เดือน</button>
-          <button type="button" id="db-range-6" class="tm-seg-btn is-active" aria-pressed="true">6 เดือน</button>
-          <button type="button" id="db-range-12" class="tm-seg-btn" aria-pressed="false">12 เดือน</button>
-        </div>
-      </div>
-      <div id="db-content" class="db-content" aria-live="polite">${loadingState({ label: 'กำลังรวบรวมข้อมูล…' })}</div>
-    </section>
+    <div id="db-weekly" class="space-y-4" aria-live="polite"></div>
+    <div id="db-content" class="db-content hidden" aria-live="polite">${loadingState({ label: 'กำลังรวบรวมข้อมูล…' })}</div>
   </div>`;
 
-  const setRange = n => {
-    activeMonthCount = [3, 6, 12].includes(Number(n)) ? Number(n) : 6;
-    syncRangeButtons(activeMonthCount);
-    void loadAndRender(activeMonthCount);
-  };
-  $('#db-range-3', root).addEventListener('click', () => setRange(3));
-  $('#db-range-6', root).addEventListener('click', () => setRange(6));
-  $('#db-range-12', root).addEventListener('click', () => setRange(12));
-  $('#db-refresh', root).addEventListener('click', () => {
-    void loadAndRender(activeMonthCount);
-    window.dispatchEvent(new Event('trackme:overview-refresh'));
+  $('#sum-week', root).addEventListener('click', () => setOverviewScope('weekly'));
+  $('#sum-month', root).addEventListener('click', () => {
+    setOverviewScope(activeMonthCount > 1 ? activeMonthCount : 'monthly');
+  });
+  $('#db-month-span', root).addEventListener('change', e => {
+    const val = Number(e.target.value);
+    setOverviewScope(LONGTERM_RANGES.includes(val) ? val : 'monthly');
   });
 
   window.addEventListener('trackme:theme', () => {
-    if (root?.isConnected && dashboardData) render(activeMonthCount);
+    if (root?.isConnected && dashboardData && isLongTermScope(activeScope)) render(activeMonthCount);
   });
 
-  syncRangeButtons(activeMonthCount);
-  void loadAndRender(activeMonthCount);
+  syncScopeUI();
 }
 
 export function resetDashboardToToday() {
-  activeMonthCount = 6;
+  activeMonthCount = 1;
+  dashboardDirty = true;
+  if (activeScope !== 'weekly' && activeScope !== 'monthly') activeScope = 'monthly';
   if (root) {
-    syncRangeButtons(activeMonthCount);
-    void loadAndRender(activeMonthCount);
+    syncScopeUI();
+    if (isLongTermScope(activeScope)) void loadAndRender(activeMonthCount);
   }
 }
 
 export function resetDashboardState() {
   dashboardData = null;
-  activeMonthCount = 6;
+  dashboardDirty = true;
+  activeScope = 'weekly';
+  activeMonthCount = 1;
 }
 
 export function renderDashboard() {
-  if (root && !loading) {
-    syncRangeButtons(activeMonthCount);
-    void loadAndRender(activeMonthCount);
-  }
+  dashboardDirty = true;
+  if (!root || loading || !isLongTermScope(activeScope)) return;
+  if (root.closest?.('.page')?.classList.contains('hidden')) return;
+  syncScopeUI();
+  void loadAndRender(activeMonthCount);
 }
 
 async function loadAndRender(monthCount) {
   if (loading || (!state.uid && !isPreviewMode())) return;
   loading = true;
-  const btn = $('#db-refresh', root);
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = `${iconSvg('fa-spinner fa-spin', { size: 14 })}<span>กำลังโหลด…</span>`;
-  }
-  $('#db-content', root).innerHTML = loadingState({ label: 'กำลังรวบรวมข้อมูล…' });
+  $('#db-content', root).innerHTML = `<div class="card" role="status" aria-live="polite">${loadingState({ label: `กำลังรวบรวมข้อมูล ${monthCount} เดือน...` })}</div>`;
   try {
-    dashboardData = await loadData(monthCount);
+    const result = await loadData(monthCount);
+    result._monthsCount = monthCount;
+    dashboardData = result;
+    dashboardDirty = false;
     render(monthCount);
   } catch (e) {
     $('#db-content', root).innerHTML = `<div class="card">${errorState({ message: `โหลดข้อมูลไม่สำเร็จ: ${e.message}` })}</div>`;
   } finally {
     loading = false;
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = `${iconSvg('rotate-right', { size: 14 })}<span>รีเฟรช</span>`;
-    }
   }
 }
 
@@ -140,17 +198,32 @@ async function loadData(monthCount) {
   const from = `${months[0]}-01`;
   const to = today;
 
-  const rangeQuery = name => isPreviewMode()
-    ? Promise.resolve(getPreviewRecordsInRange(name, from, to))
-    : getDocs(query(userCol(state.uid, name), where('date', '>=', from), where('date', '<=', to)))
-        .then(s => s.docs.map(d => ({ id: d.id, ...d.data() })))
-        .catch(() => []);
+  let food = [];
+  let foodError = false;
+  try {
+    food = isPreviewMode()
+      ? getPreviewRecordsInRange('food_records', from, to)
+      : (await getDocs(query(userCol(state.uid, 'food_records'), where('date', '>=', from), where('date', '<=', to)))).docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch {
+    foodError = true;
+  }
 
-  const [food, workouts] = await Promise.all([rangeQuery('food_records'), rangeQuery('workout_records')]);
+  let workouts = [];
+  try {
+    workouts = isPreviewMode()
+      ? getPreviewRecordsInRange('workout_records', from, to)
+      : (await getDocs(query(userCol(state.uid, 'workout_records'), where('date', '>=', from), where('date', '<=', to)))).docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch {
+    workouts = (state.workouts || []).filter(w => (w.date || '') >= from && (w.date || '') <= to);
+  }
+
   const body = (state.body || []).filter(b => b.date >= from && b.date <= to);
+  const prevEnd = monthEndDate(shiftMonth(months[0], -1));
+  const prevStart = `${shiftMonth(months[0], -monthCount)}-01`;
   const expenses = (state.expenses || []).filter(e => (e.date || '') >= from && (e.date || '') <= to);
+  const targets = getTargets();
 
-  return aggregateMonthlyOverview({
+  const aggregated = aggregateMonthlyOverview({
     monthsCount: monthCount,
     today,
     food,
@@ -158,162 +231,123 @@ async function loadData(monthCount) {
     body,
     expenses
   });
+
+  return {
+    ...aggregated,
+    foodError,
+    from,
+    to,
+    today,
+    foodStats: summarizeFoodDays(food, { start: from, end: to, targetKcal: targets.kcal }),
+    metrics: summarizePeriodMetrics({
+      start: from,
+      end: to,
+      prevStart,
+      prevEnd,
+      body: state.body,
+      workouts,
+      symptoms: state.symptoms,
+      period: state.period
+    }),
+    fin: summarizeFinanceRange(state.expenses, from, to)
+  };
 }
 
 function render(monthCount) {
   if (!root || !dashboardData) return;
   const d = Array.isArray(dashboardData) ? dashboardData : (dashboardData.months || []);
-  const summary = Array.isArray(dashboardData) ? null : dashboardData.summary;
-
-  const weightPts = d.filter(r => r.weight != null);
-  const firstW = weightPts[0]?.weight ?? null;
-  const lastW = summary?.latestWeight ?? weightPts[weightPts.length - 1]?.weight ?? null;
-  const weightTrend = summary?.weightChange ?? ((lastW != null && firstW != null && weightPts.length >= 2) ? round1(lastW - firstW) : null);
-  const weightMeta = lastW != null
-    ? `${lastW} กก.${weightTrend != null ? ` (${weightTrend > 0 ? '+' : ''}${weightTrend} กก.)` : ''}`
-    : '';
-
-  const kcalPts = d.filter(r => r.avgKcal != null);
-  const avgKcalOverall = summary?.avgCalPerDay ?? (kcalPts.length
-    ? Math.round(kcalPts.reduce((s, r) => s + r.avgKcal, 0) / kcalPts.length)
-    : null);
-  const kcalMeta = avgKcalOverall != null ? `เฉลี่ย ${avgKcalOverall.toLocaleString()} kcal/วัน` : '';
-
-  const totalWorkout = d.reduce((a, r) => a + (r.workoutCount || 0), 0);
-  const totalWorkoutMin = d.reduce((a, r) => a + (r.workoutMin || r.workoutMinutes || 0), 0);
-  const overallIntensityTotals = { light: 0, moderate: 0, vigorous: 0 };
-  let overallRpeSum = 0;
-  let overallRpeCount = 0;
-  d.forEach(r => {
-    overallRpeSum += r.workoutRpeSum || 0;
-    overallRpeCount += r.workoutRpeCount || 0;
-    if (r.workoutIntensity) {
-      overallIntensityTotals.light += r.workoutIntensity.light || 0;
-      overallIntensityTotals.moderate += r.workoutIntensity.moderate || 0;
-      overallIntensityTotals.vigorous += r.workoutIntensity.vigorous || 0;
-    }
-  });
-  const overallIntensityText = formatIntensityBreakdown(overallIntensityTotals);
-  const overallAvgRpe = overallRpeCount ? round1(overallRpeSum / overallRpeCount) : null;
-  const workoutMeta = totalWorkout
-    ? [
-        `รวม ${totalWorkout} ครั้ง · ${totalWorkoutMin.toLocaleString()} น.`,
-        overallIntensityText,
-        overallAvgRpe != null ? `RPE เฉลี่ย ${overallAvgRpe}` : ''
-      ].filter(Boolean).join(' · ')
-    : '';
-
-  const totalExpense = d.reduce((a, r) => a + (r.expenseTotal || 0), 0);
-  const totalIncome = d.reduce((a, r) => a + (r.incomeTotal || 0), 0);
-  const net = totalIncome - totalExpense;
-  const financeMeta = (totalExpense || totalIncome)
-    ? `จ่าย ${totalExpense.toLocaleString()} · สุทธิ ${net >= 0 ? '+' : ''}${net.toLocaleString()} บ.`
-    : '';
+  const { from, to, today, foodStats, metrics, fin, foodError } = dashboardData;
+  const targets = getTargets();
+  const totalDays = Math.max(1, daysBetween(from, to) + 1);
 
   const hasAnyData = d.some(r =>
     r.weight != null || r.avgKcal != null || r.workoutCount > 0 || r.expenseTotal > 0 || r.incomeTotal > 0
-  );
+  ) || (metrics?.symptomDays || 0) > 0 || (metrics?.periodCount || 0) > 0;
+
   if (!hasAnyData) {
     $('#db-content', root).innerHTML = `<div class="card">${emptyState({
       icon: 'overview',
       title: `ยังไม่มีข้อมูลในช่วง ${monthCount} เดือนล่าสุด`,
-      description: 'เริ่มบันทึกน้ำหนัก อาหาร ออกกำลังกาย หรือรายรับ-รายจ่าย เพื่อดูกราฟแนวโน้มระยะยาวที่นี่'
+      description: 'เริ่มบันทึกน้ำหนัก อาหาร ออกกำลังกาย หรือรายรับ-รายจ่าย เพื่อดูสรุปและกราฟแนวโน้มที่นี่'
     })}</div>`;
     return;
   }
 
   const palette = getChartPalette();
+  const hasKcal = d.some(r => r.avgKcal != null);
+  const foodChartHtml = hasKcal
+    ? `<div id="db-food-trend" class="db-chart-slot">${barChartSvg({
+        data: d.map(r => ({ ...r, chartVal: r.avgKcal ?? 0 })),
+        labelKey: 'label',
+        valueKey: 'chartVal',
+        unit: 'kcal',
+        width: 520,
+        height: 170,
+        padL: 30,
+        padR: 16,
+        padT: 14,
+        padB: 26,
+        showYAxis: false,
+        targetValue: targets.kcal,
+        targetLabel: `เป้า ${targets.kcal.toLocaleString()}`,
+        ariaLabel: `กราฟแคลอรี่เฉลี่ยต่อวัน ${monthCount} เดือน`,
+        barColorFn: (row, _i, pal) => (row.chartVal > targets.kcal * 1.1 ? pal.warning : pal.brandDark),
+        tipFormatter: row => `${row.label}: ${row.avgKcal != null ? `${row.avgKcal.toLocaleString()} kcal/วัน` : 'ไม่มีบันทึก'}`,
+        subFormatter: row => (row.foodDays ? `บันทึก ${row.foodDays} วัน` : 'ไม่มีบันทึก')
+      })}</div>`
+    : emptyState({
+        icon: 'food',
+        title: foodError ? 'โหลดบันทึกอาหารไม่สำเร็จในขณะนี้' : `ช่วง ${monthCount} เดือนนี้ยังไม่มีบันทึกอาหาร`,
+        description: foodError ? 'แสดงข้อมูลส่วนอื่นที่มีอยู่ในเครื่องให้ตามปกติ' : ''
+      });
 
-  const chartHead = (iconName, iconClass, title, meta) => `
-    <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-      <h4 class="flex items-center gap-2 font-bold text-sm text-slate-800 m-0">${iconSvg(iconName, { size: 16, className: iconClass })}<span>${esc(title)}</span></h4>
-      ${meta ? `<span class="text-xs font-medium text-slate-500 tabular-nums">${esc(meta)}</span>` : ''}
-    </div>`;
-
-  const weightSub = weightTrend != null
-    ? `เปลี่ยนแปลง ${weightTrend > 0 ? '+' : ''}${weightTrend} กก. (${weightPts.length} เดือน)`
-    : weightPts.length ? `บันทึกแล้ว ${weightPts.length} เดือน` : 'ยังไม่มีข้อมูลน้ำหนัก';
-  const kcalSub = kcalPts.length
-    ? `จาก ${kcalPts.length} เดือนที่มีบันทึกอาหาร`
-    : 'ยังไม่มีข้อมูลอาหาร';
-  const workoutSub = totalWorkout
-    ? `${totalWorkoutMin.toLocaleString()} นาที${overallAvgRpe != null ? ` · RPE ${overallAvgRpe}` : ''}`
-    : 'ยังไม่มีบันทึกออกกำลังกาย';
-  const financeVal = (totalExpense || totalIncome)
-    ? `${net >= 0 ? '+' : ''}฿${Math.round(net).toLocaleString()}`
-    : '—';
-  const financeSub = (totalExpense || totalIncome)
-    ? `รับ ฿${Math.round(totalIncome).toLocaleString()} · จ่าย ฿${Math.round(totalExpense).toLocaleString()}`
-    : 'ยังไม่มีรายการการเงิน';
-
-  $('#db-content', root).innerHTML = `
-    <div class="db-metrics" aria-label="ตัวเลขสรุปรวม ${monthCount} เดือน">
-      <div class="db-stat">
-        <span class="db-stat-label">น้ำหนักล่าสุด</span>
-        <span class="db-stat-value">${lastW != null ? `${lastW} กก.` : '—'}</span>
-        <span class="db-stat-note">${esc(weightSub)}</span>
-      </div>
-      <div class="db-stat">
-        <span class="db-stat-label">แคลอรี่เฉลี่ย/วัน</span>
-        <span class="db-stat-value">${avgKcalOverall != null ? `${avgKcalOverall.toLocaleString()} kcal` : '—'}</span>
-        <span class="db-stat-note">${esc(kcalSub)}</span>
-      </div>
-      <div class="db-stat">
-        <span class="db-stat-label">ออกกำลังกายรวม</span>
-        <span class="db-stat-value">${totalWorkout ? `${totalWorkout} ครั้ง` : '—'}</span>
-        <span class="db-stat-note">${esc(workoutSub)}</span>
-      </div>
-      <div class="db-stat">
-        <span class="db-stat-label">การเงินสุทธิ (${monthCount} ด.)</span>
-        <span class="db-stat-value ${net < 0 ? 'text-rose-700' : ''}">${esc(financeVal)}</span>
-        <span class="db-stat-note">${esc(financeSub)}</span>
-      </div>
-    </div>
-
-    <div class="db-charts-grid" aria-label="กราฟแนวโน้ม ${monthCount} เดือน">
-      <article class="db-chart-card">${chartHead('body', 'text-brand shrink-0', 'น้ำหนัก (กก.)', weightMeta)}${lineChartSvg({
+  const hasWeight = d.some(r => r.weight != null);
+  const weightExtraHtml = hasWeight
+    ? `<div id="db-weight-trend" class="db-chart-slot pt-2 border-t border-slate-100">${lineChartSvg({
         data: d,
         labelKey: 'label',
         valueKey: 'weight',
         color: palette.brandDark,
         unit: 'กก.',
         decimals: 1,
+        height: 130,
         ariaLabel: `กราฟแนวโน้มน้ำหนัก ${monthCount} เดือน`,
-        emptyText: 'ยังไม่มีข้อมูลน้ำหนักในช่วงนี้'
-      })}</article>
-      <article class="db-chart-card">${chartHead('flame', 'text-brand shrink-0', 'แคลอรี่เฉลี่ย/วันที่บันทึก (kcal)', kcalMeta)}${lineChartSvg({
-        data: d,
-        labelKey: 'label',
-        valueKey: 'avgKcal',
-        color: palette.brandStrong,
-        unit: 'kcal',
-        decimals: 0,
-        ariaLabel: `กราฟแนวโน้มแคลอรี่เฉลี่ยต่อวัน ${monthCount} เดือน`,
-        emptyText: 'ยังไม่มีข้อมูลอาหารในช่วงนี้'
-      })}</article>
-      <article class="db-chart-card">${chartHead('workout', 'text-brand shrink-0', 'จำนวนครั้งออกกำลังกาย', workoutMeta)}${barChartSvg({
+        emptyText: 'ยังไม่มีข้อมูลน้ำหนัก'
+      })}</div>`
+    : '';
+
+  const hasWorkout = d.some(r => r.workoutCount > 0);
+  const workoutExtraHtml = hasWorkout
+    ? `<div id="db-workout-trend" class="db-chart-slot pt-2 border-t border-slate-100">${barChartSvg({
         data: d,
         labelKey: 'label',
         valueKey: 'workoutCount',
         color: palette.brandDark,
         unit: 'ครั้ง',
         decimals: 0,
-        ariaLabel: `กราฟจำนวนครั้งออกกำลังกายรายเดือน ${monthCount} เดือน`,
-        emptyText: 'ยังไม่มีบันทึกออกกำลังกายในช่วงนี้'
-      })}</article>
-      <article class="db-chart-card">${chartHead('expense', 'text-rose-500 shrink-0', 'ค่าใช้จ่ายรายเดือน (บาท)', financeMeta)}${barChartSvg({
+        height: 120,
+        ariaLabel: `กราฟจำนวนครั้งออกกำลังกาย ${monthCount} เดือน`,
+        emptyText: 'ยังไม่มีบันทึกออกกำลังกาย'
+      })}</div>`
+    : '';
+
+  const hasExpense = d.some(r => r.expenseTotal > 0);
+  const financeExtraHtml = hasExpense
+    ? `<div id="db-finance-trend" class="db-chart-slot pt-2 border-t border-slate-100">${barChartSvg({
         data: d,
         labelKey: 'label',
         valueKey: 'expenseTotal',
         color: palette.error,
         unit: 'บาท',
         decimals: 0,
-        ariaLabel: `กราฟค่าใช้จ่ายรายเดือน ${monthCount} เดือน`,
-        emptyText: 'ยังไม่มีรายการรายจ่ายในช่วงนี้'
-      })}</article>
-    </div>
+        height: 120,
+        ariaLabel: `กราฟรายจ่ายรายเดือน ${monthCount} เดือน`,
+        emptyText: 'ยังไม่มีรายการรายจ่าย'
+      })}</div>`
+    : '';
 
-    <details class="tm-details card space-y-3" open>
+  const comparisonTableHtml = `
+    <details class="tm-details card space-y-3 lg:col-span-3" open>
       <summary class="tm-details-summary cursor-pointer list-none font-bold text-slate-800 text-sm">
         <span class="inline-flex items-center gap-2 min-w-0">${iconSvg('table', { size: 15, className: 'text-slate-600 shrink-0' })}<span>ตารางเปรียบเทียบรายเดือน (${monthCount} เดือน)</span></span>
         ${detailsToggleHtml()}
@@ -349,7 +383,48 @@ function render(monthCount) {
         </table>
       </div>
     </details>`;
-  $('#db-content', root).querySelectorAll('.db-chart-card').forEach(card => {
-    bindChartInspector(card, { hint: 'แตะจุดหรือแท่งกราฟเพื่อดูข้อมูลรายเดือน' });
+
+  const invRem = inventoryAndReminderSummary(today);
+  const tips = buildFoodInsights({
+    foodError,
+    loggedCount: foodStats.loggedCount,
+    totalDays,
+    periodLabel: `ช่วง ${monthCount} เดือนนี้`,
+    avgP: foodStats.avgP,
+    targetProtein: targets.protein,
+    over: foodStats.over,
+    under: foodStats.under,
+    periodMetrics: metrics,
+    compareEnd: to,
+    today,
+    weightCompareLabel: 'เทียบช่วงก่อน'
+  });
+
+  const contentEl = $('#db-content', root);
+  contentEl.innerHTML = `<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6">${buildUnifiedOverviewHtml({
+    foodError,
+    foodBadge: `เฉลี่ยรายเดือน (${monthCount} เดือน)`,
+    loggedCount: foodStats.loggedCount,
+    totalDays,
+    avgCal: foodStats.avgCal,
+    avgP: foodStats.avgP,
+    over: foodStats.over,
+    under: foodStats.under,
+    targets,
+    chartHtml: foodChartHtml,
+    metrics,
+    fin,
+    invRem,
+    tips,
+    weightCompareLabel: 'เทียบช่วงก่อน',
+    periodNoun: `ช่วง ${monthCount} เดือนนี้`,
+    weightExtraHtml,
+    workoutExtraHtml,
+    financeExtraHtml,
+    bottomExtraHtml: comparisonTableHtml
+  })}</div>`;
+
+  contentEl.querySelectorAll('.db-chart-slot').forEach(slot => {
+    bindChartInspector(slot, { hint: 'แตะจุดหรือแท่งกราฟเพื่อดูข้อมูลรายเดือน' });
   });
 }

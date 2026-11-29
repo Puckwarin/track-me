@@ -94,7 +94,7 @@ export function mountBody(el) {
       <div class="card space-y-3">
         <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('list', { size: 17, className: 'text-brand' })}<span>ประวัติน้ำหนัก & สัดส่วน</span></h3>
         <div id="b-history-wrap">
-          <p id="b-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อลบ</p>
+          <p id="b-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อลบ</p>
           <div id="b-mobile-list" class="lg:hidden tm-swipe-list tm-swipe-list--cards tabular-nums"></div>
           <div class="hidden lg:block overflow-x-auto"><table class="w-full text-left text-sm">
             <thead class="bg-slate-50 text-slate-600"><tr><th class="p-3">วันที่</th><th class="p-3 text-right">น้ำหนัก</th><th class="p-3 text-right">อก</th><th class="p-3 text-right">เอว</th><th class="p-3 text-right">สะโพก</th><th class="p-3 text-right">แขน</th><th class="p-3 text-right">ขา</th><th class="p-3 text-center">ลบ</th></tr></thead>
@@ -113,30 +113,45 @@ export function mountBody(el) {
   </div>
   <div id="b-panel-sleep" class="hidden md:col-span-2 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,300px)] lg:grid-cols-[minmax(0,1.25fr)_minmax(340px,1fr)] gap-4 md:gap-6 lg:gap-8">
     <div class="space-y-6">
-      <div class="card space-y-4">
+      <div id="bz-inline-card" class="card space-y-4">
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-2 flex-wrap">${iconSvg('sleep', { size: 19, className: 'text-brand' })}<span>การนอน & ก้าวเดิน</span> <span class="text-xs font-medium text-blue-700">(รองรับ Zepp CSV)</span></h2>
-            <p class="text-xs text-slate-500 mt-0.5">นำเข้าไฟล์ CSV จาก Zepp ได้หลายไฟล์พร้อมกัน (ระบบรวมวันเดียวกันให้อัตโนมัติ) หรือกดปุ่มบันทึกเอง</p>
+            <h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-2 flex-wrap">${iconSvg('sleep', { size: 19, className: 'text-brand' })}<span>บันทึกการนอน &amp; ก้าวเดิน</span></h2>
+            <p class="text-xs text-slate-500 mt-0.5">กรอกได้ทันทีเหมือนบันทึกน้ำหนัก หรือนำเข้าหลายไฟล์จาก Zepp CSV</p>
           </div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <label class="btn btn-soft text-xs cursor-pointer">
+          <label class="btn btn-soft btn-sm min-h-[44px] text-xs cursor-pointer shrink-0">
             ${iconSvg('csv', { size: 15, className: 'text-emerald-600' })} นำเข้า Zepp CSV
             <input type="file" id="bz-csv" accept=".csv,text/csv" multiple class="hidden">
           </label>
-          <button type="button" id="bz-open-manual" class="btn btn-primary text-xs">
-            ${iconSvg('plus', { size: 15 })} กรอกเอง
-          </button>
         </div>
-        <p class="text-[11px] text-slate-500 leading-relaxed">รองรับ Zepp CSV 3 แบบ: ระยะการนอนรายนาที (stage/hr/respiratory_rate), สรุปการนอน (SLEEP) และกิจกรรม (ACTIVITY)</p>
 
-        <div class="border-t border-slate-100 pt-3 space-y-2">
-          <h3 class="text-sm font-bold text-slate-700">ประวัติการนอน & ก้าวเดินล่าสุด</h3>
-          <p id="bz-swipe-hint" class="tm-swipe-hint hidden">ปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
-          <div id="bz-list" class="tm-swipe-list tm-swipe-list--cards"></div>
+        <div id="bz-inline-form" class="grid grid-cols-2 gap-3">
+          <div class="col-span-2 sm:col-span-1"><label class="lbl" for="bz-date">วันที่</label><input type="date" id="bz-date" class="input"></div>
+          <div class="col-span-2 sm:col-span-1"><label class="lbl" for="bz-steps">จำนวนก้าว</label><input type="number" step="1" min="0" inputmode="numeric" id="bz-steps" class="input" placeholder="เช่น 8420"></div>
+          <div class="col-span-2">
+            <div class="flex items-center justify-between gap-2">
+              <label class="lbl !mb-0" for="bz-sleep">ชั่วโมงนอน (ชม.)</label>
+              <span id="bz-sleep-badge" class="text-xs font-semibold text-indigo-600 tabular-nums">ยังไม่ระบุ</span>
+            </div>
+            <div class="grid grid-cols-[minmax(0,1fr)_96px] gap-2 items-center mt-1">
+              <input type="range" id="bz-sleep-slider" class="tm-slider !mt-0" min="0" max="14" step="0.5" value="0" aria-label="ปรับชั่วโมงนอนแบบเลื่อน">
+              <input type="number" step="0.1" min="0" max="24" inputmode="decimal" id="bz-sleep" class="input text-center" placeholder="7.5">
+            </div>
+          </div>
+          <div><label class="lbl" for="bz-bed">เวลาเข้านอน</label><input type="time" id="bz-bed" class="input"></div>
+          <div><label class="lbl" for="bz-wake">เวลาตื่นนอน</label><input type="time" id="bz-wake" class="input"></div>
+          <div class="col-span-2"><label class="lbl" for="bz-note">หมายเหตุ</label><input id="bz-note" class="input" placeholder="หลับสบาย / เดินออกกำลัง (ไม่บังคับ)"></div>
         </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-[11px] text-slate-500 leading-relaxed">รองรับ Zepp CSV: stage รายนาที, SLEEP และ ACTIVITY</p>
+          <button type="button" id="bz-save" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึก</button>
+        </div>
+      </div>
+
+      <div class="card space-y-3">
+        <h3 class="text-sm font-bold text-slate-700 inline-flex items-center gap-2">${iconSvg('list', { size: 16, className: 'text-brand' })}<span>ประวัติการนอน &amp; ก้าวเดินล่าสุด</span></h3>
+        <p id="bz-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
+        <div id="bz-list" class="tm-swipe-list tm-swipe-list--cards"></div>
       </div>
     </div>
     <div class="space-y-6">
@@ -149,7 +164,9 @@ export function mountBody(el) {
     </div>
   </div>`;
 
-  $('#b-date', root).value = localDateStr();
+  const today = localDateStr();
+  $('#b-date', root).value = today;
+  if ($('#bz-date', root)) $('#bz-date', root).value = today;
   root.addEventListener('click', e => {
     const tabBtn = e.target.closest('[data-body-tab]');
     if (tabBtn) setBodyTab(tabBtn.dataset.bodyTab);
@@ -159,12 +176,24 @@ export function mountBody(el) {
     const fid = String(e.detail?.focusId || '');
     setBodyTab(fid.startsWith('bz-') ? 'sleep' : 'body');
     if (fid.startsWith('bz-') && fid !== 'bz-csv') {
-      requestAnimationFrame(() => $('#bz-open-manual', root)?.focus?.());
+      requestAnimationFrame(() => ($('#bz-steps', root) || $('#bz-sleep', root))?.focus?.());
     }
   });
   $('#b-save', root).addEventListener('click', save);
-  $('#bz-open-manual', root).addEventListener('click', () => openSleepStepsModal());
   $('#bz-csv', root).addEventListener('change', handleCsvImport);
+  const inlineSleepBox = $('#bz-inline-form', root);
+  bindSleepSliderPair(inlineSleepBox, 'bz');
+  $('#bz-date', root)?.addEventListener('change', e => fillSleepFormFromDate(inlineSleepBox, 'bz', e.target.value));
+  $('#bz-save', root)?.addEventListener('click', () => saveSleepSteps(inlineSleepBox, 'bz', () => {
+    if ($('#bz-steps', root)) $('#bz-steps', root).value = '';
+    if ($('#bz-sleep', root)) $('#bz-sleep', root).value = '';
+    if ($('#bz-sleep-slider', root)) $('#bz-sleep-slider', root).value = '0';
+    if ($('#bz-sleep-badge', root)) $('#bz-sleep-badge', root).textContent = 'ยังไม่ระบุ';
+    if ($('#bz-bed', root)) $('#bz-bed', root).value = '';
+    if ($('#bz-wake', root)) $('#bz-wake', root).value = '';
+    if ($('#bz-note', root)) $('#bz-note', root).value = '';
+    if ($('#bz-date', root)) $('#bz-date', root).value = localDateStr();
+  }));
 
   $('#b-chart-tabs', root).addEventListener('click', e => {
     const b = e.target.closest('[data-metric]');
@@ -223,8 +252,8 @@ export function resetBodyToToday() {
   const today = localDateStr();
   const dateEl = $('#b-date', root);
   if (dateEl) dateEl.value = today;
-  const modalDateEl = document.getElementById('bz-date');
-  if (modalDateEl) modalDateEl.value = today;
+  const inlineDateEl = $('#bz-date', root);
+  if (inlineDateEl) inlineDateEl.value = today;
 }
 
 // sortBodyDesc and bodyLatest re-exported from ./bodyStats.js
@@ -485,7 +514,7 @@ function renderSleepStepsList(desc) {
   const rows = desc.filter(hasSleepOrSteps).slice(0, 20);
   $('#bz-swipe-hint', root)?.classList.toggle('hidden', !rows.length);
   if (!rows.length) {
-    listEl.innerHTML = '<p class="text-xs text-slate-400 py-2">ยังไม่มีบันทึกการนอนหรือก้าวเดิน (นำเข้า Zepp CSV หรือกด "กรอกเอง" ได้เลย)</p>';
+    listEl.innerHTML = '<p class="text-xs text-slate-400 py-2">ยังไม่มีบันทึกการนอนหรือก้าวเดิน (กรอกด้านบน หรือนำเข้า Zepp CSV ได้เลย)</p>';
     return;
   }
   listEl.innerHTML = rows.map(r => {
@@ -762,52 +791,19 @@ async function handleCsvImport(e) {
 }
 
 
-function openSleepStepsModal(prefill = null) {
-  const initDate = isValidCalendarDate(prefill?.date) ? prefill.date : localDateStr();
-  const findByDate = d => (state.body || []).find(b => b.id === 'zepp_' + d);
-  const initialRec = prefill || findByDate(initDate) || null;
-  const initHours = resolvedSleepHours(initialRec);
+function findSleepByDate(d) {
+  return (state.body || []).find(b => b.id === 'zepp_' + d);
+}
 
-  const modal = openModal(`
-    <div id="bz-manual-box" class="space-y-4">
-      <div class="flex items-center justify-between gap-2">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('sleep', { size: 18, className: 'text-brand' })}<span>บันทึกการนอน & ก้าวเดิน</span></h3>
-        <button type="button" data-close class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
-      </div>
-      <div class="grid grid-cols-2 gap-3">
-        <div class="col-span-2 sm:col-span-1"><label class="lbl" for="bz-date">วันที่</label><input type="date" id="bz-date" class="input" value="${esc(initDate)}"></div>
-        <div class="col-span-2 sm:col-span-1"><label class="lbl" for="bz-steps">จำนวนก้าว</label><input type="number" step="1" min="0" inputmode="numeric" id="bz-steps" class="input" placeholder="เช่น 8420" value="${typeof initialRec?.steps === 'number' ? initialRec.steps : ''}"></div>
-        <div class="col-span-2">
-          <div class="flex items-center justify-between gap-2">
-            <label class="lbl !mb-0" for="bz-sleep">ชั่วโมงนอน (ชม.)</label>
-            <span id="bz-sleep-badge" class="text-xs font-semibold text-indigo-600 tabular-nums">${initHours !== null ? `${round1(initHours)} ชม.` : 'ยังไม่ระบุ'}</span>
-          </div>
-          <div class="grid grid-cols-[minmax(0,1fr)_96px] gap-2 items-center mt-1">
-            <input type="range" id="bz-sleep-slider" class="tm-slider !mt-0" min="0" max="14" step="0.5" value="${initHours !== null ? Math.max(0, Math.min(14, Math.round(initHours * 2) / 2)) : 0}" aria-label="ปรับชั่วโมงนอนแบบเลื่อน">
-            <input type="number" step="0.1" min="0" max="24" inputmode="decimal" id="bz-sleep" class="input text-center" placeholder="7.5" value="${initHours !== null ? initHours : ''}">
-          </div>
-        </div>
-        <div><label class="lbl" for="bz-bed">เวลาเข้านอน</label><input type="time" id="bz-bed" class="input" value="${esc(initialRec?.bedTime || '')}"></div>
-        <div><label class="lbl" for="bz-wake">เวลาตื่นนอน</label><input type="time" id="bz-wake" class="input" value="${esc(initialRec?.wakeTime || '')}"></div>
-        <div class="col-span-2"><label class="lbl" for="bz-note">หมายเหตุ</label><input id="bz-note" class="input" placeholder="หลับสบาย / เดินออกกำลัง" value="${esc(initialRec?.note || '')}"></div>
-      </div>
-      <div class="flex justify-end gap-2 pt-1">
-        <button type="button" data-close class="btn btn-ghost text-xs">ยกเลิก</button>
-        <button type="button" id="bz-save" class="btn btn-primary text-xs">${iconSvg('check', { size: 15 })} บันทึก</button>
-      </div>
-    </div>
-  `);
-
-  const box = modal?.box || document.getElementById('bz-manual-box');
-  if (!box) return;
-  const sleepInp = $('#bz-sleep', box);
-  const sleepSlider = $('#bz-sleep-slider', box);
-  const sleepBadge = $('#bz-sleep-badge', box);
+function bindSleepSliderPair(container, prefix = 'bz') {
+  if (!container) return;
+  const sleepInp = $(`#${prefix}-sleep`, container);
+  const sleepSlider = $(`#${prefix}-sleep-slider`, container);
+  const sleepBadge = $(`#${prefix}-sleep-badge`, container);
   const syncBadge = v => {
     const n = Number(v);
     if (sleepBadge) sleepBadge.textContent = Number.isFinite(n) && n > 0 ? `${round1(n)} ชม.` : 'ยังไม่ระบุ';
   };
-
   sleepSlider?.addEventListener('input', e => {
     const val = Number(e.target.value) > 0 ? e.target.value : '';
     if (sleepInp) sleepInp.value = val;
@@ -818,29 +814,75 @@ function openSleepStepsModal(prefill = null) {
     if (sleepSlider) sleepSlider.value = Number.isFinite(v) ? String(Math.max(0, Math.min(14, Math.round(v * 2) / 2))) : '0';
     syncBadge(e.target.value);
   });
-  $('#bz-date', box)?.addEventListener('change', e => {
-    const rec = findByDate(e.target.value);
-    if (!rec) return;
-    const sh = resolvedSleepHours(rec);
-    if (sleepInp) sleepInp.value = sh !== null ? String(sh) : '';
-    if (sleepSlider) sleepSlider.value = sh !== null ? String(Math.max(0, Math.min(14, Math.round(sh * 2) / 2))) : '0';
-    syncBadge(sh);
-    if ($('#bz-steps', box)) $('#bz-steps', box).value = typeof rec.steps === 'number' ? String(rec.steps) : '';
-    if ($('#bz-bed', box)) $('#bz-bed', box).value = rec.bedTime || '';
-    if ($('#bz-wake', box)) $('#bz-wake', box).value = rec.wakeTime || '';
-    if ($('#bz-note', box)) $('#bz-note', box).value = rec.note || '';
-  });
-  $('#bz-save', box)?.addEventListener('click', () => saveSleepSteps(box, () => modal?.close?.()));
 }
 
-function saveSleepSteps(container = root, onDone = null) {
+function fillSleepFormFromDate(container, prefix, dateStr) {
+  if (!container) return;
+  const rec = findSleepByDate(dateStr);
+  if (!rec) return;
+  const sleepInp = $(`#${prefix}-sleep`, container);
+  const sleepSlider = $(`#${prefix}-sleep-slider`, container);
+  const sleepBadge = $(`#${prefix}-sleep-badge`, container);
+  const sh = resolvedSleepHours(rec);
+  if (sleepInp) sleepInp.value = sh !== null ? String(sh) : '';
+  if (sleepSlider) sleepSlider.value = sh !== null ? String(Math.max(0, Math.min(14, Math.round(sh * 2) / 2))) : '0';
+  if (sleepBadge) sleepBadge.textContent = sh !== null ? `${round1(sh)} ชม.` : 'ยังไม่ระบุ';
+  if ($(`#${prefix}-steps`, container)) $(`#${prefix}-steps`, container).value = typeof rec.steps === 'number' ? String(rec.steps) : '';
+  if ($(`#${prefix}-bed`, container)) $(`#${prefix}-bed`, container).value = rec.bedTime || '';
+  if ($(`#${prefix}-wake`, container)) $(`#${prefix}-wake`, container).value = rec.wakeTime || '';
+  if ($(`#${prefix}-note`, container)) $(`#${prefix}-note`, container).value = rec.note || '';
+}
+
+function openSleepStepsModal(prefill = null) {
+  const initDate = isValidCalendarDate(prefill?.date) ? prefill.date : localDateStr();
+  const initialRec = prefill || findSleepByDate(initDate) || null;
+  const initHours = resolvedSleepHours(initialRec);
+
+  const modal = openModal(`
+    <div id="bzm-manual-box" class="space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('sleep', { size: 18, className: 'text-brand' })}<span>แก้ไขการนอน & ก้าวเดิน</span></h3>
+        <button type="button" data-close class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="col-span-2 sm:col-span-1"><label class="lbl" for="bzm-date">วันที่</label><input type="date" id="bzm-date" class="input" value="${esc(initDate)}"></div>
+        <div class="col-span-2 sm:col-span-1"><label class="lbl" for="bzm-steps">จำนวนก้าว</label><input type="number" step="1" min="0" inputmode="numeric" id="bzm-steps" class="input" placeholder="เช่น 8420" value="${typeof initialRec?.steps === 'number' ? initialRec.steps : ''}"></div>
+        <div class="col-span-2">
+          <div class="flex items-center justify-between gap-2">
+            <label class="lbl !mb-0" for="bzm-sleep">ชั่วโมงนอน (ชม.)</label>
+            <span id="bzm-sleep-badge" class="text-xs font-semibold text-indigo-600 tabular-nums">${initHours !== null ? `${round1(initHours)} ชม.` : 'ยังไม่ระบุ'}</span>
+          </div>
+          <div class="grid grid-cols-[minmax(0,1fr)_96px] gap-2 items-center mt-1">
+            <input type="range" id="bzm-sleep-slider" class="tm-slider !mt-0" min="0" max="14" step="0.5" value="${initHours !== null ? Math.max(0, Math.min(14, Math.round(initHours * 2) / 2)) : 0}" aria-label="ปรับชั่วโมงนอนแบบเลื่อน">
+            <input type="number" step="0.1" min="0" max="24" inputmode="decimal" id="bzm-sleep" class="input text-center" placeholder="7.5" value="${initHours !== null ? initHours : ''}">
+          </div>
+        </div>
+        <div><label class="lbl" for="bzm-bed">เวลาเข้านอน</label><input type="time" id="bzm-bed" class="input" value="${esc(initialRec?.bedTime || '')}"></div>
+        <div><label class="lbl" for="bzm-wake">เวลาตื่นนอน</label><input type="time" id="bzm-wake" class="input" value="${esc(initialRec?.wakeTime || '')}"></div>
+        <div class="col-span-2"><label class="lbl" for="bzm-note">หมายเหตุ</label><input id="bzm-note" class="input" placeholder="หลับสบาย / เดินออกกำลัง" value="${esc(initialRec?.note || '')}"></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close class="btn btn-ghost text-xs">ยกเลิก</button>
+        <button type="button" id="bzm-save" class="btn btn-primary text-xs">${iconSvg('check', { size: 15 })} บันทึก</button>
+      </div>
+    </div>
+  `);
+
+  const box = modal?.box || document.getElementById('bzm-manual-box');
+  if (!box) return;
+  bindSleepSliderPair(box, 'bzm');
+  $('#bzm-date', box)?.addEventListener('change', e => fillSleepFormFromDate(box, 'bzm', e.target.value));
+  $('#bzm-save', box)?.addEventListener('click', () => saveSleepSteps(box, 'bzm', () => modal?.close?.()));
+}
+
+function saveSleepSteps(container = root, prefix = 'bz', onDone = null) {
   if (guardPreviewWrite('การบันทึกการนอนและก้าวเดิน')) return;
-  const date = $('#bz-date', container).value;
-  const sleepHours = numField(container, 'bz-sleep');
-  const steps = numField(container, 'bz-steps');
-  const bedTime = ($('#bz-bed', container).value || '').trim();
-  const wakeTime = ($('#bz-wake', container).value || '').trim();
-  const note = ($('#bz-note', container).value || '').trim();
+  const date = $(`#${prefix}-date`, container).value;
+  const sleepHours = numField(container, `${prefix}-sleep`);
+  const steps = numField(container, `${prefix}-steps`);
+  const bedTime = ($(`#${prefix}-bed`, container).value || '').trim();
+  const wakeTime = ($(`#${prefix}-wake`, container).value || '').trim();
+  const note = ($(`#${prefix}-note`, container).value || '').trim();
 
   if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ให้ถูกต้อง', 'err');
   if (sleepHours === null && steps === null) return toast('กรุณากรอกชั่วโมงนอน หรือจำนวนก้าวอย่างน้อย 1 อย่าง', 'err');

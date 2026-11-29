@@ -3,6 +3,29 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v6.5.0] - 2026-11-28
+
+### UX/UI Overhaul Phases A–C: Summary Disclosure, Inline Donut Legend, Accessible `⋯` Swipe Reveal, Inline Sleep/Steps Form, Expense Month Context & Cross-Flow Polish
+- **Phase A — Quick Wins (`src/summary.js`, `src/style.css`, `src/home.js`, `src/home.css`, `src/food.js`, `src/care.js`, `src/period.js`, `src/settings.js`)**:
+  - ซ่อนการ์ดสรุปที่ยังไม่มีข้อมูล (`.summary-kpi-empty`) ไว้เป็นค่าเริ่มต้นบนทุกขนาดจอ พร้อมปุ่ม `#summary-empty-toggle` สลับระหว่าง `แสดงหมวดที่ยังไม่มีข้อมูล (N)` และ `ซ่อนหมวดที่ยังไม่มีข้อมูล`
+  - แสดง Legend สัดส่วนแคลอรี่รายมื้อแบบ inline (`.hx-hero-legend` บนหน้าหลัก และ `#f-meals-legend` บนหน้าอาหาร) เฉพาะเมื่อมีข้อมูลมื้อและมีแคลอรี่ > 0
+  - ปรับหน้า **ดูแลสัตว์เลี้ยง** (`care.js`) ให้ใช้หัวข้อ `"สุขภาพและการดูแลสัตว์เลี้ยง"`, `"บันทึกอาการน้อง"` (เป็นกลางไม่จำกัดสายพันธุ์), สีพื้น Pastel Blue และไอคอน Phosphor `remind`; ปรับ `#reminder-banner` (`period.js`) ใช้ไอคอน Phosphor `period` และปุ่มปิด `min-h-[44px]`
+  - รวมการ์ดตั้งค่าวิดเจ็ตหน้าแรกและเมนูเป็น **`ปรับแต่งหน้าแรก เมนู และทางลัด` (`#st-home-widget-settings` ครอบ `#st-nav-customize`)** และปรับข้อความใน `#st-vapid-wrap`, `#st-usda`, และ `.tm-details` รายละเอียด AI fallback ให้สั้นอ่านง่าย
+- **Phase B — Mobile Ergonomics & Clarity (`src/ui.js`, `src/style.css`, `src/food.js`, `src/workout.js`, `index.html` และไฟล์รายการปัดทั้ง 10 หน้า)**:
+  - เพิ่ม `hydrateSwipeRevealButtons()` ใน `bindSwipeRows()` (`src/ui.js`) สร้างปุ่ม **`⋯`** (`.tm-swipe-reveal-btn`, `44×44px`, `data-swipe-reveal`, `aria-label="เปิดเมนูแก้ไขหรือลบ"`, `aria-expanded`) บน `< 1024px` (ซ่อนที่ `>= 1024px`) พร้อมซิงค์สถานะ `aria-expanded` ใน `resetSwipeRow()` และ `finishSwipe()`, และอัปเดต `.tm-swipe-hint` ทั้ง 10 หน้า (`food.js`, `symptoms.js`, `remindLog.js`, `body.js`, `workout.js`, `care.js`, `period.js`, `expense.js`, `inventory.js`, `lab.js`) เป็น `"แตะ ⋯ หรือปัดซ้าย..."`
+  - ใน **`src/food.js`** เพิ่มปุ่มทางลัดมือถือ `#f-jump-list` (`ดูรายการวันนี้`) เลื่อนไปยัง `#f-list-card`, ย้าย `#f-swipe-hint` ขึ้นเหนือ `#f-body`, เพิ่มปุ่ม `data-swipe-reveal` ในแถวรายการอาหาร, และเพิ่ม `#fl-meal` `<select>` ใน `editFoodQuantity()` ให้ย้ายมื้อได้ทันทีขณะแก้ปริมาณ
+  - ใน **`src/workout.js`** แยกปุ่มรอง (`#w-edit-cancel`, `#w-copy-tpl`, `#w-tpl-save`) ออกจากกลุ่มปุ่มหลัก (`#w-active`, `#w-save`), ปรับคำอธิบายการเชื่อมวันที่ `#w-form-core`, และใช้ไอคอน Phosphor `link`/`workout` ในกรอบรูป/fallback
+  - ใน **`index.html`** ปรับปุ่มลอยกลางแถบเมนูล่าง `#btn-quick-add` เป็นไอคอน `plus` (`class="nav-plus"`) และแท็บที่ 4 (`data-nav="care"`) เป็นไอคอน `more` คู่ป้าย `เพิ่มเติม`
+- **Phase C — Structural Polish & Cross-Flow (`src/app.js`, `src/expense.js`, `src/body.js`, `src/reminders.js`, `src/remindLog.js`, `src/settings.js`, `src/inventory.js`, `src/dashboard.js`, `src/weekly.js`, `src/period.js`, `src/symptoms.js`, `src/workout.js`, `src/workoutActive.js`, `src/planner.js`)**:
+  - **`src/app.js`**: รองรับ `data-focus` บน `[data-page-go]` และ `e.detail?.focus` บน `trackme:goto` สำหรับเลื่อน/โฟกัสไปยังการ์ดเป้าหมายหลังเปลี่ยนหน้า
+  - **`src/expense.js`**: เปลี่ยนชื่อแท็บ `"สรุป & งบ & ประจำ"` → `"สรุป & งบประมาณ"` และป้าย `"เดือน"` → `"เดือนที่ดู"`, แสดง `[data-ex-month-badge]` ในหน้าสรุปและประวัติ, เพิ่ม `#ex-date-month-hint` เตือนเมื่อกรอกวันที่คนละเดือนกับเดือนที่ดู, และแทนที่ `📌`/`🔍` ใน UI ด้วยไอคอน Phosphor `pin`/`search`
+  - **`src/body.js`**: เพิ่มฟอร์มบันทึกการนอนหลับ & ก้าวเดินโดยตรง **`#bz-inline-card` / `#bz-inline-form`** (`#bz-date`, `#bz-steps`, `#bz-sleep`, `#bz-sleep-slider`, `#bz-bed`, `#bz-wake`, `#bz-note`, `#bz-save`) ใน `#b-panel-sleep` และแยก prefix `bzm-` สำหรับ Modal แก้ไขรายแถวเพื่อไม่ให้เกิด ID ซ้ำ
+  - **เชื่อมโยง 3 ทาง & ไอคอน Phosphor (`src/reminders.js`, `src/remindLog.js`, `src/settings.js`, `src/inventory.js`)**: เพิ่ม `iconKey` ควบคู่ `icon` ใน `trackedSources()`, `collectReminders()`, และ `remindersForDate()`; เพิ่มปุ่มลัดเชื่อมถึงกันระหว่าง **`notifications` ↔ `remind` ↔ `settings` (`data-focus="st-push-card"`) ↔ `inventory`**, ล้างอีโมจิออกจากตัวเลือก `KINDS` และ UI Chrome ใน `remindLog.js` และเปลี่ยนป้ายใน `inventory.js` เป็นปุ่มกดไป `remind` (`44px`)
+  - **ความกระชับ & เชื่อมโยงหน้า (`src/dashboard.js`, `src/weekly.js`, `src/period.js`, `src/symptoms.js`, `src/workoutActive.js`, `src/planner.js`)**: ลดหัวข้อซ้อนใน `dashboard.js` และตัด `<h3>สรุปช่วงเวลา</h3>` ที่ซ้ำใน `weekly.js` (คงโครงสร้าง 2 ส่วนและ `.db-section`/`.db-metrics` ตามเดิม), เพิ่ม `#c-tap-hint` และปรับ `#c-selected-bar` CTA ใน `period.js` เชื่อมไป `symptoms.js` พร้อมปุ่ม `ปฏิทินรอบเดือน` ใน `symptoms.js`, และแทนที่อีโมจิ UI Chrome ที่เหลือใน `workout.js`, `workoutActive.js` และ `planner.js` (คง `inferRoutineEmoji` ตามเดิม)
+- **Tests & ซิงค์เวอร์ชัน `v6.5.0`**:
+  - เพิ่ม **`src/uxUiOverhaulV65.test.js`** (8 tests ครอบคลุม Phase A–C รวมถึง unit test สำหรับ `renderSummary()`, `bindSwipeRows()`, `trackedSources()`/`collectReminders()`), ปรับ regex `#w-edit-cancel` ใน `src/uiStandardizationPhase1.test.js` และซิงค์ `6.5.0` ใน `package.json`, `package-lock.json`, `src/version.js` และ `src/uiOverhaul.test.js` โดยไม่เปลี่ยน `firestore.rules`
+
+---
 ## [v6.4.0] - 2026-11-28
 
 ### แก้ระยะกันแถบเมนูล่างมือถือ, สถานะโหลดวงแหวนพลังงานหน้าแรก, ลำดับการ์ดหน้าแรก, ย้ายป้ายแจ้งเตือน & จัดกลุ่มฟอร์มออกกำลังกาย

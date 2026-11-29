@@ -126,7 +126,7 @@ describe('Phase 1 UI & control standardization', () => {
   it('standardizes workout cancel buttons and inline row-action buttons across workout, profile, and chatWidget', () => {
     const workoutSrc = readSrc('src/workout.js');
     expect(workoutSrc).toMatch(/id="w-tpl-edit-cancel" class="btn btn-ghost btn-sm min-h-\[44px\] mr-auto">\$\{iconSvg\('close'/);
-    expect(workoutSrc).toMatch(/id="w-edit-cancel" class="btn btn-ghost hidden mr-auto">\$\{iconSvg\('close'/);
+    expect(workoutSrc).toMatch(/id="w-edit-cancel" class="btn btn-ghost hidden">\$\{iconSvg\('close'/);
     expect(workoutSrc).toContain('data-imp-rm="${k}:${idx}" class="tm-row-action-btn is-del shrink-0"');
     expect(workoutSrc).toContain('data-rm="${k}:${i}" class="tm-row-action-btn is-del shrink-0"');
 

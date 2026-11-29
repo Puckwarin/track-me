@@ -3,13 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const listeners = new Map();
 
 class FakeElement {
-  constructor({ control = false, navigation = false } = {}) {
+  constructor({ control = false, navigation = false, input = false } = {}) {
     this.control = control;
     this.navigation = navigation;
+    this.input = input;
   }
 
   closest(selector) {
     if (selector === 'button, a, [role="button"]') return this.control ? this : null;
+    if (selector === 'input, select, textarea') return this.input ? this : null;
     if (selector.includes('[data-nav]')) return this.navigation ? this : null;
     return null;
   }
@@ -46,7 +48,7 @@ describe('demo preview mode', () => {
     expect(document.documentElement.dataset.demoMode).toBeUndefined();
   });
 
-  it('blocks demo data actions but allows navigation', async () => {
+  it('blocks demo data actions but allows navigation and month-span selector', async () => {
     const { enterDemoMode } = await import('./demo.js');
     enterDemoMode();
 
@@ -67,5 +69,29 @@ describe('demo preview mode', () => {
     listeners.get('click')(navigationEvent);
     expect(navigationEvent.preventDefault).not.toHaveBeenCalled();
     expect(navigationEvent.stopImmediatePropagation).not.toHaveBeenCalled();
+
+    const monthSpanClick = {
+      target: new FakeElement({ input: true, navigation: true }),
+      preventDefault: vi.fn(),
+      stopImmediatePropagation: vi.fn()
+    };
+    listeners.get('click')(monthSpanClick);
+    expect(monthSpanClick.preventDefault).not.toHaveBeenCalled();
+
+    const monthSpanChange = {
+      target: new FakeElement({ input: true, navigation: true }),
+      preventDefault: vi.fn(),
+      stopImmediatePropagation: vi.fn()
+    };
+    listeners.get('change')(monthSpanChange);
+    expect(monthSpanChange.preventDefault).not.toHaveBeenCalled();
+
+    const normalSelectChange = {
+      target: new FakeElement({ input: true, navigation: false }),
+      preventDefault: vi.fn(),
+      stopImmediatePropagation: vi.fn()
+    };
+    listeners.get('change')(normalSelectChange);
+    expect(normalSelectChange.preventDefault).toHaveBeenCalledOnce();
   });
 });

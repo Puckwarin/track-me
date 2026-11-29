@@ -405,6 +405,7 @@ export function showTab(name, { preserveDate = false } = {}) {
   if (name === 'food') pending = foodLoader.ensure().then(m => { if (!preserveDate) m?.resetFoodToToday?.(); });
   if (name === 'overview' || name === 'weekly') {
     pending = overviewLoader.ensure().then(async m => {
+      if (name === 'weekly') m?.setOverviewScope?.('weekly');
       m?.renderDashboard?.();
       const weekly = await weeklyLoader.ensure();
       if (!preserveDate) weekly?.resetWeeklyToToday?.();
@@ -458,7 +459,7 @@ async function goTo(name, focusId) {
 
 document.addEventListener('click', event => {
   const button = event.target.closest('[data-page-go]');
-  if (button && TABS.includes(button.dataset.pageGo)) void goTo(button.dataset.pageGo);
+  if (button && TABS.includes(button.dataset.pageGo)) void goTo(button.dataset.pageGo, button.dataset.focus || null);
 });
 
 function updateBell() {
@@ -719,14 +720,16 @@ function startData() {
   expenseRecordsLoaded = false;
   legacyMigrationBlocked = false;
   state.loaded = { period: false, body: false, todayFood: false };
-  watch('period_records', userCol(uid, 'period_records'), list => { state.period = list; state.loaded.period = true; periodLoader.get()?.render?.(); renderSummary(); checkPeriodReminderIfNeeded(); remindersLoader.get()?.renderReminders?.(); scheduleBellSync(); renderHome(); });
-  watch('body_records', userCol(uid, 'body_records'), list => { state.body = list; state.loaded.body = true; bodyLoader.get()?.render?.(); remindersLoader.get()?.renderReminders?.(); renderSummary(); refreshProfile(); emit('profile'); renderHome(); overviewLoader.get()?.renderDashboard?.(); });
+  watch('period_records', userCol(uid, 'period_records'), list => { state.period = list; state.loaded.period = true; periodLoader.get()?.render?.(); renderSummary(); checkPeriodReminderIfNeeded(); remindersLoader.get()?.renderReminders?.(); scheduleBellSync(); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.(); });
+  watch('body_records', userCol(uid, 'body_records'), list => { state.body = list; state.loaded.body = true; bodyLoader.get()?.render?.(); remindersLoader.get()?.renderReminders?.(); renderSummary(); refreshProfile(); emit('profile'); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.(); });
   watch('custom_foods', userCol(uid, 'custom_foods'), list => { state.customFoods = list; emit('customFoods'); });
   for (const [key, col] of [['petProfiles', 'pet_profiles'], ['petCare', 'pet_care_records'], ['petFoods', 'pet_food_records']]) {
     watch(`care:${col}`, userCol(uid, col), records => {
       state[key] = records;
       careLoader.get()?.renderCare?.();
       scheduleBellSync();
+      weeklyLoader.get()?.renderWeekly?.();
+      overviewLoader.get()?.renderDashboard?.();
       window.dispatchEvent(new Event('trackme:data-change'));
     });
   }
@@ -735,10 +738,12 @@ function startData() {
       state[key] = rows;
       inventoryLoader.get()?.renderInventory?.();
       scheduleBellSync();
+      weeklyLoader.get()?.renderWeekly?.();
+      overviewLoader.get()?.renderDashboard?.();
       window.dispatchEvent(new Event('trackme:data-change'));
     });
   }
-  watch('symptom_records', query(userCol(uid, 'symptom_records'), where('date', '>=', addDays(localDateStr(), -399))), list => { state.symptoms = list; symptomsLoader.get()?.renderList?.(); periodLoader.get()?.render?.(); remindersLoader.get()?.renderReminders?.(); renderHome(); });
+  watch('symptom_records', query(userCol(uid, 'symptom_records'), where('date', '>=', addDays(localDateStr(), -399))), list => { state.symptoms = list; symptomsLoader.get()?.renderList?.(); periodLoader.get()?.render?.(); remindersLoader.get()?.renderReminders?.(); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.(); });
   watch('skin_records', query(userCol(uid, 'skin_records'), where('date', '>=', addDays(localDateStr(), -399))), list => { state.skinRecords = list; symptomsLoader.get()?.renderSkinList?.(); });
   watch('workout_records', query(userCol(uid, 'workout_records'), where('date', '>=', addDays(localDateStr(), -400))), list => { state.workouts = list; workoutLoader.get()?.render?.(); weeklyLoader.get()?.renderWeekly?.(); renderHome(); renderSummary(); overviewLoader.get()?.renderDashboard?.(); });
   watch('lab_records', userCol(uid, 'lab_records'), list => { state.labs = list; careLoader.get()?.onLabsUpdated?.(); });
@@ -805,6 +810,8 @@ function watchToday() {
     state.loaded.todayFood = true;
     renderHome();
     renderSummary();
+    weeklyLoader.get()?.renderWeekly?.();
+    overviewLoader.get()?.renderDashboard?.();
   });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.uid && todayKey !== localDateStr()) { watchToday(); renderHome(); renderSummary(); } });
@@ -856,7 +863,7 @@ $('#desktop-nav')?.addEventListener('toggle', e => {
   else collapsedDesktopGroups.add(groupEl.dataset.navGroup);
 }, true);
 $('#subnav').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b) goTo(b.dataset.sub); });
-window.addEventListener('trackme:goto', e => { if (e.detail?.tab) goTo(e.detail.tab); });
+window.addEventListener('trackme:goto', e => { if (e.detail?.tab) goTo(e.detail.tab, e.detail?.focus || null); });
 $('#btn-logo').addEventListener('click', () => goTo('home'));
 $('#btn-bell').addEventListener('click', () => goTo('notifications'));
 $('#btn-settings').addEventListener('click', () => goTo('settings'));
