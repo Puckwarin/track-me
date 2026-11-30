@@ -1,5 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findExistingExerciseImage, getNextDayRecoveryTargets } from './workout.js';
+import {
+  buildWorkoutEvaluationPayload,
+  computeDefaultCollapsedSections,
+  findExistingExerciseImage,
+  getNextDayRecoveryTargets
+} from './workout.js';
+
+const readSrc = relPath => readFileSync(resolve(process.cwd(), relPath), 'utf8');
 
 describe('workout exercise auto-link and next-day recovery helpers', () => {
   it('reuses imageUrl from newest saved workout, saved templates, or cache case-insensitively', () => {
@@ -45,4 +54,146 @@ describe('workout exercise auto-link and next-day recovery helpers', () => {
     expect(getNextDayRecoveryTargets(workouts, '2026-11-25', '2026-11-24')).toEqual([]);
     expect(getNextDayRecoveryTargets(workouts, '2026-11-23', '2026-11-24').map(w => w.id)).toEqual(['w3']);
   });
+
+  it('builds and clears post-workout evaluation and next-day recovery payloads cleanly', () => {
+    expect(buildWorkoutEvaluationPayload({
+      completionStatus: 'complete',
+      effortLevel: 'moderate',
+      postSymptom: 'normal',
+      nextDayRecovery: 'good'
+    }, {
+      status: 'done',
+      workoutDate: '2026-11-28',
+      today: '2026-11-29',
+      isEdit: false
+    })).toEqual({
+      completionStatus: 'complete',
+      effortLevel: 'moderate',
+      sessionRpe: 6,
+      postSymptom: 'normal',
+      nextDayRecovery: 'good',
+      nextDayRecoveryDate: '2026-11-29'
+    });
+
+    // Clearing fields while editing emits explicit nulls for Firestore updateDoc
+    expect(buildWorkoutEvaluationPayload({
+      completionStatus: '',
+      effortLevel: '',
+      postSymptom: '',
+      nextDayRecovery: ''
+    }, {
+      status: 'done',
+      workoutDate: '2026-11-28',
+      today: '2026-11-29',
+      isEdit: true,
+      effortTouched: true
+    })).toEqual({
+      completionStatus: null,
+      effortLevel: null,
+      sessionRpe: null,
+      postSymptom: null,
+      nextDayRecovery: null,
+      nextDayRecoveryDate: null
+    });
+
+    // Next-day recovery is omitted/nulled when workoutDate + 1 > today
+    expect(buildWorkoutEvaluationPayload({
+      completionStatus: 'partial',
+      nextDayRecovery: 'good'
+    }, {
+      status: 'done',
+      workoutDate: '2026-11-29',
+      today: '2026-11-29',
+      isEdit: false
+    })).toEqual({
+      completionStatus: 'partial'
+    });
+
+    // Reverting to planned while editing clears evaluation fields
+    expect(buildWorkoutEvaluationPayload({
+      completionStatus: 'complete',
+      effortLevel: 'hard'
+    }, {
+      status: 'planned',
+      workoutDate: '2026-11-29',
+      today: '2026-11-29',
+      isEdit: true
+    })).toEqual({
+      completionStatus: null,
+      effortLevel: null,
+      sessionRpe: null,
+      postSymptom: null,
+      nextDayRecovery: null,
+      nextDayRecoveryDate: null
+    });
+  });
 });
+
+describe('workout UX simplification contracts (v6.6.0)', () => {
+  it('auto-collapses empty warmup/cooldown while keeping main open and auto-expanding non-empty sections', () => {
+    expect(computeDefaultCollapsedSections()).toEqual({
+      warmup: true,
+      main: false,
+      cooldown: true
+    });
+    expect(computeDefaultCollapsedSections({ warmup: [], main: [], cooldown: [] })).toEqual({
+      warmup: true,
+      main: false,
+      cooldown: true
+    });
+    expect(computeDefaultCollapsedSections({
+      warmup: [{ name: 'Cat-Cow' }],
+      main: [{ name: 'Squat' }],
+      cooldown: []
+    })).toEqual({
+      warmup: false,
+      main: false,
+      cooldown: true
+    });
+    expect(computeDefaultCollapsedSections({
+      warmup: [],
+      main: [],
+      cooldown: [{ name: 'Child Pose' }]
+    })).toEqual({
+      warmup: true,
+      main: false,
+      cooldown: false
+    });
+  });
+
+  it('applies progressive disclosure on exercise rows, quiet secondary tools, editable evaluation section, and 2-line scannable day/history cards', () => {
+    const src = readSrc('src/workout.js');
+
+    // 1. Top toolbar separates quick-starts from quiet secondary utility tools
+    expect(src).toContain('id="w-fill-images" class="btn btn-ghost btn-sm min-h-[44px] text-slate-600"');
+    expect(src).toContain('id="w-clear" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500"');
+
+    // 2. Section collapse defaults wired in state reset, record edit, template load, and import apply
+    expect(src).toContain('collapsedSections = computeDefaultCollapsedSections(draft)');
+    expect(src).toContain('collapsedSections = computeDefaultCollapsedSections()');
+
+    // 3. Exercise row progressive disclosure & 3-column core numeric grid
+    expect(src).toContain('expandedRowMore = new WeakSet()');
+    expect(src).toContain('<div class="grid grid-cols-3 gap-1.5 items-end">');
+    expect(src).toContain('<details data-row-more data-ref-box class="tm-details text-xs text-slate-600 border-t border-slate-200/70 pt-1"${isRowOpen ? \' open\' : \'\'}>');
+    expect(src).toContain('รายละเอียด · หน่วย / โน้ต / รูป');
+    expect(src).toContain('for="w-${k}-${i}-repUnit"');
+    expect(src).toContain('for="w-${k}-${i}-note"');
+    expect(src).toContain('for="w-${k}-${i}-imageUrl"');
+
+    // 4. Scannable 2-line day plan and history summary layout
+    expect(src).toContain('data-row-inline-meta');
+    expect(src).toContain('const metricLine = [');
+    expect(src).toContain('const histMetrics = [');
+
+    // 5. Quiet secondary bottom template actions preserving primary CTA contrast + editable post-workout evaluation
+    expect(src).toContain('id="w-copy-tpl" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500 hover:text-slate-800"');
+    expect(src).toContain('id="w-tpl-save" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500 hover:text-slate-800"');
+    expect(src).toContain('id="w-eval-more"');
+    expect(src).toContain('data-w-eval-comp');
+    expect(src).toContain('data-w-eval-effort');
+    expect(src).toContain('data-w-eval-symptom');
+    expect(src).toContain('data-w-eval-recovery');
+  });
+});
+

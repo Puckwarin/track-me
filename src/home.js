@@ -18,7 +18,7 @@ export const HOME_WIDGET_DEFS = [
   { id: 'shortcuts', label: 'ทางลัดที่ปักหมุด' },
   { id: 'daily-overview', label: 'สรุปภาพรวมวันนี้' },
   { id: 'planner', label: 'Weekly Planner' },
-  { id: 'summary', label: 'สรุปภาพรวมทั้งหมด' }
+  { id: 'summary', label: 'Health Snapshot · ภาพรวมสุขภาพ' }
 ];
 
 const WIDGET_STORAGE_KEY = 'trackme_home_widgets:v1:';

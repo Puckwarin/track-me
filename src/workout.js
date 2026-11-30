@@ -8,7 +8,11 @@ import {
   SECTIONS,
   repLabel,
   INTENSITY,
+  COMPLETION_STATUSES,
+  EFFORT_LEVELS,
+  WORKOUT_SYMPTOMS,
   NEXT_DAY_RECOVERIES,
+  effortLevelToSessionRpe,
   formatIntensityLabel,
   formatRecoveryLabel,
   formatWorkoutEvaluationParts,
@@ -96,7 +100,74 @@ let lastParsedImport = null;
 let importTargetDate = '';
 let importTargetStatus = 'planned';
 let historyStatusFilter = 'all';
-let collapsedSections = { warmup: false, main: false, cooldown: false };
+export function computeDefaultCollapsedSections(sections = {}) {
+  return {
+    warmup: !(sections?.warmup?.length),
+    main: false,
+    cooldown: !(sections?.cooldown?.length)
+  };
+}
+
+export function buildWorkoutEvaluationPayload(evalState = {}, {
+  status = 'done',
+  workoutDate = localDateStr(),
+  today = localDateStr(),
+  isEdit = false,
+  effortTouched = false
+} = {}) {
+  if (status === 'planned') {
+    if (!isEdit) return {};
+    return {
+      completionStatus: null,
+      effortLevel: null,
+      sessionRpe: null,
+      postSymptom: null,
+      nextDayRecovery: null,
+      nextDayRecoveryDate: null
+    };
+  }
+  const completionStatus = COMPLETION_STATUSES.some(x => x.id === evalState.completionStatus)
+    ? evalState.completionStatus
+    : null;
+  const effortLevel = EFFORT_LEVELS.some(x => x.id === evalState.effortLevel)
+    ? evalState.effortLevel
+    : null;
+  const postSymptom = WORKOUT_SYMPTOMS.some(x => x.id === evalState.postSymptom)
+    ? evalState.postSymptom
+    : null;
+  const nextDayDate = workoutDate && isValidCalendarDate(workoutDate) ? addDays(workoutDate, 1) : '';
+  const canRecover = Boolean(nextDayDate && (!today || nextDayDate <= today));
+  const nextDayRecovery = canRecover && NEXT_DAY_RECOVERIES.some(x => x.id === evalState.nextDayRecovery)
+    ? evalState.nextDayRecovery
+    : null;
+  const nextDayRecoveryDate = nextDayRecovery
+    ? (isValidCalendarDate(evalState.nextDayRecoveryDate) && evalState.nextDayRecoveryDate === nextDayDate
+      ? evalState.nextDayRecoveryDate
+      : nextDayDate)
+    : null;
+
+  if (isEdit) {
+    return {
+      completionStatus,
+      effortLevel,
+      ...(effortTouched || effortLevel ? { sessionRpe: effortLevel ? effortLevelToSessionRpe(effortLevel) : null } : {}),
+      postSymptom,
+      nextDayRecovery,
+      nextDayRecoveryDate
+    };
+  }
+
+  return {
+    ...(completionStatus && { completionStatus }),
+    ...(effortLevel && { effortLevel, sessionRpe: effortLevelToSessionRpe(effortLevel) }),
+    ...(postSymptom && { postSymptom }),
+    ...(nextDayRecovery && { nextDayRecovery, nextDayRecoveryDate })
+  };
+}
+
+let collapsedSections = computeDefaultCollapsedSections();
+let evalDraft = { completionStatus: '', effortLevel: '', postSymptom: '', nextDayRecovery: '', nextDayRecoveryDate: '', sessionRpe: null };
+let evalEffortTouched = false;
 let recoveryFeedback = '';
 let recoveryFeedbackId = '';
 let recoveryFeedbackTimer = 0;
@@ -104,6 +175,92 @@ let flashRecoveryBox = false;
 const savingRecoveryIds = new Set();
 const manuallyEditedImageRows = new WeakSet();
 const manuallyEditedImportRows = new WeakSet();
+const expandedRowMore = new WeakSet();
+
+function resetEvalDraft(rec = null) {
+  evalDraft = {
+    completionStatus: COMPLETION_STATUSES.some(x => x.id === rec?.completionStatus) ? rec.completionStatus : '',
+    effortLevel: EFFORT_LEVELS.some(x => x.id === rec?.effortLevel) ? rec.effortLevel : '',
+    postSymptom: WORKOUT_SYMPTOMS.some(x => x.id === rec?.postSymptom) ? rec.postSymptom : '',
+    nextDayRecovery: NEXT_DAY_RECOVERIES.some(x => x.id === rec?.nextDayRecovery) ? rec.nextDayRecovery : '',
+    nextDayRecoveryDate: isValidCalendarDate(rec?.nextDayRecoveryDate) ? rec.nextDayRecoveryDate : '',
+    sessionRpe: rec?.sessionRpe ?? null
+  };
+  evalEffortTouched = false;
+}
+
+function renderEvalBox({ forceOpen = null } = {}) {
+  if (!root) return;
+  const box = $('#w-eval-more', root);
+  if (!box) return;
+  const status = $('#w-status', root)?.value === 'planned' ? 'planned' : 'done';
+  box.classList.toggle('hidden', status === 'planned');
+  if (status === 'planned') return;
+  if (typeof forceOpen === 'boolean') box.open = forceOpen;
+
+  const workoutDate = $('#w-date', root)?.value || localDateStr();
+  const today = localDateStr();
+  const nextDayDate = isValidCalendarDate(workoutDate) ? addDays(workoutDate, 1) : '';
+  const canRecover = Boolean(nextDayDate && nextDayDate <= today);
+  const activeCount = [
+    evalDraft.completionStatus,
+    evalDraft.effortLevel || (evalDraft.sessionRpe != null ? 'rpe' : ''),
+    evalDraft.postSymptom,
+    canRecover ? evalDraft.nextDayRecovery : ''
+  ].filter(Boolean).length;
+
+  const badgeEl = $('#w-eval-badge', root);
+  if (badgeEl) {
+    badgeEl.textContent = activeCount ? `กรอกแล้ว ${activeCount} ข้อ` : 'ไม่บังคับ';
+  }
+
+  const bodyEl = $('#w-eval-body', root);
+  if (!bodyEl) return;
+  bodyEl.innerHTML = `
+    <div class="space-y-1.5">
+      <p class="text-[11px] font-semibold text-slate-600">1. สถานะการฝึก (แตะซ้ำเพื่อล้าง)</p>
+      <div class="grid grid-cols-2 gap-1.5">
+        ${COMPLETION_STATUSES.map(opt => `
+          <button type="button" data-w-eval-comp="${opt.id}" aria-pressed="${evalDraft.completionStatus === opt.id}" class="wa-eval-btn justify-center !min-h-[44px] !py-1.5 text-xs ${evalDraft.completionStatus === opt.id ? 'is-active' : ''}">
+            ${esc(opt.label)}
+          </button>`).join('')}
+      </div>
+    </div>
+    <div class="space-y-1.5">
+      <div class="flex flex-wrap items-center justify-between gap-1">
+        <p class="text-[11px] font-semibold text-slate-600">2. ความเหนื่อยหลังฝึก</p>
+        ${(!evalDraft.effortLevel && evalDraft.sessionRpe != null && !evalEffortTouched) ? `<span class="text-[11px] text-slate-500">ค่าเดิม RPE ${esc(String(evalDraft.sessionRpe))}/10</span>` : ''}
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        ${EFFORT_LEVELS.map(opt => `
+          <button type="button" data-w-eval-effort="${opt.id}" aria-pressed="${evalDraft.effortLevel === opt.id}" class="wa-eval-btn justify-start !min-h-[44px] !py-1.5 text-xs ${evalDraft.effortLevel === opt.id ? 'is-active' : ''}">
+            ${esc(opt.label)}
+          </button>`).join('')}
+      </div>
+    </div>
+    <div class="space-y-1.5">
+      <p class="text-[11px] font-semibold text-slate-600">3. อาการระหว่างหรือหลังฝึก</p>
+      <div class="grid grid-cols-2 gap-1.5">
+        ${WORKOUT_SYMPTOMS.map(opt => `
+          <button type="button" data-w-eval-symptom="${opt.id}" aria-pressed="${evalDraft.postSymptom === opt.id}" class="wa-eval-btn justify-center !min-h-[44px] !py-1.5 text-xs ${evalDraft.postSymptom === opt.id ? 'is-active' : ''}">
+            ${esc(opt.label)}
+          </button>`).join('')}
+      </div>
+    </div>
+    <div class="space-y-1.5 pt-2 border-t border-slate-100">
+      <div class="flex flex-wrap items-center justify-between gap-1">
+        <p class="text-[11px] font-semibold text-slate-600">4. การฟื้นตัวในวันถัดไป${nextDayDate ? ` (${esc(fmtDate(nextDayDate))})` : ''}</p>
+        ${!canRecover && nextDayDate ? '<span class="text-[11px] text-slate-400">บันทึกได้เมื่อถึงวันถัดไป</span>' : ''}
+      </div>
+      ${canRecover ? `
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+        ${NEXT_DAY_RECOVERIES.map(opt => `
+          <button type="button" data-w-eval-recovery="${opt.id}" aria-pressed="${evalDraft.nextDayRecovery === opt.id}" class="wa-eval-btn justify-center !min-h-[44px] !py-1.5 text-xs ${evalDraft.nextDayRecovery === opt.id ? 'is-active' : ''}">
+            ${esc(opt.label)}
+          </button>`).join('')}
+      </div>` : ''}
+    </div>`;
+}
 
 function setRecoveryFeedback(workoutId, message, { pulse = true } = {}) {
   recoveryFeedback = String(message || '').trim();
@@ -253,13 +410,15 @@ export function mountWorkout(el) {
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <button type="button" id="w-import-toggle" class="chip bg-lav-soft text-brand-dark font-semibold border border-brand/25 hover:bg-brand/15">
-          ${iconSvg('note', { size: 14 })} วางข้อความ / ตารางเป็น Template
-        </button>
-        <div class="flex flex-wrap gap-1.5">
-          <button type="button" id="w-fill-images" class="chip bg-sky-soft text-blue-700">${iconSvg('images', { size: 14 })} เติมรูปที่ขาดอัตโนมัติ</button>
-          <button type="button" id="w-last" class="chip bg-sky-soft text-blue-700">${iconSvg('rotate-left', { size: 14 })} ใช้แผนล่าสุดของประเภทนี้</button>
-          <button type="button" id="w-clear" class="chip bg-slate-100 text-slate-600">${iconSvg('eraser', { size: 14 })} ล้างฟอร์ม</button>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" id="w-import-toggle" class="chip bg-lav-soft text-brand-dark font-semibold border border-brand/25 hover:bg-brand/15 min-h-[44px]">
+            ${iconSvg('note', { size: 14 })} วางข้อความ / ตารางเป็น Template
+          </button>
+          <button type="button" id="w-last" class="chip bg-sky-soft text-blue-700 font-medium min-h-[44px]">${iconSvg('rotate-left', { size: 14 })} ใช้แผนล่าสุดของประเภทนี้</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1 ml-auto">
+          <button type="button" id="w-fill-images" class="btn btn-ghost btn-sm min-h-[44px] text-slate-600" title="เติมรูปที่ขาดอัตโนมัติ">${iconSvg('images', { size: 14 })} เติมรูปอัตโนมัติ</button>
+          <button type="button" id="w-clear" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500">${iconSvg('eraser', { size: 14 })} ล้างฟอร์ม</button>
         </div>
       </div>
 
@@ -318,11 +477,18 @@ export function mountWorkout(el) {
 
       <div id="w-sections" class="space-y-5"></div>
       <div><label class="lbl" for="w-note">หมายเหตุ</label><input id="w-note" class="input" placeholder="เช่น รู้สึกเหนื่อยง่าย, ปรับลดน้ำหนักลง, เพิ่มท่า"></div>
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-        <div class="flex flex-wrap items-center gap-2">
+      <details id="w-eval-more" class="tm-details rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 hidden">
+        <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 select-none">
+          <span class="inline-flex items-center gap-1.5 min-w-0">${iconSvg('heart', { size: 14, className: 'text-brand shrink-0' })}<span>ประเมินหลังออก &amp; การฟื้นตัววันถัดไป</span><span id="w-eval-badge" class="text-[11px] font-normal text-slate-500">ไม่บังคับ</span></span>
+          ${detailsToggleHtml({ compact: true })}
+        </summary>
+        <div id="w-eval-body" class="space-y-3 pt-2.5"></div>
+      </details>
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+        <div class="flex flex-wrap items-center gap-1.5">
           <button type="button" id="w-edit-cancel" class="btn btn-ghost hidden">${iconSvg('close', { size: 15 })} ยกเลิกการแก้ไข</button>
-          <button type="button" id="w-copy-tpl" class="btn btn-ghost btn-sm min-h-[44px]">${iconSvg('copy', { size: 15 })} คัดลอก Template</button>
-          <button type="button" id="w-tpl-save" class="btn btn-ghost btn-sm min-h-[44px]">${iconSvg('bookmark', { size: 15 })} บันทึกเป็นเทมเพลต</button>
+          <button type="button" id="w-copy-tpl" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500 hover:text-slate-800">${iconSvg('copy', { size: 14 })} คัดลอก Template</button>
+          <button type="button" id="w-tpl-save" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500 hover:text-slate-800">${iconSvg('bookmark', { size: 14 })} บันทึกเป็นเทมเพลต</button>
         </div>
         <div class="flex flex-wrap justify-end gap-2 ml-auto">
           <button type="button" id="w-active" class="btn btn-sky">${iconSvg('play', { size: 15 })} เริ่มตามแผน</button>
@@ -402,6 +568,27 @@ export function mountWorkout(el) {
 
   $('#w-sections', root).addEventListener('input', onInput);
   $('#w-sections', root).addEventListener('change', onInput);
+  $('#w-sections', root).addEventListener('toggle', e => {
+    const details = e.target.closest?.('details[data-row-more]');
+    if (!details) return;
+    const rowEl = details.closest('[data-row]');
+    const sec = rowEl?.dataset.rowSec;
+    const idx = Number(rowEl?.dataset.rowIdx);
+    const row = draft[sec]?.[idx];
+    if (!row) return;
+    if (details.open) expandedRowMore.add(row);
+    else expandedRowMore.delete(row);
+    const metaWrap = rowEl?.querySelector('[data-row-inline-meta]');
+    const notePreview = rowEl?.querySelector('[data-note-preview]');
+    const perSideBadge = rowEl?.querySelector('[data-perside-badge]');
+    const noteText = String(row.note || '').trim();
+    if (notePreview) {
+      notePreview.textContent = noteText ? `โน้ต: ${noteText}` : '';
+      notePreview.classList.toggle('hidden', !noteText);
+    }
+    if (perSideBadge) perSideBadge.classList.toggle('hidden', !row.perSide);
+    if (metaWrap) metaWrap.classList.toggle('hidden', !noteText && !row.perSide);
+  }, true);
   $('#w-sections', root).addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const toggle = e.target.closest('[data-sec-toggle][role="button"]');
@@ -425,7 +612,12 @@ export function mountWorkout(el) {
     }
     const add = e.target.closest('[data-add]'), rm = e.target.closest('[data-rm]'), media = e.target.closest('[data-media]'), refEdit = e.target.closest('[data-ref-edit]');
     if (refEdit) {
-      const box = refEdit.closest('[data-row]')?.querySelector('[data-ref-box]');
+      const rowEl = refEdit.closest('[data-row]');
+      const sec = rowEl?.dataset.rowSec;
+      const idx = Number(rowEl?.dataset.rowIdx);
+      const row = draft[sec]?.[idx];
+      if (row) expandedRowMore.add(row);
+      const box = rowEl?.querySelector('[data-ref-box]');
       if (box) {
         box.open = true;
         box.querySelector('[data-k="imageUrl"]')?.focus();
@@ -577,6 +769,40 @@ export function mountWorkout(el) {
     stripScrollMode = 'smooth';
     if (!editingId) $('#w-status', root).value = d > localDateStr() ? 'planned' : 'done';
     renderWeekStrip();
+    renderEvalBox();
+  });
+  $('#w-status', root).addEventListener('change', () => renderEvalBox());
+  $('#w-eval-body', root)?.addEventListener('click', e => {
+    const compBtn = e.target.closest('[data-w-eval-comp]');
+    if (compBtn) {
+      const id = compBtn.dataset.wEvalComp;
+      evalDraft.completionStatus = evalDraft.completionStatus === id ? '' : id;
+      renderEvalBox();
+      return;
+    }
+    const effortBtn = e.target.closest('[data-w-eval-effort]');
+    if (effortBtn) {
+      const id = effortBtn.dataset.wEvalEffort;
+      evalDraft.effortLevel = evalDraft.effortLevel === id ? '' : id;
+      evalEffortTouched = true;
+      renderEvalBox();
+      return;
+    }
+    const symBtn = e.target.closest('[data-w-eval-symptom]');
+    if (symBtn) {
+      const id = symBtn.dataset.wEvalSymptom;
+      evalDraft.postSymptom = evalDraft.postSymptom === id ? '' : id;
+      renderEvalBox();
+      return;
+    }
+    const recBtn = e.target.closest('[data-w-eval-recovery]');
+    if (recBtn) {
+      const id = recBtn.dataset.wEvalRecovery;
+      const d = $('#w-date', root)?.value || localDateStr();
+      evalDraft.nextDayRecovery = evalDraft.nextDayRecovery === id ? '' : id;
+      evalDraft.nextDayRecoveryDate = evalDraft.nextDayRecovery && isValidCalendarDate(d) ? addDays(d, 1) : '';
+      renderEvalBox();
+    }
   });
 
   $('#w-tpl', root).addEventListener('change', e => {
@@ -682,6 +908,7 @@ function selectPlanDate(d, { scrollMode = 'preserve' } = {}) {
   $('#w-date', root).value = d;
   if (!editingId) $('#w-status', root).value = d > localDateStr() ? 'planned' : 'done';
   renderWeekStrip();
+  renderEvalBox();
 }
 
 async function saveNextDayRecovery(workoutId, recoveryId, recoveryDate) {
@@ -834,12 +1061,15 @@ function startRecordEdit(id) {
   syncWorkoutMetaDetails();
   draft = { warmup: [], main: [], cooldown: [] };
   for (const k of Object.keys(draft)) draft[k] = (r.sections?.[k] || []).map(row => ({ ...blankRow(), ...row }));
+  collapsedSections = computeDefaultCollapsedSections(draft);
+  resetEvalDraft(r);
+  renderEvalBox({ forceOpen: r.status !== 'planned' });
   updateRecordEditUi();
   renderSections();
   burnPreview();
   renderWeekStrip();
   window.scrollTo({ top: root.offsetTop, behavior: 'smooth' });
-  toast('โหลดบันทึกเข้าสู่โหมดแก้ไขแล้ว — ปรับแผนหรือเพิ่มรูปประกอบได้ตามต้องการ');
+  toast('โหลดบันทึกเข้าสู่โหมดแก้ไขแล้ว — ปรับแผน รูปประกอบ หรือประเมินหลังออกได้ตามต้องการ');
 }
 
 export function resetToToday() {
@@ -868,7 +1098,7 @@ function clearForm() {
   editingId = null;
   exitTemplateEdit();
   draft = emptyDraft();
-  collapsedSections = { warmup: false, main: false, cooldown: false };
+  collapsedSections = computeDefaultCollapsedSections();
   $('#w-date', root).value = today;
   $('#w-type', root).value = 'walk';
   $('#w-int', root).value = 'moderate';
@@ -879,6 +1109,8 @@ function clearForm() {
   $('#w-note', root).value = '';
   $('#w-dur', root).value = '';
   syncWorkoutMetaDetails({ forceOpen: false });
+  resetEvalDraft();
+  renderEvalBox({ forceOpen: false });
   weekStart = mondayOf(today);
   stripScrollMode = 'center';
   clearImportBox({ keepOpen: false });
@@ -948,6 +1180,7 @@ function burnPreview() {
 function loadSections(sec, type, silent = false) {
   draft = { warmup: [], main: [], cooldown: [] };
   for (const k of Object.keys(draft)) draft[k] = (sec?.[k] || []).map(r => ({ ...blankRow(), ...r }));
+  collapsedSections = computeDefaultCollapsedSections(draft);
   if (type && TYPES[type]) $('#w-type', root).value = type;
   renderSections();
   if (!silent) toast('นำท่ามาใส่ในฟอร์มแล้ว — ปรับน้ำหนัก/จำนวนได้เลย');
@@ -1016,13 +1249,30 @@ function onInput(e) {
     manuallyEditedImageRows.add(row);
     row.imageHint = '';
   }
+  if (k === 'perSide') {
+    const badge = rowEl?.querySelector('[data-perside-badge]');
+    const metaWrap = rowEl?.querySelector('[data-row-inline-meta]');
+    const hasNote = Boolean(String(row.note || '').trim());
+    if (badge) badge.classList.toggle('hidden', !row.perSide);
+    if (metaWrap) metaWrap.classList.toggle('hidden', !row.perSide && !hasNote);
+  }
+  if (k === 'note') {
+    const notePreview = rowEl?.querySelector('[data-note-preview]');
+    const metaWrap = rowEl?.querySelector('[data-row-inline-meta]');
+    const noteText = String(row.note || '').trim();
+    if (notePreview) {
+      notePreview.textContent = noteText ? `โน้ต: ${noteText}` : '';
+      notePreview.classList.toggle('hidden', !noteText);
+    }
+    if (metaWrap) metaWrap.classList.toggle('hidden', !noteText && !row.perSide);
+  }
   if (k === 'name') {
     if (!manuallyEditedImageRows.has(row)) {
       const existingUrl = findExistingExerciseImage(t.value);
       if (existingUrl && existingUrl !== row.imageUrl) {
         row.imageUrl = existingUrl;
         row.imageHint = '';
-        syncRowImageInPlace(rowEl, row, 'w-16 h-16', '[data-k="imageUrl"]');
+        syncRowImageInPlace(rowEl, row, 'w-12 h-12 sm:w-14 sm:h-14', '[data-k="imageUrl"]');
       } else if (e.type === 'change' && !row.imageUrl && t.value.trim()) {
         const expectedName = t.value.trim().toLowerCase();
         findExerciseImage(t.value).then(hit => {
@@ -1030,7 +1280,7 @@ function onInput(e) {
           if (String(row.name || '').trim().toLowerCase() !== expectedName) return;
           row.imageUrl = hit.url;
           row.imageHint = '';
-          syncRowImageInPlace(rowEl, row, 'w-16 h-16', '[data-k="imageUrl"]');
+          syncRowImageInPlace(rowEl, row, 'w-12 h-12 sm:w-14 sm:h-14', '[data-k="imageUrl"]');
         }).catch(() => {});
       }
     }
@@ -1368,6 +1618,7 @@ function applyImportToForm({ keepPanel = false } = {}) {
   for (const k of ['warmup', 'main', 'cooldown']) {
     draft[k] = (p.sections[k] || []).map(row => ({ ...blankRow(), ...row }));
   }
+  collapsedSections = computeDefaultCollapsedSections(draft);
 
   renderSections();
   burnPreview();
@@ -1511,35 +1762,59 @@ function renderSections() {
         </div>
       </div>
       <div class="${isCollapsed ? 'hidden' : 'space-y-2.5'}">
-      ${rows.length ? rows.map((r, i) => `
-        <div data-row class="bg-slate-50/90 rounded-xl p-2.5 space-y-2 border border-slate-200/80">
+      ${rows.length ? rows.map((r, i) => {
+        const noteText = String(r.note || '').trim();
+        const hintText = lastHint(r.name);
+        const refBadgeHtml = renderRefBadge(r, `${k}:${i}`);
+        const isRowOpen = expandedRowMore.has(r) || Boolean(r.imageHint);
+        return `
+        <div data-row data-row-sec="${k}" data-row-idx="${i}" class="bg-slate-50/90 rounded-xl p-2.5 space-y-2 border border-slate-200/80">
           <div class="flex items-start gap-2.5">
-            ${renderImageFrame(r, 'w-16 h-16')}
+            ${renderImageFrame(r, 'w-12 h-12 sm:w-14 sm:h-14')}
             <div class="min-w-0 flex-1 space-y-2">
               <div class="flex gap-1.5 items-center">
+                <span class="text-[11px] font-bold text-brand shrink-0 tabular-nums w-4 text-center">${i + 1}.</span>
                 <input data-sec="${k}" data-i="${i}" data-k="name" list="w-names" class="input min-h-[44px] font-semibold flex-1 min-w-0" placeholder="ชื่อท่า เช่น Goblet Squat" aria-label="ชื่อท่า ${i + 1} (${title})" value="${esc(r.name)}">
-                <button type="button" data-media="${k}:${i}" class="chip bg-sky-soft text-blue-700 !py-1.5 !px-3 min-h-[44px] shrink-0" title="ค้นหารูปท่านี้">${iconSvg('image', { size: 14 })}<span class="hidden sm:inline"> หาภาพ</span></button>
                 <button type="button" data-rm="${k}:${i}" class="tm-row-action-btn is-del shrink-0" aria-label="ลบท่า">${iconSvg('trash', { size: 15 })}</button>
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 items-end">
-                <div><label class="lbl" for="w-${k}-${i}-weightKg">น้ำหนัก (kg)</label><input id="w-${k}-${i}-weightKg" data-sec="${k}" data-i="${i}" data-k="weightKg" type="number" step="0.5" inputmode="decimal" class="input min-h-[44px]" value="${r.weightKg ?? ''}"></div>
-                <div><label class="lbl" for="w-${k}-${i}-sets">เซต</label><input id="w-${k}-${i}-sets" data-sec="${k}" data-i="${i}" data-k="sets" type="number" inputmode="numeric" class="input min-h-[44px]" value="${r.sets ?? ''}"></div>
-                <div><label class="lbl" for="w-${k}-${i}-reps">${repLabel(r.repUnit)}</label><input id="w-${k}-${i}-reps" data-sec="${k}" data-i="${i}" data-k="reps" type="number" inputmode="numeric" class="input min-h-[44px]" value="${r.reps ?? ''}"></div>
-                <div><label class="lbl" for="w-${k}-${i}-repUnit">หน่วย</label><select id="w-${k}-${i}-repUnit" data-sec="${k}" data-i="${i}" data-k="repUnit" class="input min-h-[44px]"><option value="reps" ${r.repUnit === 'reps' ? 'selected' : ''}>ครั้ง</option><option value="sec" ${r.repUnit === 'sec' ? 'selected' : ''}>วินาที</option><option value="min" ${r.repUnit === 'min' ? 'selected' : ''}>นาที</option></select></div>
-                <label class="col-span-2 sm:col-span-1 flex items-center gap-1.5 min-h-[44px] text-xs text-slate-600 cursor-pointer"><input data-sec="${k}" data-i="${i}" data-k="perSide" type="checkbox" class="w-4 h-4 accent-brand shrink-0" ${r.perSide ? 'checked' : ''}> ต่อข้าง</label>
+              <div class="grid grid-cols-3 gap-1.5 items-end">
+                <div><label class="lbl" for="w-${k}-${i}-weightKg">น้ำหนัก (kg)</label><input id="w-${k}-${i}-weightKg" data-sec="${k}" data-i="${i}" data-k="weightKg" type="number" step="0.5" inputmode="decimal" class="input min-h-[44px] tabular-nums" value="${r.weightKg ?? ''}" placeholder="-"></div>
+                <div><label class="lbl" for="w-${k}-${i}-sets">เซต</label><input id="w-${k}-${i}-sets" data-sec="${k}" data-i="${i}" data-k="sets" type="number" inputmode="numeric" class="input min-h-[44px] tabular-nums" value="${r.sets ?? ''}"></div>
+                <div><label class="lbl" for="w-${k}-${i}-reps">${repLabel(r.repUnit)}</label><input id="w-${k}-${i}-reps" data-sec="${k}" data-i="${i}" data-k="reps" type="number" inputmode="numeric" class="input min-h-[44px] tabular-nums" value="${r.reps ?? ''}"></div>
               </div>
             </div>
           </div>
-          <input data-sec="${k}" data-i="${i}" data-k="note" class="input text-xs" placeholder="คำอธิบายท่า / โน้ต เช่น เน้นควบคุมการย่อตัว" aria-label="คำอธิบายท่า ${i + 1} (${title})" value="${esc(r.note)}">
-          ${renderRefBadge(r)}
-          <details data-ref-box class="tm-details text-xs text-slate-500">
-            <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center gap-1.5 select-none hover:text-slate-700"><span class="inline-flex items-center gap-1.5 min-w-0">${iconSvg('image', { size: 14, className: 'text-brand shrink-0' })}<span>ลิงก์รูป/GIF ประกอบท่า (ไม่บังคับ)${r.imageHint ? ` · <span class="text-amber-700">รอลิงก์เต็ม (${esc(r.imageHint)})</span>` : ''}</span></span>${detailsToggleHtml({ compact: true })}</summary>
-            <div class="mt-1.5">
-              <input data-sec="${k}" data-i="${i}" data-k="imageUrl" type="url" class="input text-xs" placeholder="URL รูป/GIF ประกอบท่า (https://...)" aria-label="URL รูป/GIF ประกอบท่า ${i + 1} (${title})" value="${esc(r.imageUrl || '')}">
+          <div data-row-inline-meta class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 ${noteText || r.perSide ? '' : 'hidden'}">
+            <span data-perside-badge class="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-700 font-medium ${r.perSide ? '' : 'hidden'}">ต่อข้าง</span>
+            <span data-note-preview class="truncate max-w-full text-slate-600 ${noteText ? '' : 'hidden'}">${noteText ? esc(`โน้ต: ${noteText}`) : ''}</span>
+          </div>
+          ${refBadgeHtml}
+          <p data-hint class="text-[11px] text-slate-500 empty:hidden">${esc(hintText)}</p>
+          <details data-row-more data-ref-box class="tm-details text-xs text-slate-600 border-t border-slate-200/70 pt-1"${isRowOpen ? ' open' : ''}>
+            <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center justify-between gap-2 select-none hover:text-slate-800">
+              <span class="inline-flex items-center gap-1.5 min-w-0 font-medium">${iconSvg('sliders', { size: 13, className: 'text-brand shrink-0' })}<span>รายละเอียด · หน่วย / โน้ต / รูป${r.imageHint ? ` <span class="text-amber-700 font-normal">· รอลิงก์เต็ม (${esc(r.imageHint)})</span>` : ''}</span></span>
+              ${detailsToggleHtml({ compact: true })}
+            </summary>
+            <div class="mt-2 space-y-2">
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 items-end">
+                <div><label class="lbl" for="w-${k}-${i}-repUnit">หน่วย</label><select id="w-${k}-${i}-repUnit" data-sec="${k}" data-i="${i}" data-k="repUnit" class="input min-h-[44px]"><option value="reps" ${r.repUnit === 'reps' ? 'selected' : ''}>ครั้ง</option><option value="sec" ${r.repUnit === 'sec' ? 'selected' : ''}>วินาที</option><option value="min" ${r.repUnit === 'min' ? 'selected' : ''}>นาที</option></select></div>
+                <label class="flex items-center gap-1.5 min-h-[44px] text-xs text-slate-700 cursor-pointer px-1"><input data-sec="${k}" data-i="${i}" data-k="perSide" type="checkbox" class="w-4 h-4 accent-brand shrink-0" ${r.perSide ? 'checked' : ''}> ต่อข้าง</label>
+                <div class="col-span-2 sm:col-span-1 flex justify-end sm:justify-start">
+                  <button type="button" data-media="${k}:${i}" class="chip bg-sky-soft text-blue-700 !py-1.5 !px-3 min-h-[44px] w-full sm:w-auto justify-center" title="ค้นหารูปท่านี้">${iconSvg('image', { size: 14 })} หาภาพ</button>
+                </div>
+              </div>
+              <div>
+                <label class="lbl" for="w-${k}-${i}-note">คำอธิบายท่า / โน้ต</label>
+                <input id="w-${k}-${i}-note" data-sec="${k}" data-i="${i}" data-k="note" class="input text-xs" placeholder="คำอธิบายท่า / โน้ต เช่น เน้นควบคุมการย่อตัว" aria-label="คำอธิบายท่า ${i + 1} (${title})" value="${esc(r.note)}">
+              </div>
+              <div>
+                <label class="lbl" for="w-${k}-${i}-imageUrl">URL รูป/GIF ประกอบท่า (ไม่บังคับ)</label>
+                <input id="w-${k}-${i}-imageUrl" data-sec="${k}" data-i="${i}" data-k="imageUrl" type="url" class="input text-xs" placeholder="URL รูป/GIF ประกอบท่า (https://...)" aria-label="URL รูป/GIF ประกอบท่า ${i + 1} (${title})" value="${esc(r.imageUrl || '')}">
+              </div>
             </div>
           </details>
-          <p data-hint class="text-[11px] text-slate-500">${esc(lastHint(r.name))}</p>
-        </div>`).join('') : '<p class="text-xs text-slate-500">ยังไม่มีท่าในช่วงนี้</p>'}
+        </div>`;
+      }).join('') : '<p class="text-xs text-slate-500">ยังไม่มีท่าในช่วงนี้</p>'}
       </div>
     </div>`;
   }).join('');
@@ -1663,10 +1938,18 @@ async function save() {
   const intensity = $('#w-int', root).value;
   const title = $('#w-title', root).value.trim().slice(0, 100);
   const muscleGroup = $('#w-muscle', root).value.trim().slice(0, 100);
+  const evalPayload = buildWorkoutEvaluationPayload(evalDraft, {
+    status,
+    workoutDate: date,
+    today: localDateStr(),
+    isEdit: Boolean(editingId),
+    effortTouched: evalEffortTouched
+  });
   const payload = {
     date, type, typeLabel: TYPES[type], status, durationMin: dur, intensity,
     ...(title && { title }), ...(muscleGroup && { muscleGroup }),
-    estKcal: estimateBurn(type, intensity, dur, currentWeightKg()), sections, note: $('#w-note', root).value.trim().slice(0, 500)
+    estKcal: estimateBurn(type, intensity, dur, currentWeightKg()), sections, note: $('#w-note', root).value.trim().slice(0, 500),
+    ...evalPayload
   };
   try {
     if (editingId) {
@@ -1783,17 +2066,24 @@ function renderWeekStrip() {
     const intensityLabel = formatIntensityLabel(w.intensity);
     const sessionEval = formatWorkoutEvaluationParts(w).join(' · ');
     const notesText = buildWorkoutNotesText(w);
+    const metricLine = [
+      totalMin ? `${totalMin} นาที รวม` : '',
+      mainSets ? `ทำจริง ${mainSets} เซต` : '',
+      intensityLabel ? `ความหนัก: ${intensityLabel}` : ''
+    ].filter(Boolean).join(' · ');
     return `<div class="tm-swipe-row">
       <div class="tm-swipe-actions">
         <button type="button" data-edit-workout="${esc(w.id)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไข ${esc(titleLabel)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
         <button type="button" data-del="${esc(w.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบ${w.status === 'planned' ? 'แผน' : 'บันทึก'} ${esc(titleLabel)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
       </div>
       <div class="tm-swipe-card tm-swipe-card--stack !px-3 !py-2">
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-          <div class="min-w-0 flex-1 break-words">
-            <span class="font-semibold mr-1 ${w.status === 'planned' ? 'text-amber-700' : 'text-green-700'}">[${w.status === 'planned' ? 'แผน' : 'ทำแล้ว'}]</span>
-            <b>${esc(titleLabel)}</b>${w.title ? ` <span class="text-slate-500">(${esc(TYPES[w.type] || w.type)})</span>` : ''}${w.muscleGroup ? ` · <span class="text-brand-dark">${esc(w.muscleGroup)}</span>` : ''}${totalMin ? ` · ${totalMin} นาที รวม` : ''}${intensityLabel ? ` · ความหนัก: ${esc(intensityLabel)}` : ''}${mainSets ? ` · ทำจริง ${mainSets} เซต` : ''}${sessionEval ? ` · <span class="text-brand-dark">${esc(sessionEval)}</span>` : ''}
-            ${notesText ? `<span class="text-slate-500 ml-1">${esc(notesText)}</span>` : ''}
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
+              <span class="font-semibold ${w.status === 'planned' ? 'text-amber-700' : 'text-green-700'}">[${w.status === 'planned' ? 'แผน' : 'ทำแล้ว'}]</span>
+              <b class="text-slate-800">${esc(titleLabel)}</b>${w.title ? `<span class="text-slate-500">(${esc(TYPES[w.type] || w.type)})</span>` : ''}${w.muscleGroup ? `<span class="text-[11px] px-1.5 py-0.5 rounded bg-lav-soft/70 text-brand-dark font-medium">${esc(w.muscleGroup)}</span>` : ''}
+            </div>
+            ${(metricLine || sessionEval || notesText) ? `<div class="text-[11px] text-slate-600 tabular-nums break-words">${esc(metricLine)}${sessionEval ? `${metricLine ? ' · ' : ''}<span class="text-brand-dark font-medium">${esc(sessionEval)}</span>` : ''}${notesText ? ` <span class="text-slate-500">· ${esc(notesText)}</span>` : ''}</div>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
             ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
@@ -1807,7 +2097,7 @@ function renderWeekStrip() {
       </div>
     </div>`;
   }).join('')
-    : `<p class="text-[11px] text-slate-500">ยังไม่มีแผนหรือบันทึกในวันที่ ${esc(fmtDate(selected))} — เลือกท่าด้านล่างแล้วบันทึกเป็น "ทำจริงแล้ว" หรือ "วางแผนไว้" ได้เลย</p>`;
+    : `<p class="text-[11px] text-slate-500">ยังไม่มีแผนหรือบันทึกในวันที่ ${esc(fmtDate(selected))} — เพิ่มท่าด้านล่างเพื่อเริ่มบันทึกหรือวางแผน</p>`;
   bindSwipeRows(dayPlansEl);
 
   const recoveryEl = $('#w-nextday-recovery', root);
@@ -1890,10 +2180,19 @@ export function render() {
   const feelingSummaryText = Object.entries(wkSummary.byFeeling).map(([lbl, n]) => `${lbl} ${n}`).join(' · ');
   const effortSummaryText = Object.entries(wkSummary.byEffort).map(([lbl, n]) => `${lbl} ${n}`).join(' · ');
   const recoverySummaryText = Object.entries(wkSummary.byRecovery).map(([lbl, n]) => `${lbl} ${n}`).join(' · ');
+  const typeSummaryText = Object.entries(wkSummary.byType).map(([t, n]) => `${TYPES[t] || t} ${n}`).join(' · ');
+  const kpiParts = [
+    `<b>${wkSummary.count}</b> ครั้ง`,
+    wkSummary.totalMinutes ? `${wkSummary.totalMinutes} นาที รวม` : '',
+    wkSummary.totalMainSets ? `ทำจริง ${wkSummary.totalMainSets} เซต` : '',
+    wkSummary.totalKcal ? `~${wkSummary.totalKcal} kcal` : ''
+  ].filter(Boolean).join(' · ');
   $('#w-week', root).innerHTML = (wkSummary.count
-    ? `<p class="tabular-nums"><b>${wkSummary.count}</b> ครั้ง${wkSummary.totalMinutes ? ` · ${wkSummary.totalMinutes} นาที รวม` : ''}${wkSummary.totalMainSets ? ` · ทำจริง ${wkSummary.totalMainSets} เซต` : ''}${wkSummary.totalKcal ? ` · เผาผลาญประมาณ ${wkSummary.totalKcal} kcal` : ''}</p>`
-      + Object.entries(wkSummary.byType).map(([t, n]) => `<p class="text-xs text-slate-600 tabular-nums">${esc(TYPES[t] || t)}: ${n} ครั้ง</p>`).join('')
-      + (intensitySummaryText ? `<p class="text-xs text-slate-600 tabular-nums">ความหนัก: ${esc(intensitySummaryText)}</p>` : '')
+    ? `<p class="tabular-nums text-slate-800">${kpiParts}</p>`
+      + `<div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">`
+        + (typeSummaryText ? `<span>${esc(typeSummaryText)}</span>` : '')
+        + (intensitySummaryText ? `<span>ความหนัก: ${esc(intensitySummaryText)}</span>` : '')
+      + `</div>`
       + ((wkSummary.avgSessionRpe != null || effortSummaryText || feelingSummaryText) ? `<p class="text-xs text-brand-dark tabular-nums">${esc([wkSummary.avgSessionRpe != null ? `RPE เฉลี่ย ${wkSummary.avgSessionRpe}/10` : '', effortSummaryText || feelingSummaryText].filter(Boolean).join(' · '))}</p>` : '')
       + (recoverySummaryText ? `<p class="text-xs text-slate-600 tabular-nums">การฟื้นตัววันถัดไป: ${esc(recoverySummaryText)}</p>` : '')
     : '<p class="text-xs text-slate-500">ยังไม่มีการออกกำลังกายที่ทำแล้วใน 7 วันนี้</p>')
@@ -2020,7 +2319,15 @@ function renderHistory() {
       <div class="tm-swipe-card tm-swipe-card--stack !p-2.5">
         <div class="flex items-start justify-between gap-2">
           <details data-hist-id="${esc(w.id)}" ${openHistIds.has(w.id) ? 'open' : ''} class="tm-details min-w-0 flex-1">
-            <summary class="tm-details-summary cursor-pointer text-sm break-words tabular-nums py-1"><span class="min-w-0 flex-1">${statusPrefix}<b>${esc(fmtDate(w.date))}</b> · ${titleStr}${w.muscleGroup ? ` · <span class="text-xs text-brand-dark">${esc(w.muscleGroup)}</span>` : ''}${totalMinutes ? ` · ${totalMinutes} นาที รวม` : ''}${intensityLabel ? ` · ความหนัก: ${esc(intensityLabel)}` : ''}${estKcal ? ` · ~${estKcal} kcal` : ''}${mainSets ? ` · ทำจริง ${mainSets} เซต` : ''}${sessionEval ? ` · <span class="text-xs text-brand-dark">${esc(sessionEval)}</span>` : ''}</span>${detailsToggleHtml({ compact: true })}</summary>
+            <summary class="tm-details-summary cursor-pointer text-sm break-words py-1"><div class="min-w-0 flex-1 space-y-0.5"><div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">${statusPrefix}<b>${esc(fmtDate(w.date))}</b><span>·</span><span class="text-slate-800">${titleStr}</span>${w.muscleGroup ? `<span class="text-[11px] px-1.5 py-0.5 rounded bg-lav-soft/70 text-brand-dark font-medium">${esc(w.muscleGroup)}</span>` : ''}</div>${(() => {
+              const histMetrics = [
+                totalMinutes ? `${totalMinutes} นาที รวม` : '',
+                mainSets ? `ทำจริง ${mainSets} เซต` : '',
+                estKcal ? `~${estKcal} kcal` : '',
+                intensityLabel ? `ความหนัก: ${intensityLabel}` : ''
+              ].filter(Boolean).join(' · ');
+              return (histMetrics || sessionEval) ? `<div class="text-xs text-slate-600 tabular-nums">${esc(histMetrics)}${sessionEval ? `${histMetrics ? ' · ' : ''}<span class="text-brand-dark font-medium">${esc(sessionEval)}</span>` : ''}</div>` : '';
+            })()}</div>${detailsToggleHtml({ compact: true })}</summary>
             <div class="mt-1.5">${detail || '<p class="text-xs text-slate-500">ไม่มีรายการท่า</p>'}${notesText ? `<p class="text-xs mt-1.5 text-slate-600 break-words">โน้ต: ${esc(notesText)}</p>` : ''}${recoveryPickerHtml}${isPlan ? '' : quickBtnsHtml}</div>
           </details>
           <div class="tm-row-actions">

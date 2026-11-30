@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   OVERVIEW_CACHE_KEY,
   OVERVIEW_CACHE_TTL_MS,
+  aggregateDailyComparison,
   aggregateMonthlyOverview,
   buildMonthKeys,
   clearOverviewCacheForUid,
@@ -236,5 +237,117 @@ describe('overviewLogic monthly dashboard aggregation and localStorage cache', (
     clearOverviewCacheForUid('u_7');
     expect(readOverviewCache('u_7', 3, { today: '2026-11-17', now: baseNow + 100 })).toBeNull();
     expect(readOverviewCache('u_6', 3, { today: '2026-11-17', now: baseNow + 100 })).not.toBeNull();
+  });
+
+  it('aggregates sleep, steps, and body proportions in monthly overview and daily comparison', () => {
+    const monthly = aggregateMonthlyOverview({
+      monthsCount: 3,
+      today: '2026-11-20',
+      body: [
+        { date: '2026-10-05', weight: 55.2, waist: 72.0, hip: 94.0, bust: 85.0, sleepHours: 7.0, steps: 7500 },
+        { date: '2026-11-02', weight: 54.6, waist: 71.2, sleepMinutes: 480, steps: 9200 },
+        { date: '2026-11-10', waist: 70.8, sleepHours: 6.5, steps: 10800 }
+      ]
+    });
+
+    expect(monthly.months[1]).toMatchObject({
+      ym: '2026-10',
+      sleepAvg: 7.0,
+      sleepDays: 1,
+      stepsAvg: 7500,
+      waist: 72.0,
+      hip: 94.0,
+      bust: 85.0
+    });
+    expect(monthly.months[2]).toMatchObject({
+      ym: '2026-11',
+      sleepAvg: 7.3,
+      sleepDays: 2,
+      stepsAvg: 10000,
+      stepsTotal: 20000,
+      waist: 70.8
+    });
+    expect(monthly.summary).toMatchObject({
+      avgSleepHours: 7.2,
+      avgSteps: 9167,
+      latestWaist: 70.8,
+      latestHip: 94.0,
+      latestBust: 85.0
+    });
+
+    const daily = aggregateDailyComparison({
+      start: '2026-11-16',
+      end: '2026-11-18',
+      today: '2026-11-18',
+      food: [
+        { date: '2026-11-16', calories: 1650, protein: 92 }
+      ],
+      body: [
+        { date: '2026-11-16', weight: 54.5, waist: 71.0, sleepHours: 7.5, steps: 8400 },
+        { date: '2026-11-18', sleepMinutes: 390, steps: 6200 }
+      ],
+      workouts: [
+        { date: '2026-11-16', status: 'done', durationMin: 40, intensity: 'moderate' },
+        { date: '2026-11-17', status: 'planned', durationMin: 30 }
+      ],
+      expenses: [
+        { date: '2026-11-16', type: 'expense', amount: 320 },
+        { date: '2026-11-16', type: 'income', amount: 1500 },
+        { date: '2026-11-16', type: 'transfer', amount: 5000 }
+      ]
+    });
+
+    expect(daily).toHaveLength(3);
+    expect(daily[0]).toMatchObject({
+      date: '2026-11-16',
+      cal: 1650,
+      protein: 92,
+      sleepHours: 7.5,
+      steps: 8400,
+      weight: 54.5,
+      waist: 71.0,
+      workoutCount: 1,
+      workoutMinutes: 40,
+      expenseTotal: 320,
+      incomeTotal: 1500,
+      netTotal: 1180,
+      hasAny: true
+    });
+    expect(daily[1]).toMatchObject({
+      date: '2026-11-17',
+      cal: null,
+      workoutCount: 0,
+      hasAny: false
+    });
+    expect(daily[2]).toMatchObject({
+      date: '2026-11-18',
+      sleepHours: 6.5,
+      steps: 6200,
+      hasAny: true
+    });
+  });
+
+  it('distinguishes within-period weight delta vs previous-period delta and tracks measurements', () => {
+    const within = summarizePeriodMetrics({
+      start: '2026-11-01',
+      end: '2026-11-15',
+      prevStart: '2026-10-01',
+      prevEnd: '2026-10-31',
+      body: [
+        { date: '2026-11-02', weight: 56.0, waist: 73.0 },
+        { date: '2026-11-14', weight: 55.2, waist: 71.5 }
+      ]
+    });
+
+    expect(within.weight).toMatchObject({
+      delta: -0.8,
+      deltaKind: 'within_period'
+    });
+    expect(within.measurements.waist).toMatchObject({
+      count: 2,
+      first: 73.0,
+      last: 71.5,
+      delta: -1.5
+    });
   });
 });

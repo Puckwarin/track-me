@@ -185,12 +185,21 @@ function createV65DomHarness() {
 
     set innerHTML(html) {
       this._innerHTML = String(html || '');
-      if (this.id === 'summary-grid') {
-        const toggleBtn = new FakeEl('button', { id: 'summary-empty-toggle', className: 'summary-empty-toggle' });
-        toggleBtn.parentElement = this;
-        this.children = [toggleBtn];
-        this._nodesByQuery.set('#summary-empty-toggle', toggleBtn);
-        ids.set('summary-empty-toggle', toggleBtn);
+      if (this.id === 'health-snapshot') {
+        const range30 = new FakeEl('button', { className: 'tm-seg-btn', 'data-hs-range': '30' });
+        range30.dataset.hsRange = '30';
+        range30.parentElement = this;
+        const modeLine = new FakeEl('button', { className: 'tm-seg-btn', 'data-hs-mode': 'line' });
+        modeLine.dataset.hsMode = 'line';
+        modeLine.parentElement = this;
+        const modeBar = new FakeEl('button', { className: 'tm-seg-btn', 'data-hs-mode': 'bar' });
+        modeBar.dataset.hsMode = 'bar';
+        modeBar.parentElement = this;
+        const chartStage = new FakeEl('div', { id: 'hs-chart-stage', className: 'hs-chart-stage' });
+        chartStage.parentElement = this;
+        this.children = [range30, modeLine, modeBar, chartStage];
+        this._nodesByQuery.set('#hs-chart-stage', chartStage);
+        ids.set('hs-chart-stage', chartStage);
       }
     }
 
@@ -280,23 +289,74 @@ describe('UX/UI Overhaul v6.5.0 (Phases A–C): Runtime Behavior & Contracts', (
   });
 
   describe('Phase A — Quick Wins', () => {
-    it('hides empty summary KPIs by default and toggles them with #summary-empty-toggle', () => {
+    it('renders Health Snapshot card on Home with loading skeleton, empty CTA, and unified Weight+Sleep+Steps chart controls', () => {
       const harness = createV65DomHarness();
-      const grid = harness.registerId(new harness.FakeEl('div', { id: 'summary-grid' }));
-      state.body = [{ date: '2026-11-28', weight: 54.5 }];
+      const host = harness.registerId(new harness.FakeEl('div', { id: 'health-snapshot' }));
 
+      // Loading state before body records arrive
+      state.loaded = { period: false, body: false };
+      state.body = [];
       renderSummary();
-      expect(grid.classList.contains('is-show-empty')).toBe(false);
-      expect(grid.innerHTML).toContain('แสดงหมวดที่ยังไม่มีข้อมูล (7)');
-      expect(grid.innerHTML).toContain('summary-kpi-empty');
+      expect(host.innerHTML).toContain('hs-skeleton');
 
-      const toggleBtn = grid.querySelector('#summary-empty-toggle');
-      expect(toggleBtn).toBeTruthy();
-      grid.dispatch('click', { target: toggleBtn });
+      // Empty state once loaded with no body metrics
+      state.loaded = { period: true, body: true };
+      renderSummary();
+      expect(host.innerHTML).toContain('ยังไม่มีข้อมูลน้ำหนัก การนอน หรือก้าวเดิน');
+      expect(host.innerHTML).toContain('data-page-go="body"');
 
-      expect(grid.classList.contains('is-show-empty')).toBe(true);
-      expect(grid.innerHTML).toContain('ซ่อนหมวดที่ยังไม่มีข้อมูล');
-      expect(grid.innerHTML).toContain('aria-expanded="true"');
+      // Populated Health Snapshot combining weight, sleep, and steps in one chart
+      const now = new Date();
+      const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const shift = delta => { const d = new Date(now); d.setDate(d.getDate() + delta); return ymd(d); };
+      state.body = [
+        { date: shift(-10), weight: 55.5, sleepHours: 6.5, steps: 7100 },
+        { date: shift(-2), weight: 55.0, sleepHours: 7.0, steps: 6500 },
+        { date: shift(0), weight: 54.5, sleepHours: 7.5, steps: 9100 }
+      ];
+      renderSummary();
+      expect(host.innerHTML).toContain('54.5<small> กก.</small>');
+      expect(host.innerHTML).toContain('7.5<small> ชม.</small>');
+      expect(host.innerHTML).toContain('9,100<small> ก้าว</small>');
+      expect(host.innerHTML).toContain('hs-dot-weight');
+      expect(host.innerHTML).toContain('hs-dot-sleep');
+      expect(host.innerHTML).toContain('hs-step-bar');
+
+      const range7 = new harness.FakeEl('button', { className: 'tm-seg-btn', 'data-hs-range': '7' });
+      range7.dataset.hsRange = '7';
+      host.appendChild(range7);
+      host.dispatch('click', { target: range7 });
+      expect(host.innerHTML).toContain('data-hs-range="7" aria-pressed="true"');
+      expect(host.innerHTML).toContain('hs-delta-badge is-neutral');
+      expect(host.innerHTML).toContain('-1 กก.');
+      expect(host.innerHTML).toContain('hs-delta-badge is-positive');
+      expect(host.innerHTML).toContain('+1 ชม.');
+      expect(host.innerHTML).toContain('+2,000');
+
+      const rangeBtn = host.children.find(c => c.dataset?.hsRange === '30');
+      expect(rangeBtn).toBeTruthy();
+      host.dispatch('click', { target: rangeBtn });
+      expect(host.innerHTML).toContain('data-hs-range="30" aria-pressed="true"');
+
+      // Switch chart visualization type from combo -> line -> bar and persist preference
+      expect(host.innerHTML).toContain('data-hs-mode="combo" aria-pressed="true"');
+      const lineBtn = host.children.find(c => c.dataset?.hsMode === 'line');
+      expect(lineBtn).toBeTruthy();
+      host.dispatch('click', { target: lineBtn });
+      expect(host.innerHTML).toContain('data-hs-mode="line" aria-pressed="true"');
+      expect(host.innerHTML).toContain('hs-svg--line');
+      expect(host.innerHTML).toContain('hs-dot-steps');
+      expect(localStorage.getItem('hs_chart_mode_user-v65')).toBe('line');
+
+      const barBtn = host.children.find(c => c.dataset?.hsMode === 'bar');
+      expect(barBtn).toBeTruthy();
+      host.dispatch('click', { target: barBtn });
+      expect(host.innerHTML).toContain('data-hs-mode="bar" aria-pressed="true"');
+      expect(host.innerHTML).toContain('hs-svg--bar');
+      expect(host.innerHTML).toContain('hs-bar-weight');
+      expect(host.innerHTML).toContain('hs-bar-sleep');
+      expect(host.innerHTML).toContain('hs-bar-steps');
+      expect(localStorage.getItem('hs_chart_mode_user-v65')).toBe('bar');
     });
 
     it('renders inline meal donut legend on Home and Food, and keeps Care & Period banner consistent', () => {

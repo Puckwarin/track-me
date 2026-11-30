@@ -341,18 +341,33 @@ function hideFloatingTip() {
   floatingTipContainer = null;
 }
 
+function parseChartRows(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function showFloatingTip(container, target, pointerPos = null) {
   const tip = getFloatingTipEl();
   if (!tip || !target?.isConnected) return;
   const title = target.dataset.chartTip || '';
   const sub = target.dataset.chartSub || '';
   const color = target.dataset.chartColor || '';
-  if (!title) {
+  const rows = parseChartRows(target.dataset.chartRows);
+  if (!title && !rows) {
     hideFloatingTip();
     return;
   }
   floatingTipContainer = container;
-  tip.innerHTML = `<div class="tm-chart-float-row">${color ? `<span class="tm-chart-float-dot" style="background:${esc(color)}" aria-hidden="true"></span>` : ''}<span class="tm-chart-float-title">${esc(title)}</span></div>${sub ? `<div class="tm-chart-float-sub">${esc(sub)}</div>` : ''}`;
+  if (rows) {
+    tip.innerHTML = `<div class="tm-chart-float-head">${esc(sub || title)}</div><div class="tm-chart-float-list">${rows.map(r => `<div class="tm-chart-float-metric${r.muted ? ' is-muted' : ''}"><span class="tm-chart-float-metric-label"><span class="tm-chart-float-swatch is-${esc(r.shape || 'dot')}" style="color:${esc(r.color || '#194971')}" aria-hidden="true"></span><span>${esc(r.label || '')}</span></span><strong class="tm-chart-float-metric-val tabular-nums">${esc(r.value ?? '—')}</strong></div>`).join('')}</div>`;
+  } else {
+    tip.innerHTML = `<div class="tm-chart-float-row">${color ? `<span class="tm-chart-float-dot" style="background:${esc(color)}" aria-hidden="true"></span>` : ''}<span class="tm-chart-float-title">${esc(title)}</span></div>${sub ? `<div class="tm-chart-float-sub">${esc(sub)}</div>` : ''}`;
+  }
   tip.classList.remove('hidden');
   tip.setAttribute('aria-hidden', 'false');
 
@@ -427,16 +442,24 @@ export function bindChartInspector(container, {
     clearSelection();
     const idx = target.dataset.chartIdx;
     if (idx !== undefined && idx !== '') {
-      container.querySelectorAll(`[data-chart-idx="${CSS?.escape ? CSS.escape(idx) : idx}"]`).forEach(el => el.classList.add('is-selected'));
+      const safeIdx = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(idx)
+        : String(idx).replace(/["\\]/g, '\\$&');
+      container.querySelectorAll(`[data-chart-idx="${safeIdx}"]`).forEach(el => el.classList.add('is-selected'));
     } else {
       target.classList.add('is-selected');
     }
     const title = target.dataset.chartTip || '';
     const sub = target.dataset.chartSub || '';
     const color = target.dataset.chartColor || '';
+    const rows = parseChartRows(target.dataset.chartRows);
     if (out) {
       out.className = 'tm-chart-readout';
-      out.innerHTML = `<span class="inline-flex items-start gap-1.5 font-semibold min-w-0 flex-1">${color ? `<span class="w-2.5 h-2.5 rounded-full shrink-0 mt-1" style="background:${esc(color)}"></span>` : ''}<span class="tm-chart-readout-text">${esc(title)}</span></span>${sub ? `<span class="text-[11px] opacity-80 shrink-0">${esc(sub)}</span>` : ''}`;
+      if (rows) {
+        out.innerHTML = `<span class="tm-chart-readout-date">${esc(sub || title)}</span><span class="tm-chart-readout-metrics">${rows.map(r => `<span class="tm-chart-readout-item${r.muted ? ' is-muted' : ''}"><span class="tm-chart-float-swatch is-${esc(r.shape || 'dot')}" style="color:${esc(r.color || '#194971')}" aria-hidden="true"></span><span>${esc(r.label)}:</span><strong class="tabular-nums">${esc(r.value ?? '—')}</strong></span>`).join('')}</span>`;
+      } else {
+        out.innerHTML = `<span class="inline-flex items-start gap-1.5 font-semibold min-w-0 flex-1">${color ? `<span class="w-2.5 h-2.5 rounded-full shrink-0 mt-1" style="background:${esc(color)}"></span>` : ''}<span class="tm-chart-readout-text">${esc(title)}</span></span>${sub ? `<span class="text-[11px] opacity-80 shrink-0">${esc(sub)}</span>` : ''}`;
+      }
     }
     showFloatingTip(container, target, pointerPos);
     if (typeof onSelect === 'function') onSelect(target);
@@ -462,6 +485,20 @@ export function bindChartInspector(container, {
   container.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       showHint();
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const target = e.target.closest('[data-chart-tip]');
+      if (!target || !container.contains(target)) return;
+      const items = [...container.querySelectorAll('[data-chart-tip]')];
+      const curIdx = items.indexOf(target);
+      if (curIdx < 0) return;
+      const nextItem = items[curIdx + (e.key === 'ArrowRight' ? 1 : -1)];
+      if (nextItem) {
+        e.preventDefault();
+        nextItem.focus?.({ preventScroll: true });
+        showTarget(nextItem);
+      }
       return;
     }
     if (e.key !== 'Enter' && e.key !== ' ') return;

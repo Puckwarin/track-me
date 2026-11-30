@@ -6,15 +6,17 @@ import { getTargets } from './profile.js';
 import { TYPES } from './workoutConstants.js';
 import { collectReminders, trackedSources } from './reminders.js';
 import { iconSvg } from './icons.js';
-import { bindChartInspector, emptyState, loadingState } from './ui.js';
-import { summarizeFinanceRange, summarizePeriodMetrics } from './overviewLogic.js';
-import { barChartSvg, getChartPalette } from './chartPrimitives.js';
+import { emptyState, loadingState } from './ui.js';
+import { aggregateDailyComparison, summarizeFinanceRange, summarizePeriodMetrics } from './overviewLogic.js';
+import { getChartPalette } from './chartPrimitives.js';
+import { bindOverviewHub, buildMultiCategoryComparisonHtml, saveLastOverviewRange } from './overviewCharts.js';
 
 let root;
 let weekStart = mondayOf(localDateStr());
 let selectedMonth = localDateStr().slice(0, 7);
 let summaryMode = 'weekly';
 let seq = 0;
+let lastRenderedPayload = null;
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0);
 const fmtMoney = n => Math.round(n || 0).toLocaleString();
@@ -67,13 +69,18 @@ export function buildFoodInsights({ foodError, loggedCount, totalDays, periodLab
   }
 
   const wDelta = periodMetrics.weight.delta;
+  const wLabel = periodMetrics.weight.deltaKind === 'within_period' ? 'ต้นถึงปลายช่วง' : weightCompareLabel;
   if (wDelta !== null && Math.abs(wDelta) >= 1) {
-    tips.push(`น้ำหนักเฉลี่ย${wDelta > 0 ? 'เพิ่ม' : 'ลด'} ${Math.abs(wDelta)} กก. ${weightCompareLabel} (ความผันผวนรายวันเป็นเรื่องปกติ ดูแนวโน้มหลายสัปดาห์)`);
+    tips.push(`น้ำหนักเฉลี่ย${wDelta > 0 ? 'เพิ่ม' : 'ลด'} ${Math.abs(wDelta)} กก. (${wLabel})`);
   }
   if (periodMetrics.sleep.avg !== null && periodMetrics.sleep.avg < 6) {
     tips.push(`${periodLabel}นอนเฉลี่ย ${periodMetrics.sleep.avg} ชม./คืน — ลองพักผ่อนให้ใกล้เคียง 7–8 ชม. จะช่วยการฟื้นตัวและความอยากอาหารได้`);
   }
   return tips;
+}
+
+function drillLinkHtml(page, label = 'ดูรายการ') {
+  return `<button type="button" data-page-go="${esc(page)}" class="ov-card-link">${esc(label)} <span aria-hidden="true">→</span></button>`;
 }
 
 export function buildUnifiedOverviewHtml({
@@ -86,6 +93,7 @@ export function buildUnifiedOverviewHtml({
   over = 0,
   under = 0,
   targets,
+  compareHubHtml = '',
   chartHtml = '',
   metrics,
   fin,
@@ -100,22 +108,48 @@ export function buildUnifiedOverviewHtml({
 }) {
   const palette = getChartPalette();
   const stat = (label, val, sub = '') => `
-    <div class="bg-[#F4F9FE] border border-slate-200/90 rounded-xl p-3">
+    <div class="ov-kpi-tile">
       <p class="text-xs text-slate-600">${label}</p>
       <p class="text-lg font-bold text-slate-800 tabular-nums">${val}</p>
       ${sub ? `<p class="text-[11px] text-slate-500 tabular-nums">${sub}</p>` : ''}
     </div>`;
 
-  const { weight, sleep, steps, workouts, symptomDays, periodCount } = metrics;
+  const { weight, measurements = {}, sleep, steps, workouts, symptomDays, periodCount } = metrics;
   const wSum = workouts.summary;
 
+  const deltaCaption = weight.delta === null
+    ? 'ไม่มีข้อมูลช่วงก่อนให้เทียบ'
+    : weight.deltaKind === 'within_period'
+      ? `ต้น→ปลายช่วง ${weight.delta > 0 ? '+' : ''}${weight.delta} กก.`
+      : `${weightCompareLabel} ${weight.delta > 0 ? '+' : ''}${weight.delta} กก.`;
+
+  const measList = [
+    ['เอว', measurements.waist],
+    ['สะโพก', measurements.hip],
+    ['อก', measurements.bust],
+    ['แขน', measurements.arm],
+    ['ขา', measurements.thigh]
+  ].filter(([, m]) => m && m.last !== null);
+
+  const measSummaryHtml = measList.length
+    ? `<div class="border-t border-slate-100 pt-2 text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-1 tabular-nums">
+        ${measList.map(([lbl, m]) => {
+          const dStr = m.delta !== null && m.delta !== 0 ? ` (${m.delta > 0 ? '+' : ''}${m.delta})` : '';
+          return `<span>${lbl} <b>${m.last}</b> ซม.${dStr}</span>`;
+        }).join('')}
+      </div>`
+    : '';
+
   return `
-    <div class="card space-y-3 lg:col-span-2">
+    ${compareHubHtml}
+
+    <div class="card space-y-3 lg:col-span-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('food', { size: 17, className: 'text-brand' })}<span>อาหาร &amp; โภชนาการ</span></h3>
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-2.5">
           ${foodBadge ? `<span class="text-xs font-medium text-slate-500 tabular-nums">${esc(foodBadge)}</span>` : ''}
           ${foodError ? '<span class="tm-badge tm-badge-warning">โหลดบันทึกอาหารไม่สำเร็จ</span>' : ''}
+          ${drillLinkHtml('food', 'ดูมื้ออาหาร')}
         </div>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -127,75 +161,128 @@ export function buildUnifiedOverviewHtml({
       ${chartHtml}
     </div>
 
-    <div class="space-y-4">
+    <div class="lg:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
       <div class="card space-y-2.5">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('body', { size: 17, className: 'text-brand' })}<span>น้ำหนัก · การนอน · ก้าวเดิน</span></h3>
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('body', { size: 17, className: 'text-brand' })}<span>น้ำหนัก · การนอน · ก้าวเดิน</span></h3>
+          ${drillLinkHtml('body', 'บันทึก & สัดส่วน')}
+        </div>
         ${weight.avg === null
           ? `<p class="text-xs text-slate-500">ไม่มีการชั่งน้ำหนักใน${periodNoun}</p>`
-          : `<p class="text-lg font-bold tabular-nums">${weight.avg} กก. <span class="text-xs font-normal text-slate-500">เฉลี่ย (${weight.count} ครั้ง)</span></p>
-             ${weight.count > 1 ? `<p class="text-xs text-slate-600 tabular-nums">ต้นช่วง ${weight.first} → ปลาย ${weight.last} กก.</p>` : ''}
-             <p class="text-xs tabular-nums ${weight.delta === null ? 'text-slate-500' : weight.delta > 0 ? 'text-rose-600' : 'text-emerald-700'}">${weight.delta === null ? 'ไม่มีข้อมูลช่วงก่อนให้เทียบ' : `${weightCompareLabel} ${weight.delta > 0 ? '+' : ''}${weight.delta} กก.`}</p>`}
-        ${(sleep.avg !== null || steps.avg !== null) ? `<div class="border-t border-slate-100 pt-2 text-xs text-slate-600 space-y-1 tabular-nums">
-          ${sleep.avg !== null ? `<p>นอนเฉลี่ย <b>${sleep.avg}</b> ชม./คืน (${sleep.count} คืน)</p>` : ''}
-          ${steps.avg !== null ? `<p>ก้าวเดินเฉลี่ย <b>${steps.avg.toLocaleString()}</b> ก้าว/วัน (รวม ${steps.total.toLocaleString()})</p>` : ''}
+          : `<div class="flex flex-wrap items-baseline justify-between gap-2">
+               <p class="text-lg font-bold tabular-nums">${weight.avg} กก. <span class="text-xs font-normal text-slate-500">เฉลี่ย (${weight.count} ครั้ง)</span></p>
+               <p class="text-xs font-medium tabular-nums ${weight.delta === null ? 'text-slate-500' : weight.delta > 0 ? 'text-rose-600' : 'text-emerald-700'}">${esc(deltaCaption)}</p>
+             </div>
+             ${weight.count > 1 ? `<p class="text-xs text-slate-600 tabular-nums">ต้นช่วง ${weight.first} → ปลาย ${weight.last} กก.</p>` : ''}`}
+        ${(sleep.avg !== null || steps.avg !== null) ? `<div class="border-t border-slate-100 pt-2 text-xs text-slate-600 grid grid-cols-2 gap-2 tabular-nums">
+          ${sleep.avg !== null ? `<div><span class="text-slate-500 block">นอนเฉลี่ย</span><b class="text-slate-800">${sleep.avg} ชม./คืน</b> <span class="text-[11px] text-slate-500">(${sleep.count} คืน)</span></div>` : ''}
+          ${steps.avg !== null ? `<div><span class="text-slate-500 block">ก้าวเดินเฉลี่ย</span><b class="text-slate-800">${steps.avg.toLocaleString()} ก้าว</b> <span class="text-[11px] text-slate-500">(รวม ${steps.total.toLocaleString()})</span></div>` : ''}
         </div>` : ''}
+        ${measSummaryHtml}
         ${weightExtraHtml}
       </div>
 
-      <div class="card space-y-2">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('workout', { size: 17, className: 'text-brand' })}<span>ออกกำลังกาย</span></h3>
+      <div class="card space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('workout', { size: 17, className: 'text-brand' })}<span>ออกกำลังกาย</span></h3>
+          ${drillLinkHtml('workout', 'ดูประวัติฝึก')}
+        </div>
         ${wSum.count
           ? `<p class="text-lg font-bold tabular-nums">${wSum.count} ครั้ง <span class="text-xs font-normal text-slate-500">${wSum.totalMinutes ? `· ${wSum.totalMinutes.toLocaleString()} นาที รวม` : ''}${wSum.totalKcal ? ` · ~${wSum.totalKcal.toLocaleString()} kcal` : ''}</span></p>
-             ${Object.entries(wSum.byType).map(([t, n]) => `<p class="text-xs text-slate-600 tabular-nums">${esc(TYPES[t] || t)}: ${n} ครั้ง</p>`).join('')}
+             <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">
+               ${Object.entries(wSum.byType).map(([t, n]) => `<span>${esc(TYPES[t] || t)}: <b>${n}</b> ครั้ง</span>`).join('')}
+             </div>
              ${workouts.intensityText ? `<p class="text-xs text-slate-600 tabular-nums">ความหนัก: ${esc(workouts.intensityText)}</p>` : ''}
              ${workouts.evalText ? `<p class="text-xs text-brand-dark tabular-nums">${esc(workouts.evalText)}</p>` : ''}`
           : `<p class="text-xs text-slate-500">ยังไม่มีบันทึกออกกำลังกายใน${periodNoun}</p>`}
         ${workoutExtraHtml}
       </div>
 
-      <div class="card space-y-2">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('period', { size: 17, className: 'text-pink-500' })}<span>ประจำเดือน &amp; อาการ</span></h3>
-        <div class="text-xs text-slate-600 space-y-1 tabular-nums">
-          <p>รอบประจำเดือนในช่วงนี้: <b>${periodCount}</b> รอบ</p>
-          <p>วันที่มีบันทึกอาการ: <b>${symptomDays}</b> วัน</p>
+      <div class="card space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('expense', { size: 17, className: 'text-brand' })}<span>การเงิน</span></h3>
+          ${drillLinkHtml('expense', 'ดูรายรับ-จ่าย')}
         </div>
-      </div>
-
-      <div class="card space-y-2">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('expense', { size: 17, className: 'text-brand' })}<span>การเงิน</span></h3>
         ${fin.count
-          ? `<p class="text-sm tabular-nums">รับ <b class="text-emerald-700">฿${fmtMoney(fin.income)}</b> · จ่าย <b class="text-rose-600">฿${fmtMoney(fin.expense)}</b></p>
-             <p class="text-xs text-slate-600 tabular-nums">สุทธิ: <b class="${fin.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${fin.net >= 0 ? '+' : ''}฿${fmtMoney(fin.net)}</b> (${fin.count} รายการ)</p>
+          ? `<div class="grid grid-cols-3 gap-2 text-xs tabular-nums">
+               <div class="ov-kpi-tile !p-2.5"><span class="text-slate-500 block">รายรับ</span><b class="text-sm text-emerald-700">฿${fmtMoney(fin.income)}</b></div>
+               <div class="ov-kpi-tile !p-2.5"><span class="text-slate-500 block">รายจ่าย</span><b class="text-sm text-rose-600">฿${fmtMoney(fin.expense)}</b></div>
+               <div class="ov-kpi-tile !p-2.5"><span class="text-slate-500 block">สุทธิ (${fin.count})</span><b class="text-sm ${fin.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${fin.net >= 0 ? '+' : ''}฿${fmtMoney(fin.net)}</b></div>
+             </div>
              ${fin.topCats.length ? `<p class="text-[11px] text-slate-500 tabular-nums">ใช้จ่ายหลัก: ${fin.topCats.map(([c, v]) => `${esc(c)} ฿${fmtMoney(v)}`).join(' · ')}</p>` : ''}`
           : `<p class="text-xs text-slate-500">ไม่มีรายการรายรับ-รายจ่ายใน${periodNoun}</p>`}
         ${financeExtraHtml}
       </div>
 
-      <div class="card space-y-1.5">
+      <div class="card space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('inventory', { size: 17, className: 'text-brand' })}<span>สต๊อก &amp; แจ้งเตือน</span></h3>
-          <span class="tm-badge tm-badge-info">ณ ปัจจุบัน</span>
+          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('period', { size: 17, className: 'text-pink-500' })}<span>ประจำเดือน &amp; อาการ</span></h3>
+          <div class="flex items-center gap-2.5">
+            ${drillLinkHtml('period', 'รอบเดือน')}
+            ${drillLinkHtml('symptoms', 'อาการ')}
+          </div>
         </div>
-        <p class="text-xs text-slate-600 tabular-nums">สต๊อกทั้งหมด <b>${invRem.total}</b> · ใกล้หมด <b>${invRem.lowCount}</b> · ใกล้หมดอายุ <b>${invRem.expiringCount}</b></p>
-        <p class="text-xs text-slate-600 tabular-nums">แจ้งเตือนถึงกำหนด <b>${invRem.activeCount}</b> รายการ${invRem.overdueCount ? ` (<span class="font-semibold" style="color:${palette.errorFg}">เลยกำหนด ${invRem.overdueCount}</span>)` : ''} · ทั้งหมด ${invRem.scheduledTotal} กำหนดการ</p>
+        <div class="grid grid-cols-2 gap-2 text-xs text-slate-600 tabular-nums">
+          <div class="ov-kpi-tile !p-2.5">
+            <span class="text-slate-500 block">รอบประจำเดือน</span>
+            <b class="text-base text-slate-800">${periodCount} รอบ</b>
+          </div>
+          <div class="ov-kpi-tile !p-2.5">
+            <span class="text-slate-500 block">วันที่มีบันทึกอาการ</span>
+            <b class="text-base text-slate-800">${symptomDays} วัน</b>
+          </div>
+        </div>
       </div>
     </div>
 
     <div class="card lg:col-span-3">
-      <h3 class="font-bold text-slate-800 mb-2">ข้อสังเกต</h3>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <h3 class="font-bold text-slate-800">ข้อสังเกต</h3>
+        ${drillLinkHtml('report', 'ส่งออกรายงาน PDF / CSV')}
+      </div>
       ${tips.length
         ? `<ul class="list-disc pl-5 text-sm text-slate-700 space-y-1">${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`
         : '<p class="text-sm text-slate-600">ทุกอย่างอยู่ในเกณฑ์ที่ตั้งไว้</p>'}
       <p class="text-[11px] text-slate-500 mt-2">สรุปจากข้อมูลที่บันทึกเท่านั้น ไม่ใช่คำแนะนำทางการแพทย์</p>
     </div>
-    ${bottomExtraHtml}`;
+
+    ${bottomExtraHtml}
+
+    <section class="card lg:col-span-3 space-y-2 bg-slate-50/70" aria-label="สถานะสต๊อกและแจ้งเตือนปัจจุบัน">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('inventory', { size: 17, className: 'text-brand' })}<span>สต๊อก &amp; แจ้งเตือน</span></h3>
+          <span class="tm-badge tm-badge-info">ณ ปัจจุบัน</span>
+        </div>
+        <div class="flex items-center gap-2.5">
+          ${drillLinkHtml('inventory', 'จัดการสต๊อก')}
+          ${drillLinkHtml('notifications', 'ดูแจ้งเตือน')}
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600 tabular-nums">
+        <span>สต๊อกทั้งหมด <b>${invRem.total}</b> · ใกล้หมด <b>${invRem.lowCount}</b> · ใกล้หมดอายุ <b>${invRem.expiringCount}</b></span>
+        <span>แจ้งเตือนถึงกำหนด <b>${invRem.activeCount}</b> รายการ${invRem.overdueCount ? ` (<span class="font-semibold" style="color:${palette.errorFg}">เลยกำหนด ${invRem.overdueCount}</span>)` : ''} · ทั้งหมด ${invRem.scheduledTotal} กำหนดการ</span>
+      </div>
+      <p class="text-[11px] text-slate-500">ส่วนนี้แสดงสถานะล่าสุดของวันนี้ แยกจากช่วงเวลาประวัติที่เลือกด้านบน</p>
+    </section>`;
 }
 
-function renderUnifiedPeriodBody(params) {
+function renderPeriodFromCache(payload) {
   const body = $('#wk-body', root);
-  if (!body) return;
-  body.innerHTML = buildUnifiedOverviewHtml(params);
-  bindChartInspector($('#wk-food-chart', root), { hint: 'แตะแท่งกราฟเพื่อดูแคลอรี่แต่ละวัน' });
+  if (!body || !payload) return;
+  const targets = getTargets();
+  const compareHubHtml = buildMultiCategoryComparisonHtml({
+    rows: payload.dailyRows,
+    granularity: 'daily',
+    targets,
+    periodLabel: payload.periodNoun
+  });
+  body.innerHTML = buildUnifiedOverviewHtml({
+    ...payload.viewParams,
+    targets,
+    compareHubHtml
+  });
+  bindOverviewHub(body, () => renderPeriodFromCache(lastRenderedPayload));
 }
 
 let controlsHost;
@@ -322,14 +409,16 @@ export async function renderWeekly() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const today = localDateStr();
   const isCurrentWeek = weekStart >= mondayOf(today);
+  const rangeLabel = `${fmtDate(weekStart)} – ${fmtDate(end)}`;
   const rangeEl = $('#wk-range', host);
-  if (rangeEl) rangeEl.textContent = `${fmtDate(weekStart)} – ${fmtDate(end)}${weekStart === mondayOf(today) ? ' (สัปดาห์นี้)' : ''}`;
+  if (rangeEl) rangeEl.textContent = `${rangeLabel}${weekStart === mondayOf(today) ? ' (สัปดาห์นี้)' : ''}`;
   if (nextBtn) nextBtn.disabled = isCurrentWeek;
   const todayBtn = $('#wk-today', host);
   if (todayBtn) {
     todayBtn.textContent = 'สัปดาห์นี้';
     todayBtn.classList.toggle('hidden', isCurrentWeek);
   }
+  saveLastOverviewRange({ from: weekStart, to: end, label: `สัปดาห์ ${rangeLabel}` });
   renderLoadingSkeleton('กำลังโหลดสรุปรายสัปดาห์...');
 
   let food = [];
@@ -356,41 +445,6 @@ export async function renderWeekly() {
   const avgP = avg(logged.map(d => byDay[d].p));
   const over = logged.filter(d => byDay[d].cal > T.kcal * 1.1).length;
   const under = logged.filter(d => byDay[d].cal < T.kcal * 0.8).length;
-
-  const dowShort = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
-  const chartRows = days.map((d, i) => ({
-    date: d,
-    label: dowShort[i],
-    cal: Math.round(byDay[d].cal),
-    protein: Math.round(byDay[d].p)
-  }));
-  const chartHtml = logged.length
-    ? `<div id="wk-food-chart">${barChartSvg({
-        data: chartRows,
-        labelKey: 'label',
-        valueKey: 'cal',
-        unit: 'kcal',
-        width: 340,
-        height: 155,
-        padL: 34,
-        padR: 16,
-        padT: 14,
-        padB: 26,
-        showYAxis: false,
-        targetValue: T.kcal,
-        targetLabel: `เป้า ${T.kcal.toLocaleString()}`,
-        ariaLabel: 'กราฟพลังงานรายวันตลอดสัปดาห์',
-        barColorFn: (row, _i, palette) => (row.cal > T.kcal * 1.1 ? palette.warning : palette.brandDark),
-        tipFormatter: row => `${fmtDate(row.date)}: ${row.cal.toLocaleString()} kcal`,
-        subFormatter: row => (row.cal
-          ? (row.cal > T.kcal * 1.1 ? 'เกินเป้า' : row.cal < T.kcal * 0.8 ? 'ต่ำกว่าเป้า' : 'ใกล้เคียงเป้า')
-          : 'ไม่มีบันทึก')
-      })}</div>`
-    : emptyState({
-        icon: 'food',
-        title: foodError ? 'โหลดบันทึกอาหารไม่สำเร็จในขณะนี้' : 'สัปดาห์นี้ยังไม่มีบันทึกอาหาร',
-        description: foodError ? 'แสดงข้อมูลส่วนอื่นที่มีอยู่ในเครื่องให้ตามปกติ' : ''
-      });
 
   const metrics = summarizePeriodMetrics({
     start: weekStart,
@@ -419,24 +473,39 @@ export async function renderWeekly() {
     weightCompareLabel: 'เทียบสัปดาห์ก่อน'
   });
 
-  renderUnifiedPeriodBody({
-    mode: 'weekly',
-    foodError,
-    loggedCount: logged.length,
-    totalDays: 7,
-    avgCal,
-    avgP,
-    over,
-    under,
-    targets: T,
-    chartHtml,
-    metrics,
-    fin,
-    invRem,
-    tips,
-    weightCompareLabel: 'เทียบสัปดาห์ก่อน',
-    periodNoun: 'สัปดาห์นี้'
+  const dailyRows = aggregateDailyComparison({
+    start: weekStart,
+    end,
+    food,
+    body: state.body,
+    workouts: state.workouts,
+    expenses: state.expenses,
+    today
   });
+
+  lastRenderedPayload = {
+    dailyRows,
+    periodNoun: 'สัปดาห์นี้',
+    viewParams: {
+      foodError,
+      loggedCount: logged.length,
+      totalDays: 7,
+      avgCal,
+      avgP,
+      over,
+      under,
+      metrics,
+      fin,
+      invRem,
+      tips,
+      weightCompareLabel: 'เทียบสัปดาห์ก่อน',
+      periodNoun: 'สัปดาห์นี้',
+      chartHtml: !logged.length && foodError
+        ? emptyState({ icon: 'food', title: 'โหลดบันทึกอาหารไม่สำเร็จในขณะนี้', description: 'แสดงข้อมูลส่วนอื่นที่มีอยู่ในเครื่องให้ตามปกติ' })
+        : ''
+    }
+  };
+  renderPeriodFromCache(lastRenderedPayload);
 }
 
 async function renderMonthly() {
@@ -450,15 +519,17 @@ async function renderMonthly() {
   const today = localDateStr();
   const host = getControlsHost();
   const isCurrentMonth = selectedMonth >= today.slice(0, 7);
+  const monthCaption = new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
   const rangeEl = $('#wk-range', host);
   const nextBtn = $('#wk-next', host);
   const todayBtn = $('#wk-today', host);
-  if (rangeEl) rangeEl.textContent = new Date(y, m - 1, 1).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
+  if (rangeEl) rangeEl.textContent = monthCaption;
   if (nextBtn) nextBtn.disabled = isCurrentMonth;
   if (todayBtn) {
     todayBtn.textContent = 'เดือนนี้';
     todayBtn.classList.toggle('hidden', isCurrentMonth);
   }
+  saveLastOverviewRange({ from: start, to: end > today && isCurrentMonth ? today : end, label: `เดือน${monthCaption}` });
   renderLoadingSkeleton('กำลังโหลดสรุปรายเดือน...');
 
   let food = [];
@@ -487,39 +558,6 @@ async function renderMonthly() {
   const over = logged.filter(d => byDay[d].cal > T.kcal * 1.1).length;
   const under = logged.filter(d => byDay[d].cal < T.kcal * 0.8).length;
 
-  const chartRows = daysInMonth.map((d, i) => ({
-    date: d,
-    dayNum: i + 1,
-    label: String(i + 1),
-    cal: Math.round(byDay[d].cal),
-    protein: Math.round(byDay[d].p)
-  }));
-  const chartHtml = logged.length
-    ? `<div id="wk-food-chart">${barChartSvg({
-        data: chartRows,
-        labelKey: 'label',
-        valueKey: 'cal',
-        unit: 'kcal',
-        width: 680,
-        height: 170,
-        padL: 26,
-        padR: 16,
-        padT: 14,
-        padB: 26,
-        showYAxis: false,
-        targetValue: T.kcal,
-        targetLabel: `เป้า ${T.kcal.toLocaleString()}`,
-        ariaLabel: 'กราฟแคลอรี่รายเดือน',
-        xLabelFilter: (_row, i, total) => i % 5 === 0 || i === total - 1,
-        tipFormatter: row => `${fmtDate(row.date)}: ${row.cal.toLocaleString()} kcal`,
-        subFormatter: row => (row.cal ? `โปรตีน ${row.protein} g` : 'ไม่มีบันทึก')
-      })}</div>`
-    : emptyState({
-        icon: 'food',
-        title: foodError ? 'โหลดบันทึกอาหารเดือนนี้ไม่สำเร็จ' : 'เดือนนี้ยังไม่มีบันทึกอาหาร',
-        description: foodError ? 'แสดงข้อมูลส่วนอื่นที่มีอยู่ในเครื่องให้ตามปกติ' : ''
-      });
-
   const metrics = summarizePeriodMetrics({
     start,
     end,
@@ -547,22 +585,37 @@ async function renderMonthly() {
     weightCompareLabel: 'เทียบเดือนก่อน'
   });
 
-  renderUnifiedPeriodBody({
-    mode: 'monthly',
-    foodError,
-    loggedCount: logged.length,
-    totalDays: daysInMonth.length,
-    avgCal,
-    avgP,
-    over,
-    under,
-    targets: T,
-    chartHtml,
-    metrics,
-    fin,
-    invRem,
-    tips,
-    weightCompareLabel: 'เทียบเดือนก่อน',
-    periodNoun: 'เดือนนี้'
+  const dailyRows = aggregateDailyComparison({
+    start,
+    end,
+    food,
+    body: state.body,
+    workouts: state.workouts,
+    expenses: state.expenses,
+    today
   });
+
+  lastRenderedPayload = {
+    dailyRows,
+    periodNoun: 'เดือนนี้',
+    viewParams: {
+      foodError,
+      loggedCount: logged.length,
+      totalDays: daysInMonth.length,
+      avgCal,
+      avgP,
+      over,
+      under,
+      metrics,
+      fin,
+      invRem,
+      tips,
+      weightCompareLabel: 'เทียบเดือนก่อน',
+      periodNoun: 'เดือนนี้',
+      chartHtml: !logged.length && foodError
+        ? emptyState({ icon: 'food', title: 'โหลดบันทึกอาหารเดือนนี้ไม่สำเร็จ', description: 'แสดงข้อมูลส่วนอื่นที่มีอยู่ในเครื่องให้ตามปกติ' })
+        : ''
+    }
+  };
+  renderPeriodFromCache(lastRenderedPayload);
 }

@@ -5,7 +5,7 @@ import { getPreviewRecordsInRange, isPreviewMode } from './preview.js';
 import { $, daysBetween, esc, localDateStr, monthEndDate, shiftMonth } from './util.js';
 import { iconSvg } from './icons.js';
 import { getTargets } from './profile.js';
-import { bindChartInspector, detailsToggleHtml, emptyState, errorState, loadingState } from './ui.js';
+import { detailsToggleHtml, emptyState, errorState, loadingState } from './ui.js';
 import {
   aggregateMonthlyOverview,
   buildMonthKeys,
@@ -14,7 +14,7 @@ import {
   summarizePeriodMetrics
 } from './overviewLogic.js';
 import { buildFoodInsights, buildUnifiedOverviewHtml, inventoryAndReminderSummary } from './weekly.js';
-import { barChartSvg, getChartPalette, lineChartSvg } from './chartPrimitives.js';
+import { bindOverviewHub, buildMultiCategoryComparisonHtml, saveLastOverviewRange } from './overviewCharts.js';
 
 let root, dashboardData = null, dashboardDirty = true, loading = false, activeScope = 'weekly', activeMonthCount = 1;
 
@@ -95,7 +95,7 @@ export function mountDashboard(el) {
     <header class="db-header">
       <div class="db-heading">
         <h2>ประวัติ &amp; รายงาน</h2>
-        <p class="hidden sm:block">สรุปรายสัปดาห์ รายเดือน แนวโน้มระยะยาว และส่งออกรายงานในหน้าเดียว</p>
+        <p class="hidden sm:block">เปรียบเทียบหลายหมวดหมู่ ดูแนวโน้มรายสัปดาห์–รายปี และส่งออกรายงานในหน้าเดียว</p>
       </div>
       <div class="db-controls">
         <div class="tm-seg tm-seg--2" role="tablist" aria-label="สลับมุมมองประวัติและรายงาน">
@@ -112,20 +112,20 @@ export function mountDashboard(el) {
       </div>
       <div class="db-period-bar">
         <select id="db-month-span" class="input db-month-select hidden shrink-0" aria-label="เลือกระยะเวลารายเดือน">
-          <option value="1">เดือนเดียว</option>
-          <option value="3">ย้อนหลัง 3 เดือน</option>
-          <option value="6">ย้อนหลัง 6 เดือน</option>
-          <option value="12">ย้อนหลัง 12 เดือน</option>
+          <option value="1">เดือนเดียว (รายวัน)</option>
+          <option value="3">เทียบ 3 เดือนล่าสุด</option>
+          <option value="6">เทียบ 6 เดือนล่าสุด</option>
+          <option value="12">เทียบ 12 เดือนล่าสุด</option>
         </select>
         <div id="db-period-nav" class="db-period-nav">
           <button id="wk-prev" type="button" class="btn btn-ghost !px-2.5 min-w-[44px] min-h-[44px]" aria-label="ช่วงก่อน">${iconSvg('chevron-left', { size: 16 })}</button>
-          <p id="wk-range" class="text-sm font-bold text-slate-800 tabular-nums px-1 truncate flex-1"></p>
+          <p id="wk-range" class="text-sm font-bold text-slate-800 tabular-nums px-1 min-w-0 flex-1 text-center sm:text-left"></p>
           <button id="wk-next" type="button" class="btn btn-ghost !px-2.5 min-w-[44px] min-h-[44px]" aria-label="ช่วงถัดไป">${iconSvg('chevron-right', { size: 16 })}</button>
           <button id="wk-today" type="button" class="btn btn-soft btn-sm hidden shrink-0">ปัจจุบัน</button>
         </div>
         <div id="db-longterm-meta" class="db-longterm-meta hidden">
           <span id="db-longterm-span" class="text-sm font-bold text-slate-800 tabular-nums"></span>
-          <span class="text-xs text-slate-500">แตะกราฟเพื่อดูค่าแต่ละเดือน</span>
+          <span class="text-xs text-slate-500">เปรียบเทียบค่าเฉลี่ยและยอดรวมรายเดือน</span>
         </div>
       </div>
     </section>
@@ -232,6 +232,8 @@ async function loadData(monthCount) {
     expenses
   });
 
+  saveLastOverviewRange({ from, to, label: `${monthCount} เดือนล่าสุด` });
+
   return {
     ...aggregated,
     foodError,
@@ -261,123 +263,62 @@ function render(monthCount) {
   const totalDays = Math.max(1, daysBetween(from, to) + 1);
 
   const hasAnyData = d.some(r =>
-    r.weight != null || r.avgKcal != null || r.workoutCount > 0 || r.expenseTotal > 0 || r.incomeTotal > 0
+    r.weight != null || r.sleepAvg != null || r.stepsAvg != null || r.waist != null || r.hip != null || r.bust != null ||
+    r.avgKcal != null || r.workoutCount > 0 || r.expenseTotal > 0 || r.incomeTotal > 0
   ) || (metrics?.symptomDays || 0) > 0 || (metrics?.periodCount || 0) > 0;
 
   if (!hasAnyData) {
     $('#db-content', root).innerHTML = `<div class="card">${emptyState({
       icon: 'overview',
       title: `ยังไม่มีข้อมูลในช่วง ${monthCount} เดือนล่าสุด`,
-      description: 'เริ่มบันทึกน้ำหนัก อาหาร ออกกำลังกาย หรือรายรับ-รายจ่าย เพื่อดูสรุปและกราฟแนวโน้มที่นี่'
+      description: 'เริ่มบันทึกน้ำหนัก การนอน ก้าวเดิน อาหาร ออกกำลังกาย หรือรายรับ-รายจ่าย เพื่อดูสรุปและกราฟเปรียบเทียบที่นี่'
     })}</div>`;
     return;
   }
 
-  const palette = getChartPalette();
-  const hasKcal = d.some(r => r.avgKcal != null);
-  const foodChartHtml = hasKcal
-    ? `<div id="db-food-trend" class="db-chart-slot">${barChartSvg({
-        data: d.map(r => ({ ...r, chartVal: r.avgKcal ?? 0 })),
-        labelKey: 'label',
-        valueKey: 'chartVal',
-        unit: 'kcal',
-        width: 520,
-        height: 170,
-        padL: 30,
-        padR: 16,
-        padT: 14,
-        padB: 26,
-        showYAxis: false,
-        targetValue: targets.kcal,
-        targetLabel: `เป้า ${targets.kcal.toLocaleString()}`,
-        ariaLabel: `กราฟแคลอรี่เฉลี่ยต่อวัน ${monthCount} เดือน`,
-        barColorFn: (row, _i, pal) => (row.chartVal > targets.kcal * 1.1 ? pal.warning : pal.brandDark),
-        tipFormatter: row => `${row.label}: ${row.avgKcal != null ? `${row.avgKcal.toLocaleString()} kcal/วัน` : 'ไม่มีบันทึก'}`,
-        subFormatter: row => (row.foodDays ? `บันทึก ${row.foodDays} วัน` : 'ไม่มีบันทึก')
-      })}</div>`
-    : emptyState({
-        icon: 'food',
-        title: foodError ? 'โหลดบันทึกอาหารไม่สำเร็จในขณะนี้' : `ช่วง ${monthCount} เดือนนี้ยังไม่มีบันทึกอาหาร`,
-        description: foodError ? 'แสดงข้อมูลส่วนอื่นที่มีอยู่ในเครื่องให้ตามปกติ' : ''
-      });
-
-  const hasWeight = d.some(r => r.weight != null);
-  const weightExtraHtml = hasWeight
-    ? `<div id="db-weight-trend" class="db-chart-slot pt-2 border-t border-slate-100">${lineChartSvg({
-        data: d,
-        labelKey: 'label',
-        valueKey: 'weight',
-        color: palette.brandDark,
-        unit: 'กก.',
-        decimals: 1,
-        height: 130,
-        ariaLabel: `กราฟแนวโน้มน้ำหนัก ${monthCount} เดือน`,
-        emptyText: 'ยังไม่มีข้อมูลน้ำหนัก'
-      })}</div>`
-    : '';
-
-  const hasWorkout = d.some(r => r.workoutCount > 0);
-  const workoutExtraHtml = hasWorkout
-    ? `<div id="db-workout-trend" class="db-chart-slot pt-2 border-t border-slate-100">${barChartSvg({
-        data: d,
-        labelKey: 'label',
-        valueKey: 'workoutCount',
-        color: palette.brandDark,
-        unit: 'ครั้ง',
-        decimals: 0,
-        height: 120,
-        ariaLabel: `กราฟจำนวนครั้งออกกำลังกาย ${monthCount} เดือน`,
-        emptyText: 'ยังไม่มีบันทึกออกกำลังกาย'
-      })}</div>`
-    : '';
-
-  const hasExpense = d.some(r => r.expenseTotal > 0);
-  const financeExtraHtml = hasExpense
-    ? `<div id="db-finance-trend" class="db-chart-slot pt-2 border-t border-slate-100">${barChartSvg({
-        data: d,
-        labelKey: 'label',
-        valueKey: 'expenseTotal',
-        color: palette.error,
-        unit: 'บาท',
-        decimals: 0,
-        height: 120,
-        ariaLabel: `กราฟรายจ่ายรายเดือน ${monthCount} เดือน`,
-        emptyText: 'ยังไม่มีรายการรายจ่าย'
-      })}</div>`
-    : '';
+  const compareHubHtml = buildMultiCategoryComparisonHtml({
+    rows: d,
+    granularity: 'monthly',
+    targets,
+    periodLabel: `ช่วง ${monthCount} เดือนนี้`
+  });
 
   const comparisonTableHtml = `
     <details class="tm-details card space-y-3 lg:col-span-3" open>
       <summary class="tm-details-summary cursor-pointer list-none font-bold text-slate-800 text-sm">
-        <span class="inline-flex items-center gap-2 min-w-0">${iconSvg('table', { size: 15, className: 'text-slate-600 shrink-0' })}<span>ตารางเปรียบเทียบรายเดือน (${monthCount} เดือน)</span></span>
+        <span class="inline-flex items-center gap-2 min-w-0">${iconSvg('table', { size: 15, className: 'text-slate-600 shrink-0' })}<span>ตารางสรุปรายเดือนครบทุกหมวด (${monthCount} เดือน)</span></span>
         ${detailsToggleHtml()}
       </summary>
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto rounded-xl border border-slate-200/80">
         <table class="w-full text-left text-xs">
-          <thead class="bg-white border border-slate-100">
+          <thead class="bg-slate-50/80 border-b border-slate-200/80 text-slate-700">
             <tr>
-              <th class="p-2">เดือน</th>
-              <th class="p-2 text-right">น้ำหนัก</th>
-              <th class="p-2 text-right">kcal/วัน</th>
-              <th class="p-2 text-right">ออกกำลัง (ครั้ง)</th>
-              <th class="p-2 text-right">ออกกำลัง (นาที)</th>
-              <th class="p-2 text-right">ความหนัก / RPE</th>
-              <th class="p-2 text-right">รายจ่าย</th>
-              <th class="p-2 text-right">รายรับ</th>
-              <th class="p-2 text-right">สุทธิ</th>
+              <th class="p-2 sticky left-0 bg-slate-50 z-10 border-r border-slate-100 whitespace-nowrap">เดือน</th>
+              <th class="p-2 text-right whitespace-nowrap">น้ำหนัก</th>
+              <th class="p-2 text-right whitespace-nowrap">เอว (ซม.)</th>
+              <th class="p-2 text-right whitespace-nowrap">นอน (ชม.)</th>
+              <th class="p-2 text-right whitespace-nowrap">ก้าว/วัน</th>
+              <th class="p-2 text-right whitespace-nowrap">kcal/วัน</th>
+              <th class="p-2 text-right whitespace-nowrap">ออกกำลัง</th>
+              <th class="p-2 text-right whitespace-nowrap">ความหนัก / RPE</th>
+              <th class="p-2 text-right whitespace-nowrap">รายจ่าย</th>
+              <th class="p-2 text-right whitespace-nowrap">รายรับ</th>
+              <th class="p-2 text-right whitespace-nowrap">สุทธิ</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 tabular-nums">
             ${d.map(r => `<tr class="hover:bg-slate-50">
-              <td class="p-2 font-medium">${esc(r.label)}</td>
-              <td class="p-2 text-right">${r.weight != null ? r.weight + ' กก.' : '-'}</td>
-              <td class="p-2 text-right">${r.avgKcal != null ? r.avgKcal.toLocaleString() + ' kcal' : '-'}</td>
-              <td class="p-2 text-right">${r.workoutCount || '-'}</td>
-              <td class="p-2 text-right">${r.workoutMin || r.workoutMinutes || '-'}</td>
-              <td class="p-2 text-right">${esc([r.workoutIntensityText, r.workoutAvgRpe != null ? `RPE ${r.workoutAvgRpe}` : ''].filter(Boolean).join(' · ') || '-')}</td>
-              <td class="p-2 text-right text-rose-600">${r.expenseTotal ? r.expenseTotal.toLocaleString() : '-'}</td>
-              <td class="p-2 text-right text-emerald-700">${r.incomeTotal ? r.incomeTotal.toLocaleString() : '-'}</td>
-              <td class="p-2 text-right font-semibold ${r.net >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${r.net !== 0 || r.expenseTotal || r.incomeTotal ? (r.net >= 0 ? '+' : '') + r.net.toLocaleString() : '-'}</td>
+              <td class="p-2 font-medium sticky left-0 bg-white z-10 border-r border-slate-100 whitespace-nowrap">${esc(r.label)}</td>
+              <td class="p-2 text-right whitespace-nowrap">${r.weight != null ? r.weight + ' กก.' : '—'}</td>
+              <td class="p-2 text-right whitespace-nowrap">${r.waist != null ? r.waist : '—'}</td>
+              <td class="p-2 text-right whitespace-nowrap">${r.sleepAvg != null ? r.sleepAvg : '—'}</td>
+              <td class="p-2 text-right whitespace-nowrap">${r.stepsAvg != null ? r.stepsAvg.toLocaleString() : '—'}</td>
+              <td class="p-2 text-right whitespace-nowrap">${r.avgKcal != null ? r.avgKcal.toLocaleString() : '—'}</td>
+              <td class="p-2 text-right whitespace-nowrap">${r.workoutCount ? `${r.workoutCount} ครั้ง${r.workoutMinutes ? ` · ${r.workoutMinutes} น.` : ''}` : '—'}</td>
+              <td class="p-2 text-right whitespace-nowrap">${esc([r.workoutIntensityText, r.workoutAvgRpe != null ? `RPE ${r.workoutAvgRpe}` : ''].filter(Boolean).join(' · ') || '—')}</td>
+              <td class="p-2 text-right text-rose-600 whitespace-nowrap">${r.expenseTotal ? r.expenseTotal.toLocaleString() : '—'}</td>
+              <td class="p-2 text-right text-emerald-700 whitespace-nowrap">${r.incomeTotal ? r.incomeTotal.toLocaleString() : '—'}</td>
+              <td class="p-2 text-right font-semibold whitespace-nowrap ${r.net >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${r.net !== 0 || r.expenseTotal || r.incomeTotal ? (r.net >= 0 ? '+' : '') + r.net.toLocaleString() : '—'}</td>
             </tr>`).join('')}
           </tbody>
         </table>
@@ -411,20 +352,18 @@ function render(monthCount) {
     over: foodStats.over,
     under: foodStats.under,
     targets,
-    chartHtml: foodChartHtml,
+    compareHubHtml,
+    chartHtml: !foodStats.loggedCount && foodError
+      ? emptyState({ icon: 'food', title: 'โหลดบันทึกอาหารไม่สำเร็จในขณะนี้', description: 'แสดงข้อมูลส่วนอื่นที่มีอยู่ในเครื่องให้ตามปกติ' })
+      : '',
     metrics,
     fin,
     invRem,
     tips,
     weightCompareLabel: 'เทียบช่วงก่อน',
     periodNoun: `ช่วง ${monthCount} เดือนนี้`,
-    weightExtraHtml,
-    workoutExtraHtml,
-    financeExtraHtml,
     bottomExtraHtml: comparisonTableHtml
   })}</div>`;
 
-  contentEl.querySelectorAll('.db-chart-slot').forEach(slot => {
-    bindChartInspector(slot, { hint: 'แตะจุดหรือแท่งกราฟเพื่อดูข้อมูลรายเดือน' });
-  });
+  bindOverviewHub(contentEl, () => render(monthCount));
 }

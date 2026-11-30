@@ -152,6 +152,106 @@ describe('shared week strip and today navigator helpers', () => {
 
       listeners.get('mouseout')({ target: barTarget, relatedTarget: emptyBg });
       expect(tipEl.classList.contains('hidden')).toBe(true);
+      tipEl.isConnected = false;
+    });
+
+    it('renders multi-metric data-chart-rows breakdown on tap/hover and navigates points via ArrowRight', () => {
+      const makeClassList = initial => {
+        const set = new Set(initial);
+        return {
+          add: (...cls) => cls.forEach(c => set.add(c)),
+          remove: (...cls) => cls.forEach(c => set.delete(c)),
+          contains: c => set.has(c)
+        };
+      };
+      const makeNode = (cls = []) => ({
+        isConnected: true,
+        className: cls.join(' '),
+        classList: makeClassList(cls),
+        dataset: {},
+        style: {},
+        attrs: {},
+        focused: false,
+        focus() { this.focused = true; },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        getBoundingClientRect: () => ({ left: 40, right: 60, top: 80, bottom: 120, width: 20, height: 40 })
+      });
+
+      const floatingNodes = [];
+      vi.stubGlobal('window', {
+        innerWidth: 390,
+        innerHeight: 844,
+        addEventListener: () => {}
+      });
+      vi.stubGlobal('document', {
+        documentElement: { clientWidth: 390, clientHeight: 844 },
+        body: { appendChild: node => floatingNodes.push(node) },
+        createElement: () => makeNode(),
+        addEventListener: () => {}
+      });
+
+      const readoutEl = makeNode(['tm-chart-readout']);
+      const rowsDay1 = [
+        { label: 'น้ำหนัก', value: '61.5 กก.', color: '#194971', shape: 'dot', muted: false },
+        { label: 'การนอน', value: '7.5 ชม.', color: '#217A68', shape: 'ring', muted: false },
+        { label: 'ก้าวเดิน', value: '8,420 ก้าว', color: '#377BBF', shape: 'bar', muted: false }
+      ];
+      const rowsDay2 = [
+        { label: 'น้ำหนัก', value: '61.2 กก.', color: '#194971', shape: 'dot', muted: false },
+        { label: 'การนอน', value: '8.1 ชม.', color: '#217A68', shape: 'ring', muted: false },
+        { label: 'ก้าวเดิน', value: '10,150 ก้าว', color: '#377BBF', shape: 'bar', muted: false }
+      ];
+      const pt1 = {
+        ...makeNode(),
+        dataset: {
+          chartIdx: '0',
+          chartTip: '28 พ.ย. · น้ำหนัก 61.5 กก. · นอน 7.5 ชม. · 8,420 ก้าว',
+          chartSub: '28 พ.ย. 2569',
+          chartRows: JSON.stringify(rowsDay1)
+        },
+        closest: sel => (sel === '[data-chart-tip]' ? pt1 : null)
+      };
+      const pt2 = {
+        ...makeNode(),
+        dataset: {
+          chartIdx: '1',
+          chartTip: '29 พ.ย. · น้ำหนัก 61.2 กก. · นอน 8.1 ชม. · 10,150 ก้าว',
+          chartSub: '29 พ.ย. 2569',
+          chartRows: JSON.stringify(rowsDay2)
+        },
+        closest: sel => (sel === '[data-chart-tip]' ? pt2 : null)
+      };
+      const listeners = new Map();
+      const container = {
+        dataset: {},
+        contains: node => node === pt1 || node === pt2,
+        querySelector: sel => (sel === '[data-chart-readout]' ? readoutEl : null),
+        querySelectorAll: sel => {
+          if (sel === '[data-chart-tip]') return [pt1, pt2];
+          if (sel === '[data-chart-idx="0"]') return [pt1];
+          if (sel === '[data-chart-idx="1"]') return [pt2];
+          return [];
+        },
+        addEventListener: (ev, fn) => listeners.set(ev, fn)
+      };
+
+      bindChartInspector(container);
+      listeners.get('click')({ target: pt1, clientX: 150, clientY: 220 });
+
+      const tipEl = floatingNodes.at(-1);
+      expect(tipEl.classList.contains('hidden')).toBe(false);
+      expect(tipEl.innerHTML).toContain('28 พ.ย. 2569');
+      expect(tipEl.innerHTML).toContain('61.5 กก.');
+      expect(tipEl.innerHTML).toContain('7.5 ชม.');
+      expect(tipEl.innerHTML).toContain('8,420 ก้าว');
+      expect(readoutEl.innerHTML).toContain('tm-chart-readout-metrics');
+      expect(readoutEl.innerHTML).toContain('8,420 ก้าว');
+
+      listeners.get('keydown')({ key: 'ArrowRight', target: pt1, preventDefault: () => {} });
+      expect(pt2.focused).toBe(true);
+      expect(tipEl.innerHTML).toContain('10,150 ก้าว');
+      expect(readoutEl.innerHTML).toContain('61.2 กก.');
+      tipEl.isConnected = false;
     });
   });
 });

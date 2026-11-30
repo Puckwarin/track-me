@@ -180,12 +180,15 @@
     <main id="tab-home" class="page w-full px-4 md:px-6 lg:px-8 grid grid-cols-1 gap-4 md:gap-6">
       <div id="home-today"></div>
       <section id="summary-section" class="space-y-4">
-        <div class="card">
+        <div class="card hs-card">
           <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
-            <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
-              <span class="emoji-bubble icon-bubble emoji-sm" aria-hidden="true" data-ph-icon="overview" data-ph-size="16"></span>
-              <span>สรุปภาพรวมทั้งหมด</span>
-            </h2>
+            <div class="min-w-0">
+              <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                <span class="emoji-bubble icon-bubble emoji-sm" aria-hidden="true" data-ph-icon="body" data-ph-size="16"></span>
+                <span>Health Snapshot</span>
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">น้ำหนัก · การนอน · ก้าวเดิน ในกราฟเดียว</p>
+            </div>
             <div class="flex flex-wrap items-center gap-2">
               <button type="button" id="btn-home-history-report" data-page-go="overview" class="chip bg-sky-soft text-brand-dark font-semibold min-h-[44px]">
                 <span class="inline-flex" data-ph-icon="overview" data-ph-size="14" aria-hidden="true"></span>
@@ -197,7 +200,7 @@
               </button>
             </div>
           </div>
-          <div id="summary-grid" class="grid grid-cols-2 gap-3"></div>
+          <div id="health-snapshot"></div>
           <p id="sum-sync" class="text-xs text-slate-500 mt-3"></p>
         </div>
       </section>
