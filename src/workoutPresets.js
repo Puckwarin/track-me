@@ -180,3 +180,62 @@ export const WORKOUT_PRESET_TEMPLATES = [
 พักผ่อนท่าเด็ก ผ่อนคลายทั้งตัว`
   }
 ];
+
+export const SHORT_WARMUP_ROUTINES = {
+  upper: [
+    { name: 'Arm Circles', sets: 1, reps: 45, repUnit: 'sec', note: 'หมุนหัวไหล่วงเล็กไปใหญ่สลับหน้า-หลัง' },
+    { name: 'Slow Shoulder Taps', sets: 1, reps: 45, repUnit: 'sec', note: 'แตะไหล่สลับช้า ๆ เตรียมข้อต่อไหล่และแกนกลาง' },
+    { name: 'Cat-Cow', sets: 1, reps: 45, repUnit: 'sec', note: 'ขยับหลังส่วนบนและสะบักตามจังหวะหายใจ' }
+  ],
+  lower: [
+    { name: 'March in Place', sets: 1, reps: 60, repUnit: 'sec', note: 'เดินยกเข่าสลับซ้าย-ขวาเบา ๆ อุ่นกล้ามเนื้อขา' },
+    { name: 'Bodyweight Half Squat', sets: 1, reps: 45, repUnit: 'sec', note: 'ย่อเข่าตื้น ๆ เตรียมข้อเข่าและสะโพก' }
+  ],
+  walk: [
+    { name: 'March in Place', sets: 1, reps: 60, repUnit: 'sec', note: 'เดินย่ำเท้าเบา ๆ กระตุ้นการไหลเวียนก่อนเริ่มเดินจริง' },
+    { name: 'Ankle & Hip Circles', sets: 1, reps: 45, repUnit: 'sec', note: 'หมุนข้อเท้าและสะโพกคลายความตึง' }
+  ],
+  pilates: [
+    { name: 'Cat-Cow', sets: 1, reps: 60, repUnit: 'sec', note: 'คลายแนวกระดูกสันหลังตามลมหายใจ' },
+    { name: 'Pelvic Tilt', sets: 1, reps: 45, repUnit: 'sec', note: 'ขยับเชิงกรานปลุกแกนกลางลำตัวอย่างนุ่มนวล' }
+  ],
+  stretch: [
+    { name: 'Deep Breathing & Neck Roll', sets: 1, reps: 60, repUnit: 'sec', note: 'หายใจลึก ๆ ผ่อนคลายคอ บ่า ไหล่' },
+    { name: 'Cat-Cow', sets: 1, reps: 45, repUnit: 'sec', note: 'ขยับหลังช้า ๆ อุ่นข้อต่อก่อนยืดเหยียด' }
+  ],
+  full: [
+    { name: 'March in Place', sets: 1, reps: 60, repUnit: 'sec', note: 'เดินย่ำเท้าสลับเข่า แกว่งแขนเบา ๆ' },
+    { name: 'Arm Circles', sets: 1, reps: 45, repUnit: 'sec', note: 'หมุนหัวไหล่เตรียมข้อต่อช่วงบน' },
+    { name: 'Cat-Cow', sets: 1, reps: 45, repUnit: 'sec', note: 'โก่งและแอ่นหลังช้า ๆ ตามลมหายใจ' }
+  ]
+};
+SHORT_WARMUP_ROUTINES.other = SHORT_WARMUP_ROUTINES.full;
+
+export const SHORT_COOLDOWN_ROUTINES = {
+  upper: [
+    { name: 'Overhead Triceps Stretch', sets: 1, reps: 30, repUnit: 'sec', perSide: true, note: 'ยืดหลังแขนและไหล่ช้า ๆ หายใจลึก' },
+    { name: 'Child’s Pose', sets: 1, reps: 60, repUnit: 'sec', note: 'ยืดหลัง ไหล่ และคลายความตึงช่วงบน' }
+  ],
+  lower: [
+    { name: 'Standing Quad Stretch', sets: 1, reps: 30, repUnit: 'sec', perSide: true, note: 'ยืดหน้าขาเบา ๆ ไม่ฝืนเข่า' },
+    { name: 'Hamstring Stretch', sets: 1, reps: 45, repUnit: 'sec', note: 'เหยียดขาพับตัวคลายกล้ามเนื้อหลังขา' },
+    { name: 'Child’s Pose', sets: 1, reps: 45, repUnit: 'sec', note: 'คลายสะโพกและหลังล่าง' }
+  ],
+  walk: [
+    { name: 'Slow March', sets: 1, reps: 45, repUnit: 'sec', note: 'ชะลอจังหวะเดินให้ชีพจรและลมหายใจลดลง' },
+    { name: 'Calf & Hamstring Stretch', sets: 1, reps: 45, repUnit: 'sec', note: 'ยืดน่องและหลังขาเบา ๆ หลังเดิน' }
+  ],
+  pilates: [
+    { name: 'Child’s Pose', sets: 1, reps: 60, repUnit: 'sec', note: 'คลายหลังล่างและหายใจเข้า-ออกช้า ๆ' },
+    { name: 'Seated Spine Twist', sets: 1, reps: 30, repUnit: 'sec', perSide: true, note: 'บิดลำตัวเบา ๆ คลายแนวกระดูกสันหลัง' }
+  ],
+  stretch: [
+    { name: 'Child’s Pose', sets: 1, reps: 60, repUnit: 'sec', note: 'พักผ่อนคลายลำตัวและลมหายใจ' },
+    { name: 'Deep Breathing', sets: 1, reps: 45, repUnit: 'sec', note: 'หายใจเข้า-ออกยาว ๆ ปิดท้ายเซสชัน' }
+  ],
+  full: [
+    { name: 'Hamstring Stretch', sets: 1, reps: 45, repUnit: 'sec', note: 'ยืดหลังขาและคลายกล้ามเนื้อช่วงล่าง' },
+    { name: 'Child’s Pose', sets: 1, reps: 60, repUnit: 'sec', note: 'ยืดหลัง ไหล่ และปรับลมหายใจให้ผ่อนคลาย' }
+  ]
+};
+SHORT_COOLDOWN_ROUTINES.other = SHORT_COOLDOWN_ROUTINES.full;

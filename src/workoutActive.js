@@ -159,29 +159,74 @@ export function formatRestClock(seconds = 0) {
   return `${mm}:${ss}`;
 }
 
-function playRestChime() {
+export const REST_ALERT_MODES = ['all', 'vibrate', 'sound', 'off'];
+
+export function nextRestAlertMode(current = 'all') {
+  const idx = REST_ALERT_MODES.indexOf(current);
+  return REST_ALERT_MODES[(idx + 1) % REST_ALERT_MODES.length];
+}
+
+export function formatRestAlertModeLabel(mode = 'all') {
+  if (mode === 'vibrate') return 'สั่นเท่านั้น';
+  if (mode === 'sound') return 'เสียงเบา ๆ';
+  if (mode === 'off') return 'ปิดเสียง/สั่น';
+  return 'เสียง + สั่น';
+}
+
+export function playRestChime(sharedCtx = null) {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+    const AudioCtx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+    const ctx = sharedCtx || (AudioCtx ? new AudioCtx() : null);
+    if (!ctx || typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') return false;
+    if (ctx.state === 'suspended') {
+      void ctx.resume?.().catch(() => {});
+    }
+    const now = Number(ctx.currentTime) || 0;
     [587.33, 880].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, now + idx * 0.14);
       gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.09, now + idx * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.14 + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.24);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now + idx * 0.14);
       osc.stop(now + idx * 0.14 + 0.26);
     });
-    setTimeout(() => { void ctx.close?.().catch(() => {}); }, 700);
+    if (!sharedCtx) {
+      setTimeout(() => { void ctx.close?.().catch(() => {}); }, 700);
+    }
+    return true;
   } catch {
-    // Ignore blocked audio context
+    return false;
   }
+}
+
+export function triggerRestCompleteAlert({
+  mode = 'all',
+  playChime = playRestChime,
+  vibrate = pattern => (typeof navigator !== 'undefined' ? navigator.vibrate?.(pattern) : false)
+} = {}) {
+  const safeMode = REST_ALERT_MODES.includes(mode) ? mode : 'all';
+  let sounded = false;
+  let vibrated = false;
+  if (safeMode === 'all' || safeMode === 'sound') {
+    try {
+      sounded = playChime?.() !== false;
+    } catch {
+      sounded = false;
+    }
+  }
+  if (safeMode === 'all' || safeMode === 'vibrate') {
+    try {
+      vibrated = Boolean(vibrate?.([120, 60, 120]));
+    } catch {
+      vibrated = false;
+    }
+  }
+  return { sounded, vibrated };
 }
 
 const SECTION_BADGE = {
@@ -229,6 +274,8 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   const started = Date.now();
   const AUTO_REST_KEY = 'trackme_wa_auto_rest';
   const REST_PRESET_KEY = 'trackme_wa_rest_sec';
+  const REST_ALERT_KEY = 'trackme_wa_rest_alert';
+  const REST_CHOICES = [15, 30, 45, 60, 90, 120];
   const readBoolPref = (k, fallback) => {
     try {
       const v = localStorage.getItem(k);
@@ -238,11 +285,33 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   const readNumPref = (k, fallback) => {
     try {
       const v = Number(localStorage.getItem(k));
-      return [30, 60, 90].includes(v) ? v : fallback;
+      return REST_CHOICES.includes(v) ? v : fallback;
+    } catch { return fallback; }
+  };
+  const readAlertPref = (k, fallback) => {
+    try {
+      const v = localStorage.getItem(k);
+      return REST_ALERT_MODES.includes(v) ? v : fallback;
     } catch { return fallback; }
   };
   const writePref = (k, v) => {
     try { localStorage.setItem(k, String(v)); } catch {}
+  };
+
+  let sharedAudioCtx = null;
+  const unlockRestAudio = () => {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+        sharedAudioCtx = new AudioCtx();
+      }
+      if (sharedAudioCtx.state === 'suspended') {
+        void sharedAudioCtx.resume?.().catch(() => {});
+      }
+    } catch {
+      // Ignore blocked audio context
+    }
   };
 
   let restTimer = null;
@@ -251,6 +320,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   let restExpired = false;
   let defaultRestSec = readNumPref(REST_PRESET_KEY, 60);
   let autoRestEnabled = readBoolPref(AUTO_REST_KEY, true);
+  let restAlertMode = readAlertPref(REST_ALERT_KEY, 'all');
   let activeSection = 'all';
   let viewMode = 'focus'; // 'focus' (slide/YouTube) | 'list'
   let focusIndex = 0;
@@ -284,23 +354,23 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
       return `
         <article class="wa-card overflow-hidden flex flex-col min-w-0" data-ex-card="${ri}" data-ex-sec="${section}" data-ex-sets="${count}">
           ${imageMarkup(r)}
-          <div class="p-3 sm:p-4 flex flex-col gap-2.5 min-w-0">
-            <div class="space-y-1 min-w-0">
+          <div class="p-2.5 sm:p-3.5 flex flex-col gap-1.5 min-w-0">
+            <div class="space-y-0.5 min-w-0">
               <div class="flex items-start justify-between gap-2 min-w-0">
-                <h4 class="text-base sm:text-lg font-bold text-slate-800 leading-snug break-words [overflow-wrap:anywhere] min-w-0">
+                <h4 class="text-sm sm:text-base font-bold text-slate-800 leading-snug break-words [overflow-wrap:anywhere] min-w-0">
                   <span class="text-brand tabular-nums mr-1">${idx + 1}.</span>${esc(r.name)}
                 </h4>
                 <span class="hidden text-xs font-semibold text-emerald-700 shrink-0 whitespace-nowrap" data-card-done-badge>✓ ครบ</span>
               </div>
-              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums text-xs sm:text-sm leading-snug">
+              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums text-xs leading-snug">
                 ${weightText ? `<span class="font-semibold text-brand-dark">${esc(weightText)}</span><span class="text-slate-300" aria-hidden="true">·</span>` : ''}
                 <strong class="font-bold text-slate-800">${esc(setRepText)}</strong>
                 ${r.note ? `<span class="text-slate-300" aria-hidden="true">·</span><span class="font-normal text-slate-600 break-words [overflow-wrap:anywhere]">${esc(r.note)}</span>` : ''}
               </div>
               ${refMarkup(r)}
             </div>
-            <div class="space-y-2 pt-0.5 border-t border-slate-100">
-              <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1.5">
+            <div class="space-y-1.5 pt-0.5 border-t border-slate-100">
+              <div class="flex flex-wrap items-center justify-between gap-1.5 text-xs text-slate-500 pt-1">
                 <span class="tabular-nums font-semibold text-slate-700" data-card-progress="${ri}">0 / ${count} เซต</span>
                 <div class="flex flex-wrap items-center gap-1.5">
                   <button type="button" data-next-set="${ri}" class="wa-next-set-btn">${iconSvg('check', { size: 14 })}<span>เสร็จเซตที่ 1</span></button>
@@ -331,7 +401,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   ].filter(Boolean);
 
   const sectionTabsHtml = activeSections.length > 1
-    ? `<div class="wa-sec-tablist flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 overflow-x-auto" role="tablist" aria-label="ช่วงการฝึก">
+    ? `<div class="wa-sec-tablist flex items-center gap-1 p-0.5 rounded-lg bg-white/90 border border-slate-200/80 overflow-x-auto" role="tablist" aria-label="ช่วงการฝึก">
         <button type="button" role="tab" aria-selected="true" data-sec-tab="all" class="wa-sec-tab is-active">ทั้งหมด (${rows.length})</button>
         ${activeSections.map(sec => {
           const cnt = rows.filter(r => r.section === sec).length;
@@ -341,79 +411,68 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     : '';
 
   const m = openModal(
-    `<header class="wa-header shrink-0 px-3 sm:px-5 py-2 space-y-1.5">
-      <div class="flex items-center justify-between gap-2 min-w-0">
+    `<header class="wa-header shrink-0 relative px-2.5 sm:px-4 py-1.5">
+      <div class="flex items-center justify-between gap-1.5 min-w-0">
         <div class="min-w-0 flex-1">
-          <h3 id="wa-modal-title" class="font-bold text-sm sm:text-base text-slate-800 leading-tight truncate">${esc(meta.title || 'กำลังออกกำลังกาย')}</h3>
-          <p id="wa-modal-sub" class="text-[11px] text-slate-500 truncate">${esc(subtitleParts.join(' · '))}</p>
+          <h3 id="wa-modal-title" class="font-bold text-xs sm:text-sm text-slate-800 leading-tight truncate">${esc(meta.title || 'กำลังออกกำลังกาย')}</h3>
+          <p id="wa-modal-sub" class="hidden text-[11px] text-slate-500 truncate">${esc(subtitleParts.join(' · '))}</p>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <b id="active-time" class="text-xs sm:text-sm font-bold tabular-nums text-slate-800 px-2 py-1 rounded-lg bg-slate-100">00:00</b>
-          <button type="button" id="wa-view-mode-btn" class="wa-mini-btn">${iconSvg('list', { size: 13 })}<span>ดูทั้งหมด</span></button>
+        <div class="flex items-center gap-1 shrink-0">
+          <span id="active-progress-text" class="text-[11px] font-semibold text-slate-600 tabular-nums px-1 whitespace-nowrap">0/${totalSetsAll}</span>
+          <b id="active-time" class="wa-elapsed-clock text-base sm:text-xl font-extrabold tabular-nums text-slate-900 px-2 py-0.5 rounded-lg bg-sky-soft border border-sky-200 whitespace-nowrap" aria-label="เวลาฝึกสะสม">00:00</b>
+          <button type="button" id="wa-rest-alert-btn" class="wa-icon-btn" aria-label="แจ้งเตือนหมดเวลา: ${esc(formatRestAlertModeLabel(restAlertMode))}" title="แจ้งเตือนหมดเวลา: ${esc(formatRestAlertModeLabel(restAlertMode))}">${iconSvg(restAlertMode === 'off' ? 'volume-off' : restAlertMode === 'vibrate' ? 'vibrate' : 'volume-on', { size: 15 })}</button>
+          <button type="button" id="wa-view-mode-btn" class="wa-mini-btn">${iconSvg('list', { size: 13 })}<span>ทั้งหมด</span></button>
           <button type="button" id="wa-toggle-done-cards" class="hidden wa-mini-btn"></button>
           <button type="button" data-wa-close class="wa-close-btn" aria-label="ปิดหน้าต่างฝึก">${iconSvg('close', { size: 16 })}</button>
         </div>
       </div>
 
-      <div id="wa-play-controls" class="space-y-1.5">
-        <div class="flex items-center gap-2">
-          <div class="progress h-1 flex-1"><span id="active-progress-bar" style="width:0%"></span></div>
-          <span id="active-progress-text" class="text-[11px] font-semibold text-slate-600 tabular-nums shrink-0">0/${totalSetsAll} เซต (0%)</span>
-        </div>
-        ${sectionTabsHtml}
+      <div id="wa-play-controls" class="wa-header-progress">
+        <div class="progress h-[3px] w-full rounded-none bg-slate-100"><span id="active-progress-bar" style="width:0%"></span></div>
       </div>
     </header>
 
-    <div class="wa-body flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-2.5 sm:py-3.5" data-view-mode="focus">
-      <div id="wa-play-view" class="space-y-2.5 max-w-3xl mx-auto">
-        <div id="wa-focus-bar" class="flex items-center justify-between gap-1.5 rounded-xl bg-white border border-slate-200 px-2 py-1">
+    <div class="wa-body flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-1.5 sm:p-3" data-view-mode="focus">
+      <div id="wa-play-view" class="flex flex-col gap-1.5 max-w-3xl mx-auto">
+        <div id="wa-all-done-banner" class="hidden rounded-2xl bg-white border border-emerald-200 p-4 text-center space-y-1.5">
+          <p class="text-sm sm:text-base font-bold text-emerald-700 inline-flex items-center justify-center gap-1.5">${iconSvg('check-circle', { size: 18 })}<span>ทำครบทุกท่าในแผนนี้แล้ว</span></p>
+          <p class="text-xs text-slate-600">กด "จบและประเมินผล" ด้านล่าง หรือกด "ดูเสร็จแล้ว" ด้านบนหากต้องการแก้ไขเซต</p>
+        </div>
+        ${groups}
+        <div id="wa-focus-bar" class="flex items-center justify-between gap-1.5 rounded-xl bg-white border border-slate-200 px-1.5 py-1">
           <button type="button" id="wa-focus-prev" class="wa-slide-nav-btn">${iconSvg('chevron-left', { size: 14 })}<span>ท่าก่อน</span></button>
           <span id="wa-focus-label" class="text-xs font-bold text-slate-800 tabular-nums text-center">ท่าที่ 1 / ${rows.length}</span>
           <button type="button" id="wa-focus-next" class="wa-slide-nav-btn"><span>ท่าถัดไป</span>${iconSvg('chevron-right', { size: 14 })}</button>
         </div>
-        <div id="wa-all-done-banner" class="hidden rounded-2xl bg-white border border-emerald-200 p-4 text-center space-y-1.5">
-          <p class="text-sm sm:text-base font-bold text-emerald-700 inline-flex items-center justify-center gap-1.5">${iconSvg('check-circle', { size: 18 })}<span>ทำครบทุกท่าในแผนนี้แล้ว</span></p>
-          <p class="text-xs text-slate-600">กด "จบและประเมินผล" ด้านล่าง หรือกด "แสดงท่าที่เสร็จแล้ว" ด้านบนหากต้องการแก้ไขเซต</p>
-        </div>
-        ${groups}
+        ${sectionTabsHtml}
       </div>
       <div id="wa-reflect-view" class="hidden space-y-4 max-w-3xl mx-auto"></div>
     </div>
 
-    <section id="wa-rest-dock" class="wa-rest-dock shrink-0 space-y-1.5" aria-label="ตัวจับเวลาพักระหว่างเซต">
-      <div class="flex flex-wrap items-center justify-between gap-1.5">
-        <div class="flex items-center gap-1">
-          <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 mr-0.5 whitespace-nowrap">${iconSvg('clock', { size: 13 })}<span>พัก:</span></span>
-          <button type="button" data-rest-sec="30" class="wa-rest-btn ${defaultRestSec === 30 ? 'is-active' : ''}">30วิ</button>
-          <button type="button" data-rest-sec="60" id="active-rest" class="wa-rest-btn ${defaultRestSec === 60 ? 'is-active' : ''}">60วิ</button>
-          <button type="button" data-rest-sec="90" class="wa-rest-btn ${defaultRestSec === 90 ? 'is-active' : ''}">90วิ</button>
-          <label class="wa-auto-pill">
+    <div id="wa-rest-dock" class="wa-bottom-bar shrink-0" aria-label="ตัวจับเวลาพักระหว่างเซตและบันทึกผล">
+      <div id="wa-play-footer" class="flex items-center justify-between gap-1.5 sm:gap-2">
+        <span id="active-summary" class="sr-only">ทำแล้ว 0/${totalSetsAll} เซต</span>
+        <div class="flex items-center gap-1 sm:gap-1.5 min-w-0">
+          <button type="button" id="wa-rest-start-quick" class="wa-timer-btn whitespace-nowrap" aria-label="แตะเพื่อเริ่มหรือหยุดจับเวลา">
+            <span data-rest-icon class="inline-flex shrink-0" aria-hidden="true">${iconSvg('clock', { size: 16 })}</span>
+            <span id="active-rest-time" class="wa-rest-time tabular-nums" aria-live="polite">${formatRestClock(defaultRestSec)}</span>
+          </button>
+          <select id="wa-rest-select" class="wa-rest-select" aria-label="เลือกเวลาพัก">
+            ${REST_CHOICES.map(sec => `<option value="${sec}"${defaultRestSec === sec ? ' selected' : ''}>${sec}วิ</option>`).join('')}
+          </select>
+          <label class="wa-auto-inline" for="wa-auto-rest">
             <input type="checkbox" id="wa-auto-rest" class="accent-brand" ${autoRestEnabled ? 'checked' : ''}>
             <span>อัตโนมัติ</span>
           </label>
         </div>
-        <span id="active-rest-time" class="wa-rest-time text-xs sm:text-sm font-bold tabular-nums whitespace-nowrap ml-auto text-right" aria-live="polite">พร้อม ${formatRestClock(defaultRestSec)}</span>
+        <button type="button" id="active-finish" class="btn btn-primary btn-sm shrink-0 ml-auto">
+          ${iconSvg('check', { size: 14 })}
+          <span class="sm:hidden">จบฝึก</span>
+          <span class="hidden sm:inline">จบและประเมินผล</span>
+        </button>
       </div>
-      <div id="wa-rest-running-bar" class="hidden flex items-center justify-between gap-1.5">
-        <div class="flex items-center gap-1">
-          <button type="button" id="active-rest-minus" class="wa-mini-btn" aria-label="ลดเวลาพัก 15 วินาที">${iconSvg('minus', { size: 12 })}<span>15วิ</span></button>
-          <button type="button" id="active-rest-plus" class="wa-mini-btn" aria-label="เพิ่มเวลาพัก 15 วินาที">${iconSvg('plus', { size: 12 })}<span>15วิ</span></button>
-        </div>
-        <div class="flex items-center gap-1 ml-auto">
-          <button type="button" id="active-rest-pause" class="wa-mini-btn is-soft">${iconSvg('pause', { size: 12 })}<span>พัก</span></button>
-          <button type="button" id="active-rest-stop" class="wa-mini-btn">${iconSvg('forward', { size: 12 })}<span>ข้าม</span></button>
-        </div>
-      </div>
-    </section>
-
-    <footer id="wa-play-footer" class="wa-footer shrink-0 px-3 sm:px-5 py-2 flex items-center justify-between gap-2">
-      <span id="active-summary" class="text-xs font-semibold text-slate-600 tabular-nums truncate">ทำแล้ว 0/${totalSetsAll} เซต</span>
-      <div class="flex items-center gap-1.5 shrink-0">
-        <button type="button" data-wa-close class="btn btn-ghost btn-sm">ปิด</button>
-        <button type="button" id="active-finish" class="btn btn-primary btn-sm">${iconSvg('check', { size: 14 })} จบและประเมินผล</button>
-      </div>
-    </footer>
-    <footer id="wa-reflect-footer" class="wa-footer hidden shrink-0 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+    </div>
+    <footer id="wa-reflect-footer" class="wa-footer hidden shrink-0 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
       <button type="button" id="wa-back-play" class="btn btn-ghost btn-sm text-xs sm:text-sm" aria-label="ย้อนกลับไปแก้ไขเซต">${iconSvg('arrow-left', { size: 15 })}<span>ย้อนกลับ</span></button>
       <div class="flex items-center gap-2 ml-auto">
         <button type="button" id="wa-skip-save" class="btn btn-ghost btn-sm text-xs sm:text-sm">ข้ามและบันทึกเลย</button>
@@ -427,9 +486,10 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   const subEl = m.el.querySelector('#wa-modal-sub');
   const timeEl = m.el.querySelector('#active-time');
   const restDock = m.el.querySelector('#wa-rest-dock');
+  const restStartBtn = m.el.querySelector('#wa-rest-start-quick');
+  const restIconEl = m.el.querySelector('[data-rest-icon]');
+  const restSelectEl = m.el.querySelector('#wa-rest-select');
   const restEl = m.el.querySelector('#active-rest-time');
-  const restRunningBar = m.el.querySelector('#wa-rest-running-bar');
-  const restPauseBtn = m.el.querySelector('#active-rest-pause');
   const autoRestInput = m.el.querySelector('#wa-auto-rest');
   const progressText = m.el.querySelector('#active-progress-text');
   const progressBar = m.el.querySelector('#active-progress-bar');
@@ -444,6 +504,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   const skipSaveBtn = m.el.querySelector('#wa-skip-save');
   const backPlayBtn = m.el.querySelector('#wa-back-play');
   const toggleDoneCardsBtn = m.el.querySelector('#wa-toggle-done-cards');
+  const restAlertBtn = m.el.querySelector('#wa-rest-alert-btn');
   const viewModeBtn = m.el.querySelector('#wa-view-mode-btn');
   const focusBar = m.el.querySelector('#wa-focus-bar');
   const focusLabel = m.el.querySelector('#wa-focus-label');
@@ -459,25 +520,41 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
 
   const bodyEl = m.el.querySelector('.wa-body');
   const syncRestDockUI = () => {
-    const running = restTimer !== null || restPaused;
-    restDock?.classList.toggle('is-running', running && !restExpired);
+    const running = restTimer !== null && !restPaused && !restExpired;
+    const paused = (restTimer !== null || restPaused) && restPaused && !restExpired;
+    restDock?.classList.toggle('is-running', running || paused);
     restDock?.classList.toggle('is-expired', restExpired);
+    restStartBtn?.classList.toggle('is-running', running);
+    restStartBtn?.classList.toggle('is-paused', paused);
+    restStartBtn?.classList.toggle('is-expired', restExpired);
     restEl.classList.toggle('is-expired', restExpired);
-    restRunningBar?.classList.toggle('hidden', !running);
-    if (restPauseBtn) {
-      restPauseBtn.innerHTML = restPaused
-        ? `${iconSvg('play', { size: 12 })}<span>เดินต่อ</span>`
-        : `${iconSvg('pause', { size: 12 })}<span>พัก</span>`;
+    if (restSelectEl && Number(restSelectEl.value) !== defaultRestSec) {
+      restSelectEl.value = String(defaultRestSec);
     }
-    m.el.querySelectorAll('[data-rest-sec]').forEach(b => {
-      b.classList.toggle('is-active', Number(b.dataset.restSec) === defaultRestSec);
-    });
+    if (restIconEl) {
+      const iconName = restExpired ? 'check-circle' : running ? 'pause' : paused ? 'play' : 'clock';
+      restIconEl.innerHTML = iconSvg(iconName, { size: 16 });
+    }
+    if (restStartBtn) {
+      restStartBtn.setAttribute(
+        'aria-label',
+        running ? 'แตะเพื่อหยุดเวลาชั่วคราว' : paused ? 'แตะเพื่อจับเวลาต่อ' : 'แตะเพื่อเริ่มจับเวลา'
+      );
+    }
+    if (restAlertBtn) {
+      const modeLabel = formatRestAlertModeLabel(restAlertMode);
+      const alertIcon = restAlertMode === 'off' ? 'volume-off' : restAlertMode === 'vibrate' ? 'vibrate' : 'volume-on';
+      restAlertBtn.classList.toggle('is-muted', restAlertMode === 'off');
+      restAlertBtn.innerHTML = iconSvg(alertIcon, { size: 15 });
+      restAlertBtn.setAttribute('aria-label', `แจ้งเตือนหมดเวลา: ${modeLabel}`);
+      restAlertBtn.setAttribute('title', `แจ้งเตือนหมดเวลา: ${modeLabel}`);
+    }
     if (restExpired) {
-      restEl.textContent = 'พักครบแล้ว ✓';
-    } else if (running) {
-      restEl.textContent = `${restPaused ? 'หยุด ' : 'พัก '}${formatRestClock(restSeconds)}`;
+      restEl.textContent = 'ครบ! ✓';
+    } else if (running || paused) {
+      restEl.textContent = formatRestClock(restSeconds);
     } else {
-      restEl.textContent = `พร้อม ${formatRestClock(defaultRestSec)}`;
+      restEl.textContent = formatRestClock(defaultRestSec);
     }
   };
 
@@ -499,14 +576,17 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
         syncRestDockUI();
       } else {
         stopRestTimer({ expired: true });
-        playRestChime();
-        try { navigator.vibrate?.([140, 60, 140]); } catch {}
+        triggerRestCompleteAlert({
+          mode: restAlertMode,
+          playChime: () => playRestChime(sharedAudioCtx)
+        });
         toast('พักครบแล้ว — พร้อมลุยเซตถัดไป!');
       }
     }, 1000);
   };
 
   const startRestTimer = sec => {
+    unlockRestAudio();
     const clean = Math.max(5, Number(sec) || defaultRestSec || 60);
     restSeconds = clean;
     restPaused = false;
@@ -519,6 +599,10 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     clearInterval(clock);
     clearInterval(restTimer);
     document.removeEventListener('keydown', onEsc);
+    if (sharedAudioCtx && sharedAudioCtx.state !== 'closed') {
+      void sharedAudioCtx.close?.().catch(() => {});
+      sharedAudioCtx = null;
+    }
   };
 
   const getCheckedCount = () => m.el.querySelectorAll('[data-done]:checked').length;
@@ -564,7 +648,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   const syncProgressUI = () => {
     const checked = getCheckedCount();
     const pct = totalSetsAll ? Math.round((checked / totalSetsAll) * 100) : 0;
-    progressText.textContent = `${checked}/${totalSetsAll} เซต (${pct}%)`;
+    progressText.textContent = `${checked}/${totalSetsAll}`;
     progressBar.style.width = `${pct}%`;
     summaryEl.textContent = `ทำแล้ว ${checked}/${totalSetsAll} เซต`;
     if (bodyEl) bodyEl.dataset.viewMode = viewMode;
@@ -662,7 +746,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
 
     if (viewModeBtn) {
       viewModeBtn.innerHTML = viewMode === 'focus'
-        ? `${iconSvg('list', { size: 13 })}<span>ดูทั้งหมด</span>`
+        ? `${iconSvg('list', { size: 13 })}<span>ทั้งหมด</span>`
         : `${iconSvg('target', { size: 13 })}<span>สไลด์</span>`;
     }
 
@@ -670,8 +754,8 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
       toggleDoneCardsBtn.classList.toggle('hidden', completedCardsCount === 0);
       if (completedCardsCount > 0) {
         toggleDoneCardsBtn.textContent = showCompletedCards
-          ? `ซ่อนเสร็จแล้ว (${completedCardsCount})`
-          : `ดูเสร็จแล้ว (${completedCardsCount})`;
+          ? `ซ่อนเสร็จ (${completedCardsCount})`
+          : `เสร็จ (${completedCardsCount})`;
       }
     }
     if (allDoneBanner) {
@@ -804,7 +888,9 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
 
     titleEl.textContent = 'ประเมินหลังออกกำลังกาย';
     subEl.textContent = `${meta.title || 'บันทึกผลการฝึก'} · ทำแล้ว ${snapshotDone.length} / ${totalSetsAll} เซต · ${snapshotMinutes} นาที`;
+    subEl.classList.remove('hidden');
     playControls.classList.add('hidden');
+    restAlertBtn?.classList.add('hidden');
     playView.classList.add('hidden');
     restDock?.classList.add('hidden');
     playFooter.classList.add('hidden');
@@ -818,9 +904,11 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     step = 'play';
     titleEl.textContent = meta.title || 'กำลังออกกำลังกาย';
     subEl.textContent = subtitleParts.join(' · ');
+    subEl.classList.add('hidden');
     reflectView.classList.add('hidden');
     reflectFooter.classList.add('hidden');
     playControls.classList.remove('hidden');
+    restAlertBtn?.classList.remove('hidden');
     playView.classList.remove('hidden');
     restDock?.classList.remove('hidden');
     playFooter.classList.remove('hidden');
@@ -864,7 +952,21 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
       writePref(AUTO_REST_KEY, autoRestEnabled ? '1' : '0');
       return;
     }
+    if (e.target.matches('#wa-rest-select')) {
+      unlockRestAudio();
+      const sec = Math.max(5, Number(e.target.value) || 60);
+      defaultRestSec = sec;
+      writePref(REST_PRESET_KEY, sec);
+      if (restTimer !== null || restPaused) {
+        startRestTimer(sec);
+      } else {
+        restExpired = false;
+        syncRestDockUI();
+      }
+      return;
+    }
     if (e.target.matches('[data-done]')) {
+      unlockRestAudio();
       const wasChecked = !!e.target.checked;
       syncProgressUI();
       maybeAutoStartRest(wasChecked);
@@ -877,9 +979,22 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
       return;
     }
 
+    if (e.target.closest('#wa-rest-alert-btn')) {
+      restAlertMode = nextRestAlertMode(restAlertMode);
+      writePref(REST_ALERT_KEY, restAlertMode);
+      if (restAlertMode === 'all' || restAlertMode === 'sound') unlockRestAudio();
+      if (restAlertMode === 'vibrate') {
+        try { navigator.vibrate?.(45); } catch {}
+      }
+      syncRestDockUI();
+      toast(`แจ้งเตือนหมดเวลาพัก: ${formatRestAlertModeLabel(restAlertMode)}`);
+      return;
+    }
+
     if (e.target.closest('#wa-view-mode-btn')) {
       viewMode = viewMode === 'focus' ? 'list' : 'focus';
       syncProgressUI();
+      bodyEl?.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
@@ -889,6 +1004,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
       if (idx > 0) {
         focusIndex = pool[idx - 1];
         syncProgressUI();
+        bodyEl?.scrollTo({ top: 0, behavior: 'smooth' });
       }
       return;
     }
@@ -899,6 +1015,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
       if (idx >= 0 && idx < pool.length - 1) {
         focusIndex = pool[idx + 1];
         syncProgressUI();
+        bodyEl?.scrollTo({ top: 0, behavior: 'smooth' });
       }
       return;
     }
@@ -964,11 +1081,13 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
         btn.setAttribute('aria-selected', isOn ? 'true' : 'false');
       });
       syncProgressUI();
+      bodyEl?.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
     const nextSetBtn = e.target.closest('[data-next-set]');
     if (nextSetBtn) {
+      unlockRestAudio();
       const card = nextSetBtn.closest('[data-ex-card]');
       const boxes = [...(card?.querySelectorAll('[data-done]') || [])];
       const nextIdx = findNextIncompleteSetIndex(boxes.map(b => b.checked));
@@ -982,6 +1101,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
 
     const toggleAllBtn = e.target.closest('[data-toggle-all]');
     if (toggleAllBtn) {
+      unlockRestAudio();
       const card = toggleAllBtn.closest('[data-ex-card]');
       const boxes = [...(card?.querySelectorAll('[data-done]') || [])];
       const allChecked = boxes.length > 0 && boxes.every(b => b.checked);
@@ -991,43 +1111,14 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
       return;
     }
 
-    if (e.target.closest('#active-rest-stop')) {
-      stopRestTimer({ expired: false });
-      return;
-    }
-
-    if (e.target.closest('#active-rest-pause')) {
+    if (e.target.closest('#wa-rest-start-quick')) {
+      unlockRestAudio();
       if (restTimer !== null || restPaused) {
         restPaused = !restPaused;
         syncRestDockUI();
+      } else {
+        startRestTimer(defaultRestSec);
       }
-      return;
-    }
-
-    if (e.target.closest('#active-rest-minus')) {
-      if (restTimer !== null || restPaused) {
-        restSeconds = Math.max(5, restSeconds - 15);
-        restExpired = false;
-        syncRestDockUI();
-      }
-      return;
-    }
-
-    if (e.target.closest('#active-rest-plus')) {
-      if (restTimer !== null || restPaused) {
-        restSeconds = Math.min(600, restSeconds + 15);
-        restExpired = false;
-        syncRestDockUI();
-      }
-      return;
-    }
-
-    const restBtn = e.target.closest('[data-rest-sec]');
-    if (restBtn) {
-      const sec = Math.max(5, Number(restBtn.dataset.restSec) || 60);
-      defaultRestSec = sec;
-      writePref(REST_PRESET_KEY, sec);
-      startRestTimer(sec);
       return;
     }
 
@@ -1066,9 +1157,11 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     if (dx < 0 && idx >= 0 && idx < pool.length - 1) {
       focusIndex = pool[idx + 1];
       syncProgressUI();
+      bodyEl?.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (dx > 0 && idx > 0) {
       focusIndex = pool[idx - 1];
       syncProgressUI();
+      bodyEl?.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, { passive: true });
 

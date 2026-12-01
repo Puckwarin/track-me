@@ -157,14 +157,14 @@ describe('UI Overhaul Phases 1–3: Tokens, Scoped Period, Charts & Structural C
     expect(chatSrc).toContain('<span class="tm-badge tm-badge-info');
   });
 
-  it('keeps package.json, package-lock.json, and src/version.js synced at v6.8.0', () => {
+  it('keeps package.json, package-lock.json, and src/version.js synced at v6.9.0', () => {
     const pkg = JSON.parse(readSrc('package.json'));
     const lock = JSON.parse(readSrc('package-lock.json'));
     const versionSrc = readSrc('src/version.js');
-    expect(pkg.version).toBe('6.8.0');
-    expect(lock.version).toBe('6.8.0');
-    expect(lock.packages?.['']?.version).toBe('6.8.0');
-    expect(versionSrc).toContain("'6.8.0'");
+    expect(pkg.version).toBe('6.9.0');
+    expect(lock.version).toBe('6.9.0');
+    expect(lock.packages?.['']?.version).toBe('6.9.0');
+    expect(versionSrc).toContain("'6.9.0'");
   });
 
   it('measures mobile bottom-nav overhang including .nav-plus and scrolls obscured focused inputs clear', () => {

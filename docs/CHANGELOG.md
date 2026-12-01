@@ -3,6 +3,21 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v6.9.0] - 2026-12-01
+
+### ชุดวอร์มอัพ/คูลดาวน์สั้น 1 คลิก, เสียงเตือน/สั่นเมื่อพักครบเวลา & ย่อ `CHANGELOG.md` เฉพาะเวอร์ชันหลัก
+- **เพิ่มชุดวอร์มอัพสั้นและคูลดาวน์สั้นก่อน/หลังท่าหลัก (`src/workoutPresets.js`, `src/workout.js`, `src/workout.test.js`)**:
+  - เพิ่มคลังท่าสั้น `SHORT_WARMUP_ROUTINES` และ `SHORT_COOLDOWN_ROUTINES` แยกตามประเภทการฝึก (`upper`, `lower`, `walk`, `pilates`, `stretch`, `full`, `other`) ชุดละ 2–3 ท่า (~2–3 นาที พร้อมเวลาต่อท่าและคำแนะนำภาษาไทย)
+  - เพิ่มปุ่ม 1 คลิก **`วอร์มสั้น`** (ช่วง 1 ก่อนท่าหลัก) และ **`คูลดาวน์สั้น`** (ช่วง 3 หลังท่าหลัก) ทั้งบนแถบบางตอนพับและในหน้าต่างช่วงที่ยังว่าง พร้อมฟังก์ชัน `buildShortRoutineRows()` และ `appendUniqueRoutineRows()` ที่ดึงรูปจากคลังเดิมอัตโนมัติ, แยกแถวเปล่าออก และกันชื่อท่าซ้ำแบบไม่สนตัวพิมพ์เล็ก-ใหญ่
+- **เสียงเตือนเบา ๆ และการสั่นเมื่อเวลาพักถึง `00:00` ในโหมดเริ่มตามแผน (`src/workoutActive.js`, `src/icons.js`, `src/style.css`, `src/workoutActive.test.js`)**:
+  - เพิ่มไอคอน Phosphor Regular (`volume-on`, `volume-off`, `vibrate`) ใน `src/icons.js` และปุ่ม **`#wa-rest-alert-btn`** (`.wa-icon-btn`) บนแถบหัวหน้าต่างเริ่มตามแผน สำหรับสลับโหมดแจ้งเตือน **`เสียง + สั่น` → `สั่นเท่านั้น` → `เสียงเบา ๆ` → `ปิดเสียง/สั่น`** (จำค่าใน `localStorage` `trackme_wa_rest_alert`)
+  - เพิ่ม `playRestChime()` (เสียง Chime สองโน้ต Sine เบา ๆ) + `unlockRestAudio()` ที่ปลดล็อก `AudioContext` ร่วมล่วงหน้าตั้งแต่ตอนแตะเช็กเซตหรือปรับตัวจับเวลา เพื่อให้เสียงทำงานได้บนเบราว์เซอร์มือถือเมื่อครบเวลาใน `setInterval`, และ `triggerRestCompleteAlert()` ร่วมกับการสั่น `[120, 60, 120]` ms
+- **ปรับโครงสร้าง `CHANGELOG.md` และซิงค์ `v6.9.0`**:
+  - ย่อ `CHANGELOG.md` ให้สรุปภาพรวมเฉพาะรุ่นใหญ่ (`v1`–`v6`) โดยเก็บประวัติแยกรุ่นย่อยทั้งหมดไว้ที่ `docs/CHANGELOG.md` เพียงจุดเดียว
+  - ซิงค์ `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/TESTING.md` และ `docs/PERFORMANCE.md` เป็น `6.9.0`
+  - **ผลตรวจ**: `npm run lock:check`, `npm test` ผ่าน **276 tests จาก 48 test files** (ข้าม 5 Firestore Rules tests ใน `src/firestoreRules.test.js` เนื่องจากไม่มี `java` สำหรับ Emulator)
+
+---
 ## [v6.8.0] - 2026-12-01
 
 ### ผสาน Meal Migration & Impact Guards กับ Deferred Firestore Loading, กันจอมือถือซูม & แถบเครื่องมือช่วยพิมพ์เหนือคีย์บอร์ด
@@ -14,9 +29,12 @@
 - **แถบเครื่องมือช่วยพิมพ์เหนือคีย์บอร์ด (`src/inputToolbar.js`, `src/app.js`, `src/style.css`, `src/inputToolbar.test.js`)**:
   - แสดง `#tm-input-toolbar` ติดขอบบนของคีย์บอร์ดตาม `window.visualViewport` พร้อมปุ่ม `ก่อนหน้า / ถัดไป` (`preventScroll: true`), ชื่อช่องและลำดับ `· x/y`, ปุ่มล้างค่า, ปุ่ม `เสร็จ` และรองรับกด `Escape` บนช่องนอก Modal เพื่อปิดคีย์บอร์ด
   - ซ่อน `#bottom-nav` และ `.scroll-fabs` บนมือถือขณะพิมพ์ พร้อมปรับระยะ `.toast`, `.modal-box`, `.tm-modal-box` และ `.ai-chat-drawer`
+- **ปรับหน้าออกกำลังกายให้ใช้ง่ายขึ้น & ลดความหนาขอบบน-ล่างโหมดเริ่มตามแผน (`src/workout.js`, `src/workoutActive.js`, `src/style.css`, `src/workout.test.js`, `src/workoutActive.test.js`)**:
+  - **หน้าวางแผน & บันทึก (`src/workout.js`)**: ย้ายช่อง **เลือกเทมเพลต (`#w-tpl`)** ออกจากกรอบพับมาวางคู่กับ **แผนล่าสุด (`#w-last`)** และ **วางแผน / AI (`#w-import-toggle`)** ที่แถบเริ่มไวด้านบน, ย่อช่วง **วอร์มอัพ / คูลดาวน์** ที่ว่างให้เป็นแถบ 1 บรรทัด, เด่นปุ่ม **`เริ่มตามแผน`** ในรายการแผนวันนี้, และรวบปุ่มรอง (`บันทึกเป็นเทมเพลต`, `เติมรูปอัตโนมัติ`, `คัดลอก Template`, `ล้างฟอร์ม`) ไว้ในเมนูพับ `#w-form-tools` เพื่อให้กลุ่มปุ่มหลักท้ายฟอร์มเหลือเฉพาะ **`เริ่มตามแผน`** และ **`บันทึกการออกกำลังกาย`**
+  - **โหมดเริ่มตามแผน (`src/workoutActive.js`, `src/style.css`)**: เปิดเต็มความสูงจอบนมือถือ (`100dvh`), ยุบแถบหัวบนเหลือบรรทัดเดียวพร้อมเส้นความคืบหน้า 3px ชิดขอบล่าง (`.wa-header-progress`) และตัวเลข **เวลาฝึกสะสม (`#active-time`)** ขนาดใหญ่สำหรับดูจับเวลาท่าฝึก, ย่อชื่อท่าในการ์ดให้กะทัดรัดและขยายกรอบภาพประกอบท่า `.wa-media-stage` เป็น `clamp(20.5rem, 58dvh, 36rem)` วางขึ้นบนสุดก่อน `#wa-focus-bar` และแท็บช่วงฝึก, และปรับแถบล่าง (`.wa-bottom-bar`) ให้มีปุ่ม **จับเวลาพักขนาดใหญ่ (`#wa-rest-start-quick`, `.wa-timer-btn`)** ที่แตะเริ่ม/หยุด/จับต่อได้ทันที (ตัดปุ่ม `พัก` / `ข้าม` ออก), **Dropdown เวลาพัก (`#wa-rest-select`: `15 / 30 / 45 / 60 / 90 / 120 วิ`)**, **ช่อง `อัตโนมัติ` (`#wa-auto-rest`)** อยู่ข้างกันในแถวเดียว, และปุ่ม **`จบและประเมินผล`** (`จบฝึก` บนมือถือ)
 - **ซิงค์เวอร์ชันและผลตรวจ**:
   - ปรับ `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md` และเอกสารเป็น `6.8.0` (แก้ `package-lock.json` ที่ค้าง `6.6.0` ให้ตรงกัน)
-  - `npm run lock:check`, `npm run lint`, `npm run build` และ `npm test` ผ่าน **274 tests จาก 48 test files** (ข้าม 5 Firestore Rules tests ที่ต้องใช้ Emulator); Entry `518.38 kB` (`141.27 kB` gzip), Firestore SDK dynamic chunk `698.58 kB` (`182.43 kB` gzip), PWA precache `63` รายการ (`5,628.00 KiB`)
+  - `npm run lock:check`, `npm run lint`, `npm run build` และ `npm test` ผ่าน **274 tests จาก 48 test files** (ข้าม 5 Firestore Rules tests ที่ต้องใช้ Emulator)
 
 ---
 ## [v6.7.0] - 2026-12-01

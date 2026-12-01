@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  appendUniqueRoutineRows,
+  buildShortRoutineRows,
   buildWorkoutEvaluationPayload,
   computeDefaultCollapsedSections,
   findExistingExerciseImage,
@@ -194,6 +196,37 @@ describe('workout UX simplification contracts (v6.6.0)', () => {
     expect(src).toContain('data-w-eval-effort');
     expect(src).toContain('data-w-eval-symptom');
     expect(src).toContain('data-w-eval-recovery');
+
+    // 6. Simplified quick-start bar, slim empty optional sections, and collapsible secondary tools drawer (v6.8.0)
+    expect(src.indexOf('id="w-tpl"')).toBeLessThan(src.indexOf('id="w-form-core"'));
+    expect(src).toContain('id="w-form-tools"');
+    expect(src).toContain("if (isCollapsed && rows.length === 0 && k !== 'main')");
+    expect(src).toContain('data-quick-routine="${k}"');
+  });
+
+  it('builds short warm-up & cool-down routines before/after main workout and appends without duplicates (v6.9.0)', () => {
+    const upperWarmup = buildShortRoutineRows('warmup', 'upper', {
+      imageLookup: name => (name === 'Arm Circles' ? 'https://example.com/arm-circles.jpg' : '')
+    });
+    expect(upperWarmup.length).toBeGreaterThanOrEqual(2);
+    expect(upperWarmup[0]).toMatchObject({
+      name: 'Arm Circles',
+      repUnit: 'sec',
+      imageUrl: 'https://example.com/arm-circles.jpg'
+    });
+
+    for (const type of ['upper', 'lower', 'walk', 'pilates', 'stretch', 'full', 'other']) {
+      expect(buildShortRoutineRows('warmup', type, { imageLookup: null }).length).toBeGreaterThanOrEqual(2);
+      expect(buildShortRoutineRows('cooldown', type, { imageLookup: null }).length).toBeGreaterThanOrEqual(2);
+    }
+    expect(buildShortRoutineRows('main', 'upper')).toEqual([]);
+
+    const appended = appendUniqueRoutineRows(
+      [{ name: '  ' }, { name: 'cat-cow', sets: 1, reps: 30, repUnit: 'sec' }],
+      upperWarmup
+    );
+    expect(appended.rows.map(r => r.name)).toEqual(['cat-cow', 'Arm Circles', 'Slow Shoulder Taps']);
+    expect(appended.addedCount).toBe(2);
   });
 });
 

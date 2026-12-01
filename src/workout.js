@@ -25,7 +25,11 @@ import {
   formatIntensityBreakdown
 } from './workoutConstants.js';
 import { formatWorkoutTemplate, inferWorkoutType, parseWorkoutText, safeHttpUrl } from './workoutParser.js';
-import { WORKOUT_PRESET_TEMPLATES } from './workoutPresets.js';
+import {
+  WORKOUT_PRESET_TEMPLATES,
+  SHORT_WARMUP_ROUTINES,
+  SHORT_COOLDOWN_ROUTINES
+} from './workoutPresets.js';
 import { $, $$, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, toNum, toast, openModal, confirmDialog, mondayOf } from './util.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
@@ -79,6 +83,44 @@ export function getNextDayRecoveryTargets(workouts = [], selectedDate = '', toda
   if (!selectedDate || (today && selectedDate > today)) return [];
   const prevDate = addDays(selectedDate, -1);
   return (workouts || []).filter(w => w && w.date === prevDate && w.status !== 'planned');
+}
+
+export function buildShortRoutineRows(section, type = 'full', { imageLookup = findExistingExerciseImage } = {}) {
+  const bank = section === 'warmup'
+    ? SHORT_WARMUP_ROUTINES
+    : section === 'cooldown'
+      ? SHORT_COOLDOWN_ROUTINES
+      : null;
+  if (!bank) return [];
+  const list = bank[type] || bank.full || bank.other || [];
+  return list.map(item => {
+    const imageUrl = typeof imageLookup === 'function' ? safeHttpUrl(imageLookup(item.name)) : '';
+    return {
+      ...blankRow(),
+      name: item.name,
+      imageUrl,
+      sets: Math.max(1, Number(item.sets) || 1),
+      reps: item.reps ?? 45,
+      repUnit: item.repUnit || 'sec',
+      perSide: Boolean(item.perSide),
+      note: String(item.note || '')
+    };
+  });
+}
+
+export function appendUniqueRoutineRows(existingRows = [], templateRows = []) {
+  const cleanExisting = (existingRows || []).filter(r => String(r?.name || '').trim());
+  const seen = new Set(cleanExisting.map(r => String(r.name || '').trim().toLowerCase()));
+  const additions = (templateRows || []).filter(r => {
+    const key = String(r?.name || '').trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return {
+    rows: [...cleanExisting, ...additions],
+    addedCount: additions.length
+  };
 }
 const STARTER = ['Goblet Squat', 'Standing RDL', 'Bent-Over Row', 'Shoulder Press', 'Bicep Curl', 'Lateral Raise', 'Push-up', 'Glute Bridge', 'Lunge', 'Plank', 'Cat-Cow', 'Child’s Pose', 'Hamstring Stretch', 'เดินเร็ว'];
 // ค่า MET (Compendium of Physical Activities, ปัดเป็นช่วงโดยประมาณ) ตามประเภทและความหนัก
@@ -409,16 +451,16 @@ export function mountWorkout(el) {
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" id="w-import-toggle" class="chip bg-lav-soft text-brand-dark font-semibold border border-brand/25 hover:bg-brand/15 min-h-[44px]">
-            ${iconSvg('note', { size: 14 })} วางข้อความ / ตารางเป็น Template
-          </button>
-          <button type="button" id="w-last" class="chip bg-sky-soft text-blue-700 font-medium min-h-[44px]">${iconSvg('rotate-left', { size: 14 })} ใช้แผนล่าสุดของประเภทนี้</button>
+      <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-2.5 sm:p-3">
+        <div class="flex-1 min-w-[180px]">
+          <label class="lbl sr-only" for="w-tpl">เริ่มจากเทมเพลต</label>
+          <select id="w-tpl" class="input bg-white"><option value="">เลือกเทมเพลต…</option></select>
         </div>
-        <div class="flex flex-wrap items-center gap-1 ml-auto">
-          <button type="button" id="w-fill-images" class="btn btn-ghost btn-sm min-h-[44px] text-slate-600" title="เติมรูปที่ขาดอัตโนมัติ">${iconSvg('images', { size: 14 })} เติมรูปอัตโนมัติ</button>
-          <button type="button" id="w-clear" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500">${iconSvg('eraser', { size: 14 })} ล้างฟอร์ม</button>
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button type="button" id="w-last" class="btn btn-soft btn-sm min-h-[44px] whitespace-nowrap">${iconSvg('rotate-left', { size: 14 })} แผนล่าสุด</button>
+          <button type="button" id="w-import-toggle" class="btn btn-ghost btn-sm min-h-[44px] border border-slate-200 bg-white whitespace-nowrap">
+            ${iconSvg('note', { size: 14 })} วางแผน / AI
+          </button>
         </div>
       </div>
 
@@ -448,12 +490,12 @@ export function mountWorkout(el) {
         <div id="w-import-preview" class="hidden space-y-3 pt-2 border-t border-brand/20"></div>
       </div>
 
-      <div id="w-form-core" class="rounded-2xl border border-slate-200/90 bg-slate-50/40 p-3.5 space-y-3">
+      <div id="w-form-core" class="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-3 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-bold text-slate-700 inline-flex items-center gap-1.5">${iconSvg('sliders', { size: 14, className: 'text-brand' })}<span>ข้อมูลพื้นฐาน</span></span>
           <span class="text-[11px] text-slate-500">เชื่อมกับแถบวันด้านบน (เลือกย้อนหลังได้)</span>
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-6 gap-3">
+        <div class="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
           <div class="col-span-1 sm:col-span-2"><label class="lbl" for="w-date">วันที่</label><input type="date" id="w-date" class="input"></div>
           <div class="col-span-1 sm:col-span-2"><label class="lbl" for="w-status">สถานะ</label><select id="w-status" class="input"><option value="done">ทำจริงแล้ว</option><option value="planned">วางแผนไว้</option></select></div>
           <div class="col-span-2 sm:col-span-2"><label class="lbl" for="w-type">ประเภท</label><select id="w-type" class="input">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div>
@@ -463,37 +505,46 @@ export function mountWorkout(el) {
         <p id="w-burn" class="text-xs text-slate-500"></p>
       </div>
 
-      <details id="w-meta-more" class="tm-details rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
+      <details id="w-meta-more" class="tm-details rounded-2xl border border-slate-200 bg-white px-3.5 py-2">
         <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 select-none">
-          <span class="inline-flex items-center gap-1.5 min-w-0">${iconSvg('bookmark', { size: 14, className: 'text-brand shrink-0' })}<span>รายละเอียดเพิ่มเติม · เทมเพลตและชื่อโปรแกรม</span></span>
+          <span class="inline-flex items-center gap-1.5 min-w-0">${iconSvg('bookmark', { size: 14, className: 'text-brand shrink-0' })}<span>ชื่อโปรแกรม &amp; กลุ่มกล้ามเนื้อ (ไม่บังคับ)</span></span>
           ${detailsToggleHtml({ compact: true })}
         </summary>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2.5">
-          <div><label class="lbl" for="w-tpl">เริ่มจากเทมเพลต</label><select id="w-tpl" class="input"><option value="">เลือกเทมเพลต…</option></select></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5">
           <div><label class="lbl" for="w-title">ชื่อโปรแกรม (ไม่บังคับ)</label><input id="w-title" class="input" placeholder="เช่น Day A — Lower Body"></div>
           <div><label class="lbl" for="w-muscle">กลุ่มกล้ามเนื้อ</label><input id="w-muscle" class="input" placeholder="เช่น ขาและสะโพก"></div>
         </div>
       </details>
 
-      <div id="w-sections" class="space-y-5"></div>
+      <div id="w-sections" class="space-y-3"></div>
       <div><label class="lbl" for="w-note">หมายเหตุ</label><input id="w-note" class="input" placeholder="เช่น รู้สึกเหนื่อยง่าย, ปรับลดน้ำหนักลง, เพิ่มท่า"></div>
-      <details id="w-eval-more" class="tm-details rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 hidden">
+      <details id="w-eval-more" class="tm-details rounded-2xl border border-slate-200 bg-white px-3.5 py-2 hidden">
         <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 select-none">
           <span class="inline-flex items-center gap-1.5 min-w-0">${iconSvg('heart', { size: 14, className: 'text-brand shrink-0' })}<span>ประเมินหลังออก &amp; การฟื้นตัววันถัดไป</span><span id="w-eval-badge" class="text-[11px] font-normal text-slate-500">ไม่บังคับ</span></span>
           ${detailsToggleHtml({ compact: true })}
         </summary>
         <div id="w-eval-body" class="space-y-3 pt-2.5"></div>
       </details>
-      <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
-        <div class="flex flex-wrap items-center gap-1.5">
+      <div class="space-y-2.5 pt-3 border-t border-slate-100">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <button type="button" id="w-edit-cancel" class="btn btn-ghost hidden">${iconSvg('close', { size: 15 })} ยกเลิกการแก้ไข</button>
-          <button type="button" id="w-copy-tpl" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500 hover:text-slate-800">${iconSvg('copy', { size: 14 })} คัดลอก Template</button>
-          <button type="button" id="w-tpl-save" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500 hover:text-slate-800">${iconSvg('bookmark', { size: 14 })} บันทึกเป็นเทมเพลต</button>
+          <div class="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto sm:ml-auto">
+            <button type="button" id="w-active" class="btn btn-sky w-full sm:w-auto">${iconSvg('play', { size: 15 })} เริ่มตามแผน</button>
+            <button type="button" id="w-save" class="btn btn-primary w-full sm:w-auto">${iconSvg('check', { size: 15 })} บันทึกการออกกำลังกาย</button>
+          </div>
         </div>
-        <div class="flex flex-wrap justify-end gap-2 ml-auto">
-          <button type="button" id="w-active" class="btn btn-sky">${iconSvg('play', { size: 15 })} เริ่มตามแผน</button>
-          <button type="button" id="w-save" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึกการออกกำลังกาย</button>
-        </div>
+        <details id="w-form-tools" class="tm-details rounded-xl bg-slate-50/70 px-3 py-1">
+          <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center justify-between gap-2 text-xs font-medium text-slate-600 select-none">
+            <span class="inline-flex items-center gap-1.5 min-w-0">${iconSvg('sliders', { size: 14, className: 'text-slate-500 shrink-0' })}<span>เครื่องมือเพิ่มเติม · บันทึกเทมเพลต / เติมรูป / คัดลอก / ล้างฟอร์ม</span></span>
+            ${detailsToggleHtml({ compact: true })}
+          </summary>
+          <div class="flex flex-wrap items-center gap-1.5 pt-1.5 pb-1.5">
+            <button type="button" id="w-tpl-save" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500 hover:text-slate-800">${iconSvg('bookmark', { size: 14 })} บันทึกเป็นเทมเพลต</button>
+            <button type="button" id="w-fill-images" class="btn btn-ghost btn-sm min-h-[44px] text-slate-600" title="เติมรูปที่ขาดอัตโนมัติ">${iconSvg('images', { size: 14 })} เติมรูปอัตโนมัติ</button>
+            <button type="button" id="w-copy-tpl" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500 hover:text-slate-800">${iconSvg('copy', { size: 14 })} คัดลอก Template</button>
+            <button type="button" id="w-clear" class="btn btn-ghost btn-sm min-h-[44px] text-slate-500">${iconSvg('eraser', { size: 14 })} ล้างฟอร์ม</button>
+          </div>
+        </details>
       </div>
       <datalist id="w-names"></datalist>
     </div>
@@ -646,6 +697,21 @@ export function mountWorkout(el) {
         renderSections();
         toast('เพิ่มรูปตัวอย่างจาก Free Exercise DB แล้ว');
       }).catch(err => toast(err.message, 'err')).finally(() => { media.disabled = false; });
+      return;
+    }
+    const quickBtn = e.target.closest('[data-quick-routine]');
+    if (quickBtn) {
+      const k = quickBtn.dataset.quickRoutine;
+      if (k === 'warmup' || k === 'cooldown') {
+        const type = $('#w-type', root)?.value || 'full';
+        const templateRows = buildShortRoutineRows(k, type);
+        const { rows: nextRows, addedCount } = appendUniqueRoutineRows(draft[k], templateRows);
+        draft[k] = nextRows;
+        collapsedSections[k] = false;
+        renderSections();
+        const label = k === 'warmup' ? 'ชุดวอร์มอัพสั้น' : 'ชุดคูลดาวน์สั้น';
+        toast(addedCount > 0 ? `เพิ่ม${label} ${addedCount} ท่าแล้ว` : `มีท่าใน${label}ครบแล้ว`);
+      }
       return;
     }
     if (add) {
@@ -1754,6 +1820,21 @@ function renderSections() {
   $('#w-sections', root).innerHTML = SECTIONS.map(([k, title, icon], si) => {
     const isCollapsed = !!collapsedSections[k];
     const rows = draft[k] || [];
+    if (isCollapsed && rows.length === 0 && k !== 'main') {
+      const shortLabel = k === 'warmup' ? 'วอร์มสั้น' : 'คูลดาวน์สั้น';
+      return `
+      <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-3 py-1.5 flex items-center justify-between gap-2">
+        <button type="button" data-sec-toggle="${k}" aria-expanded="false" class="flex items-center gap-1.5 text-left font-medium text-slate-600 text-xs sm:text-sm hover:text-brand-dark min-h-[44px] min-w-0 flex-1">
+          ${iconSvg(icon, { size: 14, className: 'text-slate-400 shrink-0' })}
+          <span class="truncate">${si + 1}. ${title}</span>
+          <span class="hidden sm:inline text-[11px] font-normal text-slate-400 shrink-0">(ไม่บังคับ)</span>
+        </button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" data-quick-routine="${k}" class="chip bg-sky-soft text-blue-800 border border-sky-200 !py-1 !px-2.5 min-h-[44px] text-xs whitespace-nowrap shrink-0" title="เพิ่ม${shortLabel} (~2 นาที)">${iconSvg(icon, { size: 13 })} ${shortLabel}</button>
+          <button type="button" data-add="${k}" class="chip bg-white border border-slate-200 text-brand-dark !py-1 !px-2.5 min-h-[44px] text-xs whitespace-nowrap shrink-0">${iconSvg('plus', { size: 13 })} เพิ่มท่า</button>
+        </div>
+      </div>`;
+    }
     return `
     <div class="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5">
       <div class="flex items-center justify-between gap-2">
@@ -1821,7 +1902,10 @@ function renderSections() {
             </div>
           </details>
         </div>`;
-      }).join('') : '<p class="text-xs text-slate-500">ยังไม่มีท่าในช่วงนี้</p>'}
+      }).join('') : `<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <span>${k === 'main' ? 'ยังไม่มีท่าหลัก — กด "+ เพิ่มท่า" หรือเลือกเทมเพลตด้านบน (หรือใส่แค่เวลารวมสำหรับเดิน/วิ่งแล้วกดบันทึกได้เลย)' : `ยังไม่มีท่าในช่วง${k === 'warmup' ? 'วอร์มอัพ' : 'คูลดาวน์'}`}</span>
+        ${k !== 'main' ? `<button type="button" data-quick-routine="${k}" class="chip bg-sky-soft text-blue-800 border border-sky-200 !py-1 !px-3 min-h-[44px] text-xs shrink-0">${iconSvg(icon, { size: 13 })} ใส่ชุด${k === 'warmup' ? 'วอร์มอัพสั้น' : 'คูลดาวน์สั้น'}</button>` : ''}
+      </div>`}
       </div>
     </div>`;
   }).join('');
@@ -2093,7 +2177,7 @@ function renderWeekStrip() {
             ${(metricLine || sessionEval || notesText) ? `<div class="text-[11px] text-slate-600 tabular-nums break-words">${esc(metricLine)}${sessionEval ? `${metricLine ? ' · ' : ''}<span class="text-brand-dark font-medium">${esc(sessionEval)}</span>` : ''}${notesText ? ` <span class="text-slate-500">· ${esc(notesText)}</span>` : ''}</div>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-            ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
+            ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-brand text-white font-semibold hover:bg-brand-strong min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
             ${w.status === 'planned' ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-700 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จ</button>` : ''}
             <div class="tm-row-actions">
               <button type="button" data-edit-workout="${esc(w.id)}" class="tm-row-action-btn" aria-label="แก้ไข ${esc(titleLabel)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>

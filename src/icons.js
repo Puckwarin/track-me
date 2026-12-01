@@ -96,6 +96,8 @@ import scan from '@phosphor-icons/core/assets/regular/scan.svg?raw';
 import slidersHorizontal from '@phosphor-icons/core/assets/regular/sliders-horizontal.svg?raw';
 import smiley from '@phosphor-icons/core/assets/regular/smiley.svg?raw';
 import snowflake from '@phosphor-icons/core/assets/regular/snowflake.svg?raw';
+import speakerHigh from '@phosphor-icons/core/assets/regular/speaker-high.svg?raw';
+import speakerSlash from '@phosphor-icons/core/assets/regular/speaker-slash.svg?raw';
 import sparkle from '@phosphor-icons/core/assets/regular/sparkle.svg?raw';
 import spinner from '@phosphor-icons/core/assets/regular/spinner.svg?raw';
 import squaresFour from '@phosphor-icons/core/assets/regular/squares-four.svg?raw';
@@ -112,6 +114,7 @@ import trendUp from '@phosphor-icons/core/assets/regular/trend-up.svg?raw';
 import truck from '@phosphor-icons/core/assets/regular/truck.svg?raw';
 import uploadSimple from '@phosphor-icons/core/assets/regular/upload-simple.svg?raw';
 import user from '@phosphor-icons/core/assets/regular/user.svg?raw';
+import vibrate from '@phosphor-icons/core/assets/regular/vibrate.svg?raw';
 import wallet from '@phosphor-icons/core/assets/regular/wallet.svg?raw';
 import warningCircle from '@phosphor-icons/core/assets/regular/warning-circle.svg?raw';
 import x from '@phosphor-icons/core/assets/regular/x.svg?raw';
@@ -234,6 +237,9 @@ const ICONS = {
   stethoscope,
   pill,
   bath: bathtub,
+  'volume-on': speakerHigh,
+  'volume-off': speakerSlash,
+  vibrate,
 
   // Backward-compatible FontAwesome class name aliases
   'fa-house': house,

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildExerciseFeedbackSummary,
   buildSessionReflectPayload,
@@ -10,10 +10,14 @@ import {
   findNextIncompleteSetIndex,
   formatExercisePrescription,
   formatFeelingLabel,
+  formatRestAlertModeLabel,
   formatRestClock,
   getMainExerciseIndices,
+  nextRestAlertMode,
+  REST_ALERT_MODES,
   suggestNextProgression,
   summarizeSessionNextStep,
+  triggerRestCompleteAlert,
   WORKOUT_SYMPTOMS
 } from './workoutActive.js';
 
@@ -93,18 +97,41 @@ describe('workoutActive helpers', () => {
     expect(formatRestClock(-4)).toBe('00:00');
   });
 
-  it('uses slide-first hero media stage, single-column layout, focus mode toggle, per-card next-set CTA, and sticky rest dock without raw back arrows', () => {
+  it('uses slide-first hero media stage, compact title, large timers, rest dropdown + inline auto checkbox, and tap-to-toggle timer without pause/skip buttons', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/workoutActive.js'), 'utf8');
+    const css = readFileSync(resolve(process.cwd(), 'src/style.css'), 'utf8');
     expect(src).toContain("let viewMode = 'focus';");
     expect(src).toContain('class="wa-media-stage');
+    expect(src).toContain('text-sm sm:text-base font-bold text-slate-800');
     expect(src).toContain('id="wa-view-mode-btn"');
     expect(src).toContain('id="wa-focus-bar"');
     expect(src).toContain('id="wa-rest-dock"');
+    expect(src).toContain('id="wa-rest-select"');
     expect(src).toContain('id="wa-auto-rest"');
+    expect(src).toContain('id="wa-rest-start-quick"');
+    expect(src).toContain('wa-elapsed-clock text-base sm:text-xl');
+    expect(src).toContain('class="wa-header-progress"');
     expect(src).toContain('data-next-set="${ri}"');
     expect(src).toContain("iconSvg('arrow-left', { size: 15 })");
+    expect(src).not.toContain('id="wa-rest-cfg-btn"');
+    expect(src).not.toContain('id="active-rest-pause"');
+    expect(src).not.toContain('id="active-rest-stop"');
     expect(src).not.toContain('←');
     expect(src).not.toContain('lg:grid-cols-2');
+
+    // Dropdown and auto checkbox live inline together inside bottom bar
+    const footerSlice = src.slice(src.indexOf('id="wa-play-footer"'), src.indexOf('id="wa-reflect-footer"'));
+    expect(footerSlice).toContain('id="wa-rest-start-quick"');
+    expect(footerSlice).toContain('id="wa-rest-select"');
+    expect(footerSlice).toContain('id="wa-auto-rest"');
+
+    // Image stage placed before focus bar in focus DOM order & enlarged in CSS
+    expect(src.indexOf('${groups}')).toBeLessThan(src.indexOf('id="wa-focus-bar"'));
+    expect(css).toContain('height: clamp(20.5rem, 58dvh, 36rem);');
+    expect(css).toContain('.wa-timer-btn');
+    expect(css).toContain('.wa-rest-select');
+    expect(css).toContain('.wa-auto-inline');
+    expect(css).toContain('.wa-bottom-bar');
   });
 
   it('suggests next-session progression based on RPE, RIR, and set completion', () => {
@@ -177,5 +204,52 @@ describe('workoutActive helpers', () => {
       reflectionNote: 'คุมจังหวะได้ดีมาก',
       exerciseFeedback: [{ name: 'Goblet Squat', section: 'main', rpe: 7, rir: 3 }]
     });
+  });
+
+  it('cycles rest alert modes and triggers subtle sound/vibration safely at 00:00 (v6.9.0)', () => {
+    expect(REST_ALERT_MODES).toEqual(['all', 'vibrate', 'sound', 'off']);
+    expect(nextRestAlertMode('all')).toBe('vibrate');
+    expect(nextRestAlertMode('vibrate')).toBe('sound');
+    expect(nextRestAlertMode('sound')).toBe('off');
+    expect(nextRestAlertMode('off')).toBe('all');
+
+    expect(formatRestAlertModeLabel('all')).toBe('เสียง + สั่น');
+    expect(formatRestAlertModeLabel('vibrate')).toBe('สั่นเท่านั้น');
+    expect(formatRestAlertModeLabel('sound')).toBe('เสียงเบา ๆ');
+    expect(formatRestAlertModeLabel('off')).toBe('ปิดเสียง/สั่น');
+
+    const playChime = vi.fn(() => true);
+    const vibrate = vi.fn(() => true);
+    expect(triggerRestCompleteAlert({ mode: 'all', playChime, vibrate })).toEqual({ sounded: true, vibrated: true });
+    expect(playChime).toHaveBeenCalledTimes(1);
+    expect(vibrate).toHaveBeenCalledWith([120, 60, 120]);
+
+    vi.clearAllMocks();
+    expect(triggerRestCompleteAlert({ mode: 'sound', playChime, vibrate })).toEqual({ sounded: true, vibrated: false });
+    expect(playChime).toHaveBeenCalledTimes(1);
+    expect(vibrate).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    expect(triggerRestCompleteAlert({ mode: 'vibrate', playChime, vibrate })).toEqual({ sounded: false, vibrated: true });
+    expect(playChime).not.toHaveBeenCalled();
+    expect(vibrate).toHaveBeenCalledTimes(1);
+
+    vi.clearAllMocks();
+    expect(triggerRestCompleteAlert({ mode: 'off', playChime, vibrate })).toEqual({ sounded: false, vibrated: false });
+    expect(playChime).not.toHaveBeenCalled();
+    expect(vibrate).not.toHaveBeenCalled();
+
+    // Error-safe when hardware APIs throw
+    expect(triggerRestCompleteAlert({
+      mode: 'all',
+      playChime: () => { throw new Error('blocked'); },
+      vibrate: () => { throw new Error('unsupported'); }
+    })).toEqual({ sounded: false, vibrated: false });
+
+    const src = readFileSync(resolve(process.cwd(), 'src/workoutActive.js'), 'utf8');
+    const css = readFileSync(resolve(process.cwd(), 'src/style.css'), 'utf8');
+    expect(src).toContain('id="wa-rest-alert-btn"');
+    expect(src).toContain('unlockRestAudio');
+    expect(css).toContain('.wa-icon-btn');
   });
 });

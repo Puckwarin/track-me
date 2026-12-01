@@ -27,6 +27,7 @@ describe('Phosphor Regular icon registry', () => {
       'symptoms', 'remind', 'expense', 'body', 'care', 'inventory', 'report',
       'notifications', 'settings', 'more', 'planner', 'plus', 'close', 'chat',
       'eye', 'lock', 'sun', 'moon', 'arrow-up', 'check', 'trash', 'edit',
+      'volume-on', 'volume-off', 'vibrate',
       'fa-solid fa-spinner fa-spin', 'fa-tooth', 'fa-receipt', 'fa-paw', 'fa-utensils'
     ];
     for (const key of keys) {
