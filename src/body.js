@@ -1,5 +1,5 @@
 import { addDoc, deleteDoc, setDoc, writeBatch } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firebase.js';
+import { db, userCol, userDoc } from './firestore.js';
 import { state } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, parseLocal, numField, openModal, round1, toast, confirmDialog } from './util.js';
 import { parseZeppCsv, mergeZeppDayRecords } from './zeppParser.js';

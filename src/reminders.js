@@ -1,5 +1,5 @@
 import { updateDoc, writeBatch } from 'firebase/firestore';
-import { db, userDoc } from './firebase.js';
+import { db, userDoc } from './firestore.js';
 import { state } from './state.js';
 import { $, esc, fmtDate, localDateStr, daysBetween, toast, addMonthsLocal } from './util.js';
 import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';

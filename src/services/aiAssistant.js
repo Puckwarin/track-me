@@ -1,5 +1,5 @@
 import { deleteDoc, doc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
-import { userCol, userDoc } from '../firebase.js';
+import { userCol, userDoc } from '../firestore.js';
 import { state } from '../state.js';
 import { getPreviewRecordsInRange, isPreviewMode } from '../preview.js';
 import { addDays, daysBetween, fmtDate, isDateStr, localDateStr, round1 } from '../util.js';

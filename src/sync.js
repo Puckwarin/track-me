@@ -1,4 +1,3 @@
-import { onSnapshot } from 'firebase/firestore';
 import { $, fmtDateTime } from './util.js';
 import { reportRuntimeError } from './runtimeErrorMonitor.js';
 import { isPreviewMode } from './preview.js';
@@ -9,15 +8,40 @@ export const syncState = {
   lastSync: Number((typeof localStorage !== 'undefined' ? localStorage.getItem('last_sync') : 0) || 0)
 };
 const unsubs = new Map();
+let onSnapshotPromise;
+
+function loadOnSnapshot() {
+  if (!onSnapshotPromise) {
+    onSnapshotPromise = import('firebase/firestore')
+      .then(module => module.onSnapshot)
+      .catch(error => {
+        onSnapshotPromise = null;
+        throw error;
+      });
+  }
+  return onSnapshotPromise;
+}
 
 export function watch(key, q, cb) {
   if (unsubs.has(key)) unsubs.get(key)();   // เปลี่ยน query ของ key เดิม (เช่น เปลี่ยนวันที่) ให้เลิกฟังอันเก่าก่อน
-  const un = onSnapshot(q, { includeMetadataChanges: true }, snap => {
-    cb(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-    reportSnapshot(key, snap);
-  }, onSyncError);
-  unsubs.set(key, un);
-  return un;
+  let active = true;
+  let unsubscribe;
+  const cancel = () => {
+    active = false;
+    unsubscribe?.();
+    if (unsubs.get(key) === cancel) unsubs.delete(key);
+  };
+  unsubs.set(key, cancel);
+  void loadOnSnapshot()
+    .then(onSnapshot => {
+      if (!active) return;
+      unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, snap => {
+        cb(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        reportSnapshot(key, snap);
+      }, onSyncError);
+    })
+    .catch(onSyncError);
+  return cancel;
 }
 export function stopAll() { unsubs.forEach(u => u()); unsubs.clear(); syncState.pending = {}; }
 

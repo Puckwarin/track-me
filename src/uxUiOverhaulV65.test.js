@@ -17,6 +17,12 @@ vi.mock('./firebase.js', () => ({
   userDoc: vi.fn()
 }));
 
+vi.mock('./firestore.js', () => ({
+  db: {},
+  userCol: vi.fn(),
+  userDoc: vi.fn()
+}));
+
 vi.mock('./sync.js', () => ({
   watch: vi.fn(),
   syncLineText: vi.fn(() => 'ซิงค์ล่าสุดแล้ว'),

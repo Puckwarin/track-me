@@ -1,5 +1,5 @@
 import { addDoc, deleteDoc, writeBatch, doc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firebase.js';
+import { db, userCol, userDoc } from './firestore.js';
 import { state } from './state.js';
 import { $, esc, fmtDate, localDateStr, isValidCalendarDate, toNum, toast, openModal, confirmDialog } from './util.js';
 import { readLabReportFromPhoto, explainGeminiError, runImageBatch, formatImageProgress } from './nutrition.js';

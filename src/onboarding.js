@@ -1,5 +1,5 @@
 import { setDoc } from 'firebase/firestore';
-import { userDoc } from './firebase.js';
+import { userDoc } from './firestore.js';
 import { state } from './state.js';
 import { isPreviewMode } from './preview.js';
 import { $, toast, trapFocus } from './util.js';

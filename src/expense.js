@@ -1,6 +1,6 @@
 // บันทึกรายรับ-รายจ่าย + สแกนสลิปอัตโนมัติ (OCR ในเครื่องเท่านั้น ไม่เก็บรูปภาพลง Firebase)
 import { deleteDoc, setDoc, writeBatch } from 'firebase/firestore';
-import { db, userDoc } from './firebase.js';
+import { db, userDoc } from './firestore.js';
 import { state } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, round1, toCsv, downloadFile, toast, openModal, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';

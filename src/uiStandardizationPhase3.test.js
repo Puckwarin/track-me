@@ -34,6 +34,12 @@ vi.mock('./firebase.js', () => ({
   userDoc: mocks.userDoc
 }));
 
+vi.mock('./firestore.js', () => ({
+  db: {},
+  userCol: mocks.userCol,
+  userDoc: mocks.userDoc
+}));
+
 vi.mock('./sync.js', () => ({
   watch: vi.fn()
 }));

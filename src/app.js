@@ -11,9 +11,7 @@ import './design-tokens.css';
 import './home.css';
 import { registerSW } from 'virtual:pwa-register';
 import { initPwaInstall } from './pwaInstall.js';
-import { doc, getDocs, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 
-import { db, userCol, userDoc } from './firebase.js';
 import { initRuntimeErrorMonitoring, reportRuntimeError, setRuntimeErrorSink } from './runtimeErrorMonitor.js';
 import { state, on, emit } from './state.js';
 import { SANITIZERS } from './schema.js';
@@ -32,19 +30,37 @@ import { createOnboardingProgressStore, shouldShowOnboarding } from './onboardin
 import { refreshProfile } from './profile.js';
 import { renderSummary, copySummary } from './summary.js';
 
-setRuntimeErrorSink((uid, reports) => {
-  if (!uid || isPreviewMode()) return Promise.resolve();
-  const batch = writeBatch(db);
+let firestoreRuntimePromise = null;
+let firestoreRuntime = null;
+function loadFirestoreRuntime() {
+  if (!firestoreRuntimePromise) {
+    firestoreRuntimePromise = Promise.all([
+      import('firebase/firestore'),
+      import('./firestore.js')
+    ])
+      .then(([firestore, store]) => ({ ...firestore, ...store }))
+      .catch(error => {
+        firestoreRuntimePromise = null;
+        throw error;
+      });
+  }
+  return firestoreRuntimePromise;
+}
+
+setRuntimeErrorSink(async (uid, reports) => {
+  if (!uid || isPreviewMode()) return;
+  const runtime = await loadFirestoreRuntime();
+  const batch = runtime.writeBatch(runtime.db);
   reports.forEach(report => {
-    batch.set(doc(userCol(uid, 'runtime_error_logs')), {
+    batch.set(runtime.doc(runtime.userCol(uid, 'runtime_error_logs')), {
       ...report,
-      receivedAt: serverTimestamp()
+      receivedAt: runtime.serverTimestamp()
     });
   });
   return batch.commit();
 });
 initRuntimeErrorMonitoring();
-registerSW({ immediate: true });
+registerSW();
 initPwaInstall();
 document.querySelectorAll('.tm-app-version').forEach(el => {
   el.textContent = APP_VERSION_LABEL;
@@ -607,7 +623,9 @@ async function migrateLegacyExpensesIfNeeded(uid) {
 
   migratingLegacyExpenses = true;
   try {
-    const snapshot = await getDocs(userCol(uid, 'expense_records'));
+    const runtime = firestoreRuntime || await loadFirestoreRuntime();
+    if (state.uid !== uid || isPreviewMode()) return;
+    const snapshot = await runtime.getDocs(runtime.userCol(uid, 'expense_records'));
     const existingIds = new Set(snapshot.docs.map(doc => doc.id));
     const toWrite = new Map();
 
@@ -624,17 +642,17 @@ async function migrateLegacyExpensesIfNeeded(uid) {
 
     const entries = [...toWrite.entries()];
     for (let i = 0; i < entries.length; i += 400) {
-      const batch = writeBatch(db);
+      const batch = runtime.writeBatch(runtime.db);
       entries.slice(i, i + 400).forEach(([id, data]) => {
-        batch.set(userDoc(uid, 'expense_records', id), data);
+        batch.set(runtime.userDoc(uid, 'expense_records', id), data);
       });
       await batch.commit();
     }
 
     for (let i = 0; i < legacyDocs.length; i += 400) {
-      const batch = writeBatch(db);
+      const batch = runtime.writeBatch(runtime.db);
       legacyDocs.slice(i, i + 400).forEach(doc => {
-        batch.update(userDoc(uid, 'settings', doc.id), {
+        batch.update(runtime.userDoc(uid, 'settings', doc.id), {
           migratedAt: new Date(),
           migratedCount: toWrite.size
         });
@@ -711,7 +729,7 @@ function hydratePreviewState() {
   window.dispatchEvent(new Event('trackme:notes-change'));
 }
 
-function startData() {
+async function startData() {
   if (isPreviewMode()) {
     hydratePreviewState();
     return;
@@ -720,6 +738,22 @@ function startData() {
   expenseRecordsLoaded = false;
   legacyMigrationBlocked = false;
   state.loaded = { period: false, body: false, todayFood: false };
+  let runtime;
+  try {
+    runtime = await loadFirestoreRuntime();
+  } catch (error) {
+    if (state.uid === uid && !isPreviewMode()) {
+      reportRuntimeError(error, { category: 'chunk', source: 'feature-load' });
+      console.error('Could not load Firestore:', error);
+      toast('โหลดข้อมูลไม่สำเร็จ: ' + (error?.message || 'โหลด Firebase ไม่ได้'), 'err');
+    }
+    return;
+  }
+  if (state.uid !== uid || isPreviewMode()) return;
+  firestoreRuntime = runtime;
+
+  const { query, where } = runtime;
+  const { userCol } = runtime;
   watch('period_records', userCol(uid, 'period_records'), list => { state.period = list; state.loaded.period = true; periodLoader.get()?.render?.(); renderSummary(); checkPeriodReminderIfNeeded(); remindersLoader.get()?.renderReminders?.(); scheduleBellSync(); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.(); });
   watch('body_records', userCol(uid, 'body_records'), list => { state.body = list; state.loaded.body = true; bodyLoader.get()?.render?.(); remindersLoader.get()?.renderReminders?.(); renderSummary(); refreshProfile(); emit('profile'); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.(); });
   watch('custom_foods', userCol(uid, 'custom_foods'), list => { state.customFoods = list; emit('customFoods'); });
@@ -805,7 +839,9 @@ function watchToday() {
     renderSummary();
     return;
   }
-  watch('food-today', query(userCol(state.uid, 'food_records'), where('date', '==', todayKey)), list => {
+  const runtime = firestoreRuntime;
+  if (!runtime) return;
+  watch('food-today', runtime.query(runtime.userCol(state.uid, 'food_records'), runtime.where('date', '==', todayKey)), list => {
     state.todayFood = list;
     state.loaded.todayFood = true;
     renderHome();

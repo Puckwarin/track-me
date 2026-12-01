@@ -1,5 +1,3 @@
-import { setDoc, getDocs, writeBatch, doc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firebase.js';
 import { state, emit } from './state.js';
 import { $, esc, toNum, round1, toast } from './util.js';
 import { bodyLatest } from './bodyStats.js';
@@ -165,7 +163,11 @@ function preview() {
 async function syncRenamedMealsToFoodRecords(uid, renamedPairs) {
   if (!uid || !renamedPairs.length) return;
   try {
-    const snap = await getDocs(userCol(uid, 'food_records'));
+    const [firestore, store] = await Promise.all([
+      import('firebase/firestore'),
+      import('./firestore.js')
+    ]);
+    const snap = await firestore.getDocs(store.userCol(uid, 'food_records'));
     const now = new Date();
     const targets = [];
     snap.forEach(dSnap => {
@@ -176,9 +178,9 @@ async function syncRenamedMealsToFoodRecords(uid, renamedPairs) {
       }
     });
     for (let i = 0; i < targets.length; i += 450) {
-      const batch = writeBatch(db);
+      const batch = firestore.writeBatch(store.db);
       targets.slice(i, i + 450).forEach(item => {
-        batch.update(doc(userCol(uid, 'food_records'), item.id), {
+        batch.update(firestore.doc(store.userCol(uid, 'food_records'), item.id), {
           meal: item.meal,
           mealId: item.mealId,
           updatedAt: now
@@ -224,7 +226,13 @@ function save() {
 
   const rec = { ...p, meals: nextMeals, updatedAt: new Date() };
   for (const k of Object.keys(rec)) if (rec[k] === null || rec[k] === undefined) delete rec[k];
-  setDoc(userDoc(state.uid, 'settings', 'profile'), rec).catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
+  const uid = state.uid;
+  void Promise.all([
+    import('firebase/firestore'),
+    import('./firestore.js')
+  ])
+    .then(([firestore, store]) => firestore.setDoc(store.userDoc(uid, 'settings', 'profile'), rec))
+    .catch(error => toast('บันทึกไม่สำเร็จ: ' + error.message, 'err'));
 
   state.profile = { ...(state.profile || {}), ...rec };
   if (renamedPairs.length && Array.isArray(state.todayFood)) {

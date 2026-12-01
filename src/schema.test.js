@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { COLLECTIONS } from './firebase.js';
+import { COLLECTIONS } from './collections.js';
 import { docIdFor, SANITIZERS } from './schema.js';
 import { localDateStr } from './util.js';
 

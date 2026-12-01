@@ -69,14 +69,7 @@ export default defineConfig({
     })
   ],
   build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
-            return 'vendor-firebase';
-          }
-        }
-      }
-    }
+    // The Firestore SDK is deferred; keep warnings useful for non-lazy app chunks.
+    chunkSizeWarningLimit: 750
   }
 });

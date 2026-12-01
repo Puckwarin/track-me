@@ -48,6 +48,31 @@ describe('Health Snapshot model & unified chart', () => {
     expect(model.latest.weight?.delta).toBe(-0.3);
   });
 
+  it('ignores future-dated measurements when building latest values and chart windows', () => {
+    const model = buildHealthSnapshotModel([
+      { date: '2026-11-28', weight: 61.2, sleepHours: 7, steps: 8000 },
+      { date: '2026-11-30', weight: 59.5, sleepHours: 9, steps: 12000 },
+      { date: '2026-12-01', weight: 58, sleepHours: 10, steps: 15000 }
+    ], { days: 7, today: '2026-11-29' });
+
+    expect(model.endDate).toBe('2026-11-29');
+    expect(model.latest.weight).toMatchObject({ value: 61.2, date: '2026-11-28' });
+    expect(model.latest.sleepHours).toMatchObject({ value: 7, date: '2026-11-28' });
+    expect(model.latest.steps).toMatchObject({ value: 8000, date: '2026-11-28' });
+    expect(model.points.some(point => point.date > model.today)).toBe(false);
+  });
+
+  it('does not treat future-only measurements as available history', () => {
+    const model = buildHealthSnapshotModel([
+      { date: '2026-11-30', weight: 59.5 }
+    ], { days: 7, today: '2026-11-29' });
+
+    expect(model.hasAnyOverall).toBe(false);
+    expect(model.isHistoricalWindow).toBe(false);
+    expect(model.endDate).toBe('2026-11-29');
+    expect(model.latest.weight).toBeNull();
+  });
+
   it('handles empty records cleanly', () => {
     const model = buildHealthSnapshotModel([], { days: 30, today: '2026-11-29' });
     expect(model.hasAnyOverall).toBe(false);

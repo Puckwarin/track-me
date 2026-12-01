@@ -1,5 +1,5 @@
 import { addDoc, getDocs } from 'firebase/firestore';
-import { userCol } from './firebase.js';
+import { userCol } from './firestore.js';
 import { state } from './state.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { openModal, toast, esc } from './util.js';

@@ -1,5 +1,4 @@
 import { initializeApp } from 'firebase/app';
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc } from 'firebase/firestore';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 
 // ค่า config ของ Firebase Web เป็นข้อมูลสาธารณะโดยออกแบบ — ความปลอดภัยอยู่ที่ Authentication + Firestore Rules
@@ -15,19 +14,4 @@ const firebaseConfig = {
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const provider = new GoogleAuthProvider();
-
-export const db = (() => {
-  try {
-    return initializeFirestore(app, {
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
-    });
-  } catch (e) {
-    console.warn('Persistent cache unavailable, using memory cache', e);
-    return getFirestore(app);
-  }
-})();
-
-export const COLLECTIONS = ['food_records', 'period_records', 'body_records', 'symptom_records', 'custom_foods', 'skincare_products', 'skin_records', 'ingredient_blacklist', 'pet_profiles', 'pet_care_records', 'pet_food_records', 'tracked_products', 'replacement_records', 'workout_records', 'workout_templates', 'expense_records', 'settings', 'lab_records'];
-
-export const userCol = (uid, name) => collection(db, 'users', uid, name);
-export const userDoc = (uid, name, id) => doc(db, 'users', uid, name, id);
+export { COLLECTIONS } from './collections.js';

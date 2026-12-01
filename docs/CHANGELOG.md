@@ -3,6 +3,21 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v6.7.0] - 2026-12-01
+
+### แยกโหลด Firestore จาก JavaScript เริ่มต้นและกรองข้อมูลสุขภาพวันที่อนาคต
+- **ลดงาน JavaScript ก่อนหน้าแรกเริ่มทำงาน (`src/app.js`, `src/firebase.js`, `src/firestore.js`, `src/collections.js`)**:
+  - แยกการเริ่ม Firestore และ helper สำหรับ collection/document ออกจาก Firebase Authentication; โหลด Firestore แบบ dynamic เมื่อเริ่มซิงค์ข้อมูลหลังยืนยัน session
+  - โหลด `onSnapshot` ของ Sync และการบันทึกการตั้งค่า Push เมื่อถูกเรียกใช้ แทนการดึง Firestore SDK จาก dependency ของหน้าแรก
+  - ลงทะเบียน Service Worker หลังโหลดหน้า โดยยังคง pre-cache JavaScript ทุกหน้าเพื่อรองรับการใช้งานออฟไลน์หลัง cache เสร็จ
+- **ป้องกันค่าชั่งน้ำหนักอนาคตกลายเป็นค่าล่าสุด (`src/healthSnapshot.js`)**:
+  - ตัด measurement ที่วันที่อยู่หลัง `today` ออกจากข้อมูลที่ใช้เลือกค่าล่าสุดและสร้างช่วงกราฟ พร้อมทดสอบกรณีข้อมูลปะปนและกรณีมีเฉพาะข้อมูลอนาคต
+- **ซิงค์เวอร์ชันและผลตรวจ**:
+  - อัปเดต `package.json`, `package-lock.json`, `src/version.js`, README, เอกสารทดสอบและรายงานประสิทธิภาพเป็น `6.7.0`
+  - `npm run lint`, `npm run build` และ `npm test` ผ่าน; ผ่าน 256 tests และข้าม 5 Firestore Rules tests ที่ต้องใช้ Emulator
+  - JavaScript entry: `480.95 kB` minified (`130.83 kB` gzip); Firestore SDK dynamic chunk: `698.58 kB` (`182.53 kB` gzip); PWA pre-cache ยังคงครบ 63 รายการ (`5,579.21 KiB`)
+
+---
 ## [v6.6.0] - 2026-11-29
 
 ### Health Snapshot Card, รูปแบบกราฟ, Workout UX & ฮับเทียบหลายหมวดหมู่ในประวัติและรายงาน

@@ -1,5 +1,5 @@
 import { addDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { userCol, userDoc } from './firebase.js';
+import { userCol, userDoc } from './firestore.js';
 import { state } from './state.js';
 import { bodyLatest } from './bodyStats.js';
 import { findExerciseImage, getCachedExerciseImage } from './exerciseMedia.js';

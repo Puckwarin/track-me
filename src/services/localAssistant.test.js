@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => {
   if (!globalThis.localStorage || typeof globalThis.localStorage.setItem !== 'function') {
@@ -57,6 +57,10 @@ import { normalizeFoodName, prepareWriteAction, shouldAttachToolsForTurn } from 
 import { parseLocalAssistantIntent, runLocalAssistantCommand } from './localAssistant.js';
 
 describe('0-token Local Pattern Assistant & AI tool-gating', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const today = '2026-11-16';
   const samplePresets = [
     { name: 'ไข่ต้ม', defaultQuantity: 1, calories: 75, protein: 6.5, carbs: 0.6, fat: 5.2 },
@@ -191,6 +195,8 @@ describe('0-token Local Pattern Assistant & AI tool-gating', () => {
   });
 
   it('executes local read/write commands with 0 AI fetch calls and preserves high-risk confirmation', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${today}T12:00:00`));
     const fetchSpy = vi.fn();
     globalThis.fetch = fetchSpy;
 

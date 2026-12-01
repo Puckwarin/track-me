@@ -1,5 +1,5 @@
 import { setDoc, deleteDoc } from 'firebase/firestore';
-import { userDoc } from './firebase.js';
+import { userDoc } from './firestore.js';
 import { state } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, toast, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';

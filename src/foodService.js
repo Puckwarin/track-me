@@ -1,5 +1,5 @@
 import { addDoc, deleteDoc, getDocs, query, updateDoc, where } from 'firebase/firestore';
-import { userCol, userDoc } from './firebase.js';
+import { userCol, userDoc } from './firestore.js';
 import { watch } from './sync.js';
 import { clearOverviewCacheForUid } from './overviewLogic.js';
 import {

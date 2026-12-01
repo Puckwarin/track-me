@@ -1,5 +1,6 @@
 import { getDocs, query, where } from 'firebase/firestore';
-import { userCol, auth } from './firebase.js';
+import { userCol } from './firestore.js';
+import { auth } from './firebase.js';
 import { state } from './state.js';
 import { getPreviewRecordsInRange, isPreviewMode } from './preview.js';
 import { $, esc, fmtDate, fmtDateTime, localDateStr, addDays, daysBetween, round1, toCsv, downloadFile, toast } from './util.js';

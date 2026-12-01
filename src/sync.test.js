@@ -61,7 +61,7 @@ describe('sync watch, snapshot metadata, and offline status indicator', () => {
     const q2 = { name: 'food-day-2' };
 
     watch('food', q1, cb);
-    expect(unsubMocks).toHaveLength(1);
+    await vi.waitFor(() => expect(unsubMocks).toHaveLength(1));
 
     // Cache-only or pending snapshots must not mark lastSync as server-synced
     listeners.get(q1).onNext({
@@ -75,6 +75,7 @@ describe('sync watch, snapshot metadata, and offline status indicator', () => {
 
     // Replacing query on same key must unsubscribe the old listener first
     watch('food', q2, cb);
+    await vi.waitFor(() => expect(unsubMocks).toHaveLength(2));
     expect(unsubMocks[0]).toHaveBeenCalledTimes(1);
 
     // Server-confirmed snapshot (!fromCache && !hasPendingWrites) updates lastSync & storage
@@ -110,6 +111,7 @@ describe('sync watch, snapshot metadata, and offline status indicator', () => {
 
     const q = { name: 'err-query' };
     watch('body', q, () => {});
+    await vi.waitFor(() => expect(listeners.has(q)).toBe(true));
     const err = Object.assign(new Error('denied'), { code: 'permission-denied' });
     listeners.get(q).onError(err);
 

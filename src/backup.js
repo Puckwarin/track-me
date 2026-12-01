@@ -1,5 +1,5 @@
 import { getDocs, writeBatch } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firebase.js';
+import { db, userCol, userDoc } from './firestore.js';
 import { state } from './state.js';
 import { guardPreviewWrite } from './preview.js';
 import { $, esc, localDateStr, downloadFile, toast, confirmDialog } from './util.js';

@@ -66,7 +66,7 @@ export function buildHealthSnapshotModel(bodyRecords = [], { days = 14, today = 
   const safeToday = isDateStr(today) ? today : localDateStr();
 
   const sortedValid = (Array.isArray(bodyRecords) ? bodyRecords : [])
-    .filter(r => isDateStr(r?.date))
+    .filter(r => isDateStr(r?.date) && r.date <= safeToday)
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date));
 

@@ -1,5 +1,5 @@
 import { deleteDoc, setDoc } from 'firebase/firestore';
-import { userDoc } from './firebase.js';
+import { userDoc } from './firestore.js';
 import { state } from './state.js';
 import { $, esc, fmtDate, localDateStr, openModal, toast, trapFocus, confirmDialog } from './util.js';
 import { getGeminiKey, getGroqKey, getOpenRouterKey, explainGeminiError } from './nutrition.js';

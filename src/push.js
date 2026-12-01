@@ -1,11 +1,26 @@
-import { setDoc } from 'firebase/firestore';
-import { userDoc } from './firebase.js';
 import { state } from './state.js';
 import { isPreviewMode } from './preview.js';
 import { getPeriodRemindDays } from './periodStats.js';
 import { toast } from './util.js';
 
 const VAPID_STORAGE_KEY = 'trackme-vapid-public';
+
+let pushSettingsRuntimePromise;
+function savePushSettings(settings, uid = state.uid) {
+  if (!pushSettingsRuntimePromise) {
+    pushSettingsRuntimePromise = Promise.all([
+      import('firebase/firestore'),
+      import('./firestore.js')
+    ]).then(([firestore, store]) => ({ setDoc: firestore.setDoc, userDoc: store.userDoc }))
+      .catch(error => {
+        pushSettingsRuntimePromise = null;
+        throw error;
+      });
+  }
+  return pushSettingsRuntimePromise.then(({ setDoc, userDoc }) =>
+    setDoc(userDoc(uid, 'settings', 'push'), settings, { merge: true })
+  );
+}
 
 export function hasEnvVapidKey() {
   return Boolean((import.meta.env.VITE_VAPID_PUBLIC_KEY || '').trim());
@@ -63,11 +78,12 @@ export function getPushHideDetails() {
 
 export async function setPushHideDetails(hide) {
   if (!state.uid || isPreviewMode()) throw new Error('กรุณาเข้าสู่ระบบด้วย Google ก่อนตั้งค่าการแจ้งเตือน');
+  const uid = state.uid;
   const next = Boolean(hide);
-  setDoc(userDoc(state.uid, 'settings', 'push'), {
+  void savePushSettings({
     hideDetails: next,
     updatedAt: new Date()
-  }, { merge: true }).catch(err => toast('บันทึกการตั้งค่า Push ไม่สำเร็จ: ' + err.message, 'err'));
+  }, uid).catch(err => toast('บันทึกการตั้งค่า Push ไม่สำเร็จ: ' + err.message, 'err'));
   window.dispatchEvent(new Event('trackme:push-change'));
   return next;
 }
@@ -92,6 +108,7 @@ export async function getPushStatus() {
 
 export async function enablePushNotifications(customVapidKey) {
   if (!state.uid || isPreviewMode()) throw new Error('กรุณาเข้าสู่ระบบด้วย Google ก่อนเปิดรับแจ้งเตือน');
+  const uid = state.uid;
   if (isIosDevice() && !isStandalonePwa()) {
     throw new Error('บน iPhone/iPad ต้องกดปุ่ม แชร์ (Share) → เพิ่มไปยังหน้าจอโฮม (Add to Home Screen) แล้วเปิดจากไอคอนบนหน้าจอก่อนจึงจะรับ Push Notification ได้');
   }
@@ -132,13 +149,14 @@ export async function enablePushNotifications(customVapidKey) {
   const existing = Array.isArray(state.pushSettings?.subscriptions) ? state.pushSettings.subscriptions : [];
   const merged = [...existing.filter(s => s.endpoint !== deviceRecord.endpoint).slice(-8), deviceRecord];
 
-  await setDoc(userDoc(state.uid, 'settings', 'push'), {
+  if (state.uid !== uid || isPreviewMode()) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
+  await savePushSettings({
     enabled: true,
     hideDetails: state.pushSettings?.hideDetails !== false,
     periodRemindDays: getPeriodRemindDays(),
     subscriptions: merged,
     updatedAt: new Date()
-  }, { merge: true });
+  }, uid);
 
   window.dispatchEvent(new Event('trackme:push-change'));
   return deviceRecord;
@@ -146,6 +164,7 @@ export async function enablePushNotifications(customVapidKey) {
 
 export async function disablePushForThisDevice() {
   if (!state.uid || isPreviewMode()) return;
+  const uid = state.uid;
   const sub = await getCurrentBrowserSubscription();
   const endpoint = sub?.endpoint || null;
   if (sub) {
@@ -153,20 +172,21 @@ export async function disablePushForThisDevice() {
   }
   const existing = Array.isArray(state.pushSettings?.subscriptions) ? state.pushSettings.subscriptions : [];
   const remaining = endpoint ? existing.filter(s => s.endpoint !== endpoint) : existing;
-  setDoc(userDoc(state.uid, 'settings', 'push'), {
+  void savePushSettings({
     enabled: remaining.length > 0,
     subscriptions: remaining,
     updatedAt: new Date()
-  }, { merge: true }).catch(err => toast('บันทึกการตั้งค่า Push ไม่สำเร็จ: ' + err.message, 'err'));
+  }, uid).catch(err => toast('บันทึกการตั้งค่า Push ไม่สำเร็จ: ' + err.message, 'err'));
   window.dispatchEvent(new Event('trackme:push-change'));
 }
 
 export async function syncPeriodRemindToPush() {
   if (!state.uid || isPreviewMode() || !state.pushSettings?.subscriptions?.length) return;
-  setDoc(userDoc(state.uid, 'settings', 'push'), {
+  const uid = state.uid;
+  void savePushSettings({
     periodRemindDays: getPeriodRemindDays(),
     updatedAt: new Date()
-  }, { merge: true }).catch(err => toast('ซิงก์การตั้งค่าแจ้งเตือน Push ไม่สำเร็จ: ' + err.message, 'err'));
+  }, uid).catch(err => toast('ซิงก์การตั้งค่าแจ้งเตือน Push ไม่สำเร็จ: ' + err.message, 'err'));
 }
 
 export async function sendTestLocalNotification() {

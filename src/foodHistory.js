@@ -1,5 +1,5 @@
 import { writeBatch, doc } from 'firebase/firestore';
-import { db, userCol } from './firebase.js';
+import { db, userCol } from './firestore.js';
 import { state } from './state.js';
 import { $, addDays, esc, fmtDate, localDateStr, openModal, round1, toast } from './util.js';
 import { getFoodRecordsInRange } from './foodService.js';

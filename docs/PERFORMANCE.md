@@ -91,3 +91,17 @@
 - `vendor-firebase` (`804.93 kB` minified / `204.65 kB` gzip) ยังเกินคำเตือน Vite `500 kB` และยังคงโหลดเมื่อเริ่มต้นเนื่องจากระบบ Authentication (`auth.js`) และ Firestore listeners หลัก (`app.js`/`sync.js`) ต้องใช้งานตั้งแต่เริ่ม session แต่ถูกแยกออกจากโค้ดฟีเจอร์ของแอปเพื่อให้ browser cache Firebase SDK แยกได้เมื่ออัปเดตเวอร์ชันแอป
 - ค่าทั้งหมดวัดจาก `npm run build` บนเครื่องพัฒนา; ยังไม่ได้วัดเวลาโหลด FCP/LCP จริงบนอุปกรณ์มือถือ
 
+## ผลหลังแยก Firestore ออกจาก JavaScript เริ่มต้น (v6.7.0)
+
+ย้ายการสร้าง Firestore และการเชื่อมต่อ listener ไปโหลดเมื่อเริ่มซิงค์ข้อมูลหลังยืนยัน session, ให้การบันทึกตั้งค่า Push โหลด Firestore เมื่อถูกเรียกใช้ และเปลี่ยน Service Worker ให้ลงทะเบียนหลังหน้าโหลดเสร็จ แทนการเริ่ม precache พร้อม JavaScript หลัก โดยยังคง precache chunk ทั้งหมดสำหรับการใช้งานออฟไลน์
+
+| รายการ (`vite v6.4.6`) | Build ปัจจุบัน |
+|---|---:|
+| JavaScript Entry (`index`) | 480.95 kB minified / 130.83 kB gzip |
+| Firestore SDK chunk (โหลดแบบ dynamic) | 698.58 kB minified / 182.53 kB gzip |
+| PWA precache | 63 รายการ / 5,579.21 KiB |
+
+- HTML ไม่มี `modulepreload` ของ Firestore SDK; หน้าเริ่มต้นจึงไม่ต้องโหลด SDK ก้อนนี้ก่อนแสดงแอป ส่วน session ที่เข้าสู่ระบบจะโหลด SDK เมื่อเริ่มซิงค์ข้อมูล เพราะ listener และข้อมูลบน Home ยังต้องใช้ Firestore
+- ลงทะเบียน Service Worker หลังโหลดหน้าเสร็จ เพื่อลดการแย่งเครือข่ายกับการโหลดหน้าแรก แต่ยังคงดาวน์โหลด asset ที่ precache ทั้งหมดเพื่อรองรับออฟไลน์ครบทุกหน้าหลังติดตั้ง/cache เสร็จ ดังนั้นยอดดาวน์โหลดรวมช่วงติดตั้ง PWA ไม่ได้ลดลงตามขนาด Entry
+- ขนาดเป็นผลจาก production build ไม่ใช่การวัดเครือข่ายหรือเวลาแสดงผลจริงบนอุปกรณ์; ยังไม่ได้ทดสอบการติดตั้งและใช้งานออฟไลน์ end-to-end
+
