@@ -1,7 +1,7 @@
 import { addDoc, updateDoc, deleteDoc, writeBatch, doc } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
 import { state } from './state.js';
-import { $, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, daysBetween, toast, confirmDialog } from './util.js';
+import { $, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, daysBetween, toast, confirmDialog, noticeDialog } from './util.js';
 import { REMIND_OPTIONS, remindLabel } from './periodStats.js';
 import { parseSmartReminder, resolveRuleNextDate, addMonthsSafe } from './reminderParser.js';
 import { iconSvg } from './icons.js';
@@ -78,6 +78,30 @@ function allItems() {
     const da = a.nextDate || a.date || '9999-12-31';
     const db_ = b.nextDate || b.date || '9999-12-31';
     return da.localeCompare(db_);
+  });
+}
+
+export function findDependentReminders(targetItem, items = []) {
+  if (!targetItem) return [];
+  const targetTitle = String(targetItem.title || targetItem.type || targetItem.name || '').trim().toLowerCase();
+  const targetId = targetItem.id || '';
+  const targetUidKey = targetItem.uidKey || (targetItem.col && targetId ? `${targetItem.col}:${targetId}` : '');
+
+  return (items || []).filter(item => {
+    if (!item || item.done) return false;
+    const itemUidKey = item.uidKey || (item.col && item.id ? `${item.col}:${item.id}` : '');
+    if (targetUidKey && itemUidKey && itemUidKey === targetUidKey) return false;
+    if (!targetUidKey && targetId && item.id === targetId) return false;
+
+    const kind = item.rule?.kind;
+    if (kind !== 'same_as' && kind !== 'weekly_except_linked') return false;
+
+    const linkedId = item.rule?.linkedId || '';
+    if (linkedId && ((targetId && linkedId === targetId) || (targetUidKey && linkedId === targetUidKey))) {
+      return true;
+    }
+    const linkedTitle = String(item.rule?.linkedQuery || item.rule?.linkedTitle || '').trim().toLowerCase();
+    return Boolean(targetTitle && linkedTitle && linkedTitle === targetTitle);
   });
 }
 
@@ -345,20 +369,63 @@ async function saveForm() {
       };
 
   try {
+    const prevEdit = editing ? { ...editing } : null;
+    const dependentsToSync = prevEdit
+      ? findDependentReminders({
+          id: prevEdit.id,
+          col: prevEdit.col,
+          uidKey: `${prevEdit.col}:${prevEdit.id}`,
+          title: prevEdit.prevTitle || title
+        }, allItems())
+      : [];
+    const targetRef = editing && editing.col === targetCol
+      ? { id: editing.id, col: targetCol }
+      : null;
+
     if (editing && editing.col === targetCol) {
       updateDoc(userDoc(state.uid, targetCol, editing.id), { ...payload, updatedAt: new Date() })
         .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
       toast('อัปเดตรายการแล้ว');
     } else if (editing && editing.col !== targetCol) {
       const batch = writeBatch(db);
-      batch.set(doc(userCol(state.uid, targetCol)), { ...payload, createdAt: new Date() });
+      const newDocRef = doc(userCol(state.uid, targetCol));
+      batch.set(newDocRef, { ...payload, createdAt: new Date() });
       batch.delete(userDoc(state.uid, editing.col, editing.id));
+      dependentsToSync.forEach(dep => {
+        const nextRule = {
+          ...(dep.rule || {}),
+          linkedId: newDocRef.id,
+          linkedCol: targetCol,
+          linkedQuery: title,
+          ...(dep.rule?.summary && prevEdit?.prevTitle ? { summary: dep.rule.summary.replaceAll(prevEdit.prevTitle, title) } : {})
+        };
+        batch.update(userDoc(state.uid, dep.col, dep.id), { rule: nextRule, updatedAt: new Date() });
+      });
       batch.commit().catch(e => toast('ย้ายหมวดไม่สำเร็จ: ' + e.message, 'err'));
-      toast('ย้ายหมวดและบันทึกแล้ว');
+      toast(dependentsToSync.length
+        ? `ย้ายหมวดและอัปเดตเงื่อนไขเชื่อมโยงใน ${dependentsToSync.length} รายการแล้ว`
+        : 'ย้ายหมวดและบันทึกแล้ว');
     } else {
       addDoc(userCol(state.uid, targetCol), { ...payload, createdAt: new Date() })
         .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
       toast('บันทึกแจ้งเตือนแล้ว ✓');
+    }
+
+    if (targetRef && dependentsToSync.length && prevEdit?.prevTitle && prevEdit.prevTitle !== title) {
+      const depBatch = writeBatch(db);
+      dependentsToSync.forEach(dep => {
+        const nextRule = {
+          ...(dep.rule || {}),
+          linkedId: targetRef.id,
+          linkedCol: targetRef.col,
+          linkedQuery: title,
+          ...(dep.rule?.summary ? { summary: dep.rule.summary.replaceAll(prevEdit.prevTitle, title) } : {})
+        };
+        depBatch.update(userDoc(state.uid, dep.col, dep.id), { rule: nextRule, updatedAt: new Date() });
+      });
+      depBatch.commit()
+        .then(() => toast(`อัปเดตเงื่อนไขเชื่อมโยงใน ${dependentsToSync.length} รายการที่ผูกไว้ด้วยแล้ว`))
+        .catch(e => toast('อัปเดตรายการที่เชื่อมโยงไม่ครบ: ' + e.message, 'err'));
     }
     resetForm();
   } catch (e) {
@@ -426,7 +493,7 @@ async function onListClick(e) {
   if (!item) return;
 
   if (btn.dataset.edit) {
-    editing = { col: item.col, id: item.id };
+    editing = { col: item.col, id: item.id, prevTitle: item.title || '' };
     const fallbackRaw = [item.title, item.rule?.summary && item.rule.kind !== 'once' ? item.rule.summary : repeatText(item), item.nextDate || ''].filter(Boolean).join(' ');
     $r('#rm-smart').value = item.rawText || fallbackRaw;
     manualOverrides = {
@@ -474,9 +541,24 @@ async function onListClick(e) {
 
   if (btn.dataset.del) {
     if (guardPreviewWrite('การลบรายการแจ้งเตือน')) return;
+    const dependents = findDependentReminders(item, allItems());
+    if (dependents.length > 0) {
+      const depLines = dependents
+        .slice(0, 5)
+        .map(d => `• ${d.title}${d.rule?.summary ? ` (${d.rule.summary})` : ''}`)
+        .join('\n');
+      const moreLine = dependents.length > 5 ? `\n• และอีก ${dependents.length - 5} รายการ` : '';
+      await noticeDialog({
+        title: `ไม่สามารถลบ “${item.title}” ได้`,
+        message: `มีรายการแจ้งเตือนอื่นกำลังผูกเงื่อนไขวันครบกำหนดไว้กับรายการนี้อยู่ ${dependents.length} รายการ:\n${depLines}${moreLine}\n\nผลกระทบ: หากลบ รายการที่เชื่อมโยงไว้จะคำนวณวันครบกำหนดไม่ได้\nกรุณาแก้ไขหรือลบเงื่อนไขเชื่อมโยงในรายการดังกล่าวก่อน แล้วจึงกลับมาลบรายการนี้`,
+        okText: 'เข้าใจแล้ว',
+        tone: 'warn'
+      });
+      return;
+    }
     const ok = await confirmDialog({
       title: 'ลบรายการแจ้งเตือน?',
-      message: `ลบรายการ “${item.title}”?`,
+      message: `ลบรายการ “${item.title}”?\n\nหมายเหตุ: ระบบจะลบรอบแจ้งเตือนและประวัติการเตือนของรายการนี้ถาวร`,
       confirmText: 'ลบรายการ',
       cancelText: 'ยกเลิก',
       danger: true

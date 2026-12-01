@@ -27,6 +27,8 @@ import {
 import { labFlag, refText } from './lab.js';
 import { iconSvg } from './icons.js';
 import { errorState, loadingState } from './ui.js';
+import { getMeals } from './profile.js';
+import { resolveRecordMealName } from './foodCalculations.js';
 
 let root, data = null;
 
@@ -430,7 +432,7 @@ async function csv() {
     expense: [['วันที่', 'ประเภท', 'หมวดหมู่', 'รายละเอียด', 'จำนวนเงิน', 'หมายเหตุ'], ...expExportRows.map(x => [x.date || '', x.type === 'income' ? 'รายรับ' : 'รายจ่าย', x.category || 'อื่น ๆ', x.title || '', Number(x.amount) || 0, x.note || ''])],
     lab: [['วันที่', 'รายการ', 'ผล', 'หน่วย', 'อ้างอิงต่ำสุด', 'อ้างอิงสูงสุด', 'หมายเหตุ'], ...state.labs.filter(l => l.date >= d.from && l.date <= d.to).sort((a, b) => a.date.localeCompare(b.date)).map(l => [l.date, l.name, l.value, l.unit || '', l.refLow ?? '', l.refHigh ?? '', l.note || ''])],
     workout: buildWorkoutCsvRows(d.workouts),
-    food: [['วันที่', 'มื้อ', 'เมนู', 'kcal', 'โปรตีน', 'คาร์บ', 'ไขมัน', 'น้ำตาล', 'โซเดียม(mg)'], ...d.food.sort((a, b) => a.date.localeCompare(b.date)).map(r => [r.date, r.meal, r.name, r.calories, r.protein, r.carbs, r.fat, r.sugar ?? '', r.sodium ?? ''])]
+    food: [['วันที่', 'มื้อ', 'เมนู', 'kcal', 'โปรตีน', 'คาร์บ', 'ไขมัน', 'น้ำตาล', 'โซเดียม(mg)'], ...d.food.sort((a, b) => a.date.localeCompare(b.date)).map(r => [r.date, resolveRecordMealName(r, getMeals()) || r.meal || '', r.name, r.calories, r.protein, r.carbs, r.fat, r.sugar ?? '', r.sodium ?? ''])]
   }[kind];
 
   if (!rows || rows.length <= 1) {

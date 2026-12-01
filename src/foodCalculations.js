@@ -214,6 +214,48 @@ export function getMealPiePalette() {
   return MEAL_PIE_PALETTE;
 }
 
+export function resolveRecordMealName(item, meals = []) {
+  const list = (meals || [])
+    .map(m => (typeof m === 'string' ? { id: m, name: m } : m))
+    .filter(m => m?.name);
+  const rawName = String(item?.meal ?? item?.meal_type ?? '').trim();
+  if (rawName && list.some(m => m.name === rawName)) return rawName;
+  if (item?.mealId) {
+    const byId = list.find(m => m.id === item.mealId);
+    if (byId?.name) return byId.name;
+  }
+  return rawName;
+}
+
+export function buildCustomFoodDeleteImpact(foodsToDelete = [], todayItems = []) {
+  const targets = Array.isArray(foodsToDelete) ? foodsToDelete.filter(Boolean) : [foodsToDelete].filter(Boolean);
+  const targetIds = new Set(targets.map(f => f.id).filter(Boolean));
+  const norm = v => foodLogName(String(v || '').trim()).toLocaleLowerCase('th').replace(/\s+/g, ' ');
+  const targetNames = new Set(targets.map(f => norm(f.name)).filter(Boolean));
+
+  const favoriteNames = targets.filter(f => f.favorite === true).map(f => f.name).filter(Boolean);
+  const matchedToday = (todayItems || []).filter(item =>
+    (item?.customFoodId && targetIds.has(item.customFoodId))
+    || (item?.name && targetNames.has(norm(item.name)))
+  );
+
+  const lines = [];
+  if (favoriteNames.length) {
+    lines.push(`• อยู่ใน “รายการโปรด” ${favoriteNames.length} เมนู — จะหายจากแถบทางลัดด่วนหน้าบันทึกอาหาร`);
+  }
+  if (matchedToday.length) {
+    lines.push(`• มีบันทึกอาหารในวันที่เลือกใช้เมนูนี้อยู่ ${matchedToday.length} รายการ`);
+  }
+  lines.push('• รายการอาหารที่บันทึกไปแล้วจะไม่ถูกลบตาม แต่จะไม่สามารถซิงค์แก้ไขสารอาหารจากคลังอัตโนมัติในอนาคตได้');
+
+  return {
+    favoriteCount: favoriteNames.length,
+    favoriteNames,
+    todayUsageCount: matchedToday.length,
+    lines
+  };
+}
+
 export function buildMealCaloriePieData(items = [], meals = [], palette = MEAL_PIE_PALETTE) {
   const activePalette = Array.isArray(palette) && palette.length ? palette : MEAL_PIE_PALETTE;
   const knownNames = (meals || []).map(m => (typeof m === 'string' ? m : m?.name)).filter(Boolean);
@@ -221,7 +263,7 @@ export function buildMealCaloriePieData(items = [], meals = [], palette = MEAL_P
   for (const name of knownNames) buckets.set(name, { meal: name, kcal: 0, protein: 0, count: 0 });
 
   for (const item of items || []) {
-    const rawMeal = item?.meal || 'มื้ออื่น ๆ';
+    const rawMeal = resolveRecordMealName(item, meals) || 'มื้ออื่น ๆ';
     const key = buckets.has(rawMeal) ? rawMeal : 'มื้ออื่น ๆ';
     if (!buckets.has(key)) buckets.set(key, { meal: key, kcal: 0, protein: 0, count: 0 });
     const entry = buckets.get(key);

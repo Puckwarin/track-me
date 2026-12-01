@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildCustomFoodDeleteImpact,
   buildFoodRecordUpdatesFromLibrary,
+  buildMealCaloriePieData,
   calculateRiceAdjustment,
   defaultFoodInputMode,
   foodLogName,
@@ -9,6 +11,7 @@ import {
   foodQuantityFromInput,
   hasFoodLibraryDefinitionChanged,
   MEAL_PIE_PALETTE,
+  resolveRecordMealName,
   riceProfileFromName,
   unitNutritionFor
 } from './foodCalculations.js';
@@ -148,6 +151,44 @@ describe('food log calculations', () => {
       const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
       expect(luminance).toBeLessThan(0.65);
     }
+  });
+
+  it('resolves renamed meal names by mealId so pie charts do not dump renamed meals into อื่น ๆ', () => {
+    const meals = [
+      { id: 'breakfast', name: 'มื้อเช้า' },
+      { id: 'lunch', name: 'มื้อเที่ยง' },
+      { id: 'dinner', name: 'มื้อเย็น' }
+    ];
+    const items = [
+      { id: 'r1', mealId: 'lunch', meal: 'มื้อกลางวัน', calories: 520, protein: 35 },
+      { id: 'r2', meal: 'มื้อเช้า', calories: 380, protein: 20 },
+      { id: 'r3', meal: 'ของว่างพิเศษ', calories: 100, protein: 2 }
+    ];
+
+    expect(resolveRecordMealName(items[0], meals)).toBe('มื้อเที่ยง');
+    expect(resolveRecordMealName({ id: 'r4', meal_type: 'Noon' }, [{ id: 'lunch', name: 'Noon' }])).toBe('Noon');
+    expect(resolveRecordMealName({ id: 'r5', mealId: 'lunch', meal_type: 'Lunch' }, [{ id: 'lunch', name: 'Noon' }])).toBe('Noon');
+    const pie = buildMealCaloriePieData(items, meals);
+    expect(pie.totalKcal).toBe(1000);
+    expect(pie.slices.find(s => s.meal === 'มื้อเที่ยง')).toMatchObject({ kcal: 520, count: 1, pct: 52 });
+    expect(pie.slices.find(s => s.meal === 'มื้ออื่น ๆ')).toMatchObject({ kcal: 100, count: 1 });
+  });
+
+  it('summarizes favorite and today-log impacts before deleting custom foods', () => {
+    const foods = [
+      { id: 'cf1', name: 'อกไก่ต้ม', favorite: true },
+      { id: 'cf2', name: 'สลัดผัก', favorite: false }
+    ];
+    const todayItems = [
+      { id: 'f1', customFoodId: 'cf1', name: 'อกไก่ต้ม' },
+      { id: 'f2', name: 'สลัดผัก' }
+    ];
+    const impact = buildCustomFoodDeleteImpact(foods, todayItems);
+    expect(impact.favoriteCount).toBe(1);
+    expect(impact.favoriteNames).toEqual(['อกไก่ต้ม']);
+    expect(impact.todayUsageCount).toBe(2);
+    expect(impact.lines.join('\n')).toContain('รายการโปรด');
+    expect(impact.lines.join('\n')).toContain('2 รายการ');
   });
 });
 

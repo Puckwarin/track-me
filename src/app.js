@@ -25,6 +25,7 @@ import { getHomeShortcuts, getSubnavTabs, readNavigationPreferences } from './na
 import { iconSvg, iconBubble } from './icons.js';
 import { getHomeWidgetConfig, mountHome, renderHome, resetHomePlannerState, resetHomePlannerToToday } from './home.js';
 import { ensureFocusedElementAboveBottomNav, measureBottomNavClearance } from './ui.js';
+import { isFormToolbarTarget, mountInputToolbar } from './inputToolbar.js';
 import { getPeriodRemindDays } from './periodStats.js';
 import { createOnboardingProgressStore, shouldShowOnboarding } from './onboardingState.js';
 import { refreshProfile } from './profile.js';
@@ -385,10 +386,13 @@ window.addEventListener('resize', updateStickyOffsets, { passive: true });
 window.visualViewport?.addEventListener('resize', updateStickyOffsets, { passive: true });
 updateStickyOffsets();
 
+mountInputToolbar();
+
 let focusClearanceTimer = 0;
 document.addEventListener('focusin', event => {
   const target = event.target;
   if (!(target instanceof Element)) return;
+  if (isFormToolbarTarget(target)) return;
   clearTimeout(focusClearanceTimer);
   requestAnimationFrame(() => {
     ensureFocusedElementAboveBottomNav(target);
@@ -403,6 +407,7 @@ export function showTab(name, { preserveDate = false } = {}) {
   if (!TABS.includes(name)) name = 'home';
   const visibleTab = name === 'weekly' ? 'overview' : name;
   TABS.forEach(t => { const panel = $('#tab-' + t); if (panel) panel.classList.toggle('hidden', t !== visibleTab); });
+  window.dispatchEvent(new CustomEvent('trackme:tab-change', { detail: { tab: name } }));
   const group = groupOf(name);
   lastSub[group] = name === 'weekly' || name === 'report' ? 'overview' : name;
   const activeSub = lastSub[group];

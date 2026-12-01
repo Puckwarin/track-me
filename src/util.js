@@ -141,6 +141,59 @@ export function toast(msg, kind = 'ok') {
   return el;
 }
 
+export function actionToast({
+  title = '',
+  message = '',
+  actionText = 'ตกลง',
+  cancelText = 'ปิด',
+  tone = 'info',
+  durationMs = 15000,
+  onAction = null,
+  onCancel = null
+} = {}) {
+  pruneLiveToasts();
+  while (liveToasts.length >= TOAST_MAX_VISIBLE) {
+    dismissToast(liveToasts[0], { skipReflow: true });
+  }
+  const el = document.createElement('div');
+  const toneClass = tone === 'warn'
+    ? 'bg-amber-900 text-white border border-amber-700'
+    : 'bg-slate-800 text-white border border-slate-700';
+  el.className = `toast fixed left-1/2 -translate-x-1/2 z-[130] px-4 py-3 rounded-2xl text-xs shadow-xl w-[min(92vw,30rem)] text-left ${toneClass}`;
+  el.setAttribute('data-tm-toast', '');
+  el.setAttribute('data-tm-action-toast', '');
+  el.setAttribute('role', 'status');
+  el.innerHTML = `
+    <div class="space-y-2">
+      ${title ? `<p class="font-bold text-sm text-white leading-snug">${esc(title)}</p>` : ''}
+      ${message ? `<p class="text-xs text-slate-100 leading-relaxed whitespace-pre-line">${esc(message)}</p>` : ''}
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+        ${cancelText ? `<button type="button" data-toast-cancel class="min-h-[44px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium">${esc(cancelText)}</button>` : ''}
+        ${actionText ? `<button type="button" data-toast-action class="min-h-[44px] px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-bold">${esc(actionText)}</button>` : ''}
+      </div>
+    </div>`;
+
+  let settled = false;
+  const finish = result => {
+    if (settled) return;
+    settled = true;
+    dismissToast(el);
+    if (result === 'action' && typeof onAction === 'function') onAction();
+    if (result === 'cancel' && typeof onCancel === 'function') onCancel();
+  };
+
+  el.querySelector('[data-toast-action]')?.addEventListener('click', () => finish('action'));
+  el.querySelector('[data-toast-cancel]')?.addEventListener('click', () => finish('cancel'));
+  document.body.appendChild(el);
+  liveToasts.push(el);
+  reflowToasts();
+  if (durationMs > 0) {
+    const timerId = setTimeout(() => dismissToast(el), durationMs);
+    toastTimers.set(el, timerId);
+  }
+  return { el, dismiss: () => dismissToast(el) };
+}
+
 export function trapFocus(el, { autoFocus = true } = {}) {
   const sel = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]';
   const getNodes = () => [...el.querySelectorAll(sel)].filter(node => node.getClientRects().length);
@@ -262,5 +315,52 @@ export function confirmDialog({
     };
     document.addEventListener('keydown', onEsc);
     requestAnimationFrame(() => noBtn?.focus());
+  });
+}
+
+export function noticeDialog({
+  title = 'ไม่สามารถทำรายการได้',
+  message = '',
+  okText = 'เข้าใจแล้ว',
+  actionText = '',
+  tone = 'warn'
+} = {}) {
+  return new Promise(resolve => {
+    let settled = false;
+    let onEsc = null;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      if (onEsc) document.removeEventListener('keydown', onEsc);
+      close();
+      resolve(result);
+    };
+    const toneClass = tone === 'danger'
+      ? 'border-rose-200 bg-rose-50/70 text-rose-900'
+      : 'border-amber-200 bg-amber-50/70 text-amber-950';
+    const { el, close } = openModal(`
+      <div class="space-y-4" role="alertdialog" aria-modal="true" aria-labelledby="tm-notice-title">
+        <div class="space-y-2">
+          <h3 id="tm-notice-title" class="text-base font-bold text-slate-800">${esc(title)}</h3>
+          ${message ? `<div class="rounded-xl border ${toneClass} px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-line">${esc(message)}</div>` : ''}
+        </div>
+        <div class="flex flex-wrap justify-end gap-2 pt-1">
+          ${actionText ? `<button type="button" data-notice-action class="btn btn-soft min-h-[44px]">${esc(actionText)}</button>` : ''}
+          <button type="button" data-notice-ok class="btn btn-primary min-h-[44px]">${esc(okText)}</button>
+        </div>
+      </div>`, { staticBackdrop: true, closeOnEscape: false });
+    const okBtn = $('[data-notice-ok]', el);
+    const actionBtn = $('[data-notice-action]', el);
+    okBtn?.addEventListener('click', () => finish('ok'));
+    actionBtn?.addEventListener('click', () => finish('action'));
+    el.addEventListener('mousedown', e => { if (e.target === el) finish('ok'); });
+    onEsc = e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        finish('ok');
+      }
+    };
+    document.addEventListener('keydown', onEsc);
+    requestAnimationFrame(() => okBtn?.focus());
   });
 }

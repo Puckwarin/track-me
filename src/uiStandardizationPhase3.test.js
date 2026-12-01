@@ -565,12 +565,17 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
       const css = readSrc('src/style.css');
       expect(css).toContain('@media (min-width: 768px)');
       expect(css).toContain('height: 2.5rem;');
-      expect(css).toContain('@media (max-width: 767px)');
       expect(css).toContain('font-size: 0.875rem;');
+      expect(css).toContain('@media (max-width: 767px), (hover: none) and (pointer: coarse)');
+      expect(css).toContain('font-size: 16px;');
+      expect(css).not.toMatch(/\.db-month-select[\s\S]*?font-size:[^;]*!important/);
+      expect(css).not.toMatch(/\.ov-sub-select[\s\S]*?font-size:[^;]*!important/);
 
       const tokens = readSrc('src/design-tokens.css');
       expect(tokens).toContain('font-size: 0.875rem;');
       expect(tokens).toContain('height: 2.5rem;');
+      expect(tokens).toContain('@media (max-width: 767px), (hover: none) and (pointer: coarse)');
+      expect(tokens).toContain('font-size: 16px;');
 
       const html = readSrc('index.html');
       expect(html).not.toMatch(/maximum-scale\s*=\s*1/i);

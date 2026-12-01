@@ -6,7 +6,7 @@ import { getFoodRecordsInRange } from './foodService.js';
 import { buildWeekStripRange, centerStripPill, weekNavBarHtml } from './ui.js';
 import { iconSvg } from './icons.js';
 import { MEAL_ICONS, MEAL_ORDER } from './foodConstants.js';
-import { foodLogName, foodLogPortion } from './foodCalculations.js';
+import { foodLogName, foodLogPortion, resolveRecordMealName } from './foodCalculations.js';
 import { getMeals } from './profile.js';
 import { guardPreviewWrite } from './preview.js';
 
@@ -95,12 +95,13 @@ export function openFoodHistorySearch() {
       delete rest.id;
       delete rest.createdAt;
       delete rest.updatedAt;
-      const matchedMeal = meals.find(x => x.id === src.mealId || x.name === src.meal);
+      const resolvedName = resolveRecordMealName(src, meals);
+      const matchedMeal = meals.find(x => (src.mealId && x.id === src.mealId) || x.name === resolvedName || x.name === src.meal);
       batch.set(doc(colRef), {
         ...rest,
         date: destDate,
         mealId: matchedMeal?.id || src.mealId || fallbackMeal.id,
-        meal: matchedMeal?.name || src.meal || fallbackMeal.name,
+        meal: matchedMeal?.name || resolvedName || src.meal || fallbackMeal.name,
         createdAt: now,
         copiedFrom: src.date || destDate
       });
@@ -145,10 +146,13 @@ export function openFoodHistorySearch() {
         ${sortedDates.length > 1 ? `<button type="button" data-fh-toggle-all-dates aria-expanded="${!allDatesCollapsed}" class="chip bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-xs font-semibold min-h-[44px] px-3">${iconSvg(allDatesCollapsed ? 'chevron-down' : 'chevron-up', { size: 14 })}<span>${allDatesCollapsed ? 'กางทุกวัน' : 'หุบทุกวัน'}</span></button>` : ''}
       </div>`];
 
+    const activeMeals = getMeals();
+    const resolvedMeal = r => resolveRecordMealName(r, activeMeals) || 'ไม่ระบุมื้อ';
+
     for (const d of sortedDates) {
       const dayItems = byDate.get(d);
       const dayTotalKcal = Math.round(dayItems.reduce((s, r) => s + (Number(r.calories) || 0), 0));
-      const mealsPresent = [...new Set(dayItems.map(r => r.meal || 'ไม่ระบุมื้อ'))].sort((a, b) => {
+      const mealsPresent = [...new Set(dayItems.map(resolvedMeal))].sort((a, b) => {
         const ia = MEAL_ORDER.indexOf(a);
         const ib = MEAL_ORDER.indexOf(b);
         return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
@@ -156,7 +160,7 @@ export function openFoodHistorySearch() {
       const isDateCollapsed = collapsedDates.has(d);
 
       const mealsHtml = mealsPresent.map(mealName => {
-        const mealRows = dayItems.filter(r => (r.meal || 'ไม่ระบุมื้อ') === mealName);
+        const mealRows = dayItems.filter(r => resolvedMeal(r) === mealName);
         const groupIdx = mealGroups.length;
         mealGroups.push(mealRows);
         const mealKcal = Math.round(mealRows.reduce((s, r) => s + (Number(r.calories) || 0), 0));
@@ -245,9 +249,16 @@ export function openFoodHistorySearch() {
     out.textContent = 'กำลังค้นหา...';
     try {
       const snap = await getFoodRecordsInRange(state.uid, from, to);
+      const activeMeals = getMeals();
       const rows = snap.docs
         .map(d => d.data())
-        .filter(r => !q || String(r.name || '').toLowerCase().includes(q) || String(r.meal || '').toLowerCase().includes(q))
+        .filter(r => {
+          if (!q) return true;
+          const resolved = resolveRecordMealName(r, activeMeals);
+          return String(r.name || '').toLowerCase().includes(q)
+            || String(r.meal || '').toLowerCase().includes(q)
+            || String(resolved || '').toLowerCase().includes(q);
+        })
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
       renderGroups(rows);
     } catch (err) {

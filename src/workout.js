@@ -858,9 +858,16 @@ export function mountWorkout(el) {
     if (delBtn) {
       if (guardPreviewWrite('การลบเทมเพลตออกกำลังกาย')) return;
       const tpl = state.templates.find(x => x.id === delBtn.dataset.tdel);
+      const tplName = String(tpl?.name || '').trim();
+      const usedCount = tplName
+        ? (state.workouts || []).filter(w => String(w.title || '').trim() === tplName).length
+        : 0;
+      const impactMsg = usedCount > 0
+        ? `\n\nผลกระทบ: พบแผน/ประวัติออกกำลังกายที่เคยใช้ชื่อ “${tplName}” อยู่ ${usedCount} รายการ — การลบเทมเพลตจะลบเฉพาะแม่แบบ ไม่ลบแผนหรือประวัติที่บันทึกไปแล้ว`
+        : '';
       const ok = await confirmDialog({
         title: 'ลบเทมเพลตออกกำลังกาย?',
-        message: `ต้องการลบเทมเพลต "${tpl?.name || 'นี้'}" ใช่หรือไม่?`,
+        message: `ต้องการลบเทมเพลต "${tpl?.name || 'นี้'}" ใช่หรือไม่?${impactMsg}`,
         confirmText: 'ลบเทมเพลต',
         cancelText: 'ยกเลิก',
         danger: true

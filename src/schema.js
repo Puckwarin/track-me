@@ -25,7 +25,9 @@ const sanitizeReminderRule = r => ({
 
 export const SANITIZERS = {
   food_records: o => validCalendarDate(o.date) && str(o.name) ? {
-    date: o.date, meal: str(o.meal, 40), mealId: typeof o.mealId === 'string' && /^[\w-]{1,40}$/.test(o.mealId) ? o.mealId : null, name: str(o.name),
+    date: o.date, meal: str(o.meal || o.meal_type, 40),
+    ...(str(o.meal_type, 40) && { meal_type: str(o.meal_type, 40) }),
+    mealId: typeof o.mealId === 'string' && /^[\w-]{1,40}$/.test(o.mealId) ? o.mealId : null, name: str(o.name),
     calories: num(o.calories) ?? 0, protein: num(o.protein) ?? 0, carbs: num(o.carbs) ?? 0, fat: num(o.fat) ?? 0,
     ...(num(o.sugar) !== null && { sugar: num(o.sugar) }), ...(num(o.sodium) !== null && { sodium: num(o.sodium) }),
     ...(num(o.quantity) !== null && { quantity: num(o.quantity) }),

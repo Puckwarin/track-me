@@ -8,10 +8,11 @@ import { buildMealDonutParts } from './donutChart.js';
 import { readNutritionLabel, explainGeminiError, runImageBatch, formatImageProgress } from './nutrition.js';
 import { openFoodSearch, detectBarcode, barcodeOff } from './foodsearch.js';
 import { openHiwpintoSync } from './hiwpinto.js';
-import { getMeals, getTargets } from './profile.js';
+import { autoMigrateMealRenameConflicts, getMeals, getTargets, openMealOrganizerModal } from './profile.js';
 import { guessFoodCategory, parseBulkFoodText } from './foodParser.js';
 import { DEFAULT_PRESETS, MEAL_ORDER, MEAL_ICONS, BUILTIN_FAV_KEY, HIDDEN_BUILTINS_KEY, builtinFavorites, categoryNames, getPresets, gramsInUnit, hiddenBuiltins, label } from './foodConstants.js';
 import {
+  buildCustomFoodDeleteImpact,
   buildFoodAdvice,
   calculateRiceAdjustment,
   buildFoodRecordUpdatesFromLibrary,
@@ -26,6 +27,7 @@ import {
   getMealPiePalette,
   hasFoodLibraryDefinitionChanged,
   inferFoodInputMode,
+  resolveRecordMealName,
   riceProfileFromName,
   unitNutritionFor
 } from './foodCalculations.js';
@@ -99,6 +101,7 @@ export function mountFood(el) {
                 <button id="f-online" type="button" class="chip tm-tool-button justify-start min-h-[44px]">${iconSvg('globe', { size: 15 })} ค้นหาโภชนาการ</button>
                 <button id="f-hiwpinto-sync" type="button" class="chip tm-tool-button justify-start min-h-[44px]">${iconSvg('cloud-download', { size: 15 })} Sync Hiwpinto</button>
                 <button id="f-library" type="button" class="chip tm-tool-button justify-start min-h-[44px]">${iconSvg('book', { size: 15 })} คลังอาหาร</button>
+                <button id="f-meal-organizer" type="button" class="chip tm-tool-button justify-start min-h-[44px]">${iconSvg('swap', { size: 15 })} ย้าย / จัดระเบียบมื้อ</button>
               </div>
             </details>
           </div>
@@ -168,6 +171,10 @@ export function mountFood(el) {
             <button id="f-bulk-move" type="button" class="btn btn-ghost min-h-[44px] px-3 py-1.5 text-xs font-semibold" disabled>${iconSvg('swap', { size: 14 })} ย้ายไปมื้อนี้</button>
           </div>
           <div id="f-drag-targets" class="tm-drag-drop-bar hidden" aria-label="วางเพื่อย้ายไปมื้ออื่น"></div>
+          <div id="f-unmatched-meal-alert" class="hidden rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+            <span id="f-unmatched-meal-text" class="leading-relaxed"></span>
+            <button id="f-unmatched-meal-btn" type="button" class="btn btn-soft min-h-[44px] px-3 py-1.5 text-xs font-semibold shrink-0">${iconSvg('swap', { size: 14 })} ย้ายไปมื้อปัจจุบัน</button>
+          </div>
           <p id="f-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายเพื่อแก้ไข/ลบ · ปัดขวาเพื่อบันทึกโปรด · ลากที่ไอคอน ⠿ เพื่อย้ายมื้อ</p>
           <div id="f-body" class="space-y-3"></div>
         </div>
@@ -248,6 +255,8 @@ export function mountFood(el) {
   $('#f-bulk-log', root).addEventListener('click', () => openQuickBulkFoodLog());
   $('#f-online', root).addEventListener('click', () => openFoodSearchModal());
   $('#f-library', root).addEventListener('click', () => openLibrary(p => applyPreset(p)));
+  $('#f-meal-organizer', root)?.addEventListener('click', () => { void openMealOrganizerModal(); });
+  $('#f-unmatched-meal-btn', root)?.addEventListener('click', () => { void openMealOrganizerModal(); });
   $('#f-hist-search', root).addEventListener('click', openFoodHistorySearch);
   $('#f-hiwpinto-sync', root).addEventListener('click', () => openHiwpintoSync());
   $('#f-scan-barcode', root).addEventListener('change', e => onScanFiles(e, 'barcode'));
@@ -261,7 +270,8 @@ export function mountFood(el) {
     const mealChk = e.target.closest('[data-meal-sel]');
     if (mealChk) {
       const mealName = mealChk.dataset.mealSel;
-      items.filter(i => (i.meal || 'ไม่ระบุมื้อ') === mealName).forEach(i => {
+      const activeMeals = getMeals();
+      items.filter(i => (resolveRecordMealName(i, activeMeals) || 'ไม่ระบุมื้อ') === mealName).forEach(i => {
         if (mealChk.checked) selectedFoodIds.add(i.id);
         else selectedFoodIds.delete(i.id);
       });
@@ -324,6 +334,11 @@ export function mountFood(el) {
   refreshDatalist();
   syncFoodWeightForm();
   renderDay();
+  if (state.uid && !isPreviewMode()) {
+    void autoMigrateMealRenameConflicts(state.uid).then(res => {
+      if (res?.migratedCount > 0) renderDay();
+    });
+  }
 }
 
 // ---------- Hiwpinto / clean-food rice adjustment ----------
@@ -912,10 +927,17 @@ async function toggleFoodRecordFavorite(id) {
 
 function moveFoodItemToMeal(id, targetMealName) {
   const item = items.find(row => row.id === id);
-  if (!item || !targetMealName || (item.meal || 'ไม่ระบุมื้อ') === targetMealName) return;
+  const resolved = item ? (resolveRecordMealName(item, getMeals()) || 'ไม่ระบุมื้อ') : '';
+  if (!item || !targetMealName || resolved === targetMealName) return;
   const mealObj = getMeals().find(m => m.name === targetMealName);
   const mealId = mealObj?.id || item.mealId || targetMealName;
-  updateFoodRecord(state.uid, id, { mealId, meal: targetMealName, updatedAt: new Date() })
+  const patch = {
+    mealId,
+    meal: targetMealName,
+    ...(Object.hasOwn(item, 'meal_type') && { meal_type: targetMealName }),
+    updatedAt: new Date()
+  };
+  updateFoodRecord(state.uid, id, patch)
     .then(() => toast(`ย้าย “${foodLogName(item.name)}” ไป${targetMealName}แล้ว`))
     .catch(err => toast('ย้ายมื้อไม่สำเร็จ: ' + err.message, 'err'));
 }
@@ -1150,7 +1172,7 @@ function editFoodQuantity(id) {
   const inferredGrams = item.gramsPerUnit > 0 ? item.gramsPerUnit : (getPresets().find(p => p.name === foodLogName(item.name))?.gramsPerUnit || gramsInUnit(item.portionUnit));
   const unitG = !isGross && !isGrams && inferredGrams > 0 ? inferredGrams : 1;   // กรัมต่อหน่วย: ถ้ามี ให้แก้เป็นกรัมได้
   const mealList = getMeals();
-  const currentMealName = item.meal || 'ไม่ระบุมื้อ';
+  const currentMealName = resolveRecordMealName(item, mealList) || 'ไม่ระบุมื้อ';
   const currentMealObj = mealList.find(m => m.id === item.mealId || m.name === currentMealName);
   const mealOptions = currentMealObj
     ? mealList
@@ -1191,6 +1213,7 @@ function editFoodQuantity(id) {
     const updates = {
       name: foodLogName(item.name), quantity, unitNutrition,
       mealId: nextMealId, meal: nextMealName,
+      ...(Object.hasOwn(item, 'meal_type') && { meal_type: nextMealName }),
       calories: Math.round(unitNutrition.calories * quantity),
       protein: round1(unitNutrition.protein * quantity), carbs: round1(unitNutrition.carbs * quantity), fat: round1(unitNutrition.fat * quantity),
       updatedAt: new Date()
@@ -1222,18 +1245,30 @@ function renderDay() {
   }
 
   const body = $('#f-body', root);
-  const meals = [...getMeals().map(m => m.name), ...MEAL_ORDER.filter(m => !getMeals().some(x => x.name === m)), ...new Set(items.map(i => i.meal || 'ไม่ระบุมื้อ').filter(m => !getMeals().some(x => x.name === m) && !MEAL_ORDER.includes(m)))];
+  const activeMealList = getMeals();
+  const activeMealNames = new Set(activeMealList.map(m => m.name));
+  const resolvedMeal = i => resolveRecordMealName(i, activeMealList) || 'ไม่ระบุมื้อ';
+  const meals = [...activeMealList.map(m => m.name), ...MEAL_ORDER.filter(m => !activeMealNames.has(m)), ...new Set(items.map(resolvedMeal).filter(m => !activeMealNames.has(m) && !MEAL_ORDER.includes(m)))];
   const dropTargets = $('#f-drag-targets', root);
   if (dropTargets) {
-    const targetNames = [...new Set([...getMeals().map(m => m.name), ...items.map(i => i.meal || 'ไม่ระบุมื้อ')])];
+    const targetNames = [...new Set([...activeMealList.map(m => m.name), ...items.map(resolvedMeal)])];
     dropTargets.innerHTML = targetNames.map(name => `<div data-meal-drop="${esc(name)}" class="tm-drag-target">วางลง ${esc(name)}</div>`).join('');
+  }
+  const unmatchedAlert = $('#f-unmatched-meal-alert', root);
+  if (unmatchedAlert) {
+    const unmatchedRows = items.filter(i => !activeMealNames.has(resolvedMeal(i)));
+    unmatchedAlert.classList.toggle('hidden', unmatchedRows.length === 0);
+    if (unmatchedRows.length) {
+      const unmatchedNames = [...new Set(unmatchedRows.map(resolvedMeal))];
+      $('#f-unmatched-meal-text', root).innerHTML = `พบ <b>${unmatchedRows.length}</b> รายการในมื้อเก่า/มื้ออื่น ๆ (${esc(unmatchedNames.join(', '))}) ที่ไม่ตรงกับมื้อปัจจุบัน`;
+    }
   }
   $('#f-swipe-hint', root)?.classList.toggle('hidden', items.length === 0);
 
   const targets = getTargets();
   const presetsList = getPresets();
   body.innerHTML = items.length ? meals.map(meal => {
-    const rows = items.filter(i => (i.meal || 'ไม่ระบุมื้อ') === meal);
+    const rows = items.filter(i => resolvedMeal(i) === meal);
     if (!rows.length) return '';
     const mealIcon = MEAL_ICONS[meal] || 'food';
     const mealCalories = rows.reduce((sum, i) => sum + num(i.calories), 0);
@@ -1323,7 +1358,7 @@ function renderDay() {
 
   body.querySelectorAll('[data-meal-sel]').forEach(chk => {
     const mealName = chk.dataset.mealSel;
-    const mealRows = items.filter(i => (i.meal || 'ไม่ระบุมื้อ') === mealName);
+    const mealRows = items.filter(i => resolvedMeal(i) === mealName);
     const selCount = mealRows.filter(i => selectedFoodIds.has(i.id)).length;
     chk.indeterminate = selCount > 0 && selCount < mealRows.length;
   });
@@ -1492,7 +1527,12 @@ async function bulkMoveFoodMeal() {
     for (let i = 0; i < targets.length; i += 450) {
       const chunk = targets.slice(i, i + 450);
       const batch = writeBatch(db);
-      chunk.forEach(item => batch.update(userDoc(state.uid, 'food_records', item.id), { mealId, meal, updatedAt: now }));
+      chunk.forEach(item => batch.update(userDoc(state.uid, 'food_records', item.id), {
+        mealId,
+        meal,
+        ...(Object.hasOwn(item, 'meal_type') && { meal_type: meal }),
+        updatedAt: now
+      }));
       commits.push(batch.commit());
     }
     Promise.all(commits).catch(err => {
@@ -1984,9 +2024,11 @@ export function openLibrary(onPick) {
     if (!foods.length) return;
     const names = foods.slice(0, 5).map(f => `• ${f.name}`).join('\n');
     const more = foods.length > 5 ? `\nและอีก ${foods.length - 5} เมนู` : '';
+    const impact = buildCustomFoodDeleteImpact(foods, items);
+    const impactMsg = impact.lines.length ? `\n\nผลกระทบที่เกี่ยวข้อง:\n${impact.lines.join('\n')}` : '';
     const ok = await confirmDialog({
       title: 'ลบเมนูที่เลือกออกจากคลัง?',
-      message: `ลบเมนูที่เลือก ${foods.length} รายการออกจากคลังถาวร?\n\n${names}${more}`,
+      message: `ลบเมนูที่เลือก ${foods.length} รายการออกจากคลังถาวร?\n\n${names}${more}${impactMsg}`,
       confirmText: 'ลบเมนูที่เลือก',
       cancelText: 'ยกเลิก',
       danger: true
@@ -2037,9 +2079,12 @@ export function openLibrary(onPick) {
     else if (b.dataset.fav) { const f = state.customFoods.find(x => x.id === b.dataset.fav); updateCustomFood(state.uid, f.id, { favorite: !f.favorite }); }
     else if (b.dataset.rm) {
       const rmId = b.dataset.rm;
+      const targetFood = state.customFoods.find(f => f.id === rmId);
+      const impact = buildCustomFoodDeleteImpact(targetFood ? [targetFood] : [], items);
+      const impactMsg = impact.lines.length ? `\n\nผลกระทบที่เกี่ยวข้อง:\n${impact.lines.join('\n')}` : '';
       const ok = await confirmDialog({
-        title: 'ลบเมนูออกจากคลัง?',
-        message: 'ลบเมนูนี้ออกจากคลัง?',
+        title: `ลบเมนู${targetFood?.name ? ` “${targetFood.name}”` : ''} ออกจากคลัง?`,
+        message: `ต้องการลบ${targetFood?.name ? ` “${targetFood.name}”` : 'เมนูนี้'}ออกจากคลังอาหารหรือไม่?${impactMsg}`,
         confirmText: 'ลบเมนู',
         cancelText: 'ยกเลิก',
         danger: true

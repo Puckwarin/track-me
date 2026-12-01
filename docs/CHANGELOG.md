@@ -3,6 +3,22 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v6.8.0] - 2026-12-01
+
+### ผสาน Meal Migration & Impact Guards กับ Deferred Firestore Loading, กันจอมือถือซูม & แถบเครื่องมือช่วยพิมพ์เหนือคีย์บอร์ด
+- **ผสานระบบจัดการและย้ายมื้ออาหารเข้ากับ Deferred Firestore Loading (`src/profile.js`, `src/food.js`, `src/foodCalculations.js`, `src/schema.js`, `src/util.js`)**:
+  - กู้คืนฟังก์ชันและ UI ที่ถูกทับช่วงอัปเดต `v6.7.0`: การ์ดสรุปจำนวนประวัติรายมื้อ (`#pf-meal-usage-summary`, `#pf-meal-usage-list`, `summarizeMealCategoryUsage()`), Toast โต้ตอบถามย้ายประวัติเมื่อเปลี่ยนชื่อมื้อ (`actionToast()`, `buildMealRenameToastPayload()`), หน้าต่าง **`จัดระเบียบ / ย้ายมื้อในประวัติอาหาร`** (`openMealOrganizerModal()`), ตรวจชื่อมื้อซ้ำและเชื่อม/ย้ายทั้ง `meal`, `mealId`, `meal_type` อัตโนมัติ (`detectMealRenameConflicts()`, `migrateMealCategoryEntries()`, `autoMigrateMealRenameConflicts()`) และป้ายเตือน/ห้ามลบมื้อที่มีข้อมูลผูกอยู่ (`noticeDialog()`, `confirmDialog()`)
+  - เปลี่ยนการเรียก Firestore ใน `src/profile.js` ทั้งหมดให้ใช้ dynamic `import('firebase/firestore')` + `import('./firestore.js')` เพื่อคงการแยก Firestore SDK ออกจาก JavaScript เริ่มต้น
+- **คืนค่า `font-size: 16px` บนมือถือ/อุปกรณ์สัมผัส (`src/style.css`, `src/design-tokens.css`)**:
+  - แก้หน้าจอขยายอัตโนมัติขณะพิมพ์บน iPhone / iPad Safari (รวม Dropdown `.db-month-select`, `.ov-sub-select` และ `.ai-chat-textarea`) โดยคงขนาด `0.875rem` / `2.5rem` บน Desktop และไม่ปิดการซูมหน้าจอ
+- **แถบเครื่องมือช่วยพิมพ์เหนือคีย์บอร์ด (`src/inputToolbar.js`, `src/app.js`, `src/style.css`, `src/inputToolbar.test.js`)**:
+  - แสดง `#tm-input-toolbar` ติดขอบบนของคีย์บอร์ดตาม `window.visualViewport` พร้อมปุ่ม `ก่อนหน้า / ถัดไป` (`preventScroll: true`), ชื่อช่องและลำดับ `· x/y`, ปุ่มล้างค่า, ปุ่ม `เสร็จ` และรองรับกด `Escape` บนช่องนอก Modal เพื่อปิดคีย์บอร์ด
+  - ซ่อน `#bottom-nav` และ `.scroll-fabs` บนมือถือขณะพิมพ์ พร้อมปรับระยะ `.toast`, `.modal-box`, `.tm-modal-box` และ `.ai-chat-drawer`
+- **ซิงค์เวอร์ชันและผลตรวจ**:
+  - ปรับ `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md` และเอกสารเป็น `6.8.0` (แก้ `package-lock.json` ที่ค้าง `6.6.0` ให้ตรงกัน)
+  - `npm run lock:check`, `npm run lint`, `npm run build` และ `npm test` ผ่าน **274 tests จาก 48 test files** (ข้าม 5 Firestore Rules tests ที่ต้องใช้ Emulator); Entry `518.38 kB` (`141.27 kB` gzip), Firestore SDK dynamic chunk `698.58 kB` (`182.43 kB` gzip), PWA precache `63` รายการ (`5,628.00 KiB`)
+
+---
 ## [v6.7.0] - 2026-12-01
 
 ### แยกโหลด Firestore จาก JavaScript เริ่มต้นและกรองข้อมูลสุขภาพวันที่อนาคต
@@ -39,8 +55,19 @@
   - รองรับ 3 รูปแบบการเทียบ: **กราฟรวมเทียบ** (`renderMultiCategoryOverlaySvg` สเกล 0–100% พร้อม `data-chart-rows` แสดงค่าจริงทุกหมวด), **กราฟแยกหมวด** (หน่วยจริง 1–2 คอลัมน์, กราฟแท่งคู่รายรับ-รายจ่าย `renderFinanceGroupedBarSvg`, และไฮไลต์วันที่กินเกินเป้า `>110%` เสมอทุกช่วงเวลา) และ **ตารางเทียบ** (ตรึงคอลัมน์ซ้าย `sticky left-0` พร้อมตัวกรองเฉพาะวันที่มีบันทึกในมุมมอง 1 เดือน) พร้อมบันทึกตัวเลือกหมวดและมุมมองต่อบัญชีใน `localStorage`
   - จัดการ์ดสรุปหน้าประวัติเป็นกริดสมดุล 2 คอลัมน์, เพิ่มลิงก์เจาะเข้าหน้าบันทึกทุกหมวด (`data-page-go`), แยกการ์ด **`สต๊อก & แจ้งเตือน (ณ ปัจจุบัน)`** ไปท้ายหน้า, แก้คำอธิบาย delta น้ำหนัก (`deltaKind`: `'vs_prev' | 'within_period' | 'none'`) ไม่ให้ระบุ `"เทียบเดือนก่อน"` ผิดพลาดในโหมด 1 สัปดาห์, และปรับ `.db-period-bar` ให้วางซ้อนพอดีบนมือถือ
   - ปรับหน้า **รายงาน (`src/reports.js`)**: เพิ่มปุ่มช่วงเวลาด่วน (**30 วัน, 90 วัน, 6 เดือน, ปีนี้, ใช้ช่วงที่ดู** เชื่อมกับช่วงที่เปิดในประวัติ via `sessionStorage`), เพิ่มหมวด **การนอน & ก้าวเดิน** และ **รายรับ-รายจ่าย** ทั้งในพรีวิว PDF และส่งออก CSV, แสดงจำนวนรายการที่พบ, อัปเดตพรีวิวทันทีเมื่อสลับ Checkbox, จัดรายการออกกำลังกายใน PDF เป็นหัวข้อแนวตั้งอ่านง่าย และป้องกันการส่งออก CSV ว่างด้วย Toast เตือน
+- **ซิงค์/ย้ายมื้ออาหารอัตโนมัติ (`meal` / `meal_type`), สรุปจำนวนประวัติรายมื้อ, Toast ย้ายข้อมูล & แจ้งเตือนจำนวนรายการก่อนแก้/ลบข้อมูลที่เชื่อมโยงกัน (`src/util.js`, `src/schema.js`, `src/foodCalculations.js`, `src/profile.js`, `src/food.js`, `src/foodHistory.js`, `src/reports.js`, `src/remindLog.js`, `src/expense.js`, `src/workout.js`)**:
+  - เพิ่ม `resolveRecordMealName()` (อ่านทั้ง `meal` และ `meal_type` ควบคู่ `mealId`) และอัปเดต `SANITIZERS.food_records` ให้รองรับ `meal_type` สำหรับประวัติเก่าและการนำเข้า/สำรองข้อมูล
+  - เพิ่ม **`findMealNameConflicts()`**, **`migrateMealCategoryEntries()`**, **`detectMealRenameConflicts()`** และ **`autoMigrateMealRenameConflicts()`** ใน `src/profile.js` (เรียกอัตโนมัติเมื่อเปิดโปรไฟล์และหน้าอาหาร) เพื่อตรวจจับชื่อมื้อซ้ำซ้อน ความคลาดเคลื่อนของ `mealId` และชื่อมื้อเก่า (เช่น `Lunch → Noon` หรือ `มื้อกลางวัน → มื้อเที่ยง`) พร้อมอัปเดตทั้ง `meal` และ `meal_type` ในประวัติย้อนหลังให้อัตโนมัติ
+  - เพิ่ม **`summarizeMealCategoryUsage()`** และแผง **`#pf-meal-usage-summary`** (พร้อมป้าย `[data-meal-count]` ในแต่ละแถวมื้อ) เพื่อแสดงสรุปจำนวนประวัติอาหารของแต่ละมื้อและรายการที่ยังไม่ตรงมื้อก่อนตัดสินใจเปลี่ยนชื่อหรือลบ, และเพิ่ม **`actionToast()`** (`src/util.js`) + **`buildMealRenameToastPayload()`** (`src/profile.js`) แสดง Toast โต้ตอบทันทีเมื่อเปลี่ยนชื่อมื้อเพื่อถามผู้ใช้ว่าต้องการย้ายประวัติอาหารเก่ามาชื่อใหม่พร้อมอธิบายว่าการย้ายจะอัปเดตประวัติเหล่านั้นให้ตรงกัน
+  - เพิ่ม **`openMealOrganizerModal()`** (`จัดระเบียบ / ย้ายมื้อในประวัติอาหาร` เข้าได้จาก **อาหาร → เครื่องมือเพิ่มเติม**, แถบเตือน `#f-unmatched-meal-alert`, และ `#pf-orphan-alert` ใน **โปรไฟล์/ตั้งค่า**) สำหรับย้ายรายการที่ค้างใน `มื้ออื่น ๆ` ไปยังมื้อปัจจุบันแบบ Batch
+  - เพิ่ม **`noticeDialog()`** (`src/util.js`), **`analyzeMealChangeImpacts()`** (`src/profile.js`), **`buildCustomFoodDeleteImpact()`** (`src/foodCalculations.js`) และ **`findDependentReminders()`** (`src/remindLog.js`): แจ้งยืนยันจำนวนรายการที่ได้รับผลกระทบก่อนเปลี่ยนชื่อ/ลบมื้ออาหาร, แจ้งเตือนชื่อมื้อซ้ำซ้อน, **ห้ามลบมื้ออาหาร** ที่มี `food_records` ผูกอยู่, **ห้ามลบรายการแจ้งเตือน** ที่มีรายการอื่นผูกเงื่อนไข `same_as` / `weekly_except_linked` อยู่ (และอัปเดตเงื่อนไขเชื่อมโยงเมื่อเปลี่ยนชื่อ/ย้ายหมวด), และสรุปผลกระทบก่อนลบเมนูจากคลังอาหาร รายรับ-รายจ่าย และเทมเพลตออกกำลังกาย
+- **คืนค่า `font-size: 16px` ช่องกรอก/Dropdown บนมือถือและอุปกรณ์สัมผัส (`src/style.css`, `src/design-tokens.css`, `src/uiStandardizationPhase3.test.js`)**:
+  - แก้อาการหน้าจอขยายอัตโนมัติขณะพิมพ์บน iOS / iPadOS Safari ที่กลับมาหลังจากปรับช่องกรอกเป็น `0.875rem` โดยบังคับ `font-size: 16px` และ `min-height: 44px` ผ่าน `@media (max-width: 767px), (hover: none) and (pointer: coarse)` ครอบคลุม `.input`, `.tm-input`, `.tm-select`, `.ai-chat-textarea`, `.db-month-select`, `.ov-sub-select` (ถอด `!important` ที่กดทับออก) และ `<input>`/`<select>`/`<textarea>`/`[contenteditable="true"]` พร้อมคง `font-size: 0.875rem` / `height: 2.5rem` บน Desktop และไม่ล็อกการซูมหน้าจอใน `index.html`
+- **แถบเครื่องมือช่วยพิมพ์เหนือคีย์บอร์ด (`src/inputToolbar.js`, `src/app.js`, `src/style.css`, `src/inputToolbar.test.js`)**:
+  - เพิ่ม `#tm-input-toolbar` (`mountInputToolbar()`, `isFormToolbarTarget()`, `collectScopeFields()`, `computeKeyboardMetrics()`, `ensureElementVisibleAboveToolbar()`) ที่แสดงอัตโนมัติเมื่อโฟกัสช่องกรอกในฟอร์มหรือ Modal ทั้งบนมือถือและ Desktop (เว้น `#ai-chat-input`) พร้อมปุ่ม **`ก่อนหน้า / ถัดไป`** ภายในฟอร์มเดียวกัน (ใช้ `focus({ preventScroll: true })`), ชื่อช่องที่กำลังพิมพ์ (`· x/y`), ปุ่ม **ล้างช่อง** และปุ่ม **`เสร็จ`** โดยกัน `pointerdown`/`mousedown` ไม่ให้ขโมยโฟกัสจนคีย์บอร์ดยุบ-เด้งกลางทาง
+  - เกาะติดตำแหน่งเหนือคีย์บอร์ดจริงผ่าน `window.visualViewport` (`--it-bottom-offset`, `--it-keyboard-h`, `--it-vv-height`, `--it-toolbar-h`), ซ่อน `#bottom-nav`/`.scroll-fabs` บนมือถือขณะพิมพ์, และปรับระยะ `.toast`, `.modal-backdrop`/`.modal-box` และ `.ai-chat-drawer` ให้ช่องกรอกไม่ถูกบังและหน้าจอไม่กระโดด
 - **Tests & ซิงค์เวอร์ชัน `v6.6.0`**:
-  - เพิ่ม `src/healthSnapshot.test.js` (`7 tests`), `src/overviewCharts.test.js` (`3 tests`), ขยาย `src/overviewLogic.test.js` (`6 tests`), `src/workout.test.js` (`5 tests`), `src/uiWeekStrip.test.js` และ `src/uxUiOverhaulV65.test.js`, และซิงค์ `6.6.0` ใน `package.json`, `package-lock.json`, `src/version.js` และ `src/uiOverhaul.test.js` โดยไม่เปลี่ยน `firestore.rules`
+  - เพิ่ม `src/healthSnapshot.test.js` (`7 tests`), `src/overviewCharts.test.js` (`4 tests`), `src/remindLog.test.js` (`2 tests`), `src/inputToolbar.test.js` (`6 tests`), ขยาย `src/overviewLogic.test.js` (`7 tests`), `src/workout.test.js` (`5 tests`), `src/foodCalculations.test.js` (`11 tests`), `src/profile.test.js` (`10 tests`), `src/uiWeekStrip.test.js` และ `src/uxUiOverhaulV65.test.js`, และซิงค์ `6.6.0` ใน `package.json`, `package-lock.json`, `src/version.js` และ `src/uiOverhaul.test.js` โดยไม่เปลี่ยน `firestore.rules`
 
 ---
 ## [v6.5.0] - 2026-11-28

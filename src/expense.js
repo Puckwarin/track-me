@@ -474,9 +474,16 @@ export function mountExpense(el) {
       const id = delBtn.dataset.exDel;
       const hit = (state.expenses || []).find(x => x.id === id);
       if (!hit) return;
+      const monthLabel = hit.date ? hit.date.slice(0, 7) : selectedMonth;
+      const catLabel = hit.category || 'อื่น ๆ';
+      const impactNotes = [
+        `• ยอดสรุปประจำเดือน ${monthLabel}${hit.type !== 'income' ? ` และงบประมาณหมวด “${catLabel}”` : ''} จะถูกคำนวณใหม่`,
+        '• รายงานภาพรวมและไฟล์ส่งออก PDF / CSV จะอัปเดตตาม',
+        ...(hit.source === 'recurring' ? ['• รายการนี้เกิดจาก “รายจ่ายประจำ” — การลบรายการนี้จะไม่ลบแผนรายจ่ายประจำรอบถัดไป'] : [])
+      ].join('\n');
       const ok = await confirmDialog({
         title: 'ลบรายการรายรับ-รายจ่าย?',
-        message: `ลบรายการ “${hit.merchant || hit.category} (${fmtMoney(hit.amount)} ฿)” ?`,
+        message: `ลบรายการ “${hit.merchant || catLabel} (${fmtMoney(hit.amount)} ฿)” ?\n\nผลกระทบ:\n${impactNotes}`,
         confirmText: 'ลบรายการ',
         cancelText: 'ยกเลิก',
         danger: true

@@ -1,8 +1,9 @@
 import { state, emit } from './state.js';
-import { $, esc, toNum, round1, toast } from './util.js';
+import { $, esc, toNum, round1, toast, actionToast, confirmDialog, noticeDialog, openModal } from './util.js';
 import { bodyLatest } from './bodyStats.js';
 import { iconSvg } from './icons.js';
-import { guardPreviewWrite } from './preview.js';
+import { guardPreviewWrite, isPreviewMode } from './preview.js';
+import { resolveRecordMealName } from './foodCalculations.js';
 
 export const ACTIVITY = [
   ['sedentary', 'นั่งทำงานเป็นหลัก แทบไม่ออกกำลังกาย', 1.2],
@@ -19,6 +20,41 @@ export const PROTEIN_MIN = 0.8, PROTEIN_MAX = 3.0, FAT_MIN = 20, FAT_MAX = 40;
 export const defaultProtein = adjust => (adjust < 0 ? 1.6 : adjust > 0 ? 1.8 : 1.2);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const FALLBACK = { kcal: 2000, protein: 100, carbs: 200, fat: 60 };
+
+const LEGACY_MEAL_ALIASES = new Map([
+  ['มื้อเช้า', 'breakfast'],
+  ['breakfast', 'breakfast'],
+  ['มื้อกลางวัน', 'lunch'],
+  ['มื้อเที่ยง', 'lunch'],
+  ['lunch', 'lunch'],
+  ['noon', 'lunch'],
+  ['มื้อเย็น', 'dinner'],
+  ['dinner', 'dinner'],
+  ['มื้อว่าง', 'snack'],
+  ['ของว่าง', 'snack'],
+  ['snack', 'snack']
+]);
+
+const ORPHAN_LUNCH_HINTS = new Set(['มื้อกลางวัน', 'มื้ออื่น ๆ', 'มื้ออื่นๆ', 'other', 'lunch']);
+
+let firestoreRuntimePromise = null;
+function loadFirestoreRuntime() {
+  if (!firestoreRuntimePromise) {
+    firestoreRuntimePromise = Promise.all([
+      import('firebase/firestore'),
+      import('./firestore.js')
+    ])
+      .then(([firestore, store]) => ({ ...firestore, ...store }))
+      .catch(error => {
+        firestoreRuntimePromise = null;
+        throw error;
+      });
+  }
+  return firestoreRuntimePromise;
+}
+
+const normMealName = name => String(name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('th');
+const rawMealOf = r => String(r?.meal ?? r?.meal_type ?? '').trim();
 
 export const getMeals = () => (state.profile?.meals?.length ? state.profile.meals : DEFAULT_MEALS);
 const currentWeight = p => bodyLatest(state.body).weight?.v ?? p?.weightKg ?? null;
@@ -47,7 +83,498 @@ export function getTargets(p = state.profile) {
   return { kcal, protein, carbs, fat, source: 'profile' };
 }
 
+function dateSpan(records) {
+  const dates = records.map(r => r?.date).filter(Boolean).sort();
+  return {
+    firstDate: dates[0] || '',
+    lastDate: dates[dates.length - 1] || ''
+  };
+}
+
+export function findMealNameConflicts(mealsList = []) {
+  const seen = new Map();
+  const conflictingNames = [];
+  const duplicates = [];
+  for (const meal of mealsList || []) {
+    const raw = String(meal?.name || '').trim();
+    const key = normMealName(raw);
+    if (!key) continue;
+    if (seen.has(key)) {
+      const first = seen.get(key);
+      if (!conflictingNames.includes(first.name)) conflictingNames.push(first.name);
+      duplicates.push({ id: meal?.id || '', name: raw, conflictsWith: first.name });
+    } else {
+      seen.set(key, { id: meal?.id || '', name: raw });
+    }
+  }
+  return {
+    hasConflicts: conflictingNames.length > 0,
+    conflictingNames,
+    duplicates
+  };
+}
+
+export function analyzeMealChangeImpacts(prevMeals = [], nextMeals = [], foodRecords = []) {
+  const records = Array.isArray(foodRecords) ? foodRecords : [];
+  const prevList = (prevMeals || []).map(m => ({ id: m.id, name: String(m.name || '').trim() }));
+  const nextList = (nextMeals || []).map(m => ({ id: m.id, name: String(m.name || '').trim() }));
+  const nextIds = new Set(nextList.map(m => m.id));
+
+  const renamed = [];
+  for (const next of nextList) {
+    const prev = prevList.find(p => p.id === next.id);
+    if (!prev || prev.name === next.name) continue;
+    const matched = records.filter(r =>
+      (r?.mealId && r.mealId === next.id) ||
+      normMealName(rawMealOf(r)) === normMealName(prev.name)
+    );
+    renamed.push({
+      id: next.id,
+      prevName: prev.name,
+      nextName: next.name,
+      matchCount: matched.length,
+      ...dateSpan(matched)
+    });
+  }
+
+  const removed = [];
+  for (const prev of prevList) {
+    if (nextIds.has(prev.id)) continue;
+    const matched = records.filter(r =>
+      (r?.mealId && r.mealId === prev.id) ||
+      normMealName(rawMealOf(r)) === normMealName(prev.name)
+    );
+    removed.push({
+      id: prev.id,
+      name: prev.name,
+      matchCount: matched.length,
+      ...dateSpan(matched)
+    });
+  }
+
+  return {
+    renamed,
+    removed,
+    totalRenameCount: renamed.reduce((sum, r) => sum + r.matchCount, 0),
+    totalRemovedCount: removed.reduce((sum, r) => sum + r.matchCount, 0)
+  };
+}
+
+export function migrateMealCategoryEntries(entries = [], { oldName = '', newName = '', mealId = null } = {}) {
+  const oldKey = normMealName(oldName);
+  const nextNameClean = String(newName || '').trim();
+  const updates = [];
+  const nextEntries = (entries || []).map(entry => {
+    if (!entry || typeof entry !== 'object') return entry;
+    const mealKey = normMealName(entry.meal);
+    const mealTypeKey = normMealName(entry.meal_type);
+    const idMatch = Boolean(mealId && entry.mealId && entry.mealId === mealId);
+    const nameMatch = Boolean(oldKey && (mealKey === oldKey || mealTypeKey === oldKey));
+    if (!idMatch && !nameMatch) return entry;
+
+    const needsUpdate = entry.meal !== nextNameClean ||
+      entry.meal_type !== nextNameClean ||
+      (mealId && entry.mealId !== mealId);
+    if (!needsUpdate) return entry;
+
+    const updated = {
+      ...entry,
+      meal: nextNameClean,
+      meal_type: nextNameClean,
+      ...(mealId ? { mealId } : {})
+    };
+    updates.push({
+      id: entry.id,
+      meal: nextNameClean,
+      meal_type: nextNameClean,
+      ...(mealId ? { mealId } : {})
+    });
+    return updated;
+  });
+
+  return {
+    entries: nextEntries,
+    impactedCount: updates.length,
+    updates
+  };
+}
+
+export function findOrphanedMealGroups(currentMeals = [], foodRecords = []) {
+  const mealsList = (currentMeals || []).map(m => ({ id: m.id, name: String(m.name || '').trim() })).filter(m => m.name);
+  const currentNames = new Set(mealsList.map(m => normMealName(m.name)));
+  const currentById = new Map(mealsList.map(m => [m.id, m]));
+  const groups = new Map();
+
+  for (const r of foodRecords || []) {
+    const resolved = resolveRecordMealName(r, mealsList);
+    const raw = rawMealOf(r);
+    const label = raw || 'ไม่ระบุมื้อ';
+    const matchesCurrentByName = Boolean(raw && currentNames.has(normMealName(raw)));
+    const matchesCurrentById = Boolean(r?.mealId && currentById.has(r.mealId) && resolved === currentById.get(r.mealId).name);
+    if (matchesCurrentByName || matchesCurrentById) continue;
+
+    if (!groups.has(label)) {
+      const hintKey = normMealName(label);
+      let suggestedTargetId = '';
+      if (ORPHAN_LUNCH_HINTS.has(hintKey) && currentById.has('lunch')) {
+        suggestedTargetId = 'lunch';
+      } else {
+        const aliasId = LEGACY_MEAL_ALIASES.get(hintKey);
+        if (aliasId && currentById.has(aliasId)) suggestedTargetId = aliasId;
+      }
+      groups.set(label, {
+        sourceLabel: label,
+        count: 0,
+        dates: [],
+        suggestedTargetId
+      });
+    }
+    const g = groups.get(label);
+    g.count += 1;
+    if (r?.date) g.dates.push(r.date);
+  }
+
+  return [...groups.values()]
+    .map(g => {
+      const sorted = g.dates.slice().sort();
+      return {
+        sourceLabel: g.sourceLabel,
+        count: g.count,
+        firstDate: sorted[0] || '',
+        lastDate: sorted[sorted.length - 1] || '',
+        suggestedTargetId: g.suggestedTargetId
+      };
+    })
+    .sort((a, b) => b.count - a.count);
+}
+
+export function planMealMigrationUpdates(foodRecords = [], { mappings = {}, currentMeals = [] } = {}) {
+  const mealsList = (currentMeals || []).map(m => ({ id: m.id, name: String(m.name || '').trim() })).filter(m => m.name);
+  const byId = new Map(mealsList.map(m => [m.id, m]));
+  const updates = [];
+
+  for (const r of foodRecords || []) {
+    const raw = rawMealOf(r);
+    const sourceLabel = raw || 'ไม่ระบุมื้อ';
+    const targetId = mappings?.[sourceLabel];
+    if (!targetId) continue;
+    const target = byId.get(targetId);
+    if (!target) continue;
+    if (r.meal === target.name && r.mealId === target.id && r.meal_type === target.name) continue;
+    updates.push({
+      id: r.id,
+      meal: target.name,
+      mealId: target.id,
+      meal_type: target.name,
+      prevMeal: sourceLabel,
+      updateMealType: true
+    });
+  }
+
+  return updates;
+}
+
+export function detectMealRenameConflicts(currentMeals = [], foodRecords = []) {
+  const mealsList = (currentMeals || []).map(m => ({ id: m.id, name: String(m.name || '').trim() })).filter(m => m.name);
+  const byId = new Map(mealsList.map(m => [m.id, m]));
+  const currentNames = new Set(mealsList.map(m => normMealName(m.name)));
+  const autoResolvableUpdates = [];
+  const unresolvedRecords = [];
+
+  for (const r of foodRecords || []) {
+    const raw = rawMealOf(r);
+    const rawNorm = normMealName(raw);
+    const idTarget = r?.mealId ? byId.get(r.mealId) : null;
+
+    if (idTarget) {
+      if (r.meal !== idTarget.name || r.meal_type !== idTarget.name || r.mealId !== idTarget.id) {
+        autoResolvableUpdates.push({
+          id: r.id,
+          meal: idTarget.name,
+          mealId: idTarget.id,
+          meal_type: idTarget.name,
+          prevMeal: raw || idTarget.name,
+          reason: 'id_mismatch',
+          updateMealType: true
+        });
+      }
+      continue;
+    }
+
+    if (raw && currentNames.has(rawNorm)) continue;
+
+    const aliasId = LEGACY_MEAL_ALIASES.get(rawNorm);
+    const aliasTarget = aliasId ? byId.get(aliasId) : null;
+    if (aliasTarget) {
+      autoResolvableUpdates.push({
+        id: r.id,
+        meal: aliasTarget.name,
+        mealId: aliasTarget.id,
+        meal_type: aliasTarget.name,
+        prevMeal: raw,
+        reason: 'legacy_alias',
+        updateMealType: true
+      });
+      continue;
+    }
+
+    unresolvedRecords.push(r);
+  }
+
+  const remainingOrphans = findOrphanedMealGroups(mealsList, unresolvedRecords);
+  const nameConflicts = findMealNameConflicts(mealsList);
+
+  return {
+    hasConflicts: autoResolvableUpdates.length > 0 || remainingOrphans.length > 0 || nameConflicts.hasConflicts,
+    impactedCount: autoResolvableUpdates.length,
+    autoResolvableUpdates,
+    remainingOrphans,
+    nameConflicts
+  };
+}
+
+export function summarizeMealCategoryUsage(draftMeals = [], foodRecords = [], prevMeals = []) {
+  const records = Array.isArray(foodRecords) ? foodRecords : [];
+  const prevById = new Map((prevMeals || []).map(m => [m.id, String(m.name || '').trim()]));
+  const draftList = (draftMeals || []).map(m => ({ id: m.id, name: String(m.name || '').trim() }));
+
+  const counts = new Map(draftList.map(m => [m.id, 0]));
+  let matchedTotal = 0;
+  let unmatchedTotal = 0;
+
+  for (const r of records) {
+    const rawNorm = normMealName(rawMealOf(r));
+    let matchedMeal = r?.mealId ? draftList.find(m => m.id === r.mealId) : null;
+    if (!matchedMeal && rawNorm) {
+      matchedMeal = draftList.find(m => normMealName(m.name) === rawNorm);
+    }
+    if (!matchedMeal && rawNorm) {
+      matchedMeal = draftList.find(m => {
+        const pName = prevById.get(m.id);
+        return Boolean(pName && normMealName(pName) === rawNorm);
+      });
+    }
+    if (matchedMeal) {
+      counts.set(matchedMeal.id, (counts.get(matchedMeal.id) || 0) + 1);
+      matchedTotal += 1;
+    } else {
+      unmatchedTotal += 1;
+    }
+  }
+
+  const categories = draftList.map(m => {
+    const prev = prevById.get(m.id) || '';
+    const prevName = prev && prev !== m.name ? prev : '';
+    return {
+      id: m.id,
+      name: m.name,
+      prevName,
+      count: counts.get(m.id) || 0
+    };
+  });
+
+  return {
+    totalLogs: records.length,
+    matchedTotal,
+    unmatchedTotal,
+    categories
+  };
+}
+
+export function buildMealRenameToastPayload({ prevName = '', nextName = '', matchCount = 0 } = {}) {
+  const safeCount = Math.max(0, Number(matchCount) || 0);
+  const title = `เปลี่ยนชื่อมื้อ “${prevName}” → “${nextName}”`;
+  if (safeCount > 0) {
+    return {
+      title,
+      message: `พบประวัติอาหารเดิม ${safeCount.toLocaleString()} รายการ — ต้องการย้ายประวัติไปชื่อใหม่ไหม? การย้ายจะอัปเดตชื่อมื้อในข้อมูลประวัติอาหารเก่าให้ตรงกับ “${nextName}”`,
+      actionText: `ย้าย ${safeCount.toLocaleString()} รายการ`,
+      cancelText: 'ยังไม่ย้าย'
+    };
+  }
+  return {
+    title,
+    message: `ยังไม่พบประวัติอาหารเดิมของ “${prevName}” — การบันทึกจะใช้ชื่อ “${nextName}” สำหรับรายการใหม่`,
+    actionText: 'บันทึกชื่อใหม่',
+    cancelText: 'ปิด'
+  };
+}
+
+let cachedFoodRecords = null;
+let cachedFoodUid = null;
+let foodRecordsPromise = null;
+
+async function fetchUserFoodRecords(uid, { force = false } = {}) {
+  if (!uid || isPreviewMode()) return Array.isArray(state.todayFood) ? state.todayFood : [];
+  if (!force && cachedFoodUid === uid && Array.isArray(cachedFoodRecords)) {
+    return cachedFoodRecords;
+  }
+  if (!force && foodRecordsPromise && cachedFoodUid === uid) {
+    return foodRecordsPromise;
+  }
+  cachedFoodUid = uid;
+  foodRecordsPromise = loadFirestoreRuntime()
+    .then(async runtime => {
+      const snap = await runtime.getDocs(runtime.userCol(uid, 'food_records'));
+      const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      cachedFoodRecords = list;
+      return list;
+    })
+    .catch(() => (Array.isArray(state.todayFood) ? state.todayFood : []))
+    .finally(() => {
+      foodRecordsPromise = null;
+    });
+  return foodRecordsPromise;
+}
+
+async function commitFoodRecordUpdates(uid, updates) {
+  if (!uid || !updates?.length || isPreviewMode()) return 0;
+  const runtime = await loadFirestoreRuntime();
+  const now = new Date();
+  let committed = 0;
+  for (let i = 0; i < updates.length; i += 450) {
+    const chunk = updates.slice(i, i + 450);
+    const batch = runtime.writeBatch(runtime.db);
+    chunk.forEach(item => {
+      batch.update(runtime.doc(runtime.userCol(uid, 'food_records'), item.id), {
+        meal: item.meal,
+        mealId: item.mealId,
+        meal_type: item.meal_type ?? item.meal,
+        updatedAt: now
+      });
+    });
+    await batch.commit();
+    committed += chunk.length;
+  }
+  const updateById = new Map(updates.map(u => [u.id, u]));
+  if (Array.isArray(cachedFoodRecords)) {
+    cachedFoodRecords = cachedFoodRecords.map(r => {
+      const u = updateById.get(r.id);
+      return u ? { ...r, meal: u.meal, mealId: u.mealId, meal_type: u.meal_type ?? u.meal } : r;
+    });
+  }
+  if (Array.isArray(state.todayFood)) {
+    let touched = false;
+    state.todayFood = state.todayFood.map(r => {
+      const u = updateById.get(r.id);
+      if (!u) return r;
+      touched = true;
+      return { ...r, meal: u.meal, mealId: u.mealId, meal_type: u.meal_type ?? u.meal };
+    });
+    if (touched) emit('todayFood');
+  }
+  return committed;
+}
+
+let autoMigrateRunning = false;
+export async function autoMigrateMealRenameConflicts(uid = state.uid) {
+  if (!uid || isPreviewMode() || autoMigrateRunning) return { migratedCount: 0, remainingOrphansCount: 0 };
+  autoMigrateRunning = true;
+  try {
+    const records = await fetchUserFoodRecords(uid, { force: true });
+    const report = detectMealRenameConflicts(getMeals(), records);
+    let migratedCount = 0;
+    if (report.autoResolvableUpdates.length) {
+      migratedCount = await commitFoodRecordUpdates(uid, report.autoResolvableUpdates);
+      if (migratedCount > 0) {
+        window.dispatchEvent(new Event('trackme:data-change'));
+      }
+    }
+    return {
+      migratedCount,
+      remainingOrphansCount: report.remainingOrphans.length
+    };
+  } catch {
+    return { migratedCount: 0, remainingOrphansCount: 0 };
+  } finally {
+    autoMigrateRunning = false;
+  }
+}
+
+export async function openMealOrganizerModal() {
+  if (guardPreviewWrite('การจัดระเบียบและย้ายมื้อในประวัติอาหาร')) return;
+  const uid = state.uid;
+  const currentMeals = getMeals().map(m => ({ id: m.id, name: String(m.name || '').trim() })).filter(m => m.name);
+  const records = await fetchUserFoodRecords(uid, { force: true });
+  const report = detectMealRenameConflicts(currentMeals, records);
+  const allOrphans = findOrphanedMealGroups(currentMeals, records);
+
+  if (!report.autoResolvableUpdates.length && !allOrphans.length) {
+    toast('ประวัติอาหารทั้งหมดตรงกับมื้อปัจจุบันเรียบร้อยแล้ว');
+    return;
+  }
+
+  const mealOptionsHtml = selectedId => currentMeals.map(m =>
+    `<option value="${esc(m.id)}" ${m.id === selectedId ? 'selected' : ''}>${esc(m.name)}</option>`
+  ).join('');
+
+  const { el, close } = openModal(`
+    <div class="space-y-4">
+      <div class="space-y-1">
+        <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">${iconSvg('swap', { size: 17, className: 'text-brand' })}<span>จัดระเบียบ / ย้ายมื้อในประวัติอาหาร</span></h3>
+        <p class="text-xs text-slate-500 leading-relaxed">ตรวจพบประวัติอาหารที่ชื่อมื้อไม่ตรงกับมื้อปัจจุบัน สามารถเลือกย้ายให้เข้ากับมื้อที่ใช้งานอยู่ได้ทันที</p>
+      </div>
+      ${report.autoResolvableUpdates.length ? `
+        <div class="rounded-xl border border-sky-200 bg-sky-50/80 p-3 text-xs text-slate-700 space-y-1">
+          <p class="font-semibold text-brand-dark">รายการที่เชื่อม ID หรือชื่อมื้อเก่าอัตโนมัติ: ${report.autoResolvableUpdates.length.toLocaleString()} รายการ</p>
+          <p class="text-slate-600">ระบบจะปรับชื่อมื้อและฟิลด์ <code class="px-1 rounded bg-white">meal_type</code> ให้ตรงกับมื้อปัจจุบัน</p>
+        </div>` : ''}
+      ${allOrphans.length ? `
+        <div class="space-y-2.5">
+          <p class="text-xs font-semibold text-slate-700">เลือกมื้อปลายทางสำหรับรายการที่ยังไม่ตรงกับมื้อปัจจุบัน:</p>
+          ${allOrphans.map((g, idx) => `
+            <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div class="min-w-0">
+                <p class="font-semibold text-slate-800">${esc(g.sourceLabel)} <span class="text-slate-500 font-normal">(${g.count.toLocaleString()} รายการ)</span></p>
+                ${g.firstDate ? `<p class="text-[11px] text-slate-500">ช่วงวันที่ ${esc(g.firstDate)}${g.lastDate && g.lastDate !== g.firstDate ? ` – ${esc(g.lastDate)}` : ''}</p>` : ''}
+              </div>
+              <select data-org-map="${esc(g.sourceLabel)}" id="org-map-${idx}" class="input !w-auto min-h-[44px] text-xs" aria-label="ย้าย ${esc(g.sourceLabel)} ไปยัง">
+                <option value="">— ยังไม่ย้าย —</option>
+                ${mealOptionsHtml(g.suggestedTargetId)}
+              </select>
+            </div>`).join('')}
+        </div>` : ''}
+      <div class="flex flex-wrap justify-end gap-2 pt-1">
+        <button type="button" data-close class="btn btn-ghost min-h-[44px]">ปิด</button>
+        <button type="button" id="org-apply" class="btn btn-primary min-h-[44px]">${iconSvg('check', { size: 15 })} ยืนยันย้ายประวัติ</button>
+      </div>
+    </div>`, { wide: true });
+
+  $('#org-apply', el)?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const mappings = {};
+    el.querySelectorAll('[data-org-map]').forEach(sel => {
+      if (sel.value) mappings[sel.dataset.orgMap] = sel.value;
+    });
+    const planned = planMealMigrationUpdates(records, { mappings, currentMeals });
+    const mergedMap = new Map();
+    report.autoResolvableUpdates.forEach(u => mergedMap.set(u.id, u));
+    planned.forEach(u => mergedMap.set(u.id, u));
+    const finalUpdates = [...mergedMap.values()];
+
+    if (!finalUpdates.length) {
+      btn.disabled = false;
+      toast('กรุณาเลือกมื้อปลายทางอย่างน้อย 1 กลุ่ม', 'warn');
+      return;
+    }
+
+    try {
+      const count = await commitFoodRecordUpdates(uid, finalUpdates);
+      window.dispatchEvent(new Event('trackme:data-change'));
+      close();
+      toast(`ย้ายประวัติอาหาร ${count.toLocaleString()} รายการเรียบร้อยแล้ว`);
+      if (root) renderMealUsageSummary();
+    } catch (err) {
+      btn.disabled = false;
+      toast('ย้ายประวัติไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'err');
+    }
+  });
+}
+
 let root, dirty = false, meals = [], originalMeals = [];
+let activeRenameToast = null;
+const notifiedRenameKeys = new Set();
 
 export function mountProfile(el) {
   root = el;
@@ -70,26 +597,165 @@ export function mountProfile(el) {
     <p class="text-xs text-slate-400">ค่าที่คำนวณเป็นค่าประมาณทั่วไป (สูตร Mifflin-St Jeor) ไม่ใช่คำแนะนำทางการแพทย์ — มีโรคประจำตัว ตั้งครรภ์ หรือต้องการลดน้ำหนักมาก ควรปรึกษาแพทย์/นักกำหนดอาหาร</p>
     <hr class="border-slate-200">
     <h3 class="font-bold text-slate-800 flex items-center gap-2">${iconSvg('food', { size: 17, className: 'text-brand shrink-0' })}<span>มื้ออาหารของฉัน</span></h3>
-    <p class="text-xs text-slate-500">เพิ่ม/ลด/เปลี่ยนชื่อมื้อได้ (เช่น มื้อสาย มื้อบ่าย) — หน้าอาหารจะแสดงกราฟพลังงานที่กินแต่ละมื้อเปรียบเทียบกันเอง</p>
+    <p class="text-xs text-slate-500">เพิ่ม/ลด/เปลี่ยนชื่อมื้อได้ (เช่น มื้อสาย มื้อบ่าย) — เมื่อเปลี่ยนชื่อมื้อ ระบบจะย้ายประวัติอาหารเก่าให้ตามไปด้วยอัตโนมัติ</p>
+    <div id="pf-meal-usage-summary" class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="font-semibold text-slate-700">สรุปจำนวนประวัติอาหารรายมื้อ</span>
+        <span id="pf-meal-usage-total" class="text-slate-500 tabular-nums">กำลังตรวจประวัติ...</span>
+      </div>
+      <div id="pf-meal-usage-list" class="flex flex-wrap gap-1.5"></div>
+      <div id="pf-orphan-alert" class="hidden rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-amber-950 flex flex-wrap items-center justify-between gap-2">
+        <span id="pf-orphan-text"></span>
+        <button type="button" id="pf-open-organizer" class="btn btn-soft btn-sm min-h-[44px]">${iconSvg('swap', { size: 14 })} จัดระเบียบ / ย้ายมื้อ</button>
+      </div>
+    </div>
     <div id="pf-meals" class="space-y-2"></div>
-    <div class="flex items-center justify-between text-xs"><button id="pf-add-meal" class="chip min-h-[44px] bg-lav-soft text-brand-dark">${iconSvg('plus', { size: 13 })} เพิ่มมื้อ</button></div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <button id="pf-add-meal" class="chip min-h-[44px] bg-lav-soft text-brand-dark">${iconSvg('plus', { size: 13 })} เพิ่มมื้อ</button>
+      <button id="pf-organize-btn" type="button" class="btn btn-ghost btn-sm min-h-[44px]">${iconSvg('swap', { size: 14 })} จัดระเบียบ / ย้ายมื้อในประวัติ</button>
+    </div>
     <div class="flex justify-end"><button id="pf-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกการตั้งค่า</button></div>`;
-  root.addEventListener('input', e => { dirty = true; if (e.target.closest('#pf-meals')) readMeals(); preview(); });
+  root.addEventListener('input', e => {
+    dirty = true;
+    if (e.target.closest('#pf-meals')) {
+      readMeals();
+      renderMealUsageSummary();
+    }
+    preview();
+  });
   root.addEventListener('change', e => {
     if (e.target.id === 'pf-goal') { const v = e.target.value; if (v !== 'custom') $('#pf-adj', root).value = v; }
     if (e.target.id === 'pf-adj') $('#pf-goal', root).value = GOAL_PRESETS.some(g => g[0] === e.target.value) ? e.target.value : 'custom';
     if (e.target.id === 'pf-prot' || e.target.id === 'pf-fat') enforceMinimums(true);
-    dirty = true; preview();
+    if (e.target.closest('#pf-meals')) {
+      readMeals();
+      maybePromptMealRenameToast(e.target);
+    }
+    dirty = true;
+    preview();
   });
-  $('#pf-add-meal', root).addEventListener('click', () => { readMeals(); meals.push({ id: 'm' + Date.now().toString(36), name: 'มื้อใหม่' }); dirty = true; renderMeals(); });
-  $('#pf-meals', root).addEventListener('click', e => {
+  $('#pf-add-meal', root).addEventListener('click', () => {
+    readMeals();
+    meals.push({ id: 'm' + Date.now().toString(36), name: 'มื้อใหม่' });
+    dirty = true;
+    renderMeals();
+  });
+  $('#pf-open-organizer', root)?.addEventListener('click', () => { void openMealOrganizerModal(); });
+  $('#pf-organize-btn', root)?.addEventListener('click', () => { void openMealOrganizerModal(); });
+  $('#pf-meals', root).addEventListener('click', async e => {
     const b = e.target.closest('[data-rm]');
     if (!b) return;
     if (meals.length <= 1) return toast('ต้องมีอย่างน้อย 1 มื้อ', 'err');
-    readMeals(); meals.splice(+b.dataset.rm, 1); dirty = true; renderMeals();
+    readMeals();
+    const idx = +b.dataset.rm;
+    const target = meals[idx];
+    if (!target) return;
+
+    const prev = originalMeals.find(o => o.id === target.id);
+    const records = await fetchUserFoodRecords(state.uid);
+    const matchCount = records.filter(r =>
+      (r?.mealId && r.mealId === target.id) ||
+      normMealName(rawMealOf(r)) === normMealName(target.name) ||
+      (prev && normMealName(rawMealOf(r)) === normMealName(prev.name))
+    ).length;
+
+    if (matchCount > 0) {
+      const choice = await noticeDialog({
+        title: `ไม่สามารถลบ “${target.name || prev?.name || 'มื้อนี้'}” ได้`,
+        message: `พบประวัติอาหารที่ผูกกับมื้อนี้อยู่ ${matchCount.toLocaleString()} รายการ\nกรุณาย้ายรายการทั้งหมดไปยังมื้ออื่นผ่านเครื่องมือ “จัดระเบียบ / ย้ายมื้อในประวัติอาหาร” ก่อนลบ เพื่อป้องกันข้อมูลตกค้างหรือแสดงผลผิดมื้อ`,
+        actionText: 'เปิดเครื่องมือย้ายมื้อ',
+        okText: 'เข้าใจแล้ว',
+        tone: 'warn'
+      });
+      if (choice === 'action') void openMealOrganizerModal();
+      return;
+    }
+
+    const ok = await confirmDialog({
+      title: `ยืนยันการลบมื้อ “${target.name || 'มื้อนี้'}”?`,
+      message: 'ไม่พบประวัติอาหารที่อ้างอิงถึงมื้อนี้ (0 รายการ) — ต้องการลบมื้อนี้ออกจากรายการหรือไม่?',
+      confirmText: 'ลบมื้อนี้',
+      danger: true
+    });
+    if (!ok) return;
+
+    meals.splice(idx, 1);
+    dirty = true;
+    renderMeals();
   });
-  $('#pf-save', root).addEventListener('click', save);
+  $('#pf-save', root).addEventListener('click', () => { void save(); });
   fill();
+}
+
+function maybePromptMealRenameToast(inputEl) {
+  const idx = Number(inputEl?.dataset?.i);
+  if (!Number.isInteger(idx)) return;
+  const current = meals[idx];
+  const prev = originalMeals.find(o => o.id === current?.id);
+  const nextName = String(current?.name || '').trim();
+  if (!current || !prev || !nextName || prev.name === nextName) return;
+  if (findMealNameConflicts(meals).hasConflicts) return;
+
+  const key = `${current.id}:${prev.name}->${nextName}`;
+  if (notifiedRenameKeys.has(key)) return;
+  notifiedRenameKeys.add(key);
+
+  const records = Array.isArray(cachedFoodRecords)
+    ? cachedFoodRecords
+    : (Array.isArray(state.todayFood) ? state.todayFood : []);
+  const matchCount = records.filter(r =>
+    (r?.mealId && r.mealId === current.id) ||
+    normMealName(rawMealOf(r)) === normMealName(prev.name)
+  ).length;
+
+  activeRenameToast?.dismiss?.();
+  const payload = buildMealRenameToastPayload({ prevName: prev.name, nextName, matchCount });
+  activeRenameToast = actionToast({
+    ...payload,
+    tone: 'info',
+    onAction: () => {
+      void save({ skipRenameConfirm: true });
+    }
+  });
+}
+
+function renderMealUsageSummary() {
+  if (!root) return;
+  const listEl = $('#pf-meal-usage-list', root);
+  const totalEl = $('#pf-meal-usage-total', root);
+  const orphanEl = $('#pf-orphan-alert', root);
+  const orphanTextEl = $('#pf-orphan-text', root);
+  if (!listEl || !totalEl) return;
+
+  const records = Array.isArray(cachedFoodRecords)
+    ? cachedFoodRecords
+    : (Array.isArray(state.todayFood) ? state.todayFood : []);
+  const summary = summarizeMealCategoryUsage(meals, records, originalMeals);
+
+  totalEl.textContent = summary.totalLogs
+    ? `ทั้งหมด ${summary.totalLogs.toLocaleString()} รายการ`
+    : 'ยังไม่มีประวัติอาหาร';
+
+  listEl.innerHTML = summary.categories.map(c => {
+    const label = c.prevName ? `${c.prevName} → ${c.name || '(ว่าง)'}` : (c.name || '(ว่าง)');
+    return `<span class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700">
+      <span class="font-medium">${esc(label)}</span>
+      <span class="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-brand-dark tabular-nums">${c.count.toLocaleString()}</span>
+    </span>`;
+  }).join('');
+
+  meals.forEach((m, i) => {
+    const badge = root.querySelector(`[data-meal-count="${i}"]`);
+    const cat = summary.categories[i];
+    if (badge && cat) badge.textContent = `${cat.count.toLocaleString()} รายการ`;
+  });
+
+  if (orphanEl && orphanTextEl) {
+    orphanEl.classList.toggle('hidden', summary.unmatchedTotal === 0);
+    if (summary.unmatchedTotal > 0) {
+      orphanTextEl.textContent = `พบประวัติอาหาร ${summary.unmatchedTotal.toLocaleString()} รายการที่ยังไม่ตรงกับมื้อปัจจุบัน`;
+    }
+  }
 }
 
 function fill() {
@@ -101,7 +767,13 @@ function fill() {
   $('#pf-goal', root).value = GOAL_PRESETS.some(g => g[0] === String(p.adjust ?? -300)) ? String(p.adjust ?? -300) : 'custom';
   meals = getMeals().map(m => ({ ...m }));
   originalMeals = meals.map(m => ({ ...m }));
+  notifiedRenameKeys.clear();
   renderMeals();
+  if (state.uid && !isPreviewMode()) {
+    void fetchUserFoodRecords(state.uid).then(() => {
+      if (root) renderMealUsageSummary();
+    });
+  }
 }
 
 // เรียกเมื่อข้อมูลโปรไฟล์/น้ำหนักเปลี่ยน — ไม่เขียนทับสิ่งที่กำลังพิมพ์
@@ -111,8 +783,10 @@ function renderMeals() {
   $('#pf-meals', root).innerHTML = meals.map((m, i) => `
     <div class="flex items-center gap-2">
       <input data-k="name" data-i="${i}" class="input min-h-[44px]" value="${esc(m.name)}" maxlength="30" aria-label="ชื่อมื้อ">
+      <span data-meal-count="${i}" class="text-[11px] text-slate-500 whitespace-nowrap tabular-nums shrink-0">0 รายการ</span>
       <button type="button" data-rm="${i}" class="tm-row-action-btn is-del shrink-0" aria-label="ลบมื้อ">${iconSvg('trash', { size: 15 })}</button>
     </div>`).join('');
+  renderMealUsageSummary();
   preview();
 }
 function readMeals() {
@@ -161,39 +835,27 @@ function preview() {
 }
 
 async function syncRenamedMealsToFoodRecords(uid, renamedPairs) {
-  if (!uid || !renamedPairs.length) return;
+  if (!uid || !renamedPairs.length || isPreviewMode()) return 0;
   try {
-    const [firestore, store] = await Promise.all([
-      import('firebase/firestore'),
-      import('./firestore.js')
-    ]);
-    const snap = await firestore.getDocs(store.userCol(uid, 'food_records'));
-    const now = new Date();
-    const targets = [];
-    snap.forEach(dSnap => {
-      const d = dSnap.data();
-      const match = renamedPairs.find(pair => (d.mealId && d.mealId === pair.id) || (d.meal && d.meal === pair.prevName));
-      if (match && (d.meal !== match.nextName || d.mealId !== match.id)) {
-        targets.push({ id: dSnap.id, meal: match.nextName, mealId: match.id });
-      }
-    });
-    for (let i = 0; i < targets.length; i += 450) {
-      const batch = firestore.writeBatch(store.db);
-      targets.slice(i, i + 450).forEach(item => {
-        batch.update(firestore.doc(store.userCol(uid, 'food_records'), item.id), {
-          meal: item.meal,
-          mealId: item.mealId,
-          updatedAt: now
-        });
+    const records = await fetchUserFoodRecords(uid, { force: true });
+    const updates = [];
+    for (const pair of renamedPairs) {
+      const migrated = migrateMealCategoryEntries(records, {
+        oldName: pair.prevName,
+        newName: pair.nextName,
+        mealId: pair.id
       });
-      await batch.commit();
+      migrated.updates.forEach(u => updates.push(u));
     }
+    const dedup = new Map(updates.map(u => [u.id, u]));
+    return await commitFoodRecordUpdates(uid, [...dedup.values()]);
   } catch (err) {
     toast('อัปเดตชื่อมื้อในประวัติอาหารไม่ครบ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'err');
+    return 0;
   }
 }
 
-function save() {
+async function save({ skipRenameConfirm = false } = {}) {
   if (guardPreviewWrite('การบันทึกเป้าหมายและมื้ออาหาร')) return;
   readMeals();
   if (!enforceMinimums(true)) return;
@@ -216,29 +878,49 @@ function save() {
   }
   if (!meals.every(m => String(m.name).trim())) return toast('ตั้งชื่อมื้อให้ครบ', 'err');
   const nextMeals = meals.map(m => ({ id: m.id, name: String(m.name).trim() }));
-  const renamedPairs = nextMeals
-    .map(next => {
-      const prev = originalMeals.find(o => o.id === next.id);
-      if (!prev || prev.name === next.name) return null;
-      return { id: next.id, prevName: prev.name, nextName: next.name };
-    })
-    .filter(Boolean);
 
+  const nameConflicts = findMealNameConflicts(nextMeals);
+  if (nameConflicts.hasConflicts) {
+    await noticeDialog({
+      title: 'พบชื่อมื้ออาหารซ้ำกัน',
+      message: `มีชื่อมื้ออาหารซ้ำกัน: ${nameConflicts.conflictingNames.join(', ')}\nกรุณาตั้งชื่อมื้อแต่ละรายการให้แตกต่างกันก่อนบันทึก เพื่อป้องกันประวัติอาหารรวมผิดมื้อ`,
+      tone: 'warn'
+    });
+    return;
+  }
+
+  const records = await fetchUserFoodRecords(state.uid, { force: true });
+  const impact = analyzeMealChangeImpacts(originalMeals, nextMeals, records);
+
+  if (impact.renamed.length && !skipRenameConfirm) {
+    const lines = impact.renamed.map(r => `• “${r.prevName}” → “${r.nextName}” (${r.matchCount.toLocaleString()} รายการ)`);
+    const impactLine = impact.totalRenameCount > 0
+      ? `พบประวัติอาหารที่ได้รับผลกระทบ ${impact.totalRenameCount.toLocaleString()} รายการ ระบบจะย้ายประวัติเดิมทั้งหมดตามไปชื่อใหม่ให้อัตโนมัติ`
+      : 'พบประวัติอาหารที่ได้รับผลกระทบ 0 รายการ (เฉพาะรายการใหม่จะใช้ชื่อมื้อใหม่)';
+    const ok = await confirmDialog({
+      title: 'ยืนยันการเปลี่ยนชื่อมื้ออาหาร?',
+      message: `${lines.join('\n')}\n\n${impactLine}`,
+      confirmText: impact.totalRenameCount > 0
+        ? `บันทึกและย้าย ${impact.totalRenameCount.toLocaleString()} รายการ`
+        : 'บันทึกการเปลี่ยนชื่อ'
+    });
+    if (!ok) return;
+  }
+
+  const renamedPairs = impact.renamed.map(r => ({ id: r.id, prevName: r.prevName, nextName: r.nextName }));
   const rec = { ...p, meals: nextMeals, updatedAt: new Date() };
   for (const k of Object.keys(rec)) if (rec[k] === null || rec[k] === undefined) delete rec[k];
   const uid = state.uid;
-  void Promise.all([
-    import('firebase/firestore'),
-    import('./firestore.js')
-  ])
-    .then(([firestore, store]) => firestore.setDoc(store.userDoc(uid, 'settings', 'profile'), rec))
+
+  void loadFirestoreRuntime()
+    .then(runtime => runtime.setDoc(runtime.userDoc(uid, 'settings', 'profile'), rec))
     .catch(error => toast('บันทึกไม่สำเร็จ: ' + error.message, 'err'));
 
   state.profile = { ...(state.profile || {}), ...rec };
   if (renamedPairs.length && Array.isArray(state.todayFood)) {
     state.todayFood = state.todayFood.map(r => {
-      const match = renamedPairs.find(pair => (r.mealId && r.mealId === pair.id) || (r.meal && r.meal === pair.prevName));
-      return match ? { ...r, meal: match.nextName, mealId: match.id } : r;
+      const match = renamedPairs.find(pair => (r.mealId && r.mealId === pair.id) || normMealName(rawMealOf(r)) === normMealName(pair.prevName));
+      return match ? { ...r, meal: match.nextName, mealId: match.id, meal_type: match.nextName } : r;
     });
     emit('todayFood');
   }
@@ -246,8 +928,18 @@ function save() {
   window.dispatchEvent(new Event('trackme:data-change'));
 
   originalMeals = nextMeals.map(m => ({ ...m }));
-  if (renamedPairs.length) void syncRenamedMealsToFoodRecords(state.uid, renamedPairs);
+  notifiedRenameKeys.clear();
+  activeRenameToast?.dismiss?.();
 
+  if (renamedPairs.length) {
+    const moved = await syncRenamedMealsToFoodRecords(state.uid, renamedPairs);
+    renderMealUsageSummary();
+    dirty = false;
+    toast(moved > 0 ? `บันทึกแล้ว และย้ายประวัติอาหาร ${moved.toLocaleString()} รายการเรียบร้อย` : 'บันทึกแล้ว');
+    return;
+  }
+
+  renderMealUsageSummary();
   dirty = false;
   toast('บันทึกแล้ว');
 }

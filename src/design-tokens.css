@@ -484,21 +484,28 @@
 }
 
 /* ---- Responsive utilities ---- */
-@media (max-width: 767px) {
+@media (min-width: 768px) {
   .tm-input, .tm-select {
     font-size: 0.875rem;
-    line-height: 1.375;
     height: 2.5rem;
     min-height: 2.5rem;
-    padding-top: 0.38rem;
-    padding-bottom: 0.38rem;
+  }
+}
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .tm-input, .tm-select {
+    font-size: 16px;
+    line-height: 1.375;
+    height: auto;
+    min-height: 44px;
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
     box-sizing: border-box;
   }
   textarea.tm-input {
     height: auto;
-    min-height: 2.5rem;
-    padding-top: 0.45rem;
-    padding-bottom: 0.45rem;
+    min-height: 44px;
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
   }
   .tm-btn, .tm-icon-btn, .tm-chip, .tm-tab { min-height: 44px; }
   .tm-icon-btn { width: 44px; height: 44px; }
