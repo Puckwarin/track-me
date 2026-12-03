@@ -7,6 +7,7 @@ import {
   lookupPer100gWithProvider,
   runImageBatch
 } from './nutrition.js';
+import { renderScanProgressStatus } from './ui.js';
 
 describe('image batch progress helpers', () => {
   beforeEach(() => {
@@ -53,6 +54,25 @@ describe('image batch progress helpers', () => {
     expect(errors[0].fileName).toBe('b.jpg');
     expect(progressEvents[0]).toMatchObject({ total: 3, completed: 0, percent: 0 });
     expect(progressEvents[progressEvents.length - 1]).toMatchObject({ total: 3, completed: 3, percent: 100 });
+  });
+
+  it('emits smooth intermediate percent and stageText from processor reportProgress callbacks', async () => {
+    const files = [{ name: 'label-1.jpg' }, { name: 'label-2.jpg' }];
+    const events = [];
+    await runImageBatch(
+      files,
+      async (_file, idx, opts) => {
+        opts.reportProgress(0.4, `ขั้น ${idx + 1}`);
+        opts.reportProgress(0.8, `ตรวจเลข ${idx + 1}`);
+        return { ok: true };
+      },
+      info => events.push(info),
+      { concurrency: 1 }
+    );
+
+    const mid = events.find(e => e.stageText === 'ตรวจเลข 1');
+    expect(mid).toMatchObject({ total: 2, activeIndex: 1, completed: 0, percent: 40 });
+    expect(events[events.length - 1]).toMatchObject({ total: 2, completed: 2, percent: 100 });
   });
 
   it('reuses precheckedLocalLabel in analyzeFoodImage without API keys or duplicate OCR', async () => {
@@ -121,6 +141,32 @@ describe('image batch progress helpers', () => {
     expect(Object.keys(trimmed).length).toBeLessThanOrEqual(300);
     expect(trimmed['เมนูเก่า_0']).toBeUndefined();
     expect(trimmed['กล้วยหอม']).toBeDefined();
+  });
+
+  it('renders unified scan progress status with total count, percentage badge, and progress bar', () => {
+    const el = { className: '', innerHTML: '' };
+    renderScanProgressStatus(el, {
+      status: 'busy',
+      text: 'อัปโหลด 3 รูป · กำลังอ่านบาร์โค้ด 2/3 (45%)…',
+      current: 2,
+      total: 3,
+      percent: 45
+    });
+    expect(el.innerHTML).toContain('2/3 รูป · 45%');
+    expect(el.innerHTML).toContain('<progress class="tm-scan-progress" max="100" value="45"');
+
+    renderScanProgressStatus(el, {
+      status: 'ok',
+      text: '✓ ประมวลผลครบ 3/3 รูป',
+      current: 3,
+      total: 3,
+      percent: 100
+    });
+    expect(el.innerHTML).toContain('3/3 รูป · 100%');
+
+    renderScanProgressStatus(el, { status: 'idle' });
+    expect(el.className).toBe('hidden');
+    expect(el.innerHTML).toBe('');
   });
 });
 

@@ -91,8 +91,9 @@ function render() {
   const root = $('#onboarding-root');
   const year = new Date().getFullYear();
   const progressPercent = Math.round(currentStep / ONBOARDING_STEP_COUNT * 100);
+  const brandIconUrl = `${import.meta.env.BASE_URL || '/'}icon-192.png`;
   const welcomeIllustration = `
-    <div class="logo-bubble" aria-hidden="true">${iconSvg('brand', { size: 34 })}</div>`;
+    <div class="logo-bubble logo-bubble--brand mx-auto" aria-hidden="true"><img src="${brandIconUrl}" alt="" width="72" height="72" class="logo-bubble-img"></div>`;
   const readyIllustration = `
     <div class="w-16 h-16 mx-auto rounded-2xl bg-[#D7EBF6] border border-[#A8D0EF] flex items-center justify-center text-[#194971]" aria-hidden="true">
       <svg width="40" height="40" viewBox="0 0 40 40" fill="none">

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appendUniqueRoutineRows,
   buildShortRoutineRows,
+  buildWorkoutCalendarMonth,
   buildWorkoutEvaluationPayload,
   computeDefaultCollapsedSections,
   findExistingExerciseImage,
@@ -227,6 +228,34 @@ describe('workout UX simplification contracts (v6.6.0)', () => {
     );
     expect(appended.rows.map(r => r.name)).toEqual(['cat-cow', 'Arm Circles', 'Slow Shoulder Taps']);
     expect(appended.addedCount).toBe(2);
+  });
+
+  it('builds monthly workout calendar with done/planned counts, month boundaries, and totalMinutes', () => {
+    const workouts = [
+      { id: 'w1', date: '2026-11-05', status: 'done', durationMin: 35 },
+      { id: 'w2', date: '2026-11-05', status: 'done', durationMin: 15 },
+      { id: 'w3', date: '2026-11-12', status: 'planned', durationMin: 40 },
+      { id: 'w4', date: '2026-10-31', status: 'done', durationMin: 20 }
+    ];
+    const cal = buildWorkoutCalendarMonth(workouts, 2026, 10, '2026-11-12');
+    expect(cal.year).toBe(2026);
+    expect(cal.month).toBe(10);
+    expect(cal.daysInMonth).toBe(30);
+    expect(cal.completedDays).toBe(1);
+    expect(cal.completedSessions).toBe(2);
+    expect(cal.plannedDays).toBe(1);
+    expect(cal.plannedSessions).toBe(1);
+    expect(cal.totalMinutes).toBe(50);
+
+    const day5 = cal.days.find(d => d.date === '2026-11-05');
+    const day12 = cal.days.find(d => d.date === '2026-11-12');
+    expect(day5).toMatchObject({ doneCount: 2, plannedCount: 0, totalMinutes: 50, isToday: false });
+    expect(day12).toMatchObject({ doneCount: 0, plannedCount: 1, isToday: true });
+
+    const src = readSrc('src/workout.js');
+    expect(src).toContain('id="w-cal-card"');
+    expect(src).toContain('id="w-cal-grid"');
+    expect(src).toContain('id="w-cal-selected-bar"');
   });
 });
 

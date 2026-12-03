@@ -400,10 +400,19 @@
   .hs-stat { padding: .55rem .25rem; }
   .hs-stat + .hs-stat { padding-left: .4rem; }
   .hs-stat-value { font-size: .95rem; }
-  .hs-series-btn { padding: .3rem .55rem; font-size: .72rem; }
-  .hs-view-controls { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: .38rem; }
+  .hs-toolbar { gap: .35rem; margin-bottom: .2rem; }
+  .hs-series-bar { width: 100%; flex-wrap: nowrap; gap: .3rem; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .hs-series-bar::-webkit-scrollbar { display: none; }
+  .hs-series-btn { min-height: 2.2rem; padding: .24rem .5rem; font-size: .7rem; white-space: nowrap; flex: 1 0 auto; justify-content: center; border-radius: .65rem; }
+  .hs-view-controls { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
   .hs-mode-seg,
-  .hs-range-seg { width: 100%; }
+  .hs-range-seg { width: 100%; padding: .15rem; gap: .15rem; border-radius: .75rem; }
+  .hs-mode-seg .tm-seg-btn,
+  .hs-range-seg .tm-seg-btn { min-width: 0; min-height: 2.1rem; height: 2.1rem; padding: .18rem .2rem; font-size: .68rem; gap: .18rem; border-radius: .55rem; }
+  .hs-window-note { font-size: .68rem; margin: .1rem 0 .35rem; }
+}
+@media (max-width: 420px) {
+  .hs-mode-seg .tm-seg-btn svg { display: none; }
 }
 
 @media (min-width: 640px) {

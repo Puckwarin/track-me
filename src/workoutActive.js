@@ -178,26 +178,35 @@ export function playRestChime(sharedCtx = null) {
     const AudioCtx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
     const ctx = sharedCtx || (AudioCtx ? new AudioCtx() : null);
     if (!ctx || typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') return false;
-    if (ctx.state === 'suspended') {
-      void ctx.resume?.().catch(() => {});
+
+    const scheduleNotes = targetCtx => {
+      const now = Number(targetCtx.currentTime) || 0;
+      [587.33, 880].forEach((freq, idx) => {
+        const osc = targetCtx.createOscillator();
+        const gain = targetCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.14 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.24);
+        osc.connect(gain);
+        gain.connect(targetCtx.destination);
+        osc.start(now + idx * 0.14);
+        osc.stop(now + idx * 0.14 + 0.26);
+      });
+      if (!sharedCtx) {
+        setTimeout(() => { void targetCtx.close?.().catch(() => {}); }, 700);
+      }
+    };
+
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      Promise.resolve(ctx.resume())
+        .then(() => { scheduleNotes(ctx); })
+        .catch(() => {});
+      return true;
     }
-    const now = Number(ctx.currentTime) || 0;
-    [587.33, 880].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.14 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.24);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.14);
-      osc.stop(now + idx * 0.14 + 0.26);
-    });
-    if (!sharedCtx) {
-      setTimeout(() => { void ctx.close?.().catch(() => {}); }, 700);
-    }
+
+    scheduleNotes(ctx);
     return true;
   } catch {
     return false;
@@ -301,13 +310,20 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   let sharedAudioCtx = null;
   const unlockRestAudio = () => {
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const AudioCtx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
       if (!AudioCtx) return;
       if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
         sharedAudioCtx = new AudioCtx();
       }
       if (sharedAudioCtx.state === 'suspended') {
         void sharedAudioCtx.resume?.().catch(() => {});
+      }
+      if (typeof sharedAudioCtx.createBuffer === 'function' && typeof sharedAudioCtx.createBufferSource === 'function') {
+        const silentBuf = sharedAudioCtx.createBuffer(1, 1, 22050);
+        const src = sharedAudioCtx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(sharedAudioCtx.destination);
+        src.start(0);
       }
     } catch {
       // Ignore blocked audio context
@@ -316,6 +332,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
 
   let restTimer = null;
   let restSeconds = 0;
+  let restEndAt = 0;
   let restPaused = false;
   let restExpired = false;
   let defaultRestSec = readNumPref(REST_PRESET_KEY, 60);
@@ -522,11 +539,14 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   const syncRestDockUI = () => {
     const running = restTimer !== null && !restPaused && !restExpired;
     const paused = (restTimer !== null || restPaused) && restPaused && !restExpired;
+    const restState = restExpired ? 'expired' : running ? 'running' : paused ? 'paused' : 'idle';
     restDock?.classList.toggle('is-running', running || paused);
     restDock?.classList.toggle('is-expired', restExpired);
+    if (restDock) restDock.dataset.restState = restState;
     restStartBtn?.classList.toggle('is-running', running);
     restStartBtn?.classList.toggle('is-paused', paused);
     restStartBtn?.classList.toggle('is-expired', restExpired);
+    if (restStartBtn) restStartBtn.dataset.restState = restState;
     restEl.classList.toggle('is-expired', restExpired);
     if (restSelectEl && Number(restSelectEl.value) !== defaultRestSec) {
       restSelectEl.value = String(defaultRestSec);
@@ -538,7 +558,13 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     if (restStartBtn) {
       restStartBtn.setAttribute(
         'aria-label',
-        running ? 'แตะเพื่อหยุดเวลาชั่วคราว' : paused ? 'แตะเพื่อจับเวลาต่อ' : 'แตะเพื่อเริ่มจับเวลา'
+        restExpired
+          ? 'พักครบเวลาแล้ว แตะเพื่อจับเวลาพักใหม่'
+          : running
+            ? 'แตะเพื่อหยุดเวลาชั่วคราว'
+            : paused
+              ? 'แตะเพื่อจับเวลาต่อ'
+              : 'แตะเพื่อเริ่มจับเวลา'
       );
     }
     if (restAlertBtn) {
@@ -561,44 +587,77 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
   const stopRestTimer = ({ expired = false } = {}) => {
     clearInterval(restTimer);
     restTimer = null;
+    restEndAt = 0;
     restPaused = false;
     restExpired = !!expired;
     if (!expired) restSeconds = 0;
     syncRestDockUI();
   };
 
+  const completeRestTimer = () => {
+    stopRestTimer({ expired: true });
+    triggerRestCompleteAlert({
+      mode: restAlertMode,
+      playChime: () => playRestChime(sharedAudioCtx)
+    });
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden' &&
+      restAlertMode !== 'off' &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted'
+    ) {
+      try {
+        new Notification('พักครบเวลาแล้ว', {
+          body: 'พร้อมลุยเซตถัดไปได้เลย',
+          tag: 'trackme-rest-timer'
+        });
+      } catch {}
+    }
+    toast('พักครบแล้ว — พร้อมลุยเซตถัดไป!');
+  };
+
+  const tickRestTimer = () => {
+    if (restPaused || restExpired || restTimer === null || !restEndAt) return;
+    const remaining = Math.max(0, Math.ceil((restEndAt - Date.now()) / 1000));
+    if (remaining <= 0) {
+      restSeconds = 0;
+      completeRestTimer();
+    } else if (remaining !== restSeconds) {
+      restSeconds = remaining;
+      syncRestDockUI();
+    }
+  };
+
   const runRestInterval = () => {
     clearInterval(restTimer);
-    restTimer = setInterval(() => {
-      if (restPaused) return;
-      restSeconds--;
-      if (restSeconds > 0) {
-        syncRestDockUI();
-      } else {
-        stopRestTimer({ expired: true });
-        triggerRestCompleteAlert({
-          mode: restAlertMode,
-          playChime: () => playRestChime(sharedAudioCtx)
-        });
-        toast('พักครบแล้ว — พร้อมลุยเซตถัดไป!');
-      }
-    }, 1000);
+    restTimer = setInterval(tickRestTimer, 250);
   };
 
   const startRestTimer = sec => {
     unlockRestAudio();
     const clean = Math.max(5, Number(sec) || defaultRestSec || 60);
     restSeconds = clean;
+    restEndAt = Date.now() + clean * 1000;
     restPaused = false;
     restExpired = false;
     runRestInterval();
     syncRestDockUI();
   };
 
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'visible') {
+      tickRestTimer();
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibilityChange);
+
   const clearTimers = () => {
     clearInterval(clock);
     clearInterval(restTimer);
+    restEndAt = 0;
     document.removeEventListener('keydown', onEsc);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     if (sharedAudioCtx && sharedAudioCtx.state !== 'closed') {
       void sharedAudioCtx.close?.().catch(() => {});
       sharedAudioCtx = null;
@@ -1114,7 +1173,16 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     if (e.target.closest('#wa-rest-start-quick')) {
       unlockRestAudio();
       if (restTimer !== null || restPaused) {
-        restPaused = !restPaused;
+        if (!restPaused) {
+          if (restEndAt) {
+            restSeconds = Math.max(1, Math.ceil((restEndAt - Date.now()) / 1000));
+          }
+          restEndAt = 0;
+          restPaused = true;
+        } else {
+          restPaused = false;
+          restEndAt = Date.now() + Math.max(1, restSeconds) * 1000;
+        }
         syncRestDockUI();
       } else {
         startRestTimer(defaultRestSec);

@@ -34,6 +34,7 @@ import { $, $$, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, toNum,
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows, buildWeekStripRange, centerStripPill, detailsToggleHtml, weekNavBarHtml } from './ui.js';
+import { readQuickDefaults, saveQuickDefaults } from './quickCapture.js';
 
 export { TYPES, SECTIONS, repLabel, INTENSITY } from './workoutConstants.js';
 
@@ -142,6 +143,80 @@ let lastParsedImport = null;
 let importTargetDate = '';
 let importTargetStatus = 'planned';
 let historyStatusFilter = 'all';
+let selectedHistCalDate = '';
+let histCal = (() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })();
+
+export function buildWorkoutCalendarMonth(workouts = [], year, month, today = localDateStr()) {
+  const now = new Date();
+  const y = Number.isInteger(year) ? year : now.getFullYear();
+  const m = Number.isInteger(month) ? month : now.getMonth();
+  const first = new Date(y, m, 1);
+  const normY = first.getFullYear();
+  const normM = first.getMonth();
+  const firstWeekday = first.getDay();
+  const daysInMonth = new Date(normY, normM + 1, 0).getDate();
+  const monthKey = `${normY}-${String(normM + 1).padStart(2, '0')}`;
+  const monthTitle = first.toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
+
+  const byDate = {};
+  (workouts || []).forEach(w => {
+    if (!w?.date || !String(w.date).startsWith(`${monthKey}-`)) return;
+    (byDate[w.date] ||= []).push(w);
+  });
+
+  const days = [];
+  let completedDays = 0;
+  let completedSessions = 0;
+  let plannedDays = 0;
+  let plannedSessions = 0;
+  let totalMinutes = 0;
+  let totalMainSets = 0;
+
+  for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {
+    const date = `${monthKey}-${String(dayNum).padStart(2, '0')}`;
+    const list = byDate[date] || [];
+    const doneWorkouts = list.filter(x => x.status !== 'planned');
+    const plannedWorkouts = list.filter(x => x.status === 'planned');
+    const doneCount = doneWorkouts.length;
+    const plannedCount = plannedWorkouts.length;
+    const dayMinutes = doneWorkouts.reduce((sum, x) => sum + computeWorkoutTotalMinutes(x), 0);
+    const dayMainSets = doneWorkouts.reduce((sum, x) => sum + countMainCompletedSets(x), 0);
+
+    if (doneCount > 0) completedDays++;
+    if (plannedCount > 0) plannedDays++;
+    completedSessions += doneCount;
+    plannedSessions += plannedCount;
+    totalMinutes += dayMinutes;
+    totalMainSets += dayMainSets;
+
+    days.push({
+      date,
+      dayNum,
+      isToday: date === today,
+      doneCount,
+      plannedCount,
+      totalMinutes: dayMinutes,
+      mainSets: dayMainSets,
+      workouts: list
+    });
+  }
+
+  return {
+    year: normY,
+    month: normM,
+    monthKey,
+    monthTitle,
+    firstWeekday,
+    daysInMonth,
+    days,
+    completedDays,
+    completedSessions,
+    plannedDays,
+    plannedSessions,
+    totalMinutes,
+    totalMainSets
+  };
+}
 export function computeDefaultCollapsedSections(sections = {}) {
   return {
     warmup: !(sections?.warmup?.length),
@@ -431,7 +506,8 @@ export function mountWorkout(el) {
       <div class="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5">${iconSvg('weekly', { size: 15, className: 'text-brand' })}<span>วางแผนรายสัปดาห์</span></span>
-          <div class="ml-auto shrink-0">
+          <div class="flex items-center gap-1.5 ml-auto shrink-0">
+            <button type="button" id="w-open-cal" class="chip bg-slate-100 text-slate-700 hover:bg-lav-soft hover:text-brand-dark text-xs min-h-[44px]" aria-label="ดูปฏิทินรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
             ${weekNavBarHtml({ isToday: true, todayAttrs: 'id="w-wk-now"', showArrows: false })}
           </div>
         </div>
@@ -549,28 +625,51 @@ export function mountWorkout(el) {
       <datalist id="w-names"></datalist>
     </div>
   </div>
-  <div id="w-panel-history" class="hidden md:col-span-2 space-y-6">
-    <div class="card space-y-3"><h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('overview', { size: 17, className: 'text-brand' })}<span>7 วันที่ผ่านมา</span></h3><div id="w-week" class="text-sm text-slate-700 space-y-1"></div></div>
-    <div class="card space-y-3">
-      <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('list', { size: 17, className: 'text-brand' })}<span>ประวัติ & แผนที่บันทึก</span></h3>
-      <div id="w-hist-status-tabs" class="tm-seg tm-seg--3" role="tablist" aria-label="กรองสถานะบันทึก">
-        <button type="button" role="tab" aria-selected="true" data-hstatus="all" class="tm-seg-btn is-active">ทั้งหมด</button>
-        <button type="button" role="tab" aria-selected="false" data-hstatus="planned" class="tm-seg-btn">แผนที่วางไว้</button>
-        <button type="button" role="tab" aria-selected="false" data-hstatus="done" class="tm-seg-btn">ทำแล้ว</button>
+  <div id="w-panel-history" class="hidden md:col-span-2 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div id="w-cal-card" class="card space-y-3 lg:col-span-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('planner', { size: 17, className: 'text-brand' })}<span>ปฏิทินออกกำลังกาย</span></h3>
+        <button type="button" id="w-cal-now" class="chip bg-slate-100 text-slate-700 hover:bg-lav-soft hover:text-brand-dark text-xs min-h-[44px]">เดือนนี้</button>
       </div>
-      <div class="space-y-2">
-        <input id="w-hist-q" class="input text-xs" placeholder="ค้นหาชื่อท่าออกกำลังกาย / ประเภท / โน้ต" aria-label="ค้นหาประวัติการออกกำลังกาย">
-        <details class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2">
-          <summary class="tm-details-summary cursor-pointer text-xs font-medium text-slate-600 select-none"><span>กรองตามช่วงวันที่</span>${detailsToggleHtml({ compact: true })}</summary>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2.5">
-            <div><label class="lbl" for="w-hist-from">ตั้งแต่</label><input type="date" id="w-hist-from" class="input text-xs"></div>
-            <div><label class="lbl" for="w-hist-to">ถึง</label><input type="date" id="w-hist-to" class="input text-xs"></div>
-            <div class="flex items-end"><button type="button" id="w-hist-clear" class="chip bg-slate-100 text-slate-700 w-full justify-center py-2 min-h-[44px]">ล้างตัวกรอง</button></div>
-          </div>
-        </details>
+      <div id="w-cal-stats" class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums"></div>
+      <div class="flex items-center justify-between gap-2">
+        <button type="button" id="w-cal-prev" class="btn btn-ghost !px-3 min-w-[44px] min-h-[44px]" aria-label="เดือนก่อน">${iconSvg('chevron-left', { size: 16 })}</button>
+        <h4 id="w-cal-title" class="font-bold text-slate-800 text-center text-sm sm:text-base"></h4>
+        <button type="button" id="w-cal-next" class="btn btn-ghost !px-3 min-w-[44px] min-h-[44px]" aria-label="เดือนถัดไป">${iconSvg('chevron-right', { size: 16 })}</button>
       </div>
-      <p id="w-history-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
-      <div id="w-history" class="tm-swipe-list tm-swipe-list--cards"></div>
+      <div class="grid grid-cols-7 gap-1 text-center text-xs text-slate-500 font-medium">${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(d => `<div>${d}</div>`).join('')}</div>
+      <div id="w-cal-grid" class="grid grid-cols-7 gap-1 tabular-nums" role="grid" aria-label="ปฏิทินประวัติออกกำลังกายรายเดือน"></div>
+      <div class="flex flex-wrap gap-3 text-xs text-slate-600 pt-1">
+        <span class="inline-flex items-center gap-1.5"><span class="wcal-legend-swatch is-done" aria-hidden="true">✓</span> ออกกำลังแล้ว</span>
+        <span class="inline-flex items-center gap-1.5"><span class="wcal-legend-swatch is-planned" aria-hidden="true">◌</span> วางแผนไว้</span>
+        <span class="inline-flex items-center gap-1.5"><span class="wcal-legend-swatch is-today" aria-hidden="true"></span> วันนี้</span>
+      </div>
+      <p id="w-cal-tap-hint" class="text-[11px] text-slate-500">แตะวันที่บนปฏิทินเพื่อดูรายการหรือวางแผนออกกำลังกายวันนั้น</p>
+      <div id="w-cal-selected-bar" class="hidden rounded-2xl border border-slate-200 bg-slate-50/90 p-3 space-y-2.5"></div>
+    </div>
+    <div class="lg:col-span-7 space-y-6">
+      <div class="card space-y-3"><h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('overview', { size: 17, className: 'text-brand' })}<span>7 วันที่ผ่านมา</span></h3><div id="w-week" class="text-sm text-slate-700 space-y-1"></div></div>
+      <div class="card space-y-3">
+        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('list', { size: 17, className: 'text-brand' })}<span>ประวัติ & แผนที่บันทึก</span></h3>
+        <div id="w-hist-status-tabs" class="tm-seg tm-seg--3" role="tablist" aria-label="กรองสถานะบันทึก">
+          <button type="button" role="tab" aria-selected="true" data-hstatus="all" class="tm-seg-btn is-active">ทั้งหมด</button>
+          <button type="button" role="tab" aria-selected="false" data-hstatus="planned" class="tm-seg-btn">แผนที่วางไว้</button>
+          <button type="button" role="tab" aria-selected="false" data-hstatus="done" class="tm-seg-btn">ทำแล้ว</button>
+        </div>
+        <div class="space-y-2">
+          <input id="w-hist-q" class="input text-xs" placeholder="ค้นหาชื่อท่าออกกำลังกาย / ประเภท / โน้ต" aria-label="ค้นหาประวัติการออกกำลังกาย">
+          <details class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2">
+            <summary class="tm-details-summary cursor-pointer text-xs font-medium text-slate-600 select-none"><span>กรองตามช่วงวันที่</span>${detailsToggleHtml({ compact: true })}</summary>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2.5">
+              <div><label class="lbl" for="w-hist-from">ตั้งแต่</label><input type="date" id="w-hist-from" class="input text-xs"></div>
+              <div><label class="lbl" for="w-hist-to">ถึง</label><input type="date" id="w-hist-to" class="input text-xs"></div>
+              <div class="flex items-end"><button type="button" id="w-hist-clear" class="chip bg-slate-100 text-slate-700 w-full justify-center py-2 min-h-[44px]">ล้างตัวกรอง</button></div>
+            </div>
+          </details>
+        </div>
+        <p id="w-history-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
+        <div id="w-history" class="tm-swipe-list tm-swipe-list--cards"></div>
+      </div>
     </div>
   </div>
   <div id="w-panel-templates" class="hidden md:col-span-2 space-y-6">
@@ -597,7 +696,7 @@ export function mountWorkout(el) {
   window.addEventListener('trackme:focus', e => {
     if (!root?.isConnected || e.detail?.tab !== 'workout') return;
     const fid = String(e.detail?.focusId || '');
-    if (fid === 'w-history' || fid === 'w-week') setWorkoutTab('history');
+    if (fid === 'w-history' || fid === 'w-week' || fid === 'w-cal-card') setWorkoutTab('history');
     else if (fid === 'w-tpl-list') setWorkoutTab('templates');
     else setWorkoutTab('plan');
   });
@@ -796,6 +895,62 @@ export function mountWorkout(el) {
     if (e.target.closest('#w-import-copy')) copyFormattedImport();
   });
 
+  $('#w-open-cal', root)?.addEventListener('click', () => {
+    setWorkoutTab('history', { reset: false });
+    renderWorkoutCalendar();
+    $('#w-cal-card', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('#w-cal-prev', root)?.addEventListener('click', () => shiftHistCalendarMonth(-1));
+  $('#w-cal-next', root)?.addEventListener('click', () => shiftHistCalendarMonth(1));
+  $('#w-cal-now', root)?.addEventListener('click', () => {
+    const now = new Date();
+    histCal = { y: now.getFullYear(), m: now.getMonth() };
+    selectedHistCalDate = localDateStr(now);
+    renderWorkoutCalendar();
+  });
+  const wCalGrid = $('#w-cal-grid', root);
+  if (wCalGrid) {
+    let calSwipe = null;
+    wCalGrid.addEventListener('pointerdown', e => {
+      if (e.button > 0) return;
+      calSwipe = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+    });
+    wCalGrid.addEventListener('pointerup', e => {
+      if (!calSwipe || e.pointerId !== calSwipe.pointerId) return;
+      const dx = e.clientX - calSwipe.x;
+      const dy = e.clientY - calSwipe.y;
+      calSwipe = null;
+      if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+        shiftHistCalendarMonth(dx < 0 ? 1 : -1);
+      }
+    });
+    wCalGrid.addEventListener('pointercancel', () => { calSwipe = null; });
+    wCalGrid.addEventListener('click', e => {
+      const btn = e.target.closest('[data-wcal-date]');
+      if (!btn) return;
+      const ds = btn.dataset.wcalDate;
+      selectedHistCalDate = selectedHistCalDate === ds ? '' : ds;
+      renderWorkoutCalendar();
+    });
+  }
+  $('#w-cal-selected-bar', root)?.addEventListener('click', e => {
+    if (e.target.closest('[data-wcal-clear-sel]')) {
+      selectedHistCalDate = '';
+      renderWorkoutCalendar();
+      return;
+    }
+    const planBtn = e.target.closest('[data-wcal-plan]');
+    if (planBtn) {
+      const targetDate = planBtn.dataset.wcalPlan || localDateStr();
+      setWorkoutTab('plan', { reset: false });
+      weekStart = mondayOf(targetDate);
+      selectPlanDate(targetDate, { scrollMode: 'smooth' });
+      window.scrollTo({ top: root.offsetTop, behavior: 'smooth' });
+      return;
+    }
+    void handleRecordAction(e);
+  });
+
   $('#w-wk-now', root).addEventListener('click', () => {
     const t = localDateStr();
     weekStart = mondayOf(t);
@@ -948,6 +1103,10 @@ export function mountWorkout(el) {
 
   historyStatusFilter = 'all';
   setWorkoutTab('plan', { reset: true });
+  const preferredType = readQuickDefaults(state.uid).workoutType;
+  if (!editingId && preferredType && TYPES[preferredType] && $('#w-type', root)) {
+    $('#w-type', root).value = preferredType;
+  }
   render();
 }
 
@@ -1146,6 +1305,9 @@ function startRecordEdit(id) {
 }
 
 export function resetToToday() {
+  const now = new Date();
+  histCal = { y: now.getFullYear(), m: now.getMonth() };
+  selectedHistCalDate = '';
   if (!root) return;
   setWorkoutTab('plan', { reset: true });
 }
@@ -1173,7 +1335,8 @@ function clearForm() {
   draft = emptyDraft();
   collapsedSections = computeDefaultCollapsedSections();
   $('#w-date', root).value = today;
-  $('#w-type', root).value = 'walk';
+  const preferredType = readQuickDefaults(state.uid).workoutType;
+  $('#w-type', root).value = preferredType && TYPES[preferredType] ? preferredType : 'walk';
   $('#w-int', root).value = 'moderate';
   $('#w-status', root).value = 'done';
   $('#w-tpl', root).value = '';
@@ -2052,6 +2215,7 @@ async function save() {
         .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
       toast(status === 'planned' ? 'บันทึกแผนออกกำลังกายแล้ว 📅' : 'บันทึกการออกกำลังกายแล้ว 💪');
     }
+    saveQuickDefaults(state.uid, { workoutType: type });
     clearForm();
   } catch (e) {
     toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
@@ -2289,8 +2453,142 @@ export function render() {
     : '<p class="text-xs text-slate-500">ยังไม่มีการออกกำลังกายที่ทำแล้วใน 7 วันนี้</p>')
     + (plannedCount ? `<p class="text-xs text-amber-800 pt-1 tabular-nums">มีแผนที่วางไว้ ${plannedCount} รายการ</p>` : '');
 
+  renderWorkoutCalendar();
   renderHistory();
   $$('[data-hint]', root).forEach(h => { const n = h.closest('[data-row]')?.querySelector('[data-k="name"]'); if (n) h.textContent = lastHint(n.value); });
+}
+
+function shiftHistCalendarMonth(offset) {
+  const d = new Date(histCal.y, histCal.m + offset, 1);
+  histCal = { y: d.getFullYear(), m: d.getMonth() };
+  renderWorkoutCalendar();
+}
+
+function renderWorkoutCalendarSelectedBar() {
+  if (!root) return;
+  const bar = $('#w-cal-selected-bar', root);
+  const tapHint = $('#w-cal-tap-hint', root);
+  if (!bar) return;
+  const sel = selectedHistCalDate;
+  if (tapHint) tapHint.classList.toggle('hidden', Boolean(sel));
+  if (!sel) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    return;
+  }
+
+  const dayItems = (state.workouts || []).filter(w => w.date === sel);
+  const doneCount = dayItems.filter(w => w.status !== 'planned').length;
+  const plannedCount = dayItems.filter(w => w.status === 'planned').length;
+  const subLabel = dayItems.length
+    ? [doneCount ? `ออกกำลังแล้ว ${doneCount} ครั้ง` : '', plannedCount ? `วางแผนไว้ ${plannedCount} รายการ` : ''].filter(Boolean).join(' · ')
+    : 'ยังไม่มีบันทึกหรือแผนในวันนี้';
+
+  const itemsHtml = dayItems.length
+    ? `<div class="space-y-2">${dayItems.map(w => {
+      const isPlan = w.status === 'planned';
+      const hasRows = Object.values(w.sections || {}).some(arr => Array.isArray(arr) && arr.length);
+      const titleLabel = w.title || TYPES[w.type] || w.type;
+      const totalMin = computeWorkoutTotalMinutes(w);
+      const mainSets = isPlan ? 0 : countMainCompletedSets(w);
+      const metricLine = [
+        totalMin ? `${totalMin} นาที` : '',
+        mainSets ? `${mainSets} เซต` : '',
+        formatIntensityLabel(w.intensity)
+      ].filter(Boolean).join(' · ');
+      return `
+        <div class="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                <span class="font-semibold ${isPlan ? 'text-amber-700' : 'text-emerald-700'}">${isPlan ? '[วางแผน]' : '[ทำแล้ว]'}</span>
+                <b class="text-slate-800">${esc(titleLabel)}</b>
+                ${w.muscleGroup ? `<span class="text-[11px] px-1.5 py-0.5 rounded bg-lav-soft/70 text-brand-dark font-medium">${esc(w.muscleGroup)}</span>` : ''}
+              </div>
+              ${metricLine ? `<p class="text-[11px] text-slate-600 tabular-nums">${esc(metricLine)}</p>` : ''}
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-brand text-white font-semibold hover:bg-brand-strong min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
+            ${isPlan ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-700 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จ</button>` : ''}
+            <button type="button" data-edit-workout="${esc(w.id)}" class="chip bg-slate-100 text-slate-700 min-h-[44px]">${iconSvg('edit-square', { size: 13 })} แก้ไข</button>
+            ${!isPlan ? `<button type="button" data-again="${esc(w.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">ทำซ้ำ</button>` : ''}
+          </div>
+        </div>`;
+    }).join('')}</div>`
+    : '';
+
+  bar.classList.remove('hidden');
+  bar.innerHTML = `
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0 flex-1">
+        <p class="text-xs font-bold text-slate-800">${esc(fmtDate(sel))}</p>
+        <p class="text-[11px] text-slate-600">${esc(subLabel)}</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" data-wcal-plan="${esc(sel)}" class="chip bg-sky-soft text-blue-800 font-semibold min-h-[44px]">${iconSvg('plus', { size: 13 })} ${dayItems.length ? 'เพิ่มรายการ' : 'วางแผน/บันทึก'}</button>
+        <button type="button" data-wcal-clear-sel class="tm-modal-close shrink-0" aria-label="ล้างวันที่เลือก" title="ล้างวันที่เลือก">${iconSvg('close', { size: 16 })}</button>
+      </div>
+    </div>
+    ${itemsHtml}`;
+}
+
+export function renderWorkoutCalendar() {
+  if (!root) return;
+  const grid = $('#w-cal-grid', root);
+  const titleEl = $('#w-cal-title', root);
+  if (!grid || !titleEl) return;
+
+  const today = localDateStr();
+  const calData = buildWorkoutCalendarMonth(state.workouts || [], histCal.y, histCal.m, today);
+  titleEl.textContent = calData.monthTitle;
+
+  const nowBtn = $('#w-cal-now', root);
+  if (nowBtn) {
+    const now = new Date();
+    const isCurrentMonth = calData.year === now.getFullYear() && calData.month === now.getMonth();
+    nowBtn.classList.toggle('is-current', isCurrentMonth);
+  }
+
+  const statsEl = $('#w-cal-stats', root);
+  if (statsEl) {
+    const badges = [
+      `<span class="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-emerald-800 font-semibold">✓ ออกกำลังแล้ว <b>${calData.completedDays}</b> วัน${calData.completedSessions > calData.completedDays ? ` (${calData.completedSessions} ครั้ง)` : ''}</span>`
+    ];
+    if (calData.totalMinutes > 0) {
+      badges.push(`<span class="inline-flex items-center gap-1 rounded-lg bg-slate-100 border border-slate-200 px-2.5 py-1 text-slate-700 font-medium">${calData.totalMinutes} นาที</span>`);
+    }
+    if (calData.plannedSessions > 0) {
+      badges.push(`<span class="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1 text-amber-800 font-medium">◌ แผน ${calData.plannedSessions} รายการ</span>`);
+    }
+    statsEl.innerHTML = badges.join('');
+  }
+
+  const blanks = '<div></div>'.repeat(calData.firstWeekday);
+  const cells = calData.days.map(day => {
+    const hasDone = day.doneCount > 0;
+    const hasPlanned = day.plannedCount > 0;
+    const isSelected = day.date === selectedHistCalDate;
+    const cls = [
+      'wcal-day',
+      hasDone ? 'is-done' : (hasPlanned ? 'is-planned' : ''),
+      day.isToday ? 'is-today' : '',
+      isSelected ? 'is-selected' : ''
+    ].filter(Boolean).join(' ');
+    const stateDesc = hasDone
+      ? ` ออกกำลังแล้ว ${day.doneCount} ครั้ง${hasPlanned ? ` และมีแผน ${day.plannedCount} รายการ` : ''}`
+      : hasPlanned
+        ? ` มีแผนออกกำลัง ${day.plannedCount} รายการ`
+        : '';
+    const markerHtml = hasDone
+      ? `<span class="wcal-marker is-done" aria-hidden="true">${day.doneCount > 1 ? `✓${day.doneCount}` : '✓'}</span>`
+      : hasPlanned
+        ? '<span class="wcal-marker is-planned" aria-hidden="true">◌</span>'
+        : '';
+    return `<button type="button" class="${cls}" data-wcal-date="${day.date}" aria-pressed="${isSelected}" aria-label="${esc(fmtDate(day.date))}${esc(stateDesc)}"><span class="wcal-num">${day.dayNum}</span>${markerHtml}</button>`;
+  }).join('');
+  grid.innerHTML = blanks + cells;
+  renderWorkoutCalendarSelectedBar();
 }
 
 function renderHistory() {

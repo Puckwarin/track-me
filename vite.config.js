@@ -20,7 +20,17 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png', 'push-sw.js'],
+      includeAssets: [
+        'favicon.ico',
+        'favicon-16x16.png',
+        'favicon-32x32.png',
+        'apple-touch-icon.png',
+        'icon-192.png',
+        'icon-512.png',
+        'icon-maskable-512.png',
+        'icon.svg',
+        'push-sw.js'
+      ],
       manifest: {
         id: BASE,
         name: 'Track Me — อาหาร ประจำเดือน น้ำหนัก & Planner',
@@ -33,10 +43,9 @@ export default defineConfig({
         background_color: '#EAF3FD',
         theme_color: '#EAF3FD',
         icons: [
-          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
         ],
         share_target: {
           action: `${BASE}share-target`,
@@ -61,6 +70,7 @@ export default defineConfig({
       workbox: {
         importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,png,svg,woff2,woff}'],
+        globIgnores: ['**/assets/aistudio/**'],
         navigateFallback: BASE + 'index.html',
         // ไม่ยุ่งกับ Firestore / Auth / Gemini / Share Target POST — ให้จัดการเอง
         navigateFallbackDenylist: [/^\/__\//, /\/__\/auth\//, /\/share-target$/],

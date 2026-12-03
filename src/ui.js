@@ -185,6 +185,58 @@ export function successInline({ message = '' } = {}) {
   return `<div class="tm-success-inline">${iconSvg('check-circle', { size: 16 })}${esc(message)}</div>`;
 }
 
+/* ---- Unified Scan/OCR Progress Status ---- */
+export function renderScanProgressStatus(el, {
+  status = 'busy',
+  text = '',
+  percent = null,
+  current = null,
+  total = null,
+  label = ''
+} = {}) {
+  if (!el) return;
+  const msg = String(text || label || '').trim();
+  if (!status || status === 'idle' || (!msg && status !== 'busy')) {
+    el.className = 'hidden';
+    el.innerHTML = '';
+    return;
+  }
+
+  const totalNum = Number(total);
+  const currentNum = Number(current);
+  const hasCount = Number.isFinite(totalNum) && totalNum > 0;
+  const clampedCurrent = hasCount
+    ? (status === 'ok'
+        ? totalNum
+        : Math.max(1, Math.min(totalNum, Number.isFinite(currentNum) && currentNum > 0 ? currentNum : 1)))
+    : null;
+  const rawPct = status === 'ok' && percent == null ? 100 : percent;
+  const pct = rawPct != null && Number.isFinite(Number(rawPct))
+    ? Math.max(0, Math.min(100, Math.round(Number(rawPct))))
+    : null;
+
+  const badgeItems = [];
+  if (hasCount) badgeItems.push(`${clampedCurrent}/${totalNum} รูป`);
+  if (pct !== null) badgeItems.push(`${pct}%`);
+  const badgeText = badgeItems.join(' · ');
+
+  if (status === 'ok') {
+    el.className = 'rounded-xl border border-emerald-200 bg-ok-soft px-3 py-2 text-xs text-green-800 font-semibold flex flex-wrap items-center justify-between gap-2';
+    el.innerHTML = `<span class="inline-flex items-center gap-1.5 min-w-0">${iconSvg('check-circle', { size: 15, className: 'text-emerald-600 shrink-0' })}<span class="min-w-0">${esc(msg)}</span></span>${badgeText ? `<span class="shrink-0 tabular-nums font-bold text-emerald-800 bg-white/85 border border-emerald-200 rounded-lg px-2 py-0.5 text-[11px]">${esc(badgeText)}</span>` : ''}`;
+    return;
+  }
+
+  if (status === 'err') {
+    el.className = 'rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 font-medium flex items-start gap-1.5';
+    el.innerHTML = `${iconSvg('alert', { size: 15, className: 'text-rose-600 shrink-0 mt-0.5' })}<span class="min-w-0">${esc(msg)}</span>`;
+    return;
+  }
+
+  const safeMsg = msg || 'กำลังประมวลผล…';
+  el.className = 'rounded-xl border border-brand/25 bg-lav-soft/60 px-3 py-2.5 text-xs text-slate-700 space-y-1.5';
+  el.innerHTML = `<div class="flex items-center justify-between gap-2"><span class="inline-flex items-center gap-1.5 min-w-0 font-medium text-slate-700">${iconSvg('fa-spinner fa-spin', { size: 14, className: 'text-brand shrink-0' })}<span class="min-w-0 truncate">${esc(safeMsg)}</span></span>${badgeText ? `<span class="shrink-0 tabular-nums font-bold text-brand-dark bg-white/90 border border-brand/20 rounded-lg px-2 py-0.5 text-[11px]">${esc(badgeText)}</span>` : ''}</div><progress class="tm-scan-progress" max="100" value="${pct ?? 0}" aria-label="${esc(safeMsg)}"></progress>`;
+}
+
 /* ---- Modal (programmatic) ---- */
 export function openModal(innerHtml, { size = '', flush = false, staticBackdrop = false, closeOnEscape = !staticBackdrop, boxClass = '' } = {}) {
   const sizeClass = size === 'xl' ? 'tm-modal-xl' : (size === 'lg' ? 'tm-modal-lg' : '');

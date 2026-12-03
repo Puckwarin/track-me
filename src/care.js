@@ -7,7 +7,7 @@ import { readPetFoodLabel, explainGeminiError, runImageBatch, formatImageProgres
 import { reportRuntimeError } from './runtimeErrorMonitor.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
-import { bindChartInspector, bindSwipeRows, detailsToggleHtml } from './ui.js';
+import { bindChartInspector, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
 import { getChartPalette, lineChartSvg } from './chartPrimitives.js';
 
 const PET_SYMPTOMS = [
@@ -97,7 +97,7 @@ export function mountCare(el) {
           ${iconSvg('camera', { size: 14 })} สแกนซองอาหาร (เลือกได้หลายรูป)
         </label>
       </div>
-      <p id="pet-food-scan-status" class="hidden text-xs text-slate-500"></p>
+      <div id="pet-food-scan-status" class="hidden" aria-live="polite"></div>
       <p id="pet-calorie-estimate" class="text-xs text-slate-600 tabular-nums"></p>
       <div id="pet-food-presets" class="hidden space-y-1"></div>
       <div class="grid sm:grid-cols-3 gap-2.5">
@@ -335,7 +335,7 @@ function openPetFoodScanModal(results, errors) {
     $r('#pet-food-notes').value = firstRow.querySelector('.pfs-notes').value.trim();
     renderPetEstimate();
     const st = $r('#pet-food-scan-status');
-    if (st) { st.textContent = ''; st.classList.add('hidden'); }
+    renderScanProgressStatus(st, { status: 'idle' });
     m.close();
     toast('นำข้อมูลใส่ฟอร์มแล้ว — กรอกปริมาณและกดบันทึกอาหารได้เลย');
   });
@@ -377,7 +377,7 @@ function openPetFoodScanModal(results, errors) {
       itemsToSave.forEach(rec => batch.set(doc(colRef), rec));
       batch.commit().catch(err => toast('บันทึกไม่สำเร็จ: ' + err.message, 'err'));
       const st = $r('#pet-food-scan-status');
-      if (st) { st.textContent = ''; st.classList.add('hidden'); }
+      renderScanProgressStatus(st, { status: 'idle' });
       m.close();
       toast(`บันทึกอาหารน้อง ${itemsToSave.length} รายการแล้ว 🐾`);
     } catch (err) {
@@ -393,31 +393,45 @@ async function onScanPetFood(e) {
   e.target.value = '';
   if (!files.length) return;
   const st = $r('#pet-food-scan-status');
-  st.className = 'text-xs text-slate-500 font-medium';
-  st.classList.remove('hidden');
-  st.textContent = formatImageProgress('กำลังอ่านซองอาหาร', { total: files.length, activeIndex: 1, completed: 0, percent: 0 });
+  const initText = formatImageProgress('กำลังอ่านซองอาหาร', { total: files.length, activeIndex: 1, completed: 0, percent: 0 })
+    || `อัปโหลด ${files.length} รูป · กำลังอ่านซองอาหาร 1/${files.length} (0%)…`;
+  renderScanProgressStatus(st, { status: 'busy', text: initText, current: 1, total: files.length, percent: 0 });
   try {
     const { results, errors } = await runImageBatch(
       files,
-      file => readPetFoodLabel(file),
+      (file, _idx, opts) => readPetFoodLabel(file, opts),
       info => {
-        if (st.isConnected) st.textContent = formatImageProgress('กำลังอ่านซองอาหาร', info);
+        if (!st?.isConnected) return;
+        const msg = info.stageText
+          ? `อัปโหลด ${info.total} รูป · ${info.stageText} ${info.activeIndex}/${info.total} (${info.percent}%)…`
+          : (formatImageProgress('กำลังอ่านซองอาหาร', info) || `อัปโหลด ${info.total} รูป · กำลังอ่านซองอาหาร ${info.activeIndex}/${info.total} (${info.percent}%)…`);
+        renderScanProgressStatus(st, {
+          status: 'busy',
+          text: msg,
+          current: info.activeIndex,
+          total: info.total,
+          percent: info.percent
+        });
       },
       { concurrency: 2 }
     );
     if (!results.length && errors.length) {
-      st.className = 'text-xs text-rose-600 font-medium';
-      st.textContent = errors[0].message;
+      renderScanProgressStatus(st, { status: 'err', text: errors[0].message });
       toast(errors[0].message, 'err');
       return;
     }
-    st.className = 'text-xs text-green-700 font-semibold';
-    st.textContent = `✓ ประมวลผลครบ ${files.length}/${files.length} รูป (สำเร็จ ${results.length}) — ตรวจสอบและยืนยัน`;
+    renderScanProgressStatus(st, {
+      status: 'ok',
+      text: `✓ ประมวลผลครบ ${files.length}/${files.length} รูป (สำเร็จ ${results.length}) — ตรวจสอบและยืนยัน`,
+      current: files.length,
+      total: files.length,
+      percent: 100
+    });
     openPetFoodScanModal(results, errors);
   } catch (err) {
-    st.className = 'text-xs text-rose-600 font-medium';
-    st.textContent = explainGeminiError(err);
-    toast(explainGeminiError(err), 'err');
+    const msg = explainGeminiError(err);
+    renderScanProgressStatus(st, { status: 'err', text: msg });
+    toast(msg, 'err');
   }
 }
 
@@ -468,7 +482,7 @@ function renderPetWeight() {
   bindChartInspector(chart, { hint: 'แตะจุดบนกราฟเพื่อดูวันที่และน้ำหนัก' });
 }
 function renderPetEstimate(){const p=(state.petProfiles||[])[0],weight=num('pet-weight')??p?.weightKg;if(!weight){$r('#pet-profile').textContent='เพิ่มข้อมูลน้องและน้ำหนักเพื่อประเมินพลังงานต่อวัน';$r('#pet-calorie-estimate').textContent='';return;}const name=$r('#pet-name').value.trim()||p?.name||'น้อง',kind=$r('#pet-kind').value.trim()||p?.kind||'ไม่ระบุพันธุ์',birth=$r('#pet-birth').value||p?.birthDate||null;const factors={neutered:1.5,intact:1.7,inactive:1.1,'puppy-young':3,'puppy-old':2};const factor=factors[$r('#pet-life').value]||1.5,rer=70*Math.pow(weight,.75),min=Math.round(rer*factor*.9),max=Math.round(rer*factor*1.1),kcal100=num('pet-food-kcal');const grams=kcal100>0?` · เมื่ออาหารนี้ให้ ${kcal100} kcal/100g: ประมาณ ${Math.round(min*100/kcal100)}–${Math.round(max*100/kcal100)} g/วัน`:'';$r('#pet-profile').textContent=`${name} · ${kind} · วันเกิด ${birth||'ไม่ระบุ'} (${ageText(birth)}) · ${weight} kg`;$r('#pet-calorie-estimate').textContent=`พลังงานเริ่มต้นประเมิน ${min}–${max} kcal/วัน (RER ${Math.round(rer)} × ปัจัย ${factor}; ปรับตามคำแนะนำสัตวแพทย์)${grams}`;}
-function savePetFood(){if(guardPreviewWrite('การบันทึกอาหารสัตว์เลี้ยง'))return;const p=(state.petProfiles||[])[0],name=$r('#pet-food-name').value.trim(),grams=num('pet-food-grams'),kcal=num('pet-food-kcal');if(!p||!name||grams===null||!Number.isFinite(grams)||grams<=0||grams>=100000)return toast('กรอกข้อมูลน้อง ชื่ออาหาร และปริมาณ (มากกว่า 0 กรัม) ให้ถูกต้องก่อนค่ะ','err');if(kcal!==null&&(!Number.isFinite(kcal)||kcal<0||kcal>=100000))return toast('กรอกพลังงานต่อ 100g ให้ถูกต้อง (ตั้งแต่ 0 ขึ้นไป)','err');try{addDoc(userCol(state.uid,'pet_food_records'),{petId:p.id,date:localDateStr(),name,grams,kcalPer100:kcal,allergy:$r('#pet-food-allergy').value,note:$r('#pet-food-notes').value.trim(),createdAt:new Date()}).catch(e=>toast(e.message,'err'));['#pet-food-name','#pet-food-grams','#pet-food-kcal','#pet-food-notes'].forEach(sel=>{if($r(sel))$r(sel).value='';});if($r('#pet-food-allergy'))$r('#pet-food-allergy').value='unknown';const st=$r('#pet-food-scan-status');if(st){st.textContent='';st.classList.add('hidden');}renderPetEstimate();toast('บันทึกอาหารน้องแล้ว');}catch(e){toast(e.message,'err');}}
+function savePetFood(){if(guardPreviewWrite('การบันทึกอาหารสัตว์เลี้ยง'))return;const p=(state.petProfiles||[])[0],name=$r('#pet-food-name').value.trim(),grams=num('pet-food-grams'),kcal=num('pet-food-kcal');if(!p||!name||grams===null||!Number.isFinite(grams)||grams<=0||grams>=100000)return toast('กรอกข้อมูลน้อง ชื่ออาหาร และปริมาณ (มากกว่า 0 กรัม) ให้ถูกต้องก่อนค่ะ','err');if(kcal!==null&&(!Number.isFinite(kcal)||kcal<0||kcal>=100000))return toast('กรอกพลังงานต่อ 100g ให้ถูกต้อง (ตั้งแต่ 0 ขึ้นไป)','err');try{addDoc(userCol(state.uid,'pet_food_records'),{petId:p.id,date:localDateStr(),name,grams,kcalPer100:kcal,allergy:$r('#pet-food-allergy').value,note:$r('#pet-food-notes').value.trim(),createdAt:new Date()}).catch(e=>toast(e.message,'err'));['#pet-food-name','#pet-food-grams','#pet-food-kcal','#pet-food-notes'].forEach(sel=>{if($r(sel))$r(sel).value='';});if($r('#pet-food-allergy'))$r('#pet-food-allergy').value='unknown';renderScanProgressStatus($r('#pet-food-scan-status'),{status:'idle'});renderPetEstimate();toast('บันทึกอาหารน้องแล้ว');}catch(e){toast(e.message,'err');}}
 function renderPetFoodPresets() {
   const box = $r('#pet-food-presets');
   if (!box) return;

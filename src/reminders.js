@@ -1,16 +1,52 @@
 import { updateDoc, writeBatch } from 'firebase/firestore';
 import { db, userDoc } from './firestore.js';
 import { state } from './state.js';
-import { $, esc, fmtDate, localDateStr, daysBetween, toast, addMonthsLocal } from './util.js';
+import { $, esc, fmtDate, localDateStr, addDays, daysBetween, toast, addMonthsLocal } from './util.js';
 import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
 import { syncPeriodRemindToPush } from './push.js';
-import { resolveRuleNextDate } from './reminderParser.js';
+import {
+  addMonthsSafe,
+  classifyScheduleStatus,
+  matchesScheduleFilter,
+  resolveRuleNextDate,
+  summarizeScheduleItems
+} from './reminderParser.js';
+import { advanceRecurringDate, estimateMonthlyRecurringTotal, expenseSettingDocId } from './expenseLogic.js';
 import { iconBubble, iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 
 let root;
+let statusFilter = 'all';
 const selectedKeys = new Set();
 
+function resolveAllRawReminderItems(today = localDateStr()) {
+  const petName = id => (state.petProfiles || []).find(p => p.id === id)?.name || 'สัตว์เลี้ยง';
+  const allRaw = [
+    ...(state.petCare || []).filter(x => x.recordKind !== 'symptom').map(x => ({
+      ...x,
+      col: 'pet_care_records',
+      uidKey: `pet_care_records:${x.id}`,
+      title: x.type || 'นัดสัตว์เลี้ยง',
+      subLabel: petName(x.petId),
+      remindDays: x.remindDays !== undefined && x.remindDays !== null ? Number(x.remindDays) : 7
+    })),
+    ...(state.replacements || []).map(x => ({
+      ...x,
+      col: 'replacement_records',
+      uidKey: `replacement_records:${x.id}`,
+      title: x.name || 'รายการเตือน',
+      subLabel: x.category || 'เปลี่ยนของ',
+      remindDays: x.remindDays !== undefined && x.remindDays !== null ? Number(x.remindDays) : 7
+    }))
+  ];
+  return allRaw.map(item => {
+    if (!item.done && item.rule && ['same_as', 'weekly_except_linked'].includes(item.rule.kind)) {
+      const resolved = resolveRuleNextDate(item.rule, allRaw, today, true);
+      if (resolved) return { ...item, nextDate: resolved };
+    }
+    return item;
+  });
+}
 
 // รายการที่มีกำหนดการทั้งหมด (ใช้ทั้งตั้งค่าระยะเตือนรายตัว/หลายตัว และคัดกรองรายการที่ถึงเกณฑ์เตือน)
 export function trackedSources() {
@@ -41,6 +77,12 @@ export function trackedSources() {
       dueTime: x.dueTime || '',
       remindDays,
       dismissedFor: x.dismissedFor || null,
+      paused: x.paused === true,
+      lastDoneAt: x.lastDoneAt || null,
+      completedCount: Number(x.completedCount) || 0,
+      repeatMonths: x.repeatMonths ?? null,
+      intervalDays: x.intervalDays ?? null,
+      rule: x.rule || null,
       icon: '🐾',
       iconKey: 'care',
       label: `${x.type || 'นัดสัตว์เลี้ยง'} · ${petName(x.petId)}`,
@@ -63,6 +105,12 @@ export function trackedSources() {
       dueTime: x.dueTime || '',
       remindDays,
       dismissedFor: x.dismissedFor || null,
+      paused: x.paused === true,
+      lastDoneAt: x.lastDoneAt || null,
+      completedCount: Number(x.completedCount) || 0,
+      repeatMonths: x.repeatMonths ?? null,
+      intervalDays: x.intervalDays ?? null,
+      rule: x.rule || null,
       icon,
       iconKey,
       label: `${x.name} · ${cat}`,
@@ -99,6 +147,7 @@ export function collectReminders() {
   const rows = [];
 
   for (const x of trackedSources()) {
+    if (x.paused) continue;
     if (x.remindDays < 0) continue;
     if (x.dismissedFor === x.date) continue;
     if (daysBetween(today, x.date) <= x.remindDays) {
@@ -147,7 +196,7 @@ export function collectReminders() {
 
 // รายการนัดหมาย/แจ้งเตือนเฉพาะของ "วันนั้นๆ" สำหรับป้ายแจ้งเตือนด้านบนในหน้า Planner
 export function remindersForDate(dateStr) {
-  const rows = trackedSources().filter(x => x.date === dateStr);
+  const rows = trackedSources().filter(x => !x.paused && x.date === dateStr);
   const pLead = getPeriodRemindDays();
   const cycle = periodStats(state.period || []);
   if (pLead >= 0 && cycle?.next === dateStr) {
@@ -165,8 +214,218 @@ export function remindersForDate(dateStr) {
   return rows.sort((a, b) => (a.dueTime || '99:99').localeCompare(b.dueTime || '99:99'));
 }
 
+function activeRecurringPlans() {
+  return (state.expenseSettings || [])
+    .filter(item => item?.kind === 'expense_recurring' && item.planId && item.merchant && item.nextDate)
+    .sort((a, b) => String(a.nextDate || '').localeCompare(String(b.nextDate || '')));
+}
+
+function collectUnifiedSchedules(today = localDateStr()) {
+  const items = [];
+  const activeAlertKeys = new Set(collectReminders().map(x => x.uidKey));
+  const petName = id => (state.petProfiles || []).find(p => p.id === id)?.name || 'สัตว์เลี้ยง';
+
+  for (const src of trackedSources()) {
+    const cadence = src.rule?.summary && src.rule.kind !== 'once'
+      ? src.rule.summary
+      : src.repeatMonths
+        ? (src.repeatMonths === 12 ? 'ทุก 1 ปี' : `ทุก ${src.repeatMonths} เดือน`)
+        : src.intervalDays
+          ? `ทุก ${src.intervalDays} วัน`
+          : '';
+    items.push({
+      ...src,
+      nextDate: src.date,
+      done: false,
+      isAlert: activeAlertKeys.has(src.uidKey),
+      cadence,
+      canComplete: src.col === 'pet_care_records' || src.col === 'replacement_records'
+    });
+  }
+
+  for (const x of state.petCare || []) {
+    if (x.recordKind === 'symptom' || !x.done) continue;
+    items.push({
+      uidKey: `pet_care_records:${x.id}`,
+      col: 'pet_care_records',
+      id: x.id,
+      date: x.nextDate || x.date,
+      nextDate: x.nextDate || x.date,
+      dueTime: x.dueTime || '',
+      remindDays: x.remindDays ?? 7,
+      done: true,
+      lastDoneAt: x.lastDoneAt || x.date || null,
+      completedCount: Number(x.completedCount) || 1,
+      repeatMonths: x.repeatMonths ?? null,
+      intervalDays: x.intervalDays ?? null,
+      rule: x.rule || null,
+      iconKey: 'care',
+      label: `${x.type || 'นัดสัตว์เลี้ยง'} · ${petName(x.petId)}`,
+      detail: x.note || 'ทำเสร็จแล้ว',
+      cadence: '',
+      canComplete: true
+    });
+  }
+
+  for (const x of state.replacements || []) {
+    if (!x.done) continue;
+    const cat = x.category || 'เปลี่ยนของ';
+    const iconKey = cat === 'เอกสาร/ประกัน/ภาษี' ? 'report' : cat === 'นัดหมาย/อื่น ๆ' ? 'pin' : 'cycle';
+    items.push({
+      uidKey: `replacement_records:${x.id}`,
+      col: 'replacement_records',
+      id: x.id,
+      date: x.nextDate || x.date,
+      nextDate: x.nextDate || x.date,
+      dueTime: x.dueTime || '',
+      remindDays: x.remindDays ?? 7,
+      done: true,
+      lastDoneAt: x.lastDoneAt || x.date || null,
+      completedCount: Number(x.completedCount) || 1,
+      repeatMonths: x.repeatMonths ?? null,
+      intervalDays: x.intervalDays ?? null,
+      rule: x.rule || null,
+      iconKey,
+      label: `${x.name} · ${cat}`,
+      detail: x.note || 'ทำเสร็จแล้ว',
+      cadence: '',
+      canComplete: true
+    });
+  }
+
+  for (const p of state.trackedProducts || []) {
+    if (p.quantity != null && p.lowAt != null && Number(p.quantity) <= Number(p.lowAt) && !p.lowDismissed) {
+      items.push({
+        uidKey: `tracked_products:${p.id}:low`,
+        col: 'tracked_products',
+        id: p.id,
+        kind: 'low',
+        date: today,
+        nextDate: today,
+        remindDays: 0,
+        done: false,
+        isAlert: true,
+        iconKey: 'inventory',
+        label: `${p.name} · สต๊อกใกล้หมด`,
+        detail: `เหลือ ${p.quantity} ${p.unit || 'หน่วย'}`,
+        cadence: '',
+        canComplete: false
+      });
+    }
+  }
+
+  for (const plan of activeRecurringPlans()) {
+    items.push({
+      uidKey: `expense_recurring:${plan.planId}`,
+      col: 'expense_recurring',
+      id: plan.planId,
+      plan,
+      date: plan.nextDate,
+      nextDate: plan.nextDate,
+      remindDays: 7,
+      frequency: plan.frequency,
+      lastConfirmedDate: plan.lastConfirmedDate || '',
+      done: false,
+      isAlert: daysBetween(today, plan.nextDate) <= 7,
+      iconKey: 'expense',
+      label: `${plan.merchant} · ${(Number(plan.amount) || 0).toLocaleString('th-TH')} ฿`,
+      detail: `${plan.category} · รอบจ่ายประจำ`,
+      cadence: plan.frequency === 'yearly' ? 'รายปี' : 'รายเดือน',
+      canComplete: true
+    });
+  }
+
+  const pLead = getPeriodRemindDays();
+  const cycle = periodStats(state.period || []);
+  if (pLead >= 0 && cycle?.next && localStorage.getItem('reminder_dismissed') !== cycle.next) {
+    const until = daysBetween(today, cycle.next);
+    if (until <= pLead && until >= -7) {
+      items.push({
+        uidKey: 'period:next',
+        col: 'period',
+        date: cycle.next,
+        nextDate: cycle.next,
+        remindDays: pLead,
+        done: false,
+        isAlert: true,
+        iconKey: 'period',
+        label: 'ประจำเดือนใกล้ถึงรอบ',
+        detail: until === 0 ? 'คาดว่ามาวันนี้ (ค่าประมาณ)' : until < 0 ? `เลยวันคาดการณ์ ${-until} วัน` : `อีก ${until} วัน (ค่าประมาณ)`,
+        cadence: '',
+        canComplete: false
+      });
+    }
+  }
+
+  return items.sort((a, b) => {
+    if (Boolean(a.done) !== Boolean(b.done)) return a.done ? 1 : -1;
+    return String(a.date || '9999-12-31').localeCompare(String(b.date || '9999-12-31'))
+      || String(a.dueTime || '99:99').localeCompare(String(b.dueTime || '99:99'));
+  });
+}
+
+function computeNextScheduleDate(item, fromDate) {
+  if (item.rule && item.rule.kind && item.rule.kind !== 'once') {
+    const base = resolveAllRawReminderItems(fromDate).filter(x => x.uidKey !== item.uidKey);
+    const resolved = resolveRuleNextDate(item.rule, base, fromDate, false);
+    if (resolved) return resolved;
+  }
+  if (item.intervalDays && Number(item.intervalDays) > 0) return addDays(fromDate, Number(item.intervalDays));
+  if (item.repeatMonths && Number(item.repeatMonths) > 0) return addMonthsSafe(fromDate, Number(item.repeatMonths));
+  return null;
+}
+
+function confirmRecurringBill(plan) {
+  if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+  if (guardPreviewWrite('การบันทึกรายจ่ายประจำ')) return;
+  const today = localDateStr();
+  let nextDate = advanceRecurringDate(plan.nextDate, plan.frequency, plan.dayOfMonth);
+  let guard = 0;
+  while (nextDate && nextDate <= today && guard < 1200) {
+    nextDate = advanceRecurringDate(nextDate, plan.frequency, plan.dayOfMonth);
+    guard += 1;
+  }
+  if (!nextDate || nextDate <= today) return toast('รอบวันของรายจ่ายประจำไม่ถูกต้อง', 'err');
+
+  const settingId = expenseSettingDocId('expense_recurring', plan.planId);
+  const recordId = expenseSettingDocId('expense_recurring', `${plan.planId}_${plan.nextDate}`).replace('expense_recurring_', 'exr_');
+  const nowIso = new Date().toISOString();
+  const recordData = {
+    type: 'expense',
+    amount: Math.round((Number(plan.amount) || 0) * 100) / 100,
+    category: String(plan.category || 'บิล/ค่าใช้จ่ายประจำ').slice(0, 60),
+    date: plan.nextDate <= today ? plan.nextDate : today,
+    merchant: String(plan.merchant || '').slice(0, 120),
+    note: String(plan.note || '').slice(0, 200),
+    source: 'recurring',
+    createdAt: nowIso
+  };
+  const updatedPlanData = {
+    kind: 'expense_recurring',
+    planId: plan.planId,
+    merchant: plan.merchant,
+    amount: plan.amount,
+    category: plan.category,
+    frequency: plan.frequency,
+    nextDate,
+    dayOfMonth: plan.dayOfMonth,
+    lastConfirmedDate: today,
+    note: plan.note || '',
+    createdAt: plan.createdAt || nowIso,
+    updatedAt: nowIso
+  };
+
+  const batch = writeBatch(db);
+  batch.set(userDoc(state.uid, 'expense_records', recordId), recordData);
+  batch.set(userDoc(state.uid, 'settings', settingId), updatedPlanData);
+  batch.commit().catch(err => toast('บันทึกรายจ่ายประจำไม่สำเร็จ: ' + err.message, 'err'));
+  toast(`ยืนยันรายจ่าย ${plan.merchant} และเลื่อนรอบถัดไปเป็น ${fmtDate(nextDate)} แล้ว`);
+  renderReminders();
+}
+
 export function mountReminders(el) {
   root = el;
+  statusFilter = 'all';
   root.addEventListener('change', onChange);
   root.addEventListener('click', onClick);
   renderReminders();
@@ -213,6 +472,12 @@ async function onChange(e) {
 }
 
 async function onClick(e) {
+  const statusBtn = e.target.closest('[data-nt-status]');
+  if (statusBtn) {
+    statusFilter = statusBtn.dataset.ntStatus || 'all';
+    renderReminders();
+    return;
+  }
   if (e.target.closest('#nt-notif-perm')) {
     if (!('Notification' in window)) {
       toast('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน', 'warn');
@@ -262,6 +527,51 @@ async function onClick(e) {
     }
     return;
   }
+
+  const completeBtn = e.target.closest('[data-nt-complete]');
+  if (completeBtn) {
+    const key = completeBtn.dataset.ntComplete;
+    const item = collectUnifiedSchedules().find(x => x.uidKey === key);
+    if (!item) return;
+    if (item.col === 'expense_recurring' && item.plan) {
+      confirmRecurringBill(item.plan);
+      return;
+    }
+    if (guardPreviewWrite('การบันทึกสถานะกำหนดการ')) return;
+    const today = localDateStr();
+    const baseDate = item.nextDate && item.nextDate > today ? item.nextDate : today;
+    const next = computeNextScheduleDate(item, baseDate);
+    const nowIso = new Date().toISOString();
+    const nextCount = (Number(item.completedCount) || 0) + 1;
+    try {
+      if (next) {
+        updateDoc(userDoc(state.uid, item.col, item.id), {
+          date: today,
+          nextDate: next,
+          done: false,
+          dismissedFor: null,
+          lastDoneAt: nowIso,
+          completedCount: nextCount,
+          updatedAt: new Date()
+        }).catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        toast(`บันทึกเรียบร้อย · รอบถัดไป ${fmtDate(next)}`);
+      } else {
+        const nextDone = !item.done;
+        updateDoc(userDoc(state.uid, item.col, item.id), {
+          done: nextDone,
+          dismissedFor: item.nextDate || today,
+          ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
+          updatedAt: new Date()
+        }).catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        toast(nextDone ? 'ทำเครื่องหมายเสร็จสิ้นแล้ว' : 'เปิดรายการกลับมาอีกครั้งแล้ว');
+      }
+      renderReminders();
+    } catch (err) {
+      toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+    }
+    return;
+  }
+
   const dismiss = e.target.closest('[data-nt-dismiss]');
   if (dismiss) {
     const key = dismiss.dataset.ntDismiss;
@@ -339,9 +649,14 @@ export function renderReminders() {
 
   const today = localDateStr();
   const active = collectReminders();
+  const unified = collectUnifiedSchedules(today);
+  const stats = summarizeScheduleItems(unified, today);
   const sources = trackedSources();
   const validKeys = new Set(sources.map(x => x.uidKey));
   selectedKeys.forEach(k => { if (!validKeys.has(k)) selectedKeys.delete(k); });
+
+  const recurringBills = activeRecurringPlans();
+  const monthlyEstimate = recurringBills.length ? estimateMonthlyRecurringTotal(recurringBills, []) : null;
 
   const cycle = periodStats(state.period || []);
   const pLead = getPeriodRemindDays();
@@ -349,56 +664,121 @@ export function renderReminders() {
   const notifMeta = getNotifPermissionMeta('Notification' in window ? Notification.permission : 'unsupported');
   const notifState = notifMeta.stateText;
 
-  const renderActiveCard = x => {
-    const diff = daysBetween(today, x.date);
-    const isOverdue = x.kind !== 'low' && diff < 0;
-    const isToday = x.kind === 'low' || diff === 0;
-    const when = x.kind === 'low' ? 'ถึงเกณฑ์เตือนสต๊อก' : diff < 0 ? `เลยกำหนด ${-diff} วัน` : diff === 0 ? 'ครบกำหนดวันนี้' : `อีก ${diff} วัน`;
-    return `<article class="rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-3 tabular-nums ${isOverdue ? 'border-rose-200 bg-rose-50/50' : isToday ? 'border-amber-200 bg-amber-50/45' : 'bg-slate-50 border-slate-100'}">
-      <div class="flex gap-3 items-center min-w-0">
+  const visibleItems = unified.filter(item => {
+    if (statusFilter === 'all') return !item.done && !item.paused;
+    return matchesScheduleFilter(item, statusFilter, today);
+  });
+
+  const renderScheduleCard = x => {
+    const meta = classifyScheduleStatus(x, today);
+    const diff = meta.diffDays;
+    const isOverdue = meta.status === 'overdue';
+    const isTodayOrDue = x.kind === 'low' || meta.status === 'due_soon';
+    const isDoneView = statusFilter === 'done' || meta.status === 'done';
+    const when = x.kind === 'low'
+      ? 'ถึงเกณฑ์เตือนสต๊อก'
+      : isDoneView && meta.lastDoneDate
+        ? `ทำล่าสุด ${fmtDate(meta.lastDoneDate)}`
+        : diff === null
+          ? 'ไม่ระบุวัน'
+          : diff < 0
+            ? `เลยกำหนด ${-diff} วัน`
+            : diff === 0
+              ? 'ครบกำหนดวันนี้'
+              : `อีก ${diff} วัน`;
+
+    const actionButtons = [];
+    if (x.canComplete) {
+      if (x.col === 'expense_recurring') {
+        if (diff === null || diff <= 7) {
+          actionButtons.push(`<button type="button" data-nt-complete="${esc(x.uidKey)}" class="btn btn-primary btn-sm min-h-[44px] text-xs">${iconSvg('check', { size: 14 })}<span>ยืนยันจ่าย</span></button>`);
+        }
+      } else {
+        const doneLabel = meta.isRecurring ? 'ทำแล้ว → รอบถัดไป' : (x.done ? 'เปิดอีกครั้ง' : 'ทำเสร็จแล้ว');
+        actionButtons.push(`<button type="button" data-nt-complete="${esc(x.uidKey)}" class="chip min-h-[44px] bg-ok-soft text-green-800 font-semibold">${iconSvg('check', { size: 14 })}<span>${doneLabel}</span></button>`);
+      }
+    }
+    if (x.isAlert && x.col !== 'expense_recurring' && !x.done) {
+      actionButtons.push(`<button type="button" data-nt-dismiss="${esc(x.uidKey)}" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700 shrink-0">รับทราบ / ปิดรอบนี้</button>`);
+    }
+
+    return `<article class="rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2.5 tabular-nums ${isOverdue ? 'border-rose-200 bg-rose-50/50' : isTodayOrDue ? 'border-amber-200 bg-amber-50/45' : meta.status === 'done' || meta.completedRecently ? 'border-emerald-200/80 bg-emerald-50/35' : 'bg-slate-50 border-slate-200/70'}">
+      <div class="flex gap-3 items-center min-w-0 flex-1">
         ${iconBubble(x.iconKey || 'notifications', { small: true })}
-        <div class="min-w-0">
-          <b class="text-sm block truncate text-slate-800">${esc(x.label)}</b>
-          <p class="text-xs text-slate-600 inline-flex flex-wrap items-center gap-1"><span>${esc(fmtDate(x.date))}</span>${x.dueTime ? `<span class="inline-flex items-center gap-0.5">· ${iconSvg('clock', { size: 12 })} ${esc(x.dueTime)} น.</span>` : ''}<span>· <span class="${isOverdue ? 'text-rose-700 font-semibold' : isToday ? 'text-amber-800 font-semibold' : ''}">${esc(when)}</span> · ${esc(x.detail)}</span></p>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <b class="text-sm truncate text-slate-800">${esc(x.label)}</b>
+            ${meta.isRecurring ? `<span class="text-[11px] text-brand-dark font-medium inline-flex items-center gap-0.5">${iconSvg('repeat', { size: 12 })}<span>${esc(x.cadence || 'ทำซ้ำ')}</span></span>` : ''}
+          </div>
+          <p class="text-xs text-slate-600 inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
+            <span>${esc(fmtDate(x.date))}</span>
+            ${x.dueTime ? `<span class="inline-flex items-center gap-0.5">· ${iconSvg('clock', { size: 12 })} ${esc(x.dueTime)} น.</span>` : ''}
+            <span>· <span class="${isOverdue ? 'text-rose-700 font-semibold' : isTodayOrDue ? 'text-amber-800 font-semibold' : 'text-slate-600'}">${esc(when)}</span></span>
+            ${meta.completedCount > 0 ? `<span class="text-emerald-700">· ทำแล้ว ${meta.completedCount} ครั้ง</span>` : ''}
+            ${x.detail ? `<span class="text-slate-500">· ${esc(x.detail)}</span>` : ''}
+          </p>
         </div>
       </div>
-      <button data-nt-dismiss="${esc(x.uidKey)}" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700 shrink-0">รับทราบ / ปิดรอบนี้</button>
+      ${actionButtons.length ? `<div class="flex flex-wrap items-center gap-1.5 shrink-0">${actionButtons.join('')}</div>` : ''}
     </article>`;
   };
 
-  const urgentRows = active.filter(x => x.kind === 'low' || daysBetween(today, x.date) <= 0);
-  const upcomingRows = active.filter(x => x.kind !== 'low' && daysBetween(today, x.date) > 0);
-  const activeHtml = active.length
-    ? `${urgentRows.length ? `<div class="space-y-2"><p class="text-xs font-semibold text-rose-700 inline-flex items-center gap-1">${iconSvg('zap', { size: 14 })}<span>เลยกำหนด / ถึงกำหนดวันนี้ (${urgentRows.length})</span></p>${urgentRows.map(renderActiveCard).join('')}</div>` : ''}
-       ${upcomingRows.length ? `<div class="space-y-2 ${urgentRows.length ? 'pt-2 border-t border-slate-100' : ''}"><p class="text-xs font-semibold text-slate-600 inline-flex items-center gap-1">${iconSvg('weekly', { size: 14, className: 'text-brand' })}<span>กำลังจะถึงเร็ว ๆ นี้ (${upcomingRows.length})</span></p>${upcomingRows.map(renderActiveCard).join('')}</div>` : ''}`
-    : '';
+  const kpiCard = (key, title, count, toneClass, hint) => {
+    const activeKpi = statusFilter === key;
+    return `<button type="button" data-nt-status="${key}" aria-pressed="${activeKpi ? 'true' : 'false'}" class="rounded-2xl border p-3 text-left min-h-[44px] transition-colors tabular-nums ${activeKpi ? 'ring-2 ring-brand/45 border-brand bg-sky-soft/45' : `bg-white border-slate-200 hover:bg-slate-50`} ${toneClass}">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-xs font-semibold text-slate-600">${title}</span>
+        <span class="text-lg font-bold text-slate-800">${count}</span>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-0.5 truncate">${hint}</p>
+    </button>`;
+  };
 
-  const configHtml = sources.map(x => {
-    const diff = daysBetween(today, x.date);
-    return `<div class="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 flex flex-wrap items-center justify-between gap-2 tabular-nums">
-      <label class="flex items-center gap-2.5 min-w-0 cursor-pointer flex-1 min-h-[44px]">
-        <input type="checkbox" data-nt-sel="${esc(x.uidKey)}" ${selectedKeys.has(x.uidKey) ? 'checked' : ''}>
-        <span class="text-brand shrink-0">${iconSvg(x.iconKey || 'notifications', { size: 16 })}</span>
-        <span class="min-w-0">
-          <b class="text-xs sm:text-sm block truncate text-slate-800">${esc(x.label)}</b>
-          <span class="text-[11px] text-slate-500">ครบกำหนด ${esc(fmtDate(x.date))}${x.dueTime ? ` (${esc(x.dueTime)} น.)` : ''} · ${diff < 0 ? `เลย ${-diff} วัน` : diff === 0 ? 'วันนี้' : `อีก ${diff} วัน`}</span>
-        </span>
-      </label>
-      <select data-nt-remind="${esc(x.uidKey)}" aria-label="ระยะเวลาแจ้งเตือนล่วงหน้าสำหรับ ${esc(x.label)}" class="input !w-auto !px-2.5 text-xs">${REMIND_OPTIONS.map(([v, t]) => `<option value="${v}" ${x.remindDays === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-    </div>`;
-  }).join('');
+  const filterBarHtml = [
+    ['all', `ทั้งหมด (${stats.all})`],
+    ['due_soon', `ใกล้ถึง (${stats.dueSoon})`],
+    ['overdue', `เลยกำหนด (${stats.overdue})`],
+    ['done', `เสร็จแล้ว (${stats.done})`]
+  ].map(([k, lbl]) => `
+    <button type="button" data-nt-status="${k}" role="tab" aria-selected="${statusFilter === k ? 'true' : 'false'}" class="tm-seg-btn min-h-[44px] whitespace-nowrap ${statusFilter === k ? 'is-active' : ''}">${lbl}</button>
+  `).join('');
+
+  const listEmptyMsg = statusFilter === 'done'
+    ? 'ยังไม่มีกำหนดการที่เสร็จสิ้นหรือรอบประจำที่บันทึกล่าสุด'
+    : statusFilter === 'overdue'
+      ? 'ไม่มีกำหนดการที่เลยกำหนดอยู่ตอนนี้'
+      : statusFilter === 'due_soon'
+        ? 'ยังไม่มีรายการใกล้ถึงกำหนดในช่วงเตือน'
+        : 'ยังไม่มีกำหนดการที่ติดตามอยู่';
 
   root.innerHTML = `<div class="lg:col-span-3 space-y-5">
-    <section class="card space-y-3">
+    <section class="card space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('notifications', { size: 19, className: 'text-brand' })}<span>แจ้งเตือนที่ถึงกำหนด (${active.length})</span></h2>
+        <h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('notifications', { size: 19, className: 'text-brand' })}<span>สรุปยอดและกำหนดการสำคัญ (${active.length} แจ้งเตือน)</span></h2>
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" data-page-go="remind" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('plus', { size: 14 })}<span>เพิ่ม/จัดการรายการเตือน</span></button>
           <button type="button" data-page-go="settings" data-focus="st-push-card" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('settings', { size: 14 })}<span>ตั้งค่าแจ้งเตือน 12:15 น.</span></button>
         </div>
       </div>
-      <p class="text-xs text-slate-500">แสดงเฉพาะรายการที่อยู่ในช่วงแจ้งเตือนล่วงหน้าที่ตั้งค่าไว้ กด “รับทราบ / ปิดรอบนี้” เพื่อเคลียร์เลขบนกระดิ่งได้</p>
-      <div class="space-y-3">${activeHtml || `<p class="rounded-2xl bg-ok-soft p-4 text-sm text-green-800 inline-flex items-center gap-2 w-full">${iconSvg('check-circle', { size: 17, className: 'text-emerald-700 shrink-0' })}<span>ยังไม่มีรายการแจ้งเตือนค้างอยู่</span></p>`}</div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        ${kpiCard('all', 'ทั้งหมด', stats.all, '', monthlyEstimate ? `ประจำ ~${monthlyEstimate.totalMonthly.toLocaleString('th-TH')} ฿/ด.` : `รอบทำซ้ำ ${stats.recurring} รายการ`)}
+        ${kpiCard('due_soon', 'ใกล้ถึง', stats.dueSoon, '', 'อยู่ในช่วงเตือน / วันนี้')}
+        ${kpiCard('overdue', 'เลยกำหนด', stats.overdue, '', stats.overdue > 0 ? 'ควรจัดการทันที' : 'ไม่มีรายการค้าง')}
+        ${kpiCard('done', 'เสร็จแล้ว', stats.done, '', 'เสร็จสิ้น / บันทึกรอบแล้ว')}
+      </div>
+
+      <div class="tm-seg tm-seg--4 overflow-x-auto" role="tablist" aria-label="กรองกำหนดการตามสถานะ">
+        ${filterBarHtml}
+      </div>
+
+      ${monthlyEstimate ? `
+        <div class="rounded-xl bg-lav-soft/55 border border-brand/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+          <span class="font-semibold text-slate-700 inline-flex items-center gap-1.5">${iconSvg('expense', { size: 14, className: 'text-brand shrink-0' })}<span>รายจ่ายประจำที่ติดตาม (${recurringBills.length} รายการ): <b class="text-brand-dark">${monthlyEstimate.totalMonthly.toLocaleString('th-TH')} ฿/เดือน</b></span></span>
+          <button type="button" data-page-go="expense" class="text-xs font-semibold text-brand-dark hover:underline min-h-[44px] inline-flex items-center">ดูงบ &amp; บิลประจำ</button>
+        </div>` : ''}
+
+      <div class="space-y-2.5">${visibleItems.length ? visibleItems.map(renderScheduleCard).join('') : `<p class="rounded-2xl bg-ok-soft p-4 text-sm text-green-800 inline-flex items-center gap-2 w-full">${iconSvg('check-circle', { size: 17, className: 'text-emerald-700 shrink-0' })}<span>${listEmptyMsg}</span></p>`}</div>
     </section>
 
     <section class="card space-y-3">
@@ -429,7 +809,20 @@ export function renderReminders() {
         <select id="nt-bulk-days" aria-label="ระยะเวลาแจ้งเตือนล่วงหน้าแบบหลายรายการ" class="input !w-auto text-xs">${REMIND_OPTIONS.map(([v, t]) => `<option value="${v}" ${v === 7 ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <button id="nt-bulk-apply" type="button" class="chip min-h-[44px] bg-sky-soft text-blue-700" ${selectedKeys.size === 0 ? 'disabled' : ''}>ตั้งเตือนรายการที่เลือก</button>
       </div>
-      <div class="space-y-2">${configHtml || '<p class="text-xs text-slate-500 py-2">ยังไม่มีรายการที่มีวันครบกำหนดในบันทึกเตือนหรือสต๊อก</p>'}</div>
+      <div class="space-y-2">${sources.map(x => {
+        const diff = daysBetween(today, x.date);
+        return `<div class="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 flex flex-wrap items-center justify-between gap-2 tabular-nums">
+          <label class="flex items-center gap-2.5 min-w-0 cursor-pointer flex-1 min-h-[44px]">
+            <input type="checkbox" data-nt-sel="${esc(x.uidKey)}" ${selectedKeys.has(x.uidKey) ? 'checked' : ''}>
+            <span class="text-brand shrink-0">${iconSvg(x.iconKey || 'notifications', { size: 16 })}</span>
+            <span class="min-w-0">
+              <b class="text-xs sm:text-sm block truncate text-slate-800">${esc(x.label)}</b>
+              <span class="text-[11px] text-slate-500">ครบกำหนด ${esc(fmtDate(x.date))}${x.dueTime ? ` (${esc(x.dueTime)} น.)` : ''} · ${x.paused ? 'หยุดเตือนชั่วคราว' : diff < 0 ? `เลย ${-diff} วัน` : diff === 0 ? 'วันนี้' : `อีก ${diff} วัน`}</span>
+            </span>
+          </label>
+          <select data-nt-remind="${esc(x.uidKey)}" aria-label="ระยะเวลาแจ้งเตือนล่วงหน้าสำหรับ ${esc(x.label)}" class="input !w-auto !px-2.5 text-xs">${REMIND_OPTIONS.map(([v, t]) => `<option value="${v}" ${x.remindDays === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        </div>`;
+      }).join('') || '<p class="text-xs text-slate-500 py-2">ยังไม่มีรายการที่มีวันครบกำหนดในบันทึกเตือนหรือสต๊อก</p>'}</div>
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-[11px] text-slate-500">
         <span>รับแจ้งเตือนอัตโนมัติเวลา 12:15 น. แม้ไม่ได้เปิดแอปได้ในหน้าตั้งค่า</span>
         <button type="button" data-page-go="settings" data-focus="st-push-card" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ตั้งค่า Push 12:15 น.</span></button>
@@ -437,4 +830,3 @@ export function renderReminders() {
     </section>
   </div>`;
 }
-

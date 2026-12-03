@@ -28,7 +28,7 @@
 | `schema.js` | sanitizers, collection labels และ document ID สำหรับ backup/restore |
 | `util.js`, `style.css`, `home.css`, `design-tokens.css`, `ui.js`, `inputToolbar.js`, `icons.js`, `version.js` | utilities (รวม `trapFocus`), local calendar date helpers (`localDateStr`, `localMonthStr`, `addDays`), shared styles, Home Calm Wellness styles, Pastel Blue-Primary semantic design tokens (สีประจำแอปชุดเดียว), shared UI components/ticker/floating tooltips, แถบเครื่องมือช่วยพิมพ์เหนือคีย์บอร์ด (`#tm-input-toolbar` + `visualViewport` anti-jump), Phosphor Regular inline SVGs ทั้งแอป และเลขเวอร์ชันเว็บแอป |
 | `navigation.js`, `navigationSettings.js`, `homeWidgetSettings.js` | จัดการเมนูย่อย (รวมการ์ดไอคอนสุขภาพ/ดูแล), ปุ่มลัดหน้า Home และการตั้งค่าแสดง/เรียงลำดับวิดเจ็ต |
-| `food.js`, `food*.js`, `foodsearch.js`, `nutrition.js` | บันทึก/ค้นหาอาหาร (รวมตัวสลับมุมมองบันทึก/สรุป และซิงค์การแก้ไขคลังอาหารไปยังฟอร์มและรายการที่เลือกไว้), สแกนปุ่มเดียว (บาร์โค้ด → OCR ฉลากในเครื่อง → AI), โภชนาการ, AI consumers และตัวช่วยประมวลผลหลายภาพ (`runImageBatch`) |
+| `food.js`, `food*.js`, `foodsearch.js`, `barcodeScanner.js`, `nutrition.js` | บันทึก/ค้นหาอาหาร (รวมตัวสลับมุมมองบันทึก/สรุป และซิงค์การแก้ไขคลังอาหารไปยังฟอร์มและรายการที่เลือกไว้), อ่านบาร์โค้ดผ่าน `BarcodeDetector` + ตัวถอดรหัส Canvas JavaScript ล้วน (`barcodeScanner.js` รองรับ Safari/Firefox), สแกนฉลาก OCR ในเครื่อง/AI, โภชนาการ, AI consumers และตัวช่วยประมวลผลหลายภาพ (`runImageBatch`) |
 | `period.js`, `periodStats.js`, `body.js`, `bodyStats.js`, `zeppParser.js`, `symptoms.js`, `profile.js`, `lab.js`, `labTemplates.js` | สุขภาพ, คำนวณสถิติรอบเดือน/สัดส่วนแบบ pure, สัดส่วนร่างกาย + การนอน/ก้าวเดิน (กรอกเอง / นำเข้า Zepp CSV ฟรี), เป้าหมายและผลตรวจ (ชุดเทมเพลตแล็บ & วางหลายบรรทัดในเครื่อง + สแกนหลายภาพ) |
 | `expense.js`, `expenseLogic.js`, `statementParser.js`, `slipOcr.js` | รายรับ-รายจ่าย, งบ/รายการประจำ, วิเคราะห์จ่ายซ้ำรายเดือน, กฎหมวดหมู่, Statement และ OCR สลิป (แยก lazy chunk) |
 | `care.js`, `inventory.js`, `reminders.js`, `remindLog.js`, `planner.js` | สัตว์เลี้ยง (อาการน้องหมา, เทมเพลตอาหารเดิม & สแกนซองหลายภาพ, teaser โหลด `lab.js` แบบ lazy), สต๊อก, Weekly Planner (แถบวันเลื่อนซ้าย-ขวา, feedback/toast ทันที, กิจกรรมวันเดียว/รายสัปดาห์ โหลดและแสดงบนสุดของหน้า Home) และการเตือนแบบพิมพ์เองพร้อมตัวช่วยแพตเทิร์น (0 โทเค็น) |
@@ -41,7 +41,7 @@
 | `runtimeErrorMonitor.js` | error report ที่จำกัด metadata และปริมาณ |
 | `*.test.js` | Vitest tests วางข้างโมดูลที่ทดสอบ (รวม `preview.test.js` และ `icons.test.js`) |
 
-`public/` มี `icon-192.png`, `icon-512.png` และ `push-sw.js`; `scripts/daily-push.mjs` ใช้ Firebase Admin SDK และ `web-push` จาก dependencies ที่แยกใน `scripts/package.json` และ `scripts/check-lockfile.mjs` ใช้ตรวจสอบความครบถ้วนของ `package-lock.json` (`npm run lock:check`)
+`public/` มี `favicon.ico`, `favicon-16x16.png`, `favicon-32x32.png`, `apple-touch-icon.png`, `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` และ `push-sw.js`; `scripts/daily-push.mjs` ใช้ Firebase Admin SDK และ `web-push` จาก dependencies ที่แยกใน `scripts/package.json` และ `scripts/check-lockfile.mjs` ใช้ตรวจสอบความครบถ้วนของ `package-lock.json` (`npm run lock:check`)
 
 ## แนวทางตั้งชื่อและเพิ่มโมดูล
 

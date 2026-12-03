@@ -20,7 +20,7 @@ import { APP_VERSION_LABEL } from './version.js';
 import { watch, stopAll, renderSyncStatus } from './sync.js';
 import { initAuth, exitPreviewMode } from './auth.js';
 import { isPreviewMode, getPreviewCollection, getPreviewFoodByDate } from './preview.js';
-import { CATEGORIES, GROUPS, SUBTABS, groupOf } from './categories.js';
+import { CATEGORIES, GROUPS, groupOf } from './categories.js';
 import { getHomeShortcuts, getSubnavTabs, readNavigationPreferences } from './navigation.js';
 import { iconSvg, iconBubble } from './icons.js';
 import { getHomeWidgetConfig, mountHome, renderHome, resetHomePlannerState, resetHomePlannerToToday } from './home.js';
@@ -30,6 +30,7 @@ import { getPeriodRemindDays } from './periodStats.js';
 import { createOnboardingProgressStore, shouldShowOnboarding } from './onboardingState.js';
 import { refreshProfile } from './profile.js';
 import { renderSummary, copySummary } from './summary.js';
+import { getFrequentExpenses, getFrequentFoods } from './quickCapture.js';
 
 let firestoreRuntimePromise = null;
 let firestoreRuntime = null;
@@ -148,13 +149,10 @@ function syncNavActiveState(name) {
   const group = groupOf(name);
   const activeSub = name === 'weekly' || name === 'report' ? 'overview' : name;
   document.querySelectorAll('[data-nav]').forEach(b => {
-    let on_;
-    if (b.closest('#bottom-nav')) {
-      const bottomGroup = group === 'expense' ? 'care' : group;
-      on_ = b.dataset.tab ? b.dataset.tab === activeSub : b.dataset.nav === bottomGroup;
-    } else {
-      on_ = b.dataset.tab ? b.dataset.tab === activeSub : b.dataset.nav === group;
-    }
+    const isBottomMore = Boolean(b.closest('#bottom-nav')) && b.dataset.nav === 'care';
+    const on_ = b.dataset.tab
+      ? b.dataset.tab === activeSub
+      : (isBottomMore ? (group === 'care' || group === 'health') : b.dataset.nav === group);
     b.classList.toggle('is-active', on_);
     if (on_) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -168,19 +166,18 @@ function syncNavActiveState(name) {
 function renderSubnav(group, name) {
   const nav = $('#subnav');
   const preferences = readNavigationPreferences(state.uid);
-  const effectiveGroup = group === 'expense' ? 'care' : group;
-  let tabs = getSubnavTabs(effectiveGroup, preferences, name);
-  if (effectiveGroup === 'care' && (!preferences?.hiddenTabs?.includes('expense') || name === 'expense')) {
-    const expTab = { tab: 'expense', ...SUBTABS.expense };
-    if (!tabs.some(item => item.tab === 'expense')) tabs = [...tabs, expTab];
-  }
+  const tabs = (group === 'care' || group === 'health')
+    ? (group === 'care'
+      ? [...getSubnavTabs('care', preferences, name), ...getSubnavTabs('health', preferences, name)]
+      : [...getSubnavTabs('health', preferences, name), ...getSubnavTabs('care', preferences, name)])
+    : getSubnavTabs(group, preferences, name);
   const show = tabs.length >= 2;
-  const useTiles = show && (effectiveGroup === 'health' || effectiveGroup === 'care');
+  const useTiles = show && (group === 'health' || group === 'care');
   nav.classList.toggle('hidden', !show);
   nav.classList.toggle('subnav--tiles', useTiles);
   if (!show) { nav.innerHTML = ''; return; }
   if (useTiles) {
-    nav.innerHTML = `<div class="subnav-tiles" role="list" aria-label="หมวดหมู่ย่อย">${tabs.map(item => `<button type="button" role="listitem" data-sub="${esc(item.tab)}" class="hx-cat sub-tile ${item.tab === name ? 'is-active' : ''}" ${item.tab === name ? 'aria-current="page"' : ''}><span class="hx-cat-icon" aria-hidden="true">${iconSvg(item.icon || item.tab, { size: 18 })}</span><span class="hx-cat-label">${esc(item.label)}</span></button>`).join('')}</div>`;
+    nav.innerHTML = `<div class="subnav-tiles" role="list" aria-label="หมวดหมู่ย่อย">${tabs.map(item => `<button type="button" role="listitem" data-sub="${esc(item.tab)}" class="hx-cat sub-tile ${item.tab === name ? 'is-active' : ''}" ${item.tab === name ? 'aria-current="page"' : ''}><span class="hx-cat-icon" aria-hidden="true">${iconSvg(item.icon || item.tab, { size: 18 })}</span><span class="hx-cat-label">${esc(item.compactLabel || item.label)}</span></button>`).join('')}</div>`;
   } else {
     nav.innerHTML = `<div class="subnav-row">${tabs.map(item => `<button type="button" data-sub="${esc(item.tab)}" class="sub-chip ${item.tab === name ? 'is-active' : ''}" ${item.tab === name ? 'aria-current="page"' : ''}>${iconSvg(item.icon || item.tab, { size: 15 })}${esc(item.label)}</button>`).join('')}</div>`;
   }
@@ -499,19 +496,63 @@ function updateBell() {
 
 let quickTrigger = null;
 let releaseQuickTrap = () => {};
+let quickExpensePresets = [];
+let quickFoodPresets = [];
+function renderQuickFrequentSection() {
+  const box = $('#quick-frequent');
+  if (!box) return;
+  quickExpensePresets = getFrequentExpenses(state.expenses || [], 4);
+  quickFoodPresets = getFrequentFoods({
+    todayFood: state.todayFood || [],
+    customFoods: state.customFoods || []
+  }, 4);
+
+  const sections = [];
+  if (quickExpensePresets.length) {
+    sections.push(`
+      <div class="space-y-1.5">
+        <p class="text-[11px] font-semibold text-slate-500">ใช้บ่อย · รายรับ-รายจ่าย</p>
+        <div class="tm-quick-freq-strip">
+          ${quickExpensePresets.map((item, idx) => `
+            <button type="button" data-quick-expense="${idx}" class="tm-quick-freq-chip tabular-nums">
+              <span class="truncate max-w-[8.5rem]">${esc(item.label)}</span>
+              <b class="${item.type === 'income' ? 'text-green-700' : 'text-brand-dark'} shrink-0">${item.type === 'income' ? '+' : '-'}${Number(item.amount || 0).toLocaleString('th-TH')}฿</b>
+            </button>`).join('')}
+        </div>
+      </div>`);
+  }
+  if (quickFoodPresets.length) {
+    sections.push(`
+      <div class="space-y-1.5">
+        <p class="text-[11px] font-semibold text-slate-500">ใช้บ่อย · อาหาร</p>
+        <div class="tm-quick-freq-strip">
+          ${quickFoodPresets.map((item, idx) => `
+            <button type="button" data-quick-food="${idx}" class="tm-quick-freq-chip tabular-nums">
+              <span class="truncate max-w-[8.5rem]">${esc(item.name)}</span>
+              <b class="text-brand-dark shrink-0">${Math.round(item.calories || 0)} kcal</b>
+            </button>`).join('')}
+        </div>
+      </div>`);
+  }
+
+  box.classList.toggle('hidden', sections.length === 0);
+  box.innerHTML = sections.join('');
+}
+
 function openQuick(event) {
   const sheet = $('#quick-sheet');
   const panel = $('#quick-sheet .sheet-panel') || sheet;
   quickTrigger = event?.currentTarget instanceof HTMLElement
     ? event.currentTarget
     : (document.activeElement instanceof HTMLElement ? document.activeElement : $('#btn-quick-add'));
+  renderQuickFrequentSection();
   $('#quick-grid').innerHTML = CATEGORIES.map(c => `<button data-quick="${c.tab}" data-focus="${c.focus || ''}" class="cat-tile">${iconBubble(c.icon || c.key, { size: 22 })}<span>${c.label}</span></button>`).join('');
   sheet.classList.remove('hidden');
   requestAnimationFrame(() => sheet.classList.add('is-open'));
   $('#btn-quick-add')?.setAttribute('aria-expanded', 'true');
   releaseQuickTrap();
   releaseQuickTrap = trapFocus(panel, { autoFocus: false });
-  $('#quick-grid button')?.focus({ preventScroll: true });
+  ($('#quick-frequent button') || $('#quick-grid button'))?.focus({ preventScroll: true });
 }
 function closeQuick() {
   const sheet = $('#quick-sheet');
@@ -529,6 +570,7 @@ let lastScrollY = 0;
 function hideScrollFab() {
   const wrap = $('#scroll-fabs');
   const btn = $('#fab-scroll');
+  $('#bottom-nav')?.classList.remove('has-scroll-up');
   if (!wrap || !btn) return;
   wrap.classList.add('is-hidden');
   wrap.setAttribute('aria-hidden', 'true');
@@ -543,7 +585,7 @@ function scheduleScrollFabHide() {
       return;
     }
     hideScrollFab();
-  }, 2400);
+  }, 1800);
 }
 function updateScrollFab({ reveal = false } = {}) {
   const wrap = $('#scroll-fabs');
@@ -552,15 +594,18 @@ function updateScrollFab({ reveal = false } = {}) {
   const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   const y = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
   const scrollingDown = y > lastScrollY + 4;
+  const scrollingUp = y < lastScrollY - 2;
+  const isMobileViewport = window.innerWidth < 768;
+  const nearBottom = maxScroll > 0 && y >= maxScroll - 140;
   lastScrollY = y;
 
-  if (maxScroll <= 140 || (y < 16 && !scrollingDown)) {
+  if (maxScroll <= 140 || (y < 16 && !scrollingDown) || (isMobileViewport && (y <= 260 || (scrollingDown && !nearBottom)))) {
     clearTimeout(scrollHideTimer);
     hideScrollFab();
     return;
   }
 
-  const shouldGoBottom = y <= 180 && (scrollingDown || y < 80);
+  const shouldGoBottom = !isMobileViewport && y <= 180 && (scrollingDown || y < 80);
   const dir = shouldGoBottom ? 'bottom' : 'top';
   btn.dataset.dir = dir;
   const label = dir === 'bottom' ? 'เลื่อนลงล่างสุด' : 'เลื่อนขึ้นบนสุด';
@@ -573,7 +618,7 @@ function updateScrollFab({ reveal = false } = {}) {
     return;
   }
 
-  if (reveal) {
+  if (reveal && (!isMobileViewport || scrollingUp || nearBottom)) {
     wrap.classList.remove('is-hidden');
     wrap.setAttribute('aria-hidden', 'false');
     btn.tabIndex = 0;
@@ -924,8 +969,24 @@ window.addEventListener('scroll', () => updateScrollFab({ reveal: true }), { pas
 window.addEventListener('resize', () => updateScrollFab({ reveal: false }), { passive: true });
 $('#btn-quick-add')?.addEventListener('click', openQuick);
 $('#quick-close').addEventListener('click', closeQuick);
-$('#quick-sheet').addEventListener('click', e => {
+$('#quick-sheet').addEventListener('click', async e => {
   if (e.target.id === 'quick-sheet') return closeQuick();
+  const quickExpenseBtn = e.target.closest('[data-quick-expense]');
+  if (quickExpenseBtn) {
+    const preset = quickExpensePresets[Number(quickExpenseBtn.dataset.quickExpense)];
+    closeQuick();
+    await goTo('expense', 'ex-amount');
+    if (preset) expenseLoader.get()?.prefillExpenseForm?.(preset);
+    return;
+  }
+  const quickFoodBtn = e.target.closest('[data-quick-food]');
+  if (quickFoodBtn) {
+    const preset = quickFoodPresets[Number(quickFoodBtn.dataset.quickFood)];
+    closeQuick();
+    await goTo('food', 'f-qty');
+    if (preset) foodLoader.get()?.prefillFoodPreset?.(preset);
+    return;
+  }
   const b = e.target.closest('[data-quick]');
   if (b) { closeQuick(); goTo(b.dataset.quick, b.dataset.focus || null); }
 });

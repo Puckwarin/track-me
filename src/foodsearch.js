@@ -2,6 +2,7 @@ import { $, esc, toNum, round1, openModal } from './util.js';
 import {
   lookupPer100gWithProvider, getGeminiKey, getGroqKey, getOpenRouterKey, explainGeminiError
 } from './nutrition.js';
+import { detectBarcodeWithCanvas } from './barcodeScanner.js';
 import { state } from './state.js';
 import { reportRuntimeError } from './runtimeErrorMonitor.js';
 import { iconSvg } from './icons.js';
@@ -96,10 +97,11 @@ export function usdaCacheKey(q) {
 const num = x => (typeof x === 'number' && Number.isFinite(x) ? x : (typeof x === 'string' && x.trim() !== '' && Number.isFinite(+x) ? +x : null));
 const r1 = x => (x === null ? null : round1(x));
 
-async function getJson(url, timeoutMs = 12000) {
+async function getJson(url, timeoutMs = 12000, { allow404 = false } = {}) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { signal: ctl.signal });
+    if (res.status === 404 && allow404) return null;
     if (res.status === 429) throw new Error('เรียกถี่เกินโควตา (429) — รอสักครู่แล้วลองใหม่');
     if (res.status === 403) throw new Error('ถูกปฏิเสธ (403) — ตรวจคีย์ หรือเซิร์ฟเวอร์จำกัดการเข้าถึง');
     if (!res.ok) throw new Error('เซิร์ฟเวอร์ตอบ HTTP ' + res.status);
@@ -121,20 +123,41 @@ function offRateOk() {
 }
 function fromOff(p) {
   const m = p.nutriments || {};
-  let kcal = num(m['energy-kcal_100g']);
-  if (kcal === null) { const kj = num(m['energy_100g'] ?? m['energy-kj_100g']); if (kj !== null) kcal = kj / 4.184; }
+  const servingGrams = num(p.serving_quantity);
+  const perServingScale = servingGrams && servingGrams > 0 ? 100 / servingGrams : null;
+  const pick100 = (k100, kServing) => {
+    const direct = num(m[k100]);
+    if (direct !== null) return direct;
+    if (perServingScale !== null && kServing) {
+      const sv = num(m[kServing]);
+      if (sv !== null) return sv * perServingScale;
+    }
+    return null;
+  };
+  let kcal = pick100('energy-kcal_100g', 'energy-kcal_serving');
+  if (kcal === null) {
+    const kj = pick100('energy_100g', 'energy_serving') ?? pick100('energy-kj_100g', 'energy-kj_serving');
+    if (kj !== null) kcal = kj / 4.184;
+  }
   if (kcal === null) return null;
-  const na = num(m.sodium_100g), salt = num(m.salt_100g);
-  const name = (p.product_name || '').toString().trim();
+  const na = pick100('sodium_100g', 'sodium_serving');
+  const salt = pick100('salt_100g', 'salt_serving');
+  const name = (p.product_name_th || p.product_name || p.product_name_en || p.generic_name || '').toString().trim();
   if (!name) return null;
   return {
     source: 'off', code: p.code, name, brand: (Array.isArray(p.brands) ? p.brands.join(', ') : (p.brands || '')).toString().split(',')[0].trim(),
-    per100: { calories: Math.round(kcal), protein: r1(num(m.proteins_100g)), carbs: r1(num(m.carbohydrates_100g)), fat: r1(num(m.fat_100g)), sugar: r1(num(m.sugars_100g)),
-      sodium: na !== null ? Math.round(na * 1000) : (salt !== null ? Math.round(salt * 400) : null) },
-    servingGrams: num(p.serving_quantity), servingText: p.serving_size || ''
+    per100: {
+      calories: Math.round(kcal),
+      protein: r1(pick100('proteins_100g', 'proteins_serving')),
+      carbs: r1(pick100('carbohydrates_100g', 'carbohydrates_serving')),
+      fat: r1(pick100('fat_100g', 'fat_serving')),
+      sugar: r1(pick100('sugars_100g', 'sugars_serving')),
+      sodium: na !== null ? Math.round(na * 1000) : (salt !== null ? Math.round(salt * 400) : null)
+    },
+    servingGrams, servingText: p.serving_size || ''
   };
 }
-const OFF_FIELDS = 'code,product_name,brands,nutriments,serving_size,serving_quantity';
+const OFF_FIELDS = 'code,product_name,product_name_th,product_name_en,generic_name,brands,nutriments,serving_size,serving_quantity';
 export async function searchOff(q) {
   const cacheKey = 'off|' + String(q || '').toLowerCase().trim().replace(/\s+/g, ' ');
   const cached = cacheGet(cacheKey);
@@ -163,16 +186,27 @@ export async function searchOff(q) {
   }
 }
 export async function barcodeOff(code) {
-  const cacheKey = 'off_code|' + String(code || '').trim();
+  const cleanCode = String(code || '').trim();
+  if (!cleanCode) return [];
+  const cacheKey = 'off_code|' + cleanCode;
   const cached = cacheGet(cacheKey);
   if (cached) return cached;
 
+  const candidates = [cleanCode];
+  if (/^\d{12}$/.test(cleanCode)) candidates.push('0' + cleanCode);
+  else if (/^0\d{12}$/.test(cleanCode)) candidates.push(cleanCode.slice(1));
+
   offRateOk();
-  const d = await getJson(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`);
-  if (d.status !== 1 || !d.product) return [];
-  const hits = [fromOff({ ...d.product, code })].filter(Boolean);
-  if (hits.length) cachePut(cacheKey, hits);
-  return hits;
+  for (const candidate of candidates) {
+    const d = await getJson(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(candidate)}.json?fields=${OFF_FIELDS}`, 12000, { allow404: true });
+    if (!d || d.status !== 1 || !d.product) continue;
+    const hits = [fromOff({ ...d.product, code: candidate })].filter(Boolean);
+    if (hits.length) {
+      cachePut(cacheKey, hits);
+      return hits;
+    }
+  }
+  return [];
 }
 
 // ---- USDA FoodData Central ----
@@ -291,16 +325,30 @@ function searchLocalDb(q, localFoods) {
     });
 }
 
-export async function detectBarcode(file) {
-  if (!('BarcodeDetector' in window)) throw new Error('เบราว์เซอร์นี้ยังสแกนบาร์โค้ดจากรูปไม่ได้ (ใช้ได้บน Chrome Android) — พิมพ์เลขบาร์โค้ดแทน');
-  const bmp = await createImageBitmap(file);
-  try {
-    const found = await new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] }).detect(bmp);
-    if (!found.length) throw new Error('ไม่พบบาร์โค้ดในรูป ลองถ่ายให้ชัดขึ้น');
-    return found[0].rawValue;
-  } finally {
-    try { bmp.close?.(); } catch {}
+export async function detectBarcode(file, { onProgress } = {}) {
+  if (typeof window !== 'undefined' && 'BarcodeDetector' in window && typeof createImageBitmap === 'function') {
+    onProgress?.(0.2, 'กำลังสแกนบาร์โค้ด...');
+    let bmp = null;
+    try {
+      bmp = await createImageBitmap(file);
+      const detector = new window.BarcodeDetector({
+        formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf']
+      });
+      const found = await detector.detect(bmp);
+      if (found?.length && found[0].rawValue) {
+        onProgress?.(0.9, 'พบบาร์โค้ดแล้ว');
+        return found[0].rawValue;
+      }
+    } catch {
+      // Fallback to pure-JS Canvas scanner below when native BarcodeDetector fails or format is unsupported
+    } finally {
+      try { bmp?.close?.(); } catch {}
+    }
   }
+
+  const canvasCode = await detectBarcodeWithCanvas(file, { onProgress });
+  if (canvasCode) return canvasCode;
+  throw new Error('ไม่พบบาร์โค้ดในภาพ (ลองถ่ายให้บาร์โค้ดอยู่ในแนวนอน ชัด หรือพิมพ์เลขบาร์โค้ดในช่องค้นหาโภชนาการ)');
 }
 
 // ---- UI ----

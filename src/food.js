@@ -3,7 +3,7 @@ import { db, userCol, userDoc } from './firestore.js';
 import { state, on, emit } from './state.js';
 import { $, esc, isValidCalendarDate, localDateStr, numField, round1, toast, openModal, toNum, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
-import { animateNumberTicker, bindChartInspector, buildWeekStripRange, centerStripPill, weekNavBarHtml } from './ui.js';
+import { animateNumberTicker, bindChartInspector, buildWeekStripRange, centerStripPill, renderScanProgressStatus, weekNavBarHtml } from './ui.js';
 import { buildMealDonutParts } from './donutChart.js';
 import { readNutritionLabel, explainGeminiError, runImageBatch, formatImageProgress } from './nutrition.js';
 import { openFoodSearch, detectBarcode, barcodeOff } from './foodsearch.js';
@@ -36,6 +36,7 @@ import { addCustomFood, addFoodRecord, deleteCustomFood, deleteFoodRecord, updat
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { openFoodEditor } from './foodEditor.js';
 import { openFoodHistorySearch } from './foodHistory.js';
+import { getFrequentFoods, readQuickDefaults, saveQuickDefaults, suggestDefaultMealId } from './quickCapture.js';
 export { guessFoodCategory };
 export { openFoodEditor, openFoodHistorySearch };
 export { getPresets } from './foodConstants.js';
@@ -44,6 +45,8 @@ let root, items = [], base = null;   // base = ค่าต่อ 1 หน่ว
 let lastCustomFoodsSnapshot = new Map();
 let lastTrackedUid = null;
 let stripScrollMode = 'center';
+let frequentFoodsList = [];
+let manualMealTouched = false;
 const selectedFoodIds = new Set();
 const collapsedMeals = new Set();
 const num = v => (typeof v === 'number' ? v : 0);
@@ -111,6 +114,10 @@ export function mountFood(el) {
               <span class="block text-xs font-semibold text-slate-600">รายการโปรด</span>
               <div id="f-fav-strip" class="tm-fav-strip" aria-label="เลือกรายการโปรดอย่างรวดเร็ว"></div>
             </div>
+            <div id="f-recent-wrap" class="hidden space-y-1.5 min-w-0">
+              <span class="block text-xs font-semibold text-slate-600">เมนูที่ใช้บ่อย / ล่าสุด</span>
+              <div id="f-recent-strip" class="tm-fav-strip" aria-label="เลือกเมนูที่ใช้บ่อยอย่างรวดเร็ว"></div>
+            </div>
 
             <div class="min-w-0">
               <label class="lbl" for="f-name">ชื่อเมนู (เลือกจากรายการแนะนำหรือคลังอาหาร)</label>
@@ -151,7 +158,7 @@ export function mountFood(el) {
                 ${iconSvg('file-heart', { size: 16 })}<span>อ่านฉลาก</span>
               </label>
             </div>
-            <p id="f-scan-status" class="hidden text-xs font-medium px-1" aria-live="polite"></p>
+            <div id="f-scan-status" class="hidden" aria-live="polite"></div>
           </div>
 
           <div class="pt-1">
@@ -183,11 +190,15 @@ export function mountFood(el) {
   </div>`;
 
   $('#f-date', root).value = localDateStr();
-  fillMealSelect();
+  manualMealTouched = false;
+  fillMealSelect({ preferAutoDefault: true });
   stripScrollMode = 'center';
   $('#f-date', root).addEventListener('change', () => {
     stripScrollMode = 'smooth';
     watchDay();
+  });
+  $('#f-meal', root)?.addEventListener('change', () => {
+    manualMealTouched = true;
   });
   setupFoodCombobox();
   $('#f-wk-now', root)?.addEventListener('click', () => {
@@ -218,6 +229,12 @@ export function mountFood(el) {
     const picked = favs[Number(btn.dataset.favIdx)];
     if (picked) applyPreset(picked, true);
   });
+  $('#f-recent-strip', root)?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-recent-idx]');
+    if (!btn) return;
+    const picked = frequentFoodsList[Number(btn.dataset.recentIdx)];
+    if (picked) applyPreset(picked, true);
+  });
   const qtyEl = $('#f-qty', root);
   qtyEl.addEventListener('input', updateFoodPreview);
   qtyEl.addEventListener('blur', () => {
@@ -231,7 +248,10 @@ export function mountFood(el) {
     const mealSel = $('#f-meal', root);
     if (mealSel && mealName) {
       const opt = [...mealSel.options].find(o => o.value === mealName || o.textContent === mealName);
-      if (opt) mealSel.value = opt.value;
+      if (opt) {
+        mealSel.value = opt.value;
+        manualMealTouched = true;
+      }
     }
     const nameInput = $('#f-name', root);
     if (nameInput) {
@@ -490,6 +510,9 @@ export function resetFoodToToday() {
     qtyEl.value = defaultQtyFor(base);
     updateFoodPreview();
   }
+  if (!manualMealTouched) {
+    fillMealSelect({ preferAutoDefault: true });
+  }
   const today = localDateStr();
   stripScrollMode = 'center';
   if (dateEl && dateEl.value !== today) {
@@ -500,15 +523,23 @@ export function resetFoodToToday() {
   }
 }
 
-function fillMealSelect() {
+function fillMealSelect({ preferAutoDefault = false } = {}) {
   if (!root) return;
-  const opts = getMeals().map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+  const meals = getMeals();
+  const opts = meals.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+  const autoMealId = suggestDefaultMealId(meals, readQuickDefaults(state.uid));
   ['f-meal', 'f-bulk-meal'].forEach(id => {
     const sel = $('#' + id, root);
     if (!sel) return;
     const keep = sel.value;
     sel.innerHTML = opts;
-    if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+    if (!preferAutoDefault && [...sel.options].some(o => o.value === keep)) {
+      sel.value = keep;
+    } else if (id === 'f-meal' && autoMealId && [...sel.options].some(o => o.value === autoMealId)) {
+      sel.value = autoMealId;
+    } else if ([...sel.options].some(o => o.value === keep)) {
+      sel.value = keep;
+    }
   });
 }
 let comboMatches = [];
@@ -679,13 +710,47 @@ function renderFavoriteStrip() {
   wrap.classList.toggle('hidden', !favs.length);
   if (!favs.length) {
     strip.innerHTML = '';
+  } else {
+    strip.innerHTML = favs.map((p, idx) => `
+      <button type="button" data-fav-idx="${idx}" class="tm-fav-chip" title="${esc(label(p))}">
+        <span class="text-amber-500 shrink-0" aria-hidden="true">${iconSvg('star', { size: 13 })}</span>
+        <span class="tm-fav-chip-label">${esc(p.name)}</span>
+      </button>`).join('');
+  }
+  renderRecentFoodStrip(new Set(favs.map(p => String(p.name || '').trim().toLocaleLowerCase('th'))));
+}
+
+function renderRecentFoodStrip(favNames = null) {
+  if (!root) return;
+  const wrap = $('#f-recent-wrap', root);
+  const strip = $('#f-recent-strip', root);
+  if (!wrap || !strip) return;
+  const excluded = favNames || new Set(getPresets().filter(p => p.favorite).slice(0, 10).map(p => String(p.name || '').trim().toLocaleLowerCase('th')));
+  const pool = getFrequentFoods({
+    todayFood: items.length ? items : state.todayFood,
+    customFoods: state.customFoods,
+    presets: getPresets()
+  }, 10);
+  frequentFoodsList = pool
+    .filter(p => !excluded.has(String(p.name || '').trim().toLocaleLowerCase('th')))
+    .slice(0, 6);
+  wrap.classList.toggle('hidden', !frequentFoodsList.length);
+  if (!frequentFoodsList.length) {
+    strip.innerHTML = '';
     return;
   }
-  strip.innerHTML = favs.map((p, idx) => `
-    <button type="button" data-fav-idx="${idx}" class="tm-fav-chip" title="${esc(label(p))}">
-      <span class="text-amber-500 shrink-0" aria-hidden="true">${iconSvg('star', { size: 13 })}</span>
+  strip.innerHTML = frequentFoodsList.map((p, idx) => `
+    <button type="button" data-recent-idx="${idx}" class="tm-fav-chip tabular-nums" title="${esc(label(p))}">
+      <span class="text-brand shrink-0" aria-hidden="true">${iconSvg('clock', { size: 13 })}</span>
       <span class="tm-fav-chip-label">${esc(p.name)}</span>
+      <span class="text-[11px] font-semibold text-slate-500 shrink-0">${Math.round(p.calories || 0)}</span>
     </button>`).join('');
+}
+
+export function prefillFoodPreset(preset) {
+  if (!root || !preset) return;
+  applyPreset(preset, true);
+  $('#f-qty', root)?.focus({ preventScroll: true });
 }
 
 function refreshDatalist() {
@@ -760,6 +825,7 @@ function clearFoodForm() {
   setFoodScanStatus('', '');
   $('#f-qty', root).value = 1;
   base = null;
+  manualMealTouched = false;
   syncFoodWeightForm();
   updateFoodPreview();
 }
@@ -840,6 +906,7 @@ function saveFood() {
   }
   // ไม่ await: ตอนออฟไลน์ promise จะไม่จบจนกว่าจะซิงค์ แต่ข้อมูลถูกเก็บในเครื่องและแสดงทันที
   addFoodRecord(state.uid, rec).catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
+  if (rec.mealId) saveQuickDefaults(state.uid, { foodMealId: rec.mealId });
   clearFoodForm();
 }
 
@@ -1233,6 +1300,7 @@ function editFoodQuantity(id) {
 
 function renderDay() {
   if (!root) return;
+  renderFavoriteStrip();
   const validIds = new Set(items.map(i => i.id));
   selectedFoodIds.forEach(id => { if (!validIds.has(id)) selectedFoodIds.delete(id); });
 
@@ -1550,27 +1618,53 @@ async function bulkMoveFoodMeal() {
   }
 }
 
-function setFoodScanStatus(text, tone = 'busy') {
+function setFoodScanStatus(text, tone = 'busy', meta = {}) {
   const el = $('#f-scan-status', root);
   if (!el) return;
-  el.textContent = text || '';
-  el.classList.toggle('hidden', !text);
-  el.classList.remove('text-slate-500', 'text-green-700', 'text-rose-600', 'font-semibold');
-  if (tone === 'ok') el.classList.add('text-green-700', 'font-semibold');
-  else if (tone === 'err') el.classList.add('text-rose-600');
-  else el.classList.add('text-slate-500');
+  renderScanProgressStatus(el, {
+    status: !text ? 'idle' : tone,
+    text,
+    ...meta
+  });
 }
 
 // ---------- Barcode & Label Scan (No AI Dish Scan) ----------
-async function scanBarcodeFile(file) {
-  if (!('BarcodeDetector' in window)) {
-    throw new Error('เบราว์เซอร์นี้ไม่รองรับการสแกนบาร์โค้ดจากรูป');
-  }
+async function scanBarcodeFile(file, { reportProgress } = {}) {
   let code = null;
-  try { code = await detectBarcode(file); } catch { code = null; }
-  if (!code) throw new Error('ไม่พบบาร์โค้ดในรูปภาพ');
-  const hits = await barcodeOff(code);
-  if (!hits.length) throw new Error(`ไม่พบข้อมูลสินค้าสำหรับบาร์โค้ด ${code}`);
+  try {
+    code = await detectBarcode(file, {
+      onProgress: (p, stageText) => reportProgress?.(Math.min(0.65, (Number(p) || 0) * 0.65), stageText || 'กำลังสแกนบาร์โค้ด…')
+    });
+  } catch {
+    code = null;
+  }
+  if (!code) {
+    throw new Error('ไม่พบบาร์โค้ดที่ชัดเจนในรูปภาพ — ลองถ่ายตรงและสว่างขึ้น หรือกด "ค้นหาโภชนาการ"');
+  }
+  reportProgress?.(0.75, `พบบาร์โค้ด ${code} · กำลังค้นหาข้อมูลสินค้า…`);
+  let hits = [];
+  try {
+    hits = await barcodeOff(code);
+  } catch {
+    hits = [];
+  }
+  reportProgress?.(0.95, 'กำลังจัดเตรียมข้อมูลสินค้า');
+  if (!hits.length) {
+    return {
+      sourceType: 'barcode',
+      barcode: code,
+      name: `สินค้าบาร์โค้ด ${code}`,
+      unit: '100 กรัม',
+      gramsPerUnit: 100,
+      calories: '',
+      protein: '',
+      carbs: '',
+      fat: '',
+      sugar: '',
+      sodium: '',
+      notes: `อ่านบาร์โค้ด ${code} ได้แล้ว แต่ยังไม่พบในฐานข้อมูล Open Food Facts — กรอกค่าโภชนาการด้านล่างได้เลย`
+    };
+  }
   const hit = hits[0];
   const grams = hit.servingGrams || 100;
   const k = grams / 100;
@@ -1591,8 +1685,8 @@ async function scanBarcodeFile(file) {
   };
 }
 
-async function scanLabelFile(file, { signal } = {}) {
-  const r = await readNutritionLabel(file, { signal });
+async function scanLabelFile(file, { signal, reportProgress } = {}) {
+  const r = await readNutritionLabel(file, { signal, onProgress: reportProgress });
   const per100 = r.basis === 'per_100g';
   const unit = per100
     ? '100 กรัม'
@@ -1818,13 +1912,24 @@ async function onScanFiles(e, mode) {
   };
 
   const busyLabel = mode === 'barcode' ? 'กำลังอ่านบาร์โค้ด' : 'กำลังอ่านฉลาก';
-  setFoodScanStatus(formatImageProgress(busyLabel, { total: files.length, activeIndex: 1, completed: 0, percent: 0 }), 'busy');
+  const initMsg = formatImageProgress(busyLabel, { total: files.length, activeIndex: 1, completed: 0, percent: 0 });
+  setFoodScanStatus(initMsg, 'busy', { current: 1, total: files.length, percent: 0 });
   try {
     const { results, errors } = await runImageBatch(
       files,
-      (file, _idx, opts) => (mode === 'barcode' ? scanBarcodeFile(file) : scanLabelFile(file, opts)),
-      info => setFoodScanStatus(formatImageProgress(busyLabel, info), 'busy'),
-      { concurrency: 2 }
+      (file, _idx, opts) => (mode === 'barcode' ? scanBarcodeFile(file, opts) : scanLabelFile(file, opts)),
+      info => {
+        const cleanStage = String(info.stageText || '').replace(/[.…]+$/, '').trim();
+        const msg = cleanStage
+          ? `อัปโหลด ${info.total} รูป · ${cleanStage} ${info.activeIndex}/${info.total} (${info.percent}%)…`
+          : formatImageProgress(busyLabel, info);
+        setFoodScanStatus(msg, 'busy', {
+          current: info.activeIndex,
+          total: info.total,
+          percent: info.percent
+        });
+      },
+      { concurrency: mode === 'barcode' ? 2 : 1 }
     );
     if (!results.length && errors.length) {
       revokeAllPreviews();
@@ -1832,7 +1937,11 @@ async function onScanFiles(e, mode) {
       return toast(errors[0].message, 'err');
     }
     results.forEach(r => { r.previewUrl = previewUrls[r.index] || ''; });
-    setFoodScanStatus(`✓ ประมวลผลครบ ${files.length}/${files.length} รูป (สำเร็จ ${results.length}) — ตรวจสอบและบันทึก`, 'ok');
+    setFoodScanStatus(
+      `✓ ประมวลผลครบ ${files.length}/${files.length} รูป (สำเร็จ ${results.length}) — ตรวจสอบและบันทึก`,
+      'ok',
+      { current: files.length, total: files.length, percent: 100 }
+    );
     openBatchFoodScanModal(results, errors, revokeAllPreviews);
   } catch (err) {
     revokeAllPreviews();

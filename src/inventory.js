@@ -7,7 +7,7 @@ import { estimateStockFromPhotos, explainGeminiError, formatImageProgress } from
 import { REMIND_OPTIONS, remindLabel } from './periodStats.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
-import { bindSwipeRows, detailsToggleHtml } from './ui.js';
+import { bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
 
 const categories = ['คน · อาหาร/ขนม','สัตว์เลี้ยง · อาหาร/ขนม','สกินแคร์/ของใช้คน','ของใช้สัตว์เลี้ยง','ของใช้ในบ้าน','อื่น ๆ'];
 const $r = s => $(s, root);
@@ -94,7 +94,7 @@ export function mountInventory(el) {
           <input id="inv-photo" type="file" accept="image/*" multiple class="hidden">
         </label>
         <p class="text-xs text-slate-500 mt-1">ย่อภาพในเครื่องแล้วส่งวิเคราะห์ชั่วคราว (ไม่บันทึกรูปลงระบบ) · หลังประมวลผลเสร็จจะมีหน้าต่างให้ตรวจสอบและยืนยันก่อนบันทึก</p>
-        <p id="inv-photo-status" class="hidden text-xs mt-1.5" aria-live="polite"></p>
+        <div id="inv-photo-status" class="hidden mt-2" aria-live="polite"></div>
       </div>
       <div class="flex gap-2 justify-end"><button id="inv-cancel" class="btn btn-ghost hidden">${iconSvg('close', { size: 15 })} ยกเลิก</button><button id="inv-save" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึก</button></div>
     </div>
@@ -175,7 +175,7 @@ function renderInventorySummary() {
   summary.innerHTML = `<div class="rounded-xl border border-slate-200 bg-white px-2.5 py-2 tabular-nums"><p class="text-[10px] text-slate-500">รายการทั้งหมด</p><b class="text-sm text-slate-800">${products.length}</b></div><div class="rounded-xl border ${lowCount ? 'border-rose-200 bg-rose-50' : 'border-emerald-200 bg-emerald-50'} px-2.5 py-2 tabular-nums"><p class="text-[10px] ${lowCount ? 'text-rose-700' : 'text-emerald-700'}">สต๊อกต่ำ</p><b class="text-sm ${lowCount ? 'text-rose-800' : 'text-emerald-800'}">${lowCount}</b></div><div class="rounded-xl border ${expiringCount ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white'} px-2.5 py-2 tabular-nums"><p class="text-[10px] ${expiringCount ? 'text-amber-800' : 'text-slate-500'}">ใกล้หมดอายุ</p><b class="text-sm ${expiringCount ? 'text-amber-900' : 'text-slate-800'}">${expiringCount}</b></div>`;
 }
 function renderShoppingList(){const box=$r('#shopping-list');if(!box)return;const low=listProducts().filter(p=>p.quantity!=null&&p.lowAt!=null&&p.quantity<=p.lowAt);box.classList.toggle('hidden',low.length===0);if(!low.length){box.innerHTML='';return;}box.innerHTML=`<div class="flex flex-wrap justify-between items-center gap-2"><div><h3 class="font-semibold">🛒 รายการซื้อของ · ${low.length} รายการ</h3><p class="text-xs">สร้างให้อัตโนมัติจากของที่ถึงเกณฑ์เตือน</p></div><button data-copy-shopping class="btn btn-soft btn-sm min-h-[44px]">คัดลอกรายการ</button></div><ul class="space-y-1">${low.map(p=>`<li class="flex justify-between items-center gap-2 rounded-lg bg-white/70 px-2 py-1 text-sm tabular-nums"><span>□ <b>${esc(p.name)}</b> · เหลือ ${esc(p.quantity)} ${esc(p.unit||'หน่วย')}</span><button data-shopping-edit="${esc(p.id)}" class="chip min-h-[44px] bg-sky-soft text-blue-700">เติมสต๊อก</button></li>`).join('')}</ul>`;}
-function resetForm(){editingId=null;['name','qty','unit','low','expiry','open','pao','ingredients','pros','cons'].forEach(k=>$r('#inv-'+k).value='');$r('#inv-category').value=categories[0];$r('#inv-remind').value='30';const more=$r('#inv-more-fields');if(more)more.open=false;$r('#inv-save').innerHTML=`${iconSvg('check',{size:15})} บันทึก`;$r('#inv-cancel').classList.add('hidden');const st=$r('#inv-photo-status');if(st){st.textContent='';st.classList.add('hidden');}}
+function resetForm(){editingId=null;['name','qty','unit','low','expiry','open','pao','ingredients','pros','cons'].forEach(k=>$r('#inv-'+k).value='');$r('#inv-category').value=categories[0];$r('#inv-remind').value='30';const more=$r('#inv-more-fields');if(more)more.open=false;$r('#inv-save').innerHTML=`${iconSvg('check',{size:15})} บันทึก`;$r('#inv-cancel').classList.add('hidden');renderScanProgressStatus($r('#inv-photo-status'),{status:'idle'});}
 function editProduct(p){setInvTab('form');editingId=p.id;for(const [key,value] of Object.entries({name:p.name,category:p.category,qty:p.quantity,unit:p.unit,low:p.lowAt,expiry:p.expiryDate,open:p.openedDate,pao:p.paoMonths,ingredients:p.ingredients,pros:p.pros,cons:p.cons}))$r('#inv-'+key).value=value??'';$r('#inv-remind').value=String(p.remindDays!==undefined&&p.remindDays!==null?p.remindDays:30);const more=$r('#inv-more-fields');if(more)more.open=Boolean(p.expiryDate||p.openedDate||p.paoMonths||p.ingredients||p.pros||p.cons||(p.remindDays!=null&&Number(p.remindDays)!==30));$r('#inv-save').innerHTML=`${iconSvg('save',{size:15})} บันทึกการแก้ไข`;$r('#inv-cancel').classList.remove('hidden');root.scrollIntoView({behavior:'smooth',block:'start'});}
 function saveProduct(){if(guardPreviewWrite('การบันทึกสต๊อก'))return;const name=$r('#inv-name').value.trim(),qtyRaw=$r('#inv-qty').value,qty=Number(qtyRaw),category=$r('#inv-category').value;if(!name)return toast('กรอกชื่อของก่อนค่ะ','err');if(qtyRaw===''||!Number.isFinite(qty)||qty<0||qty>=100000)return toast('กรอกจำนวนคงเหลือให้ถูกต้องก่อนบันทึก','err');const lowRaw=$r('#inv-low').value,lowAt=lowRaw===''?null:Number(lowRaw);if(lowAt!==null&&(!Number.isFinite(lowAt)||lowAt<0||lowAt>=100000))return toast('กรอกเกณฑ์เตือนสต๊อกต่ำให้ถูกต้อง (ตั้งแต่ 0 ขึ้นไป)','err');const paoRaw=$r('#inv-pao').value,paoMonths=paoRaw===''?null:Number(paoRaw);if(paoMonths!==null&&(!Number.isInteger(paoMonths)||paoMonths<1||paoMonths>120))return toast('อายุหลังเปิดใช้ (PAO) ต้องเป็นจำนวนเต็ม 1–120 เดือน','err');const openedDate=$r('#inv-open').value||null;if(openedDate&&!isValidCalendarDate(openedDate))return toast('กรุณาระบุวันที่เปิดใช้ให้ถูกต้อง','err');const expiryDate=$r('#inv-expiry').value||null;if(expiryDate&&!isValidCalendarDate(expiryDate))return toast('กรุณาระบุวันหมดอายุให้ถูกต้อง','err');const duplicate=(state.trackedProducts||[]).find(x=>x.id!==editingId&&x.name.trim().toLocaleLowerCase('th')===name.toLocaleLowerCase('th')&&x.category===category);if(duplicate)return toast(`มี “${duplicate.name}” ในหมวดนี้แล้ว ใช้แก้ไข/เติมสต๊อกที่รายการเดิมได้ค่ะ`,'err');const remindDays=Number($r('#inv-remind').value);const p={name,category,quantity:qty,unit:$r('#inv-unit').value.trim(),lowAt,expiryDate,openedDate,paoMonths,...(openedDate&&paoMonths?{paoExpiry:addMonthsLocal(openedDate,paoMonths)}:{}),remindDays,dismissedFor:null,lowDismissed:false,ingredients:$r('#inv-ingredients').value.trim(),pros:$r('#inv-pros').value.trim(),cons:$r('#inv-cons').value.trim(),updatedAt:new Date()};try{const wasEditing=Boolean(editingId);const write=wasEditing?updateDoc(userDoc(state.uid,'tracked_products',editingId),p):addDoc(userCol(state.uid,'tracked_products'),{...p,createdAt:new Date()});write.catch(e=>toast('บันทึกไม่สำเร็จ: '+e.message,'err'));toast(wasEditing?'อัปเดตสต๊อกแล้ว':'บันทึกสต๊อกแล้ว');resetForm();if(wasEditing)setInvTab('stock');}catch(e){toast('บันทึกไม่สำเร็จ: '+e.message,'err');}}
 async function onInventoryClick(e){
@@ -303,8 +303,7 @@ function openBatchInventoryModal(results, errors) {
         }
       });
       batch.commit().catch(err=>toast('บันทึกไม่สำเร็จ: '+err.message,'err'));
-      const st = $r('#inv-photo-status');
-      if (st) { st.textContent = ''; st.classList.add('hidden'); }
+      renderScanProgressStatus($r('#inv-photo-status'), { status: 'idle' });
       m.close();
       toast(`บันทึกสต๊อกแล้ว (เพิ่มใหม่ ${added}${updated ? `, อัปเดตเดิม ${updated}` : ''})`);
     } catch (err) {
@@ -321,27 +320,40 @@ async function scanPhoto(e) {
   input.value = '';
   if (!files.length) return;
   const st = $r('#inv-photo-status');
-  st.className = 'text-xs mt-1.5 text-slate-500 font-medium';
-  st.classList.remove('hidden');
-  st.textContent = formatImageProgress('กำลังประมวลผล', { total: files.length, activeIndex: 1, completed: 0, percent: 0 });
+  const initText = formatImageProgress('กำลังประมวลผล', { total: files.length, activeIndex: 1, completed: 0, percent: 0 });
+  renderScanProgressStatus(st, { status: 'busy', text: initText, current: 1, total: files.length, percent: 0 });
 
   try {
     const { results, errors } = await estimateStockFromPhotos(files, (_done, _total, info) => {
-      if (st.isConnected) st.textContent = formatImageProgress('กำลังประมวลผล', info);
+      if (!st?.isConnected) return;
+      const msg = info.stageText
+        ? `อัปโหลด ${info.total} รูป · ${info.stageText} ${info.activeIndex}/${info.total} (${info.percent}%)…`
+        : formatImageProgress('กำลังประมวลผล', info);
+      renderScanProgressStatus(st, {
+        status: 'busy',
+        text: msg,
+        current: info.activeIndex,
+        total: info.total,
+        percent: info.percent
+      });
     });
     if (!results.length && errors.length) {
-      st.className = 'text-xs mt-1.5 text-rose-600 font-medium';
-      st.textContent = errors[0].message;
+      renderScanProgressStatus(st, { status: 'err', text: errors[0].message });
       toast(errors[0].message, 'err');
       return;
     }
-    st.className = 'text-xs mt-1.5 text-green-700 font-semibold';
-    st.textContent = `✓ ประมวลผลครบ ${files.length}/${files.length} รูป (สำเร็จ ${results.length}) — ตรวจสอบและยืนยัน`;
+    renderScanProgressStatus(st, {
+      status: 'ok',
+      text: `✓ ประมวลผลครบ ${files.length}/${files.length} รูป (สำเร็จ ${results.length}) — ตรวจสอบและยืนยัน`,
+      current: files.length,
+      total: files.length,
+      percent: 100
+    });
     openBatchInventoryModal(results, errors);
   } catch (err) {
-    st.className = 'text-xs mt-1.5 text-rose-600 font-medium';
-    st.textContent = explainGeminiError(err);
-    toast(explainGeminiError(err), 'err');
+    const msg = explainGeminiError(err);
+    renderScanProgressStatus(st, { status: 'err', text: msg });
+    toast(msg, 'err');
   }
 }
 function saveBlacklist(){if(guardPreviewWrite('การบันทึก Ingredient Blacklist'))return;try{setDoc(userDoc(state.uid,'ingredient_blacklist','list'),{ingredients:$r('#inv-blacklist').value.trim(),updatedAt:new Date()}).catch(e=>toast(e.message,'err'));toast('บันทึกส่วนผสมที่ต้องการเลี่ยงแล้ว');}catch(e){toast(e.message,'err');}}

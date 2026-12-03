@@ -58,7 +58,6 @@ import gear from '@phosphor-icons/core/assets/regular/gear.svg?raw';
 import globe from '@phosphor-icons/core/assets/regular/globe.svg?raw';
 import heart from '@phosphor-icons/core/assets/regular/heart.svg?raw';
 import heartHalf from '@phosphor-icons/core/assets/regular/heart-half.svg?raw';
-import heartbeat from '@phosphor-icons/core/assets/regular/heartbeat.svg?raw';
 import house from '@phosphor-icons/core/assets/regular/house.svg?raw';
 import image from '@phosphor-icons/core/assets/regular/image.svg?raw';
 import images from '@phosphor-icons/core/assets/regular/images.svg?raw';
@@ -121,7 +120,7 @@ import x from '@phosphor-icons/core/assets/regular/x.svg?raw';
 
 const ICONS = {
   // Navigation & Core Categories
-  brand: heartbeat,
+  brand: '<svg viewBox="0 0 256 256"><path d="M56 64h96c19 0 34 15 34 34v8l-16 16-10-10a20 20 0 0 0-28 28l18 18c-14-12-32-18-51-18H56a28 28 0 0 1-28-28v-20a28 28 0 0 1 28-28Zm44 82c19 0 37 8 50 22l7 7c13 13 33 13 46 0l5 5v26c0 22-18 40-40 40h-28c-22 0-40-18-40-40v-60Zm110-58a18 18 0 0 1 26 26l-64 64a18 18 0 0 1-26 0l-28-28a18 18 0 1 1 26-26l15 15 51-51Z"/></svg>',
   home: house,
   food: forkKnife,
   health: trendUp,

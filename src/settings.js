@@ -1,7 +1,14 @@
-import { $, toast, confirmDialog } from './util.js';
+import { $, esc, fmtDateTime, toast, confirmDialog } from './util.js';
 import { APP_VERSION_LABEL } from './version.js';
 import { iconSvg } from './icons.js';
 import { detailsToggleHtml } from './ui.js';
+import {
+  clearSyncLogs,
+  formatSyncLogsReport,
+  getSyncDiagnostics,
+  getSyncLogs,
+  syncLineText
+} from './sync.js';
 import {
   getGeminiKey, setGeminiKey, getGroqKey, setGroqKey, getOpenRouterKey, setOpenRouterKey,
   testGeminiConnection, testGroqConnection, testOpenRouterConnection, explainGeminiError
@@ -155,6 +162,31 @@ export function mountSettings(el) {
         </div>
       </details>
     </div>
+
+    <section class="card space-y-3 lg:col-span-2" id="st-sync-log-card" aria-labelledby="st-sync-log-title">
+      <header class="flex items-start justify-between gap-3">
+        <div>
+          <h3 id="st-sync-log-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('cycle', { size: 18, className: 'text-brand' })}<span>ประวัติการซิงค์ข้อมูล (Sync Log)</span></h3>
+          <p class="text-xs text-slate-500 mt-0.5">ตรวจสอบประวัติการซิงค์สำเร็จ/ล้มเหลวและสถานะเครือข่าย เพื่อช่วยวินิจฉัยปัญหาการเชื่อมต่อ (เก็บเฉพาะอุปกรณ์นี้)</p>
+        </div>
+        <button type="button" class="pl-collapse-btn" data-st-collapse="sync-log" aria-expanded="true" aria-controls="st-sync-log-body" aria-label="หุบประวัติการซิงค์ข้อมูล" title="หุบ">${iconSvg('chevron-up', { size: 16 })}</button>
+      </header>
+      <div id="st-sync-log-body" class="space-y-3">
+        <div id="st-sync-status-bar" class="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2"></div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-1.5" role="tablist" aria-label="กรองประวัติการซิงค์">
+            <button type="button" class="chip min-h-[44px] is-active" data-sync-filter="all" role="tab" aria-selected="true">ทั้งหมด (<span id="st-sync-count-all">0</span>)</button>
+            <button type="button" class="chip min-h-[44px]" data-sync-filter="success" role="tab" aria-selected="false">สำเร็จ (<span id="st-sync-count-ok">0</span>)</button>
+            <button type="button" class="chip min-h-[44px]" data-sync-filter="error" role="tab" aria-selected="false">ล้มเหลว / ออฟไลน์ (<span id="st-sync-count-err">0</span>)</button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="st-sync-copy" class="btn btn-soft btn-sm min-h-[44px]">${iconSvg('copy', { size: 14 })}<span>คัดลอก Log</span></button>
+            <button type="button" id="st-sync-clear" class="btn btn-ghost btn-sm min-h-[44px]">${iconSvg('trash', { size: 14 })}<span>ล้างประวัติ</span></button>
+          </div>
+        </div>
+        <div id="st-sync-log-list" class="space-y-2 max-h-72 overflow-y-auto pr-0.5" aria-live="polite"></div>
+      </div>
+    </section>
   </div>`;
   const updateKeysSummary = () => {
     const sumEl = $('#st-keys-summary', el);
@@ -435,6 +467,132 @@ export function mountSettings(el) {
   $('#st-open-feedback', el)?.addEventListener('click', () => void openNotesModalLazy('feedback'));
   window.addEventListener('trackme:notes-change', updateNfSummary);
   updateNfSummary();
+
+  let syncFilter = 'all';
+  const syncStatusBar = $('#st-sync-status-bar', el);
+  const syncLogList = $('#st-sync-log-list', el);
+  const renderSyncLogSection = () => {
+    if (!syncLogList?.isConnected) return;
+    const logs = getSyncLogs();
+    const diag = getSyncDiagnostics();
+    const okCount = logs.filter(item => item.status === 'success').length;
+    const errCount = logs.filter(item => item.status !== 'success').length;
+    const cAll = $('#st-sync-count-all', el);
+    const cOk = $('#st-sync-count-ok', el);
+    const cErr = $('#st-sync-count-err', el);
+    if (cAll) cAll.textContent = String(logs.length);
+    if (cOk) cOk.textContent = String(okCount);
+    if (cErr) cErr.textContent = String(errCount);
+
+    if (syncStatusBar) {
+      const dotClass = diag.isPreview
+        ? 'bg-amber-400'
+        : diag.error
+          ? 'bg-rose-500'
+          : !diag.online
+            ? 'bg-slate-400'
+            : diag.pendingKeys.length
+              ? 'bg-amber-400 animate-pulse'
+              : 'bg-emerald-500';
+      const stateTitle = diag.isPreview
+        ? 'โหมดดูตัวอย่าง'
+        : diag.error
+          ? `ขัดข้อง (${diag.error})`
+          : !diag.online
+            ? 'ออฟไลน์'
+            : diag.pendingKeys.length
+              ? `กำลังซิงค์ (${diag.pendingKeys.length} หมวด)`
+              : 'เชื่อมต่อปกติ';
+      syncStatusBar.innerHTML = `<div class="flex items-center gap-2 min-w-0"><span class="w-2.5 h-2.5 rounded-full shrink-0 ${dotClass}"></span><span class="font-semibold text-slate-800 shrink-0">${esc(stateTitle)}</span><span class="text-slate-500 truncate">${esc(syncLineText())}</span></div><span class="shrink-0 tabular-nums text-[11px] font-medium text-slate-600 bg-white border border-slate-200 rounded-lg px-2 py-0.5">การเชื่อมต่อที่เปิดอยู่ ${diag.activeListeners} รายการ</span>`;
+    }
+
+    el.querySelectorAll('[data-sync-filter]').forEach(btn => {
+      const on = btn.dataset.syncFilter === syncFilter;
+      btn.classList.toggle('is-active', on);
+      btn.classList.toggle('bg-sky-soft', on);
+      btn.classList.toggle('text-brand-dark', on);
+      btn.classList.toggle('font-semibold', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+
+    const filtered = logs.filter(item => {
+      if (syncFilter === 'success') return item.status === 'success';
+      if (syncFilter === 'error') return item.status !== 'success';
+      return true;
+    });
+
+    const copyBtn = $('#st-sync-copy', el);
+    const clearBtn = $('#st-sync-clear', el);
+    if (copyBtn) copyBtn.disabled = logs.length === 0;
+    if (clearBtn) clearBtn.disabled = logs.length === 0;
+
+    if (!filtered.length) {
+      const emptyMsg = logs.length
+        ? 'ไม่มีรายการในตัวกรองนี้'
+        : 'ยังไม่มีประวัติการซิงค์ในอุปกรณ์นี้ — ระบบจะบันทึกอัตโนมัติเมื่อซิงค์สำเร็จหรือพบปัญหาการเชื่อมต่อ';
+      syncLogList.innerHTML = `<div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-3 py-5 text-center text-xs text-slate-500">${esc(emptyMsg)}</div>`;
+      return;
+    }
+
+    syncLogList.innerHTML = filtered.map(item => {
+      const isOk = item.status === 'success';
+      const isOffline = item.status === 'offline';
+      const boxCls = isOk
+        ? 'border-emerald-200/80 bg-emerald-50/40'
+        : isOffline
+          ? 'border-amber-200 bg-amber-50/50'
+          : 'border-rose-200 bg-rose-50/60';
+      const badgeCls = isOk
+        ? 'bg-emerald-100 text-emerald-800'
+        : isOffline
+          ? 'bg-amber-100 text-amber-900'
+          : 'bg-rose-100 text-rose-800';
+      const badgeText = isOk ? 'สำเร็จ' : isOffline ? 'ออฟไลน์' : 'ล้มเหลว';
+      const iconName = isOk ? 'check-circle' : 'alert';
+      const iconColor = isOk ? 'text-emerald-600' : isOffline ? 'text-amber-600' : 'text-rose-600';
+      const countBadge = item.count !== null ? `<span class="tabular-nums text-[11px] text-slate-500">${item.count} รายการ</span>` : '';
+      const codePill = item.code && item.code !== 'ok'
+        ? `<code class="text-[11px] px-1.5 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-700">${esc(item.code)}</code>`
+        : '';
+      return `<article class="rounded-xl border ${boxCls} px-3 py-2.5 text-xs space-y-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            ${iconSvg(iconName, { size: 15, className: `${iconColor} shrink-0` })}
+            <span class="font-semibold text-slate-800 truncate">${esc(item.label)}</span>
+            <span class="rounded-md px-1.5 py-0.5 text-[11px] font-semibold shrink-0 ${badgeCls}">${badgeText}</span>
+            ${codePill}
+            ${countBadge}
+          </div>
+          <time class="text-[11px] text-slate-500 tabular-nums shrink-0">${esc(fmtDateTime(item.ts))}</time>
+        </div>
+        ${item.detail ? `<p class="text-slate-600 pl-5 leading-relaxed">${esc(item.detail)}</p>` : ''}
+      </article>`;
+    }).join('');
+  };
+
+  el.querySelectorAll('[data-sync-filter]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      syncFilter = btn.dataset.syncFilter || 'all';
+      renderSyncLogSection();
+    });
+  });
+  $('#st-sync-copy', el)?.addEventListener('click', async () => {
+    const text = formatSyncLogsReport(getSyncLogs(), getSyncDiagnostics());
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('คัดลอกประวัติการซิงค์แล้ว');
+    } catch {
+      toast('คัดลอกไม่สำเร็จ (เบราว์เซอร์ไม่อนุญาต Clipboard)', 'err');
+    }
+  });
+  $('#st-sync-clear', el)?.addEventListener('click', () => {
+    clearSyncLogs();
+    toast('ล้างประวัติการซิงค์แล้ว');
+  });
+  window.addEventListener('trackme:sync-log-change', renderSyncLogSection);
+  window.addEventListener('online', renderSyncLogSection);
+  window.addEventListener('offline', renderSyncLogSection);
+  renderSyncLogSection();
 
   mountBackup($('#st-backup', el));
   refreshAccount();

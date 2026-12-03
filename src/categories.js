@@ -26,15 +26,15 @@ export const GROUPS = {
 export const SUBTABS = {
   overview: { icon: 'overview', emoji: '📈', label: 'ประวัติ & รายงาน' },
   weekly: { icon: 'weekly', emoji: '📊', label: 'สรุปรายสัปดาห์/เดือน' },
-  workout: { icon: 'workout', emoji: '🏃‍♀️', label: 'ออกกำลังกาย' },
-  period: { icon: 'period', emoji: '🌸', label: 'ประจำเดือน' },
-  symptoms: { icon: 'symptoms', emoji: '🌿', label: 'อาการ & ผิว' },
-  body: { icon: 'body', emoji: '⚖️', label: 'น้ำหนัก · นอน/ก้าว' },
+  workout: { icon: 'workout', emoji: '🏃‍♀️', label: 'ออกกำลังกาย', compactLabel: 'ออกกำลัง' },
+  period: { icon: 'period', emoji: '🌸', label: 'ประจำเดือน', compactLabel: 'ประจำเดือน' },
+  symptoms: { icon: 'symptoms', emoji: '🌿', label: 'อาการ & ผิว', compactLabel: 'อาการ & ผิว' },
+  body: { icon: 'body', emoji: '⚖️', label: 'น้ำหนัก · นอน/ก้าว', compactLabel: 'น้ำหนัก' },
   report: { icon: 'report', emoji: '📄', label: 'รายงาน (PDF / CSV)' },
-  care: { icon: 'care', emoji: '🐾', label: 'สัตว์เลี้ยง & ผลตรวจ' },
-  remind: { icon: 'remind', emoji: '📌', label: 'บันทึกเตือน' },
-  expense: { icon: 'expense', emoji: '💸', label: 'รายรับ-รายจ่าย' },
-  inventory: { icon: 'inventory', emoji: '🧺', label: 'ของใช้ & สต๊อก' },
+  care: { icon: 'care', emoji: '🐾', label: 'สัตว์เลี้ยง & ผลตรวจ', compactLabel: 'สัตว์เลี้ยง' },
+  remind: { icon: 'remind', emoji: '📌', label: 'บันทึกเตือน', compactLabel: 'บันทึกเตือน' },
+  expense: { icon: 'expense', emoji: '💸', label: 'รายรับ-รายจ่าย', compactLabel: 'การเงิน' },
+  inventory: { icon: 'inventory', emoji: '🧺', label: 'ของใช้ & สต๊อก', compactLabel: 'ของใช้' },
   notifications: { icon: 'notifications', emoji: '🔔', label: 'แจ้งเตือน' },
   settings: { icon: 'settings', emoji: '⚙️', label: 'ตั้งค่า' }
 };

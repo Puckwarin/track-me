@@ -1,4 +1,4 @@
-import { localDateStr, addDays, isDateStr, addMonthsLocal } from './util.js';
+import { localDateStr, addDays, isDateStr, addMonthsLocal, daysBetween } from './util.js';
 
 const THAI_NUM_WORDS = [
   ['สิบสอง', 12], ['สิบเอ็ด', 11], ['สิบ', 10], ['เก้า', 9], ['แปด', 8], ['เจ็ด', 7],
@@ -537,3 +537,83 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
     rule
   };
 }
+
+export function isRecurringScheduleItem(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.rule?.kind && item.rule.kind !== 'once') return true;
+  if (Number(item.intervalDays) > 0 || Number(item.repeatMonths) > 0) return true;
+  return ['monthly', 'yearly'].includes(item.frequency);
+}
+
+export function classifyScheduleStatus(item, today = localDateStr()) {
+  const dueDate = item?.nextDate || item?.date || '';
+  const diffDays = dueDate && isDateStr(dueDate) ? daysBetween(today, dueDate) : null;
+  const remindDays = item?.remindDays !== undefined && item?.remindDays !== null ? Number(item.remindDays) : 7;
+  const isRecurring = isRecurringScheduleItem(item);
+  const lastDoneRaw = typeof item?.lastDoneAt === 'string' && item.lastDoneAt.length >= 10
+    ? item.lastDoneAt.slice(0, 10)
+    : (isDateStr(item?.lastConfirmedDate) ? item.lastConfirmedDate : '');
+  const lastDoneDate = isDateStr(lastDoneRaw) ? lastDoneRaw : '';
+  const completedRecently = Boolean(
+    lastDoneDate && daysBetween(lastDoneDate, today) >= 0 && daysBetween(lastDoneDate, today) <= 14
+  );
+
+  let status = 'upcoming';
+  if (item?.done === true) status = 'done';
+  else if (item?.paused === true) status = 'paused';
+  else if (item?.kind === 'low') status = 'due_soon';
+  else if (diffDays !== null && diffDays < 0) status = 'overdue';
+  else if (diffDays !== null && remindDays >= 0 && diffDays <= remindDays) status = 'due_soon';
+
+  return {
+    status,
+    diffDays,
+    isRecurring,
+    lastDoneDate,
+    completedRecently,
+    completedCount: Number.isFinite(Number(item?.completedCount)) ? Number(item.completedCount) : 0
+  };
+}
+
+export function matchesScheduleFilter(item, filter = 'all', today = localDateStr(), { includeDoneInAll = true } = {}) {
+  const meta = classifyScheduleStatus(item, today);
+  if (filter === 'done') return meta.status === 'done' || (meta.isRecurring && Boolean(meta.lastDoneDate));
+  if (filter === 'overdue') return meta.status === 'overdue';
+  if (filter === 'due_soon') return meta.status === 'due_soon';
+  if (filter === 'paused') return meta.status === 'paused';
+  return includeDoneInAll ? true : meta.status !== 'done';
+}
+
+export function summarizeScheduleItems(items = [], today = localDateStr()) {
+  let active = 0;
+  let dueSoon = 0;
+  let overdue = 0;
+  let done = 0;
+  let paused = 0;
+  let recurring = 0;
+
+  for (const item of items || []) {
+    if (!item) continue;
+    const meta = classifyScheduleStatus(item, today);
+    if (meta.isRecurring) recurring += 1;
+    if (meta.status === 'done') {
+      done += 1;
+    } else {
+      active += 1;
+      if (meta.status === 'paused') paused += 1;
+      else if (meta.status === 'overdue') overdue += 1;
+      else if (meta.status === 'due_soon') dueSoon += 1;
+      if (meta.isRecurring && meta.lastDoneDate) done += 1;
+    }
+  }
+
+  return {
+    all: active,
+    dueSoon,
+    overdue,
+    done,
+    paused,
+    recurring
+  };
+}
+

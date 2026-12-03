@@ -1,6 +1,9 @@
 // อ่านสลิปโอนเงินและใบเสร็จด้วย tesseract.js (tha+eng) ในเครื่องผู้ใช้เท่านั้น
 // Strict Privacy: ไม่ส่ง/ไม่อัปโหลด/ไม่บันทึกรูปภาพลง Firebase หรือที่ใดทั้งสิ้น และล้างไฟล์ออกจากหน่วยความจำทันทีหลังอ่านเสร็จ
 import { localDateStr } from './util.js';
+import { guessExpenseCategory, normalizeThaiText } from './expenseLogic.js';
+
+export { guessExpenseCategory };
 
 const SHARE_CACHE = 'trackme-share-tmp';
 const SHARE_KEY = '/__pending-shared-slip__';
@@ -82,25 +85,27 @@ export async function ocrSlipInBrowser(file, onProgress = () => {}) {
   let canvas = null;
   let worker = null;
   try {
-    onProgress('อัปโหลด 1 รูป · กำลังเตรียมภาพสลิป 1/1 (0%)…');
+    onProgress('อัปโหลด 1 รูป · กำลังเตรียมภาพสลิป 1/1 (0%)…', { status: 'busy', current: 1, total: 1, percent: 0 });
     try {
       canvas = await prepareSlipCanvas(file);
     } catch {
       canvas = null;
     }
 
-    onProgress('อัปโหลด 1 รูป · กำลังโหลดตัวอ่านสลิป 1/1 (10%)…');
+    onProgress('อัปโหลด 1 รูป · กำลังโหลดตัวอ่านสลิป 1/1 (10%)…', { status: 'busy', current: 1, total: 1, percent: 10 });
     const { createWorker } = await import('tesseract.js');
     worker = await createWorker('tha+eng', 1, {
       logger: m => {
         if (m?.status === 'recognizing text' && typeof m.progress === 'number') {
-          onProgress(`อัปโหลด 1 รูป · กำลังอ่านสลิป 1/1 (${Math.round(m.progress * 100)}%)…`);
+          const pct = Math.max(10, Math.min(99, Math.round(10 + m.progress * 89)));
+          onProgress(`อัปโหลด 1 รูป · กำลังอ่านสลิป 1/1 (${pct}%)…`, { status: 'busy', current: 1, total: 1, percent: pct });
         }
       }
     });
 
     const result = await worker.recognize(canvas || file);
     const text = result?.data?.text || '';
+    onProgress('✓ อ่านสลิปครบ 1/1 รูป (100%)', { status: 'ok', current: 1, total: 1, percent: 100 });
     return {
       text,
       parsed: parseSlipText(text)
@@ -121,13 +126,18 @@ export async function ocrMultipleSlipsInBrowser(files, onProgress = () => {}) {
   let curIdx = 0;
 
   try {
-    onProgress(`อัปโหลด ${list.length} รูป · กำลังเตรียมตัวอ่านสลิป 1/${list.length} (0%)…`);
+    onProgress(`อัปโหลด ${list.length} รูป · กำลังเตรียมตัวอ่านสลิป 1/${list.length} (0%)…`, { status: 'busy', current: 1, total: list.length, percent: 0 });
     const { createWorker } = await import('tesseract.js');
     worker = await createWorker('tha+eng', 1, {
       logger: m => {
         if (m?.status === 'recognizing text' && typeof m.progress === 'number') {
           const overallPct = Math.min(99, Math.round(((curIdx + m.progress) / list.length) * 100));
-          onProgress(`อัปโหลด ${list.length} รูป · กำลังอ่านสลิป ${curIdx + 1}/${list.length} (${overallPct}%)…`);
+          onProgress(`อัปโหลด ${list.length} รูป · กำลังอ่านสลิป ${curIdx + 1}/${list.length} (${overallPct}%)…`, {
+            status: 'busy',
+            current: curIdx + 1,
+            total: list.length,
+            percent: overallPct
+          });
         }
       }
     });
@@ -137,7 +147,12 @@ export async function ocrMultipleSlipsInBrowser(files, onProgress = () => {}) {
       const file = list[i];
       let canvas = null;
       const basePct = Math.round((i / list.length) * 100);
-      onProgress(`อัปโหลด ${list.length} รูป · กำลังอ่านสลิป ${i + 1}/${list.length} (${basePct}%)…`);
+      onProgress(`อัปโหลด ${list.length} รูป · กำลังอ่านสลิป ${i + 1}/${list.length} (${basePct}%)…`, {
+        status: 'busy',
+        current: i + 1,
+        total: list.length,
+        percent: basePct
+      });
       try {
         try { canvas = await prepareSlipCanvas(file); } catch { canvas = null; }
         const res = await worker.recognize(canvas || file);
@@ -149,7 +164,12 @@ export async function ocrMultipleSlipsInBrowser(files, onProgress = () => {}) {
         clearCanvas(canvas);
       }
     }
-    onProgress(`✓ ประมวลผลครบ ${list.length}/${list.length} รูป (100%)`);
+    onProgress(`✓ ประมวลผลครบ ${list.length}/${list.length} รูป (100%)`, {
+      status: 'ok',
+      current: list.length,
+      total: list.length,
+      percent: 100
+    });
     return results;
   } finally {
     if (worker) {
@@ -275,39 +295,114 @@ function extractDateTime(text) {
   };
 }
 
-function extractMerchantAndNote(lines) {
-  const skipLine = /^(?:k\+|kbank|scb|krungthai|ktb|bbl|bay|krungsri|ttb|gsb|promptpay|พร้อมเพย์|โอนเงินสำเร็จ|จ่ายบิลสำเร็จ|ชำระเงินสำเร็จ|สำเร็จ|successful|completed|จาก|from|เลขที่รายการ|รหัสอ้างอิง|ref|fee|ค่าธรรมเนียม|จำนวน|amount|ยอด|สแกน|verify|qr)/i;
-  const maskedAcct = /^[xX\d\-\s*]{6,}$/;
+const SLIP_WATERMARK_RE = /^(?:kept(?:\s+by\s+krungsri)?|by\s+krungsri|make\s+by\s+kbank|k\s*\+|scb|krungsri)$/i;
+const INLINE_WATERMARK_RE = /\b(?:kept(?:\s+by\s+krungsri)?|by\s+krungsri)\b/gi;
+const SLIP_SKIP_LINE_RE = /^(?:k\+|kbank|scb|krungthai|ktb|bbl|bay|krungsri|ttb|gsb|kept|promptpay|พร้อมเพย์|โอนเงินสำเร็จ|ทำรายการสำเร็จ|จ่ายบิลสำเร็จ|ชำระเงินสำเร็จ|สำเร็จ|successful|completed|จาก|from|เลขที่รายการ|เลขที่อ้างอิง|รหัสอ้างอิง|ref|fee|ค่าธรรมเนียม|จำนวน|amount|ยอด|สแกนเพื่อตรวจสอบ|สแกน|ตรวจสอบสลิป|verify|qr)/i;
+const SLIP_MASKED_ACCT_RE = /^[oOxX\d*\-.\s]{5,}$/;
+const SLIP_BANK_LINE_RE = /^(?:ธ\.|ธนาคาร|krungsri|kbank|กสิกร|scb|ไทยพาณิชย์|กรุงไทย|bbl|กรุงเทพ|ttb|gsb|promptpay|พร้อมเพย์)/i;
+const STRONG_MEMO_LABEL_RE = /(?:บัน\s*ทึก\s*ช่วย\s*จำ|ช่วย\s*จำ|หมาย\s*เหตุ|บันทึก(?=\s*[:\-])|\bmemos?\b|\bnotes?\b|\bremarks?\b|\bcomments?\b)/i;
+const MEMO_LABEL_RE = /(?:บัน\s*ทึก\s*ช่วย\s*จำ|ช่วย\s*จำ|หมาย\s*เหตุ|ราย\s*ละเอียด(?:เพิ่มเติม|การโอน)?|ข้อ\s*ความ(?:เพิ่มเติม)?|บันทึก(?=\s*[:\-])|\bmemos?\b|\bnotes?\b|\bremarks?\b|\bcomments?\b)/i;
+const TO_LABEL_RE = /(?:ไปยังบัญชี|ไปยัง|ถึง|ผู้รับเงิน|ผู้รับโอน|ชื่อร้าน|ร้านค้า|\bto\b|\bmerchant\b|\bbiller\b|\bpaid to\b)/i;
 
+function stripSlipArtifacts(text) {
+  return normalizeThaiText(text)
+    .replace(INLINE_WATERMARK_RE, ' ')
+    .replace(/^[\s•·|©®™*#@\[\]()<>\\/_:\-–—]+/, '')
+    .replace(/[\s•·|©®™\[\]()<>\\/_]+$/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function isUsefulCandidateLine(line) {
+  const cleaned = stripSlipArtifacts(line);
+  if (!cleaned) return false;
+  if (SLIP_WATERMARK_RE.test(cleaned)) return false;
+  if (SLIP_SKIP_LINE_RE.test(cleaned)) return false;
+  if (SLIP_BANK_LINE_RE.test(cleaned)) return false;
+  if (SLIP_MASKED_ACCT_RE.test(cleaned) && /[xX*]|\d{4,}/.test(cleaned)) return false;
+  if (/^\d[\d,.]*(?:\s*(?:บาท|thb|฿))?$/i.test(cleaned)) return false;
+  if (cleaned.replace(/[^\p{L}\p{N}]/gu, '').length < 1) return false;
+  return true;
+}
+
+function extractMerchantAndNote(rawLines) {
+  const lines = (rawLines || []).map(l => normalizeThaiText(l).trim()).filter(Boolean);
   let merchant = '';
   let note = '';
 
-  const toIdx = lines.findIndex(l => /^(?:ไปยังบัญชี|ไปยัง|ถึง|ผู้รับเงิน|ผู้รับโอน|ชื่อร้าน|ร้านค้า|to\b|merchant\b|biller\b|paid to\b)/i.test(l));
-  if (toIdx >= 0) {
-    const inline = lines[toIdx].replace(/^(?:ไปยังบัญชี|ไปยัง|ถึง|ผู้รับเงิน|ผู้รับโอน|ชื่อร้าน|ร้านค้า|to\b|merchant\b|biller\b|paid to\b)\s*[:\-]?\s*/i, '').trim();
-    if (inline && !skipLine.test(inline) && !maskedAcct.test(inline)) {
-      merchant = inline;
-    } else {
-      for (let j = toIdx + 1; j <= Math.min(lines.length - 1, toIdx + 3); j++) {
-        const cand = lines[j].trim();
-        if (cand && !skipLine.test(cand) && !maskedAcct.test(cand) && !/^(?:ธนาคาร|bank|xxx)/i.test(cand)) {
-          merchant = cand;
-          break;
+  // 1) ดึงหมายเหตุ / บันทึกช่วยจำ (ให้ความสำคัญกับป้ายกำกับหมายเหตุโดยตรงก่อนคำว่า "รายละเอียด" ที่อาจเป็นหัวข้อบนสลิป)
+  const strongMemoIdx = lines.findIndex(l => STRONG_MEMO_LABEL_RE.test(l));
+  const memoIdx = strongMemoIdx >= 0 ? strongMemoIdx : lines.findIndex(l => MEMO_LABEL_RE.test(l));
+  if (memoIdx >= 0) {
+    const activeMemoRe = strongMemoIdx >= 0 ? STRONG_MEMO_LABEL_RE : MEMO_LABEL_RE;
+    const match = lines[memoIdx].match(activeMemoRe);
+    const afterLabel = match ? lines[memoIdx].slice(match.index + match[0].length) : '';
+    const inline = stripSlipArtifacts(afterLabel);
+    if (inline && !SLIP_SKIP_LINE_RE.test(inline) && !SLIP_WATERMARK_RE.test(inline)) {
+      note = inline;
+      // เผื่อหมายเหตุตัดบรรทัดต่ออีก 1 บรรทัด (ไม่รวม QR / boilerplate)
+      const cont = lines[memoIdx + 1];
+      if (cont && isUsefulCandidateLine(cont) && !TO_LABEL_RE.test(cont) && !MEMO_LABEL_RE.test(cont)) {
+        const cleanedCont = stripSlipArtifacts(cont);
+        if (cleanedCont && cleanedCont.length <= 60) {
+          note = `${note} ${cleanedCont}`.trim();
         }
+      }
+    } else {
+      for (let j = memoIdx + 1; j <= Math.min(lines.length - 1, memoIdx + 3); j++) {
+        if (!isUsefulCandidateLine(lines[j])) continue;
+        if (TO_LABEL_RE.test(lines[j])) continue;
+        note = stripSlipArtifacts(lines[j]);
+        break;
       }
     }
   }
 
-  const memoIdx = lines.findIndex(l => /^(?:บันทึกช่วยจำ|หมายเหตุ|รายละเอียด|memo\b|note\b)/i.test(l));
-  if (memoIdx >= 0) {
-    const inline = lines[memoIdx].replace(/^(?:บันทึกช่วยจำ|หมายเหตุ|รายละเอียด|memo\b|note\b)\s*[:\-]?\s*/i, '').trim();
-    if (inline) note = inline;
-    else if (lines[memoIdx + 1] && !skipLine.test(lines[memoIdx + 1])) note = lines[memoIdx + 1].trim();
+  // 2) ดึงผู้รับเงิน / ร้านค้า จากป้ายกำกับ "ไปยัง / ถึง / ผู้รับเงิน / To / Merchant"
+  const toIdx = lines.findIndex(l => TO_LABEL_RE.test(l) && !MEMO_LABEL_RE.test(l));
+  if (toIdx >= 0) {
+    const match = lines[toIdx].match(TO_LABEL_RE);
+    const afterLabel = match ? lines[toIdx].slice(match.index + match[0].length) : '';
+    const inline = stripSlipArtifacts(afterLabel);
+    if (inline && !SLIP_SKIP_LINE_RE.test(inline) && !SLIP_BANK_LINE_RE.test(inline) && !(SLIP_MASKED_ACCT_RE.test(inline) && /[xX*]|\d{4,}/.test(inline))) {
+      merchant = inline;
+    } else {
+      for (let j = toIdx + 1; j <= Math.min(lines.length - 1, toIdx + 3); j++) {
+        if (!isUsefulCandidateLine(lines[j]) || MEMO_LABEL_RE.test(lines[j])) continue;
+        merchant = stripSlipArtifacts(lines[j]);
+        break;
+      }
+    }
   }
 
+  // 3) สลิปแบบไม่มีคำว่า "ไปยัง" (เช่น K+): มีบล็อก "ผู้โอน -> ธนาคาร/เลขบัญชี" ตามด้วยบล็อก "ผู้รับ -> ธนาคาร/เลขบัญชี"
   if (!merchant) {
-    const shopHit = lines.find(l => /(?:7-?eleven|cp\s*all|grab|lineman|line\s*man|shopee|lazada|amazon|starbucks|cafe|coffee|lotus|big\s*c|makro|tops|central|foodpanda|robinhood|bts|mrt|ptt|bangchak|shell|true|ais|dtac|บริษัท|ร้าน|หจก|บจก)/i.test(l) && !skipLine.test(l));
-    if (shopHit) merchant = shopHit.trim();
+    const maskedIndices = [];
+    for (let i = 0; i < lines.length; i++) {
+      const c = stripSlipArtifacts(lines[i]);
+      if (SLIP_MASKED_ACCT_RE.test(c) && /[xX*]/.test(c)) {
+        maskedIndices.push(i);
+      }
+    }
+    if (maskedIndices.length >= 2) {
+      const secondAcctIdx = maskedIndices[1];
+      for (let j = secondAcctIdx - 1; j >= Math.max(0, maskedIndices[0] + 1); j--) {
+        if (!isUsefulCandidateLine(lines[j]) || MEMO_LABEL_RE.test(lines[j])) continue;
+        merchant = stripSlipArtifacts(lines[j]);
+        break;
+      }
+    }
+  }
+
+  // 4) Fallback จากชื่อร้าน/นิติบุคคลที่รู้จัก
+  if (!merchant) {
+    const shopHit = lines.find(l => {
+      const c = stripSlipArtifacts(l);
+      return /(?:7-?eleven|cp\s*all|grab|lineman|line\s*man|shopee|lazada|amazon|starbucks|cafe|coffee|lotus|big\s*c|makro|tops|central|foodpanda|robinhood|bts|mrt|ptt|bangchak|shell|true|ais|dtac|บริษัท|ร้าน|หจก|บจก)/i.test(c)
+        && !SLIP_SKIP_LINE_RE.test(c)
+        && !MEMO_LABEL_RE.test(c);
+    });
+    if (shopHit) merchant = stripSlipArtifacts(shopHit);
   }
 
   return {
@@ -316,29 +411,26 @@ function extractMerchantAndNote(lines) {
   };
 }
 
-export function guessExpenseCategory(text) {
-  const s = (text || '').toLowerCase();
-  if (/cafe|coffee|starbucks|amazon|ชา|กาแฟ|inthanin|punthai|all\s*cafe|koikoi|boost|mixue/.test(s)) return 'เครื่องดื่ม/คาเฟ่';
-  if (/grabfood|lineman|line\s*man|foodpanda|robinhood|7-?eleven|cp\s*all|restaurant|kfc|mcdonald|mk|sizzler|shabu|อาหาร|ข้าว|ก๋วยเตี๋ยว|หมู|ไก่|mk\s*su|suki/.test(s)) return 'อาหาร';
-  if (/bts|mrt|bolt|grab|ptt|bangchak|shell|caltex|esso|น้ำมัน|ทางด่วน|easy\s*pass|รถไฟฟ้า|แท็กซี่|การเดินทาง/.test(s)) return 'เดินทาง';
-  if (/shopee|lazada|tiktok|central|uniqlo|zara|eveandboy|watson|sephora|ช้อปปิ้ง|เสื้อผ้า/.test(s)) return 'ช้อปปิ้ง';
-  if (/true|ais|dtac|การไฟฟ้า|กฟน|กฟภ|การประปา|กปน|กปภ|ค่าเน็ต|ค่าไฟ|ค่าน้ำ|ค่าเช่า|บัตรเครดิต|ประกัน|อินเทอร์เน็ต/.test(s)) return 'บิล/ค่าใช้จ่ายประจำ';
-  if (/โรงพยาบาล|คลินิก|clinic|hospital|pharmacy|ร้านยา|หมอฟัน|ทันตกรรม|lab/.test(s)) return 'สุขภาพ';
-  if (/pet|สัตว์|โรงพยาบาลสัตว์|เพ็ท|อาหารสุนัข|อาหารแมว|กรูมมิ่ง/.test(s)) return 'สัตว์เลี้ยง';
-  if (/lotus|big\s*c|makro|tops|homepro|ikea|mr\.diy|ของใช้/.test(s)) return 'ของใช้ในบ้าน';
-  return 'อื่น ๆ';
-}
-
 export function parseSlipText(rawText) {
   const lines = String(rawText || '')
     .split(/\r?\n/)
-    .map(l => l.trim())
+    .map(l => normalizeThaiText(l).trim())
     .filter(Boolean);
 
   const amount = extractAmount(lines);
   const { date, time, detectedDate, detectedTime } = extractDateTime(lines.join('\n'));
   const { merchant, note } = extractMerchantAndNote(lines);
-  const category = guessExpenseCategory(`${merchant} ${note} ${lines.join(' ')}`);
+
+  const informativeLines = lines
+    .filter(l => isUsefulCandidateLine(l) && !MEMO_LABEL_RE.test(l) && !TO_LABEL_RE.test(l))
+    .map(stripSlipArtifacts)
+    .filter(Boolean)
+    .join(' ');
+
+  let category = 'อื่น ๆ';
+  if (note) category = guessExpenseCategory(note);
+  if (category === 'อื่น ๆ' && merchant) category = guessExpenseCategory(merchant);
+  if (category === 'อื่น ๆ' && informativeLines) category = guessExpenseCategory(informativeLines);
 
   return {
     amount,

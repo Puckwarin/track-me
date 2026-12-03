@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CATEGORIES, SUBTABS } from './categories.js';
 import { iconSvg, iconBubble } from './icons.js';
+
+const readSrc = relPath => readFileSync(resolve(process.cwd(), relPath), 'utf8');
 
 describe('Phosphor Regular icon registry', () => {
   it('provides Phosphor Regular SVGs for all categories and subtabs', () => {
@@ -38,5 +42,26 @@ describe('Phosphor Regular icon registry', () => {
     }
     expect(iconSvg('fa-solid fa-spinner fa-spin')).toContain('animate-spin');
     expect(iconBubble('food', { small: true })).toContain('emoji-bubble icon-bubble emoji-sm');
+  });
+
+  it('uses the new T-Check app icon across HTML favicons, header, login, onboarding, and brand glyph', () => {
+    const html = readSrc('index.html');
+    expect(html).toContain('favicon.ico');
+    expect(html).toContain('favicon-32x32.png');
+    expect(html).toContain('favicon-16x16.png');
+    expect(html).toContain('apple-touch-icon.png');
+    expect(html).toContain('icon-192.png');
+    expect(html).toContain('icon-512.png');
+    expect(html).toContain('logo-bubble--brand');
+    expect(html).not.toContain('data-ph-icon="brand"');
+    expect(html).not.toContain('M12 20.5s-7-4.35-9-8.65');
+
+    const onboardingSrc = readSrc('src/onboarding.js');
+    expect(onboardingSrc).toContain('logo-bubble--brand');
+    expect(onboardingSrc).toContain('icon-192.png');
+    expect(onboardingSrc).not.toContain("iconSvg('brand'");
+
+    const iconsSrc = readSrc('src/icons.js');
+    expect(iconsSrc).not.toContain('heartbeat');
   });
 });

@@ -14,6 +14,7 @@ import {
   formatRestClock,
   getMainExerciseIndices,
   nextRestAlertMode,
+  playRestChime,
   REST_ALERT_MODES,
   suggestNextProgression,
   summarizeSessionNextStep,
@@ -250,6 +251,70 @@ describe('workoutActive helpers', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/style.css'), 'utf8');
     expect(src).toContain('id="wa-rest-alert-btn"');
     expect(src).toContain('unlockRestAudio');
+    expect(src).toContain('restEndAt');
+    expect(src).toContain('visibilitychange');
+    expect(src).toContain('dataset.restState');
     expect(css).toContain('.wa-icon-btn');
+    expect(css).toContain('.wa-timer-btn.is-expired');
+    expect(css).toContain('.wa-rest-time.is-expired');
+    expect(css).toContain('wa-rest-blink');
+    expect(css).toContain('wa-rest-flash-ring');
+    expect(css).toContain('prefers-reduced-motion: reduce');
+  });
+
+  it('plays subtle chime immediately when AudioContext is running and resumes suspended contexts before scheduling notes', async () => {
+    const makeMockCtx = (state = 'running') => {
+      const starts = [];
+      const stops = [];
+      const mockNode = () => ({
+        type: '',
+        frequency: { setValueAtTime: vi.fn() },
+        gain: {
+          setValueAtTime: vi.fn(),
+          exponentialRampToValueAtTime: vi.fn()
+        },
+        connect: vi.fn(),
+        start: vi.fn(t => starts.push(t)),
+        stop: vi.fn(t => stops.push(t))
+      });
+      return {
+        state,
+        currentTime: 10,
+        destination: {},
+        starts,
+        stops,
+        resume: vi.fn(async function () {
+          this.state = 'running';
+        }),
+        createOscillator: vi.fn(mockNode),
+        createGain: vi.fn(mockNode)
+      };
+    };
+
+    const runningCtx = makeMockCtx('running');
+    expect(playRestChime(runningCtx)).toBe(true);
+    expect(runningCtx.resume).not.toHaveBeenCalled();
+    expect(runningCtx.createOscillator).toHaveBeenCalledTimes(2);
+    expect(runningCtx.starts).toEqual([10, 10.14]);
+
+    const suspendedCtx = makeMockCtx('suspended');
+    let resolveResume;
+    suspendedCtx.resume = vi.fn(() => new Promise(res => {
+      resolveResume = () => {
+        suspendedCtx.state = 'running';
+        res();
+      };
+    }));
+    expect(playRestChime(suspendedCtx)).toBe(true);
+    expect(suspendedCtx.resume).toHaveBeenCalledTimes(1);
+    expect(suspendedCtx.createOscillator).not.toHaveBeenCalled();
+
+    resolveResume();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(suspendedCtx.createOscillator).toHaveBeenCalledTimes(2);
+    expect(suspendedCtx.starts).toEqual([10, 10.14]);
+
+    expect(playRestChime({})).toBe(false);
   });
 });

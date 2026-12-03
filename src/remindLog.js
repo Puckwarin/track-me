@@ -3,7 +3,15 @@ import { db, userCol, userDoc } from './firestore.js';
 import { state } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, daysBetween, toast, confirmDialog, noticeDialog } from './util.js';
 import { REMIND_OPTIONS, remindLabel } from './periodStats.js';
-import { parseSmartReminder, resolveRuleNextDate, addMonthsSafe } from './reminderParser.js';
+import {
+  addMonthsSafe,
+  classifyScheduleStatus,
+  matchesScheduleFilter,
+  parseSmartReminder,
+  resolveRuleNextDate,
+  summarizeScheduleItems
+} from './reminderParser.js';
+import { readQuickDefaults, saveQuickDefaults } from './quickCapture.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows, detailsToggleHtml } from './ui.js';
@@ -37,6 +45,7 @@ let root;
 let editing = null; // { col, id } | null
 let currentDraft = null;
 let manualOverrides = {};
+let statusFilter = 'all';
 const selectedKeys = new Set();
 
 const $r = s => $(s, root);
@@ -137,16 +146,22 @@ export function mountRemind(el) {
         <label for="rm-smart" class="lbl !mb-0">พิมพ์หรือวางข้อความแจ้งเตือน *</label>
         <textarea id="rm-smart" rows="3" class="input min-h-24 text-sm leading-relaxed" placeholder="เช่น นัดอาบน้ำน้องหมา ทุกวันเสาร์ที่สามของเดือน แจ้งเตือนก่อนสามวัน"></textarea>
 
-        <div class="space-y-1.5">
-          <p class="text-[11px] text-slate-500">ตัวอย่างกดลองใช้ได้:</p>
-          <div class="flex flex-wrap gap-1.5">
-            ${SMART_EXAMPLES.map((ex, i) => `<button type="button" data-rm-ex="${i}" class="min-h-[44px] text-left text-[11px] rounded-xl bg-slate-100 hover:bg-lav-soft px-3 py-1.5 text-slate-700 transition">${esc(ex)}</button>`).join('')}
+        <details class="tm-details rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5">
+          <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center justify-between gap-2 text-xs font-semibold text-slate-600 select-none">
+            <span class="inline-flex items-center gap-1.5 min-w-0">${iconSvg('sparkles', { size: 14, className: 'text-brand shrink-0' })}<span>ตัวช่วยพิมพ์เร็ว &amp; ตัวอย่างประโยค</span></span>
+            ${detailsToggleHtml({ compact: true })}
+          </summary>
+          <div class="space-y-2 pt-2 pb-1">
+            <p class="text-[11px] text-slate-500">ตัวช่วยต่อท้ายแพตเทิร์น (เลื่อนซ้ายขวาได้):</p>
+            <div class="flex gap-1.5 overflow-x-auto pb-1">
+              ${REMINDER_PATTERN_CHIPS.map(([lbl, token]) => `<button type="button" data-rm-token="${esc(token)}" class="min-h-[44px] shrink-0 whitespace-nowrap text-[11px] rounded-xl border border-slate-200 bg-white hover:bg-lav-soft px-3 py-1 text-slate-700 transition">${esc(lbl)}</button>`).join('')}
+            </div>
+            <p class="text-[11px] text-slate-500">ตัวอย่างกดลองใช้ได้:</p>
+            <div class="flex flex-col gap-1.5">
+              ${SMART_EXAMPLES.map((ex, i) => `<button type="button" data-rm-ex="${i}" class="min-h-[44px] text-left text-[11px] rounded-xl bg-white border border-slate-200 hover:bg-lav-soft px-3 py-1.5 text-slate-700 transition">${esc(ex)}</button>`).join('')}
+            </div>
           </div>
-          <p class="text-[11px] text-slate-500 pt-0.5">ตัวช่วยต่อท้ายแพตเทิร์น (0 โทเค็น):</p>
-          <div class="flex flex-wrap gap-1.5">
-            ${REMINDER_PATTERN_CHIPS.map(([lbl, token]) => `<button type="button" data-rm-token="${esc(token)}" class="min-h-[44px] text-[11px] rounded-xl border border-slate-200 bg-white hover:bg-lav-soft px-3 py-1 text-slate-700 transition">${esc(lbl)}</button>`).join('')}
-          </div>
-        </div>
+        </details>
       </div>
 
       <div id="rm-preview" class="hidden rounded-2xl border border-brand/25 bg-lav-soft/35 p-3 space-y-2 text-xs"></div>
@@ -165,7 +180,7 @@ export function mountRemind(el) {
 
       <div class="flex flex-wrap justify-end gap-2">
         <button id="rm-cancel" type="button" class="btn btn-ghost hidden">${iconSvg('close', { size: 15 })} ยกเลิกแก้ไข</button>
-        <button id="rm-save" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึกแจ้งเตือน</button>
+        <button id="rm-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึกแจ้งเตือน</button>
       </div>
     </section>
 
@@ -177,6 +192,10 @@ export function mountRemind(el) {
           <button type="button" data-page-go="notifications" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ดูแจ้งเตือนถึงกำหนด</span></button>
         </div>
       </div>
+
+      <div id="rm-summary-cards" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+      <div id="rm-status-tabs" class="tm-seg tm-seg--4 overflow-x-auto" role="tablist" aria-label="กรองรายการแจ้งเตือนตามสถานะ"></div>
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <input id="rm-search" class="input" aria-label="ค้นหารายการแจ้งเตือน" placeholder="ค้นหารายการ...">
         <select id="rm-filter" class="input" aria-label="กรองตามหมวดหมู่"><option value="">ทุกหมวดหมู่</option>${KINDS.map(([v]) => `<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select>
@@ -250,7 +269,21 @@ export function mountRemind(el) {
     $r('#rm-to').value = '';
     renderRemind();
   });
-  $r('#rm-show-done').addEventListener('change', renderRemind);
+  statusFilter = 'all';
+  $r('#rm-show-done').addEventListener('change', () => {
+    if ($r('#rm-show-done').checked && statusFilter !== 'all' && statusFilter !== 'done') {
+      statusFilter = 'all';
+    }
+    renderRemind();
+  });
+  root.addEventListener('click', e => {
+    const statusBtn = e.target.closest('[data-rm-status]');
+    if (statusBtn) {
+      statusFilter = statusBtn.dataset.rmStatus || 'all';
+      if (statusFilter === 'done') $r('#rm-show-done').checked = true;
+      renderRemind();
+    }
+  });
   $r('#rm-sel-all').addEventListener('change', e => {
     filteredItems().forEach(x => { if (e.target.checked) selectedKeys.add(x.uidKey); else selectedKeys.delete(x.uidKey); });
     renderRemind();
@@ -273,13 +306,16 @@ function updateSmartPreview(reparse = true) {
   }
   const existing = rawItems().filter(x => !editing || x.id !== editing.id);
   const parsed = reparse || !currentDraft ? parseSmartReminder(text, existing, localDateStr()) : currentDraft;
+  const defaults = !editing ? readQuickDefaults(state.uid) : {};
+  const fallbackKind = parsed.kind || defaults.remindKind || 'นัดหมาย/อื่น ๆ';
+  const fallbackRemind = parsed.remindDays ?? defaults.remindDays ?? 7;
   const effective = {
     ...parsed,
     title: (manualOverrides['rm-ov-title'] || '').trim() || parsed.title,
-    kind: manualOverrides['rm-ov-kind'] || parsed.kind,
+    kind: manualOverrides['rm-ov-kind'] || fallbackKind,
     nextDate: manualOverrides['rm-ov-next'] || parsed.nextDate,
     dueTime: manualOverrides['rm-ov-time'] !== undefined && manualOverrides['rm-ov-time'] !== '' ? manualOverrides['rm-ov-time'] : parsed.dueTime,
-    remindDays: manualOverrides['rm-ov-remind'] !== undefined && manualOverrides['rm-ov-remind'] !== '' ? Number(manualOverrides['rm-ov-remind']) : parsed.remindDays,
+    remindDays: manualOverrides['rm-ov-remind'] !== undefined && manualOverrides['rm-ov-remind'] !== '' ? Number(manualOverrides['rm-ov-remind']) : fallbackRemind,
     note: manualOverrides['rm-ov-note'] !== undefined ? manualOverrides['rm-ov-note'].trim() : (parsed.note || '')
   };
   currentDraft = parsed;
@@ -427,6 +463,7 @@ async function saveForm() {
         .then(() => toast(`อัปเดตเงื่อนไขเชื่อมโยงใน ${dependentsToSync.length} รายการที่ผูกไว้ด้วยแล้ว`))
         .catch(e => toast('อัปเดตรายการที่เชื่อมโยงไม่ครบ: ' + e.message, 'err'));
     }
+    saveQuickDefaults(state.uid, { remindKind: kind, remindDays });
     resetForm();
   } catch (e) {
     toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
@@ -487,7 +524,7 @@ async function onListChange(e) {
 async function onListClick(e) {
   const btn = e.target.closest('button');
   if (!btn) return;
-  const key = btn.dataset.done || btn.dataset.edit || btn.dataset.del;
+  const key = btn.dataset.done || btn.dataset.pause || btn.dataset.edit || btn.dataset.del;
   if (!key) return;
   const item = allItems().find(x => x.uidKey === key);
   if (!item) return;
@@ -518,19 +555,42 @@ async function onListClick(e) {
     return;
   }
 
+  if (btn.dataset.pause) {
+    if (guardPreviewWrite('การพักหรือเปิดรอบเตือน')) return;
+    const nextPaused = !item.paused;
+    updateDoc(userDoc(state.uid, item.col, item.id), { paused: nextPaused, updatedAt: new Date() })
+      .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+    toast(nextPaused ? 'พักรอบแจ้งเตือนชั่วคราวแล้ว' : 'เปิดใช้งานรอบแจ้งเตือนต่อแล้ว');
+    return;
+  }
+
   if (btn.dataset.done) {
     if (guardPreviewWrite('การอัปเดตสถานะรายการเตือน')) return;
     const today = localDateStr();
     const baseDate = item.nextDate && item.nextDate > today ? item.nextDate : today;
     const next = computeNextForItem(item, baseDate);
+    const nowIso = new Date().toISOString();
+    const nextCount = (Number(item.completedCount) || 0) + 1;
     try {
       if (next) {
-        updateDoc(userDoc(state.uid, item.col, item.id), { date: today, nextDate: next, done: false, dismissedFor: null, updatedAt: new Date() })
-          .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        updateDoc(userDoc(state.uid, item.col, item.id), {
+          date: today,
+          nextDate: next,
+          done: false,
+          dismissedFor: null,
+          lastDoneAt: nowIso,
+          completedCount: nextCount,
+          updatedAt: new Date()
+        }).catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
         toast(`บันทึกเรียบร้อย · เลื่อนรอบถัดไปเป็น ${fmtDate(next)}`);
       } else {
-        updateDoc(userDoc(state.uid, item.col, item.id), { done: !item.done, dismissedFor: item.nextDate || today, updatedAt: new Date() })
-          .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        const nextDone = !item.done;
+        updateDoc(userDoc(state.uid, item.col, item.id), {
+          done: nextDone,
+          dismissedFor: item.nextDate || today,
+          ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
+          updatedAt: new Date()
+        }).catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
         toast(item.done ? 'เปิดรายการกลับมาอีกครั้งแล้ว' : 'ทำเครื่องหมายเสร็จสิ้นแล้ว');
       }
     } catch (err) {
@@ -577,14 +637,15 @@ async function onListClick(e) {
 
 function filteredItems() {
   if (!root) return [];
+  const today = localDateStr();
   const q = ($r('#rm-search')?.value || '').trim().toLowerCase();
   const kind = $r('#rm-filter')?.value || '';
   const from = $r('#rm-from')?.value || '';
   const to = $r('#rm-to')?.value || '';
   const showDone = $r('#rm-show-done')?.checked;
-  $r('#rm-clear-filter')?.classList.toggle('hidden', !q && !kind && !from && !to);
+  $r('#rm-clear-filter')?.classList.toggle('hidden', !q && !kind && !from && !to && statusFilter === 'all');
   return allItems().filter(x => {
-    if (!showDone && x.done) return false;
+    if (!matchesScheduleFilter(x, statusFilter, today, { includeDoneInAll: Boolean(showDone) })) return false;
     if (kind && x.kind !== kind) return false;
     const due = x.nextDate || x.date || '';
     if (from && (!due || due < from)) return false;
@@ -596,10 +657,42 @@ function filteredItems() {
 
 export function renderRemind() {
   if (!root?.isConnected) return;
-  const rows = filteredItems();
+  const today = localDateStr();
   const allList = allItems();
+  const stats = summarizeScheduleItems(allList, today);
+  const rows = filteredItems();
   const existing = new Set(allList.map(x => x.uidKey));
   selectedKeys.forEach(k => { if (!existing.has(k)) selectedKeys.delete(k); });
+
+  const sumHost = $r('#rm-summary-cards');
+  if (sumHost) {
+    const kpi = (key, title, count, sub) => {
+      const on = statusFilter === key;
+      return `<button type="button" data-rm-status="${key}" aria-pressed="${on ? 'true' : 'false'}" class="rounded-xl border p-2.5 text-left min-h-[44px] transition-colors tabular-nums ${on ? 'ring-2 ring-brand/45 border-brand bg-sky-soft/45' : 'bg-slate-50/70 border-slate-200 hover:bg-slate-50'}">
+        <div class="flex items-center justify-between gap-1"><span class="text-[11px] font-semibold text-slate-600">${title}</span><b class="text-base text-slate-800">${count}</b></div>
+        <span class="text-[10px] text-slate-500 block truncate">${sub}</span>
+      </button>`;
+    };
+    sumHost.innerHTML = [
+      kpi('all', 'ทั้งหมด', stats.all, `ทำซ้ำ ${stats.recurring} รายการ`),
+      kpi('due_soon', 'ใกล้ถึง', stats.dueSoon, 'ช่วงเตือน / วันนี้'),
+      kpi('overdue', 'เลยกำหนด', stats.overdue, stats.overdue ? 'รอจัดการ' : 'เรียบร้อยดี'),
+      kpi('done', 'เสร็จแล้ว', stats.done, 'เสร็จ / บันทึกรอบ')
+    ].join('');
+  }
+
+  const tabsHost = $r('#rm-status-tabs');
+  if (tabsHost) {
+    const tabs = [
+      ['all', `ทั้งหมด (${stats.all})`],
+      ['due_soon', `ใกล้ถึง (${stats.dueSoon})`],
+      ['overdue', `เลยกำหนด (${stats.overdue})`],
+      ['done', `เสร็จแล้ว (${stats.done})`]
+    ];
+    tabsHost.innerHTML = tabs.map(([k, lbl]) => `
+      <button type="button" data-rm-status="${k}" role="tab" aria-selected="${statusFilter === k ? 'true' : 'false'}" class="tm-seg-btn min-h-[44px] whitespace-nowrap ${statusFilter === k ? 'is-active' : ''}">${lbl}</button>
+    `).join('');
+  }
 
   $r('#rm-vis-count').textContent = rows.length;
   $r('#rm-sel-count').textContent = selectedKeys.size;
@@ -607,29 +700,33 @@ export function renderRemind() {
   $r('#rm-sel-all').disabled = rows.length === 0;
   $r('#rm-bulk-apply').disabled = selectedKeys.size === 0;
 
-  const today = localDateStr();
   const iconKeyOf = kind => kind === 'สัตว์เลี้ยง' ? 'care' : kind === 'เปลี่ยนของ' ? 'cycle' : kind === 'เอกสาร/ประกัน/ภาษี' ? 'report' : 'pin';
   const showDone = Boolean($r('#rm-show-done')?.checked);
   const emptyMsg = !allList.length
     ? 'ยังไม่มีบันทึกแจ้งเตือน — พิมพ์รายการใหม่ทางด้านซ้ายได้เลย'
-    : (!showDone && allList.every(x => x.done))
-      ? 'ทุกรายการทำเสร็จแล้ว (ติ๊ก “แสดงที่ทำเสร็จแล้ว” เพื่อดูย้อนหลัง)'
-      : 'ไม่พบบันทึกแจ้งเตือนที่ตรงกับเงื่อนไขการค้นหาหรือช่วงวันที่';
+    : statusFilter !== 'all'
+      ? 'ยังไม่มีรายการในสถานะที่เลือก'
+      : (!showDone && allList.every(x => x.done))
+        ? 'ทุกรายการทำเสร็จแล้ว (ติ๊ก “แสดงที่ทำเสร็จแล้ว” เพื่อดูย้อนหลัง)'
+        : 'ไม่พบบันทึกแจ้งเตือนที่ตรงกับเงื่อนไขการค้นหาหรือช่วงวันที่';
 
   const listEl = $r('#rm-list');
   $r('#rm-swipe-hint')?.classList.toggle('hidden', !rows.length);
   listEl.innerHTML = rows.length ? rows.map(x => {
+    const meta = classifyScheduleStatus(x, today);
     const due = x.nextDate;
     const diff = due ? daysBetween(today, due) : null;
     const statusBadge = x.done
       ? '<span class="rounded-md bg-slate-100 text-slate-600 px-2 py-0.5 text-[11px]">เสร็จแล้ว</span>'
+      : x.paused
+        ? '<span class="rounded-md bg-slate-200 text-slate-700 px-2 py-0.5 text-[11px] font-medium">พักรอบไว้</span>'
       : diff === null ? ''
       : diff < 0 ? `<span class="rounded-md bg-rose-100 text-rose-700 px-2 py-0.5 text-[11px] font-semibold">เลยกำหนด ${-diff} วัน</span>`
       : diff === 0 ? '<span class="rounded-md bg-amber-100 text-amber-800 px-2 py-0.5 text-[11px] font-semibold">ครบกำหนดวันนี้</span>'
       : diff <= Math.max(0, x.remindDays) ? `<span class="rounded-md bg-sky-100 text-sky-800 px-2 py-0.5 text-[11px] font-medium">อีก ${diff} วัน</span>`
       : `<span class="text-[11px] text-slate-500">· อีก ${diff} วัน</span>`;
     const rep = repeatText(x);
-    const toneCls = !x.done && diff !== null && diff < 0 ? 'is-rose' : !x.done && diff === 0 ? 'is-amber' : 'is-soft';
+    const toneCls = !x.done && !x.paused && diff !== null && diff < 0 ? 'is-rose' : !x.done && !x.paused && diff === 0 ? 'is-amber' : 'is-soft';
     return `<article class="tm-swipe-row ${toneCls} tabular-nums">
       <div class="tm-swipe-actions">
         <button type="button" data-edit="${esc(x.uidKey)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไข ${esc(x.title)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
@@ -645,7 +742,7 @@ export function renderRemind() {
                 <span class="text-[11px] text-slate-500">· ${esc(x.kind)}</span>
                 ${statusBadge}
               </div>
-              <p class="text-xs text-slate-600 mt-0.5 inline-flex flex-wrap items-center gap-x-1"><span>ทำล่าสุด ${esc(fmtDate(x.date))}</span>${due ? `<span>· ครบกำหนด <b>${esc(fmtDate(due))}</b></span>` : ''}${x.dueTime ? `<span class="inline-flex items-center gap-0.5">· ${iconSvg('clock', { size: 12 })} <b>${esc(x.dueTime)} น.</b></span>` : ''}${rep ? `<span class="inline-flex items-center gap-0.5">· ${iconSvg('repeat', { size: 12 })} ${esc(rep)}</span>` : ''}</p>
+              <p class="text-xs text-slate-600 mt-0.5 inline-flex flex-wrap items-center gap-x-1"><span>ทำล่าสุด ${esc(fmtDate(meta.lastDoneDate || x.date))}</span>${meta.completedCount > 0 ? `<span class="text-emerald-700 font-medium">(${meta.completedCount} ครั้ง)</span>` : ''}${due ? `<span>· ครบกำหนด <b>${esc(fmtDate(due))}</b></span>` : ''}${x.dueTime ? `<span class="inline-flex items-center gap-0.5">· ${iconSvg('clock', { size: 12 })} <b>${esc(x.dueTime)} น.</b></span>` : ''}${rep ? `<span class="inline-flex items-center gap-0.5">· ${iconSvg('repeat', { size: 12 })} ${esc(rep)}</span>` : ''}</p>
               ${x.note ? `<p class="text-xs text-slate-500 mt-0.5">${esc(x.note)}</p>` : ''}
             </div>
           </label>
@@ -656,6 +753,7 @@ export function renderRemind() {
             <select data-rm-remind="${esc(x.uidKey)}" aria-label="ระยะเวลาแจ้งเตือนล่วงหน้าสำหรับ ${esc(x.title)}" class="input !w-auto !px-2.5 text-xs">${REMIND_OPTIONS.map(([v, t]) => `<option value="${v}" ${x.remindDays === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
+            ${rep && !x.done ? `<button type="button" data-pause="${esc(x.uidKey)}" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-600 text-xs">${x.paused ? 'เปิดใช้รอบซ้ำ' : 'พักรอบ'}</button>` : ''}
             <button data-done="${esc(x.uidKey)}" class="chip min-h-[44px] bg-ok-soft text-green-800">${rep ? 'ทำแล้ว → รอบถัดไป' : x.done ? 'เปิดอีกครั้ง' : 'ทำเสร็จแล้ว'}</button>
             <div class="tm-row-actions">
               <button type="button" data-edit="${esc(x.uidKey)}" class="tm-row-action-btn" aria-label="แก้ไข ${esc(x.title)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>

@@ -493,19 +493,19 @@
 }
 @media (max-width: 767px), (hover: none) and (pointer: coarse) {
   .tm-input, .tm-select {
-    font-size: 16px;
-    line-height: 1.375;
-    height: auto;
-    min-height: 44px;
-    padding-top: 0.45rem;
-    padding-bottom: 0.45rem;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    height: 2.35rem;
+    min-height: 2.35rem;
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
     box-sizing: border-box;
   }
   textarea.tm-input {
     height: auto;
-    min-height: 44px;
-    padding-top: 0.5rem;
-    padding-bottom: 0.5rem;
+    min-height: 2.35rem;
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
   }
   .tm-btn, .tm-icon-btn, .tm-chip, .tm-tab { min-height: 44px; }
   .tm-icon-btn { width: 44px; height: 44px; }

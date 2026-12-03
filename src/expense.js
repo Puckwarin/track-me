@@ -4,13 +4,14 @@ import { db, userDoc } from './firestore.js';
 import { state } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, round1, toCsv, downloadFile, toast, openModal, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
-import { animateNumberTicker, bindSwipeRows, detailsToggleHtml } from './ui.js';
+import { animateNumberTicker, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { parseStatementText } from './statementParser.js';
 import {
   advanceRecurringDate, calculateExpenseBudgets, detectRecurringExpenses,
   estimateMonthlyRecurringTotal, expenseSettingDocId, normalizeExpenseKeyword, suggestExpenseCategory
 } from './expenseLogic.js';
+import { getFrequentExpenses, readQuickDefaults, saveQuickDefaults } from './quickCapture.js';
 
 export const EXPENSE_CATEGORIES = [
   'อาหาร',
@@ -60,6 +61,7 @@ let expenseRules = [];
 let expenseBudgets = {};
 let recurringExpenses = [];
 let analyzedRecurringCandidates = [];
+let frequentExpensePresets = [];
 let manualCategoryTouched = false;
 
 function setExpenseTab(tab) {
@@ -251,6 +253,11 @@ export function mountExpense(el) {
         <button type="button" role="tab" aria-selected="false" data-ex-type="income" class="tm-seg-btn">รายรับ (Income)</button>
       </div>
 
+      <div id="ex-quick-chips-wrap" class="hidden space-y-1.5 min-w-0">
+        <span class="block text-xs font-semibold text-slate-600">รายการที่ใช้บ่อย (แตะเพื่อกรอกเร็ว)</span>
+        <div id="ex-quick-chips" class="tm-fav-strip" aria-label="เลือกรายการที่ใช้บ่อย"></div>
+      </div>
+
       <div class="space-y-3">
         <div class="grid grid-cols-2 gap-2.5">
           <div><label class="lbl" for="ex-amount">จำนวนเงิน (บาท) *</label><input id="ex-amount" type="number" step="0.01" min="0" inputmode="decimal" class="input" placeholder="0.00"></div>
@@ -270,9 +277,9 @@ export function mountExpense(el) {
         </details>
       </div>
 
-      <div class="flex flex-wrap justify-end gap-2">
-        <button type="button" id="ex-cancel" class="btn btn-ghost hidden">${iconSvg('close', { size: 15 })} ยกเลิก</button>
-        <button type="button" id="ex-save" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึก</button>
+      <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+        <button type="button" id="ex-cancel" class="btn btn-ghost w-full sm:w-auto justify-center hidden">${iconSvg('close', { size: 15 })} ยกเลิก</button>
+        <button type="button" id="ex-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึก</button>
       </div>
     </section>
 
@@ -287,7 +294,7 @@ export function mountExpense(el) {
             </label>
             <span class="text-[11px] text-slate-500">หรือกด แชร์ รูปจากแกลเลอรีเข้า Track Me</span>
           </div>
-          <p id="ex-ocr-status" class="hidden text-xs font-medium" aria-live="polite"></p>
+          <div id="ex-ocr-status" class="hidden" aria-live="polite"></div>
         </div>
 
         <details id="ex-statement-box" class="tm-details rounded-2xl border border-dashed border-sky-300 bg-sky-50/50 p-3">
@@ -369,7 +376,7 @@ export function mountExpense(el) {
   $r('#ex-time').value = nowTimeStr();
   $r('#ex-month').value = selectedMonth;
 
-  updateTypeUi();
+  applyExpenseQuickDefaults();
 
   window.addEventListener('trackme:focus', e => {
     if (!root?.isConnected || e.detail?.tab !== 'expense') return;
@@ -385,11 +392,17 @@ export function mountExpense(el) {
       setExpenseTab(tabBtn.dataset.exTab);
       return;
     }
+    const quickChip = e.target.closest('[data-ex-quick]');
+    if (quickChip) {
+      const preset = frequentExpensePresets[Number(quickChip.dataset.exQuick)];
+      if (preset) prefillExpenseForm(preset);
+      return;
+    }
     const typeBtn = e.target.closest('[data-ex-type]');
     if (typeBtn) {
       txType = typeBtn.dataset.exType === 'income' ? 'income' : 'expense';
       manualCategoryTouched = false;
-      updateTypeUi();
+      updateTypeUi(readDefaultCategoryForType(txType));
       applyManualCategorySuggestion();
       return;
     }
@@ -559,7 +572,64 @@ export function mountExpense(el) {
   renderExpense();
 }
 
-function updateTypeUi() {
+function readDefaultCategoryForType(type) {
+  const defaults = readQuickDefaults(state.uid);
+  const cats = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const preferred = type === 'income' ? defaults.incomeCategory : defaults.expenseCategory;
+  return preferred && cats.includes(preferred) ? preferred : cats[0];
+}
+
+function applyExpenseQuickDefaults() {
+  if (!root || editing) return;
+  const defaults = readQuickDefaults(state.uid);
+  txType = defaults.expenseType === 'income' ? 'income' : 'expense';
+  manualCategoryTouched = false;
+  updateTypeUi(readDefaultCategoryForType(txType));
+}
+
+export function prefillExpenseForm(preset = {}) {
+  if (!root) return;
+  setExpenseTab('log');
+  editing = null;
+  txType = preset.type === 'income' ? 'income' : 'expense';
+  manualCategoryTouched = Boolean(preset.category);
+  const cats = txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const preferredCat = cats.includes(preset.category) ? preset.category : readDefaultCategoryForType(txType);
+  updateTypeUi(preferredCat);
+  if ($r('#ex-amount')) $r('#ex-amount').value = preset.amount > 0 ? String(preset.amount) : '';
+  if ($r('#ex-date')) $r('#ex-date').value = preset.date || localDateStr();
+  if ($r('#ex-time')) $r('#ex-time').value = preset.time || nowTimeStr();
+  if ($r('#ex-merchant')) $r('#ex-merchant').value = preset.merchant || '';
+  if ($r('#ex-note')) $r('#ex-note').value = preset.note || '';
+  if ($r('#ex-optional-fields')) $r('#ex-optional-fields').open = Boolean(preset.merchant || preset.note);
+  $r('#ex-save').innerHTML = `${iconSvg('check', { size: 15 })} บันทึกรายการ`;
+  $r('#ex-cancel').classList.add('hidden');
+  renderExpense();
+  $r('#ex-amount')?.focus({ preventScroll: true });
+}
+
+function renderFrequentExpenseChips() {
+  if (!root) return;
+  const wrap = $r('#ex-quick-chips-wrap');
+  const strip = $r('#ex-quick-chips');
+  if (!wrap || !strip) return;
+  frequentExpensePresets = getFrequentExpenses(state.expenses || [], 6);
+  wrap.classList.toggle('hidden', !frequentExpensePresets.length);
+  if (!frequentExpensePresets.length) {
+    strip.innerHTML = '';
+    return;
+  }
+  strip.innerHTML = frequentExpensePresets.map((item, idx) => {
+    const sign = item.type === 'income' ? '+' : '-';
+    return `<button type="button" data-ex-quick="${idx}" class="tm-fav-chip tabular-nums" title="${esc(`${item.label} (${item.category})`)}">
+      <span aria-hidden="true">${CAT_ICONS[item.category] || '💸'}</span>
+      <span class="tm-fav-chip-label">${esc(item.label)}</span>
+      <span class="text-[11px] font-bold ${item.type === 'income' ? 'text-green-700' : 'text-brand-dark'} shrink-0">${sign}${fmtMoney(item.amount)}฿</span>
+    </button>`;
+  }).join('');
+}
+
+function updateTypeUi(preferredCategory = null) {
   if (!root) return;
   root.querySelectorAll('[data-ex-type]').forEach(b => {
     const active = b.dataset.exType === txType;
@@ -567,7 +637,7 @@ function updateTypeUi() {
     b.setAttribute('aria-selected', String(active));
   });
   const cats = txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-  const cur = $r('#ex-category').value;
+  const cur = preferredCategory && cats.includes(preferredCategory) ? preferredCategory : $r('#ex-category').value;
   $r('#ex-category').innerHTML = cats.map(c => `<option value="${esc(c)}">${CAT_ICONS[c] || '💸'} ${esc(c)}</option>`).join('');
   if (cats.includes(cur)) $r('#ex-category').value = cur;
 }
@@ -583,10 +653,7 @@ function applyManualCategorySuggestion() {
 
 function clearOcrStatus() {
   const statusEl = root ? $r('#ex-ocr-status') : null;
-  if (statusEl) {
-    statusEl.textContent = '';
-    statusEl.className = 'hidden text-xs font-medium';
-  }
+  if (statusEl) renderScanProgressStatus(statusEl, { status: 'idle' });
 }
 
 export function resetExpenseToToday() {
@@ -597,14 +664,14 @@ export function resetExpenseToToday() {
   if (!editing) {
     if ($r('#ex-date')) $r('#ex-date').value = today;
     if ($r('#ex-time')) $r('#ex-time').value = nowTimeStr();
+    applyExpenseQuickDefaults();
   }
 }
 
 function resetForm() {
   editing = null;
-  txType = 'expense';
   manualCategoryTouched = false;
-  updateTypeUi();
+  applyExpenseQuickDefaults();
   $r('#ex-amount').value = '';
   $r('#ex-date').value = localDateStr();
   $r('#ex-time').value = nowTimeStr();
@@ -655,6 +722,10 @@ function saveManualForm() {
 
   try {
     if (!saveTransactionRecord(record, editing)) return;
+    saveQuickDefaults(state.uid, {
+      expenseType: record.type,
+      [record.type === 'income' ? 'incomeCategory' : 'expenseCategory']: record.category
+    });
     if (record.type === 'expense' && record.merchant) {
       rememberExpenseRules([{ keyword: record.merchant, category: record.category }]);
     }
@@ -666,57 +737,121 @@ function saveManualForm() {
   }
 }
 
+function resolveSlipCategory(parsed) {
+  syncExpenseSettings();
+  const suggested = suggestExpenseCategory(
+    { type: 'expense', merchant: parsed?.merchant || '', note: parsed?.note || '' },
+    expenseRules,
+    EXPENSE_CATEGORIES,
+    INCOME_CATEGORIES,
+    state.expenses || []
+  );
+  if (suggested && suggested !== 'อื่น ๆ') return suggested;
+  return EXPENSE_CATEGORIES.includes(parsed?.category) ? parsed.category : 'อื่น ๆ';
+}
+
+function collectLearnedRulesFromRecord(record) {
+  if (!record || record.type !== 'expense' || !record.category || record.category === 'อื่น ๆ') return [];
+  const rules = [];
+  const cleanNote = String(record.note || '').trim().slice(0, 80);
+  const cleanMerchant = String(record.merchant || '').trim().slice(0, 80);
+  if (cleanNote.length >= 2) rules.push({ keyword: cleanNote, category: record.category });
+  // เรียนรู้ชื่อร้านอัตโนมัติเมื่อไม่มีหมายเหตุกำกับ (กันกรณีโอนให้บุคคลเดิมแต่ระบุคนละเรื่องในหมายเหตุ)
+  if (!cleanNote && cleanMerchant.length >= 2) rules.push({ keyword: cleanMerchant, category: record.category });
+  return rules;
+}
+
 async function runSlipScan(file) {
   const statusEl = root ? $r('#ex-ocr-status') : null;
   if (statusEl) {
-    statusEl.className = 'text-xs text-brand-dark font-medium';
-    statusEl.textContent = 'กำลังเริ่มสแกนสลิปในเครื่อง…';
+    renderScanProgressStatus(statusEl, {
+      status: 'busy',
+      text: 'กำลังเริ่มสแกนสลิปในเครื่อง…',
+      current: 1,
+      total: 1,
+      percent: 0
+    });
   }
   try {
     const { ocrSlipInBrowser } = await import('./slipOcr.js');
-    const { parsed } = await ocrSlipInBrowser(file, msg => {
-      if (statusEl && statusEl.isConnected) statusEl.textContent = msg;
+    const { parsed } = await ocrSlipInBrowser(file, (msg, meta) => {
+      if (statusEl && statusEl.isConnected) {
+        renderScanProgressStatus(statusEl, {
+          status: meta?.status || 'busy',
+          text: msg,
+          current: meta?.current ?? 1,
+          total: meta?.total ?? 1,
+          percent: meta?.percent ?? 15
+        });
+      }
     });
+    parsed.category = resolveSlipCategory(parsed);
     if (statusEl && statusEl.isConnected) {
-      statusEl.className = 'text-xs text-green-700 font-semibold';
-      statusEl.textContent = `✓ อ่านสลิปเสร็จแล้ว${parsed.amount ? ` (${fmtMoney(parsed.amount)} ฿)` : ''} — กรุณาตรวจสอบก่อนบันทึก`;
+      renderScanProgressStatus(statusEl, {
+        status: 'ok',
+        text: `✓ อ่านสลิปเสร็จแล้ว${parsed.amount ? ` (${fmtMoney(parsed.amount)} ฿)` : ''} — กรุณาตรวจสอบก่อนบันทึก`,
+        current: 1,
+        total: 1,
+        percent: 100
+      });
     }
     openSlipConfirmModal(parsed);
   } catch (err) {
+    const msg = 'อ่านสลิปไม่สำเร็จ: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง');
     if (statusEl && statusEl.isConnected) {
-      statusEl.className = 'text-xs text-rose-600 font-medium';
-      statusEl.textContent = 'อ่านสลิปไม่สำเร็จ: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง');
+      renderScanProgressStatus(statusEl, { status: 'err', text: msg });
     }
-    toast('อ่านสลิปไม่สำเร็จ: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง'), 'err');
+    toast(msg, 'err');
   }
 }
 
 async function runMultiSlipScan(files) {
   const statusEl = root ? $r('#ex-ocr-status') : null;
   if (statusEl) {
-    statusEl.className = 'text-xs text-brand-dark font-medium';
-    statusEl.textContent = `อัปโหลด ${files.length} รูป · กำลังเตรียมอ่านสลิป 1/${files.length} (0%)…`;
+    renderScanProgressStatus(statusEl, {
+      status: 'busy',
+      text: `อัปโหลด ${files.length} รูป · กำลังเตรียมอ่านสลิป 1/${files.length} (0%)…`,
+      current: 1,
+      total: files.length,
+      percent: 0
+    });
   }
   try {
     const { ocrMultipleSlipsInBrowser } = await import('./slipOcr.js');
-    const results = await ocrMultipleSlipsInBrowser(files, msg => {
-      if (statusEl && statusEl.isConnected) statusEl.textContent = msg;
+    const results = await ocrMultipleSlipsInBrowser(files, (msg, meta) => {
+      if (statusEl && statusEl.isConnected) {
+        renderScanProgressStatus(statusEl, {
+          status: meta?.status || 'busy',
+          text: msg,
+          current: meta?.current ?? 1,
+          total: meta?.total ?? files.length,
+          percent: meta?.percent ?? 0
+        });
+      }
+    });
+    results.forEach(item => {
+      if (item?.parsed) item.parsed.category = resolveSlipCategory(item.parsed);
     });
     const okCount = results.filter(x => x.parsed).length;
     if (statusEl && statusEl.isConnected) {
-      statusEl.className = okCount ? 'text-xs text-green-700 font-semibold' : 'text-xs text-rose-600 font-medium';
-      statusEl.textContent = okCount
-        ? `✓ ประมวลผลครบ ${files.length}/${files.length} รูป (อ่านได้ ${okCount} ใบ) — ตรวจสอบและยืนยัน`
-        : 'ไม่สามารถอ่านข้อมูลจากสลิปที่เลือกได้';
+      renderScanProgressStatus(statusEl, {
+        status: okCount ? 'ok' : 'err',
+        text: okCount
+          ? `✓ ประมวลผลครบ ${files.length}/${files.length} รูป (อ่านได้ ${okCount} ใบ) — ตรวจสอบและยืนยัน`
+          : 'ไม่สามารถอ่านข้อมูลจากสลิปที่เลือกได้',
+        current: files.length,
+        total: files.length,
+        percent: okCount ? 100 : null
+      });
     }
     if (okCount) openBatchSlipsConfirmModal(results);
     else toast('อ่านสลิปไม่สำเร็จ กรุณาลองภาพที่ชัดขึ้น', 'err');
   } catch (err) {
+    const msg = 'อ่านสลิปไม่สำเร็จ: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง');
     if (statusEl && statusEl.isConnected) {
-      statusEl.className = 'text-xs text-rose-600 font-medium';
-      statusEl.textContent = 'อ่านสลิปไม่สำเร็จ: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง');
+      renderScanProgressStatus(statusEl, { status: 'err', text: msg });
     }
-    toast('อ่านสลิปไม่สำเร็จ: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง'), 'err');
+    toast(msg, 'err');
   }
 }
 
@@ -749,7 +884,7 @@ function openBatchSlipsConfirmModal(results) {
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input class="input ms-merchant text-xs" aria-label="ผู้รับเงินหรือร้านค้า" value="${esc(parsed.merchant || '')}" placeholder="ผู้รับเงิน / ร้านค้า">
-            <input class="input ms-note text-xs" aria-label="หมายเหตุ" value="${esc(parsed.note || '')}" placeholder="หมายเหตุ (ไม่บังคับ)">
+            <input class="input ms-note text-xs" aria-label="หมายเหตุ / บันทึกช่วยจำ" value="${esc(parsed.note || '')}" placeholder="หมายเหตุ / บันทึกช่วยจำ">
           </div>
           ${parsed.rawText ? `<details class="tm-details text-[11px] text-slate-500"><summary class="tm-details-summary cursor-pointer"><span>ดูข้อความ OCR</span>${detailsToggleHtml({ compact: true })}</summary><pre class="mt-1 whitespace-pre-wrap max-h-24 overflow-y-auto">${esc(parsed.rawText)}</pre></details>` : ''}
         </div>`).join('')}
@@ -758,6 +893,25 @@ function openBatchSlipsConfirmModal(results) {
       <button type="button" data-close class="btn btn-ghost">ยกเลิก</button>
       <button type="button" id="ms-confirm" class="btn btn-primary">${iconSvg('check', { size: 15 })} ยืนยันบันทึกรายจ่ายทั้งหมด</button>
     </div>`, { wide: true });
+
+  m.el.querySelectorAll('[data-ms-row]').forEach(row => {
+    const catEl = row.querySelector('.ms-cat');
+    const merchantEl = row.querySelector('.ms-merchant');
+    const noteEl = row.querySelector('.ms-note');
+    let touched = false;
+    catEl?.addEventListener('change', () => { touched = true; });
+    const resuggest = () => {
+      if (touched || !catEl) return;
+      const suggestion = resolveSlipCategory({
+        merchant: merchantEl?.value.trim() || '',
+        note: noteEl?.value.trim() || '',
+        category: 'อื่น ๆ'
+      });
+      if (suggestion && [...catEl.options].some(o => o.value === suggestion)) catEl.value = suggestion;
+    };
+    merchantEl?.addEventListener('input', resuggest);
+    noteEl?.addEventListener('input', resuggest);
+  });
 
   $('#ms-confirm', m.el).addEventListener('click', async () => {
     const rows = [...m.el.querySelectorAll('[data-ms-row]')];
@@ -791,9 +945,7 @@ function openBatchSlipsConfirmModal(results) {
     try {
       const saved = await saveBatchExpenseRecords(records);
       if (!saved) return;
-      const learnedRules = records
-        .filter(r => r.type === 'expense' && r.merchant && r.category && r.category !== 'อื่น ๆ')
-        .map(r => ({ keyword: r.merchant.slice(0, 80), category: r.category }));
+      const learnedRules = records.flatMap(collectLearnedRulesFromRecord);
       if (learnedRules.length && state.uid) rememberExpenseRules(learnedRules);
       selectedMonth = records[0].date.slice(0, 7);
       if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
@@ -809,7 +961,11 @@ function openBatchSlipsConfirmModal(results) {
   });
 }
 
-export function openSlipConfirmModal(parsed) {
+export function openSlipConfirmModal(rawParsed) {
+  const parsed = {
+    ...(rawParsed || {}),
+    category: resolveSlipCategory(rawParsed)
+  };
   const m = openModal(`
     <div class="flex justify-between items-center mb-2">
       <h3 class="font-bold text-lg text-slate-800 inline-flex items-center gap-2">${iconSvg('report', { size: 17, className: 'text-brand' })}<span>ตรวจสอบสลิปก่อนบันทึก</span></h3>
@@ -838,7 +994,10 @@ export function openSlipConfirmModal(parsed) {
         <input id="sl-merchant" class="input" value="${esc(parsed.merchant || '')}" placeholder="ระบุชื่อร้านค้าหรือผู้รับเงิน">
       </div>
       <div>
-        <label class="lbl" for="sl-note">หมายเหตุ / บันทึกช่วยจำ</label>
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <label class="lbl !mb-0.5" for="sl-note">หมายเหตุ / บันทึกช่วยจำ</label>
+          <span class="text-[11px] ${parsed.note ? 'text-brand-dark font-medium' : 'text-slate-400'}">${parsed.note ? 'อ่านจากสลิปและช่วยจัดหมวดหมู่แล้ว' : 'ไม่พบข้อความบนสลิป — พิมพ์เพิ่มได้'}</span>
+        </div>
         <input id="sl-note" class="input" value="${esc(parsed.note || '')}" placeholder="รายละเอียดเพิ่มเติม (ไม่บังคับ)">
       </div>
       ${parsed.rawText ? `<details class="tm-details rounded-xl bg-slate-50 border border-slate-200 p-2 text-xs">
@@ -853,6 +1012,22 @@ export function openSlipConfirmModal(parsed) {
 
   const amountInp = $('#sl-amount', m.el);
   if (!parsed.amount) amountInp.focus();
+  const catSel = $('#sl-category', m.el);
+  const merchantInp = $('#sl-merchant', m.el);
+  const noteInp = $('#sl-note', m.el);
+  let slipCategoryTouched = false;
+  catSel?.addEventListener('change', () => { slipCategoryTouched = true; });
+  const resuggestSingle = () => {
+    if (slipCategoryTouched || !catSel) return;
+    const suggestion = resolveSlipCategory({
+      merchant: merchantInp?.value.trim() || '',
+      note: noteInp?.value.trim() || '',
+      category: 'อื่น ๆ'
+    });
+    if (suggestion && [...catSel.options].some(o => o.value === suggestion)) catSel.value = suggestion;
+  };
+  merchantInp?.addEventListener('input', resuggestSingle);
+  noteInp?.addEventListener('input', resuggestSingle);
 
   $('#sl-confirm', m.el).addEventListener('click', async () => {
     const amount = Number($('#sl-amount', m.el).value);
@@ -879,8 +1054,9 @@ export function openSlipConfirmModal(parsed) {
     try {
       const saved = await saveTransactionRecord(record);
       if (!saved) return;
-      if (record.merchant && record.category && record.category !== 'อื่น ๆ' && state.uid) {
-        rememberExpenseRules([{ keyword: record.merchant.slice(0, 80), category: record.category }]);
+      const learnedRules = collectLearnedRulesFromRecord(record);
+      if (learnedRules.length && state.uid) {
+        rememberExpenseRules(learnedRules);
       }
       if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
       toast(`บันทึกรายจ่าย ${fmtMoney(record.amount)} บาท แล้ว 💸`);
@@ -1184,11 +1360,12 @@ function recordRecurringExpense(plan) {
     date: plan.nextDate, merchant: plan.merchant, note: plan.note || '',
     source: 'recurring', createdAt: new Date().toISOString()
   };
-  const updatedPlan = { ...plan, nextDate, updatedAt: new Date().toISOString() };
+  const updatedPlan = { ...plan, nextDate, lastConfirmedDate: today, updatedAt: new Date().toISOString() };
   const updatedPlanData = {
     kind: 'expense_recurring', planId: updatedPlan.planId, merchant: updatedPlan.merchant,
     amount: updatedPlan.amount, category: updatedPlan.category, frequency: updatedPlan.frequency,
     nextDate: updatedPlan.nextDate, dayOfMonth: updatedPlan.dayOfMonth, note: updatedPlan.note || '',
+    lastConfirmedDate: today,
     createdAt: updatedPlan.createdAt, updatedAt: updatedPlan.updatedAt
   };
   const batch = writeBatch(db);
@@ -1244,6 +1421,7 @@ export function renderExpense() {
   if (!root?.isConnected) return;
 
   syncExpenseSettings();
+  renderFrequentExpenseChips();
   applyManualCategorySuggestion();
   const curMonth = $r('#ex-month')?.value || selectedMonth;
   const formatMonthLabel = ym => {
@@ -1329,7 +1507,7 @@ export function renderExpense() {
         <div class="tm-swipe-card tm-swipe-card--stack !p-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="min-w-0 flex-1"><b class="text-sm text-slate-800">${esc(plan.merchant)}</b>
-              <p class="text-xs text-slate-500">${esc(plan.category)} · ${fmtMoney(plan.amount)} ฿ · ${plan.frequency === 'yearly' ? 'รายปี' : 'รายเดือน'} · ครบกำหนด ${esc(fmtDate(plan.nextDate))}</p>
+              <p class="text-xs text-slate-500">${esc(plan.category)} · ${fmtMoney(plan.amount)} ฿ · ${plan.frequency === 'yearly' ? 'รายปี' : 'รายเดือน'} · ครบกำหนด ${esc(fmtDate(plan.nextDate))}${plan.lastConfirmedDate ? ` · ยืนยันล่าสุด ${esc(fmtDate(plan.lastConfirmedDate))}` : ''}</p>
               ${due ? '<p class="text-xs font-semibold text-amber-800">ถึงกำหนด — รอการยืนยัน</p>' : ''}
             </div>
             <div class="flex flex-wrap items-center gap-2 shrink-0">

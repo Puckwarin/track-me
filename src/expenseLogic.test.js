@@ -105,4 +105,48 @@ describe('expense logic', () => {
       totalMonthly: 8919
     });
   });
+
+  it('prioritizes slip note/memo over person/merchant and normalizes decomposed Thai sara am', () => {
+    expect(suggestExpenseCategory({
+      type: 'expense',
+      merchant: 'MRS TUNNICHA MONG...',
+      note: 'กิน'
+    }, [], [...expenseCategories, 'สัตว์เลี้ยง'], incomeCategories)).toBe('อาหาร');
+
+    expect(suggestExpenseCategory({
+      type: 'expense',
+      merchant: 'บจก. ชัยมงคลเจริญ68',
+      note: 'หิ้วปิ่นโต'
+    }, [], [...expenseCategories, 'สัตว์เลี้ยง'], incomeCategories)).toBe('อาหาร');
+
+    // Note overrides an old merchant rule learned from a different transfer
+    const rules = [
+      { keyword: 'MRS TUNNICHA MONG...', category: 'อาหาร' },
+      { keyword: 'อาหารแมว', category: 'สัตว์เลี้ยง' }
+    ];
+    expect(suggestExpenseCategory({
+      type: 'expense',
+      merchant: 'MRS TUNNICHA MONG...',
+      note: 'อาหารแมว'
+    }, rules, [...expenseCategories, 'สัตว์เลี้ยง'], incomeCategories)).toBe('สัตว์เลี้ยง');
+
+    // Decomposed นํ้าไฟ (nikhahit + sara aa) matches น้ำ/ไฟ built-in rules
+    expect(suggestExpenseCategory({
+      type: 'expense',
+      merchant: '',
+      note: 'ค่านํ้าค่าไฟ'
+    }, [], expenseCategories, incomeCategories)).toBe('บิล/ค่าใช้จ่ายประจำ');
+
+    expect(suggestExpenseCategory({
+      type: 'expense',
+      merchant: 'โอนพร้อมเพย์',
+      note: 'ค่าข้าวเที่ยง'
+    }, [], expenseCategories, incomeCategories)).toBe('อาหาร');
+
+    expect(suggestExpenseCategory({
+      type: 'expense',
+      merchant: 'Transfer',
+      note: 'Iced Latte'
+    }, [], expenseCategories, incomeCategories)).toBe('เครื่องดื่ม/คาเฟ่');
+  });
 });

@@ -6,7 +6,7 @@ import { readLabReportFromPhoto, explainGeminiError, runImageBatch, formatImageP
 import { LAB_PANEL_TEMPLATES, findLatestLabDefaults, parseBulkLabText } from './labTemplates.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
-import { bindChartInspector, bindSwipeRows, detailsToggleHtml } from './ui.js';
+import { bindChartInspector, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
 import { getChartPalette, sparklineSvg } from './chartPrimitives.js';
 
 // ค่าอ้างอิงทั่วไปเพื่อช่วยกรอกเร็ว — ค่าจริงต่างกันตามห้องแล็บ/ชนิดสัตว์/อายุ ให้แก้ตามใบผลตรวจเสมอ
@@ -54,7 +54,7 @@ export function mountLab(el) {
         <span class="block text-sm font-semibold text-slate-700">ถ่ายรูป / เลือกรูปใบผลตรวจ (เลือกได้หลายรูป)</span>
         <span class="block text-xs text-slate-500">แสดงความคืบหน้าและให้ AI อ่านค่าหลายรายการเพื่อตรวจยืนยันก่อนบันทึก</span>
       </label>
-      <p id="lb-scan-status" class="hidden text-xs text-slate-500"></p>
+      <div id="lb-scan-status" class="hidden" aria-live="polite"></div>
       <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-1.5">
         <p class="text-[11px] font-semibold text-slate-600">กรอกเร็วเป็นชุด (0 โทเค็น · ไม่ใช้ AI):</p>
         <div class="flex flex-wrap gap-1.5">
@@ -148,16 +148,25 @@ async function onScanLabPhoto(e) {
   e.target.value = '';
   if (!files.length) return;
   const st = $('#lb-scan-status', root);
-  st.className = 'text-xs text-slate-500 font-medium';
-  st.classList.remove('hidden');
-  st.textContent = formatImageProgress('กำลังอ่านใบผลตรวจ', { total: files.length, activeIndex: 1, completed: 0, percent: 0 });
+  const initText = formatImageProgress('กำลังอ่านใบผลตรวจ', { total: files.length, activeIndex: 1, completed: 0, percent: 0 });
+  renderScanProgressStatus(st, { status: 'busy', text: initText, current: 1, total: files.length, percent: 0 });
 
   try {
     const { results, errors } = await runImageBatch(
       files,
-      file => readLabReportFromPhoto(file),
+      (file, _idx, opts) => readLabReportFromPhoto(file, opts),
       info => {
-        if (st.isConnected) st.textContent = formatImageProgress('กำลังอ่านใบผลตรวจ', info);
+        if (!st?.isConnected) return;
+        const msg = info.stageText
+          ? `อัปโหลด ${info.total} รูป · ${info.stageText} ${info.activeIndex}/${info.total} (${info.percent}%)…`
+          : formatImageProgress('กำลังอ่านใบผลตรวจ', info);
+        renderScanProgressStatus(st, {
+          status: 'busy',
+          text: msg,
+          current: info.activeIndex,
+          total: info.total,
+          percent: info.percent
+        });
       },
       { concurrency: 2 }
     );
@@ -178,13 +187,17 @@ async function onScanLabPhoto(e) {
 
     if (!items.length) {
       const errMsg = errors[0]?.message || 'ไม่พบค่าตรวจที่อ่านได้ชัดเจน ลองถ่ายให้ชัดขึ้นหรือกรอกเองค่ะ';
-      st.className = 'text-xs text-rose-600 font-medium';
-      st.textContent = errMsg;
+      renderScanProgressStatus(st, { status: 'err', text: errMsg });
       return toast(errMsg, 'err');
     }
 
-    st.className = 'text-xs text-green-700 font-semibold';
-    st.textContent = `✓ ประมวลผลครบ ${files.length}/${files.length} รูป (พบ ${items.length} รายการ) — ตรวจสอบและยืนยัน`;
+    renderScanProgressStatus(st, {
+      status: 'ok',
+      text: `✓ ประมวลผลครบ ${files.length}/${files.length} รูป (พบ ${items.length} รายการ) — ตรวจสอบและยืนยัน`,
+      current: files.length,
+      total: files.length,
+      percent: 100
+    });
 
     const defaultDate = detectedDate || ($('#lb-date', root).value || localDateStr());
     const labName = labNames.join(', ');
@@ -264,8 +277,7 @@ async function onScanLabPhoto(e) {
           commits.push(batch.commit());
         }
         Promise.all(commits).catch(err => toast('บันทึกไม่สำเร็จ: ' + err.message, 'err'));
-        st.textContent = '';
-        st.classList.add('hidden');
+        renderScanProgressStatus(st, { status: 'idle' });
         m.close();
         toast(`บันทึกผลตรวจ ${rowsToSave.length} รายการแล้ว`);
       } catch (err) {
@@ -274,9 +286,9 @@ async function onScanLabPhoto(e) {
       }
     });
   } catch (err) {
-    st.className = 'text-xs text-rose-600 font-medium';
-    st.textContent = explainGeminiError(err);
-    toast(explainGeminiError(err), 'err');
+    const msg = explainGeminiError(err);
+    renderScanProgressStatus(st, { status: 'err', text: msg });
+    toast(msg, 'err');
   }
 }
 

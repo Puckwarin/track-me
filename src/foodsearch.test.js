@@ -88,4 +88,51 @@ describe('foodsearch persistent cache (USDA English-normalized + Open Food Facts
     expect(barcodeSecond).toEqual(barcodeFirst);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('handles HTTP 404 on Open Food Facts v2 barcode lookup without throwing and extracts product_name_th + per-serving macros', async () => {
+    const fetchSpy = vi.fn(async url => {
+      const u = String(url);
+      if (u.includes('/api/v2/product/9999999999999.json')) {
+        return new Response(JSON.stringify({ status: 0, status_verbose: 'product not found' }), { status: 404 });
+      }
+      if (u.includes('/api/v2/product/012345678905.json')) {
+        return new Response(JSON.stringify({ status: 0 }), { status: 404 });
+      }
+      return new Response(JSON.stringify({
+        status: 1,
+        product: {
+          code: '0012345678905',
+          product_name: 'Soy Milk',
+          product_name_th: 'นมถั่วเหลืองออร์แกนิก',
+          brands: 'Lactasoy',
+          serving_quantity: 250,
+          serving_size: '1 กล่อง (250 มล.)',
+          nutriments: {
+            'energy-kcal_serving': 150,
+            proteins_serving: 10,
+            carbohydrates_serving: 12.5,
+            fat_serving: 5
+          }
+        }
+      }));
+    });
+    globalThis.fetch = fetchSpy;
+
+    // Missing product returns empty array cleanly instead of throwing HTTP 404 error
+    await expect(barcodeOff('9999999999999')).resolves.toEqual([]);
+
+    // 12-digit UPC-A retries with leading 0 and scales serving nutrients to per-100g
+    const upcHits = await barcodeOff('012345678905');
+    expect(upcHits).toHaveLength(1);
+    expect(upcHits[0]).toMatchObject({
+      name: 'นมถั่วเหลืองออร์แกนิก',
+      servingGrams: 250,
+      per100: {
+        calories: 60,
+        protein: 4,
+        carbs: 5,
+        fat: 2
+      }
+    });
+  });
 });

@@ -3,19 +3,47 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v6.10.0] - 2026-12-03
+
+### ยกระดับการแจ้งเตือนตัวจับเวลาพักระหว่างเซต (เสียง/สั่น + เอฟเฟกต์ไฮไลต์เมื่อครบ `00:00`) & ปรับความกระชับ UI มือถือ
+- **เอฟเฟกต์ไฮไลต์และแจ้งเตือนตัวจับเวลาพักในแท็บออกกำลังกาย (`src/workoutActive.js`, `src/style.css`, `src/workoutActive.test.js`)**:
+  - เพิ่มเอฟเฟกต์ภาพเมื่อนับถอยหลังถึง `00:00`: ข้อความตัวจับเวลา (`.wa-rest-time.is-expired`) กะพริบเปลี่ยนเป็นสีไฮไลต์แดงเข้ม `#B91C3C` (`@keyframes wa-rest-blink`), ปุ่มตัวจับเวลา (`.wa-timer-btn.is-expired`) กระเพื่อมวงแหวนแสงและพื้นหลังชมพูอ่อน (`@keyframes wa-rest-flash-ring`) พร้อมตั้ง `data-rest-state="expired"` และอัปเดต `aria-label` (รองรับ `@media (prefers-reduced-motion: reduce)`).
+  - ปรับปรุงระบบเสียงเตือนเบา ๆ และสั่น (`playRestChime()`, `unlockRestAudio()`, `triggerRestCompleteAlert()`): ปลดล็อกเสียงบนเบราว์เซอร์มือถือด้วย silent buffer ตั้งแต่ตอนกดโต้ตอบ, รอ `AudioContext.resume()` ก่อนเล่นโน้ตเมื่อ Context ถูกพัก, นับเวลาอิงนาฬิกาจริง (`restEndAt`) พร้อมตรวจซ้ำเมื่อกลับมาเปิดแท็บ (`visibilitychange`), และส่ง Web Notification เงียบ ๆ เมื่อแท็บอยู่เบื้องหลังและผู้ใช้อนุญาตสิทธิ์ไว้แล้ว.
+- **ปรับปรุงความกระชับและปุ่มลอยบนหน้าจอมือถือ (`src/app.js`, `src/style.css`, `src/home.css`, `src/design-tokens.css`, `index.html`)**:
+  - ย้ายปุ่ม `+` เข้าไปอยู่ตรงกลางแถบเมนูด้านล่าง (`#bottom-nav`) เพื่อไม่ให้ลอยทับการ์ดมาโครหรือปุ่มใน Weekly Planner, จัดระยะปุ่มเลื่อนขึ้นบน (`#scroll-fabs`), กระชับแบนเนอร์โหมดตัวอย่าง (`#preview-banner`) กับตัวควบคุมใต้ Health Snapshot, และคงขนาดช่องกรอก/Dropdown มือถือให้กะทัดรัด.
+- **ซิงค์เวอร์ชัน `v6.10.0` (`package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`)**:
+  - **ผลตรวจ**: `npm run lock:check`, `npm run lint`, `npm run build` และ `npm test` ผ่าน **292 tests จาก 49 test files** (ข้าม 5 Firestore Rules tests ใน `src/firestoreRules.test.js` เนื่องจากไม่มี `java` สำหรับ Emulator).
+
+---
 ## [v6.9.0] - 2026-12-01
 
-### ชุดวอร์มอัพ/คูลดาวน์สั้น 1 คลิก, เสียงเตือน/สั่นเมื่อพักครบเวลา & ย่อ `CHANGELOG.md` เฉพาะเวอร์ชันหลัก
+### ชุดวอร์มอัพ/คูลดาวน์สั้น 1 คลิก, เสียงเตือน/สั่นเมื่อพักครบเวลา, ปฏิทินออกกำลังกาย, OCR หมายเหตุสลิป, ไอคอนแอปใหม่, สแกนบาร์โค้ด/ฉลากเร็วขึ้น & UI รอประมวลผลรวมศูนย์
 - **เพิ่มชุดวอร์มอัพสั้นและคูลดาวน์สั้นก่อน/หลังท่าหลัก (`src/workoutPresets.js`, `src/workout.js`, `src/workout.test.js`)**:
   - เพิ่มคลังท่าสั้น `SHORT_WARMUP_ROUTINES` และ `SHORT_COOLDOWN_ROUTINES` แยกตามประเภทการฝึก (`upper`, `lower`, `walk`, `pilates`, `stretch`, `full`, `other`) ชุดละ 2–3 ท่า (~2–3 นาที พร้อมเวลาต่อท่าและคำแนะนำภาษาไทย)
   - เพิ่มปุ่ม 1 คลิก **`วอร์มสั้น`** (ช่วง 1 ก่อนท่าหลัก) และ **`คูลดาวน์สั้น`** (ช่วง 3 หลังท่าหลัก) ทั้งบนแถบบางตอนพับและในหน้าต่างช่วงที่ยังว่าง พร้อมฟังก์ชัน `buildShortRoutineRows()` และ `appendUniqueRoutineRows()` ที่ดึงรูปจากคลังเดิมอัตโนมัติ, แยกแถวเปล่าออก และกันชื่อท่าซ้ำแบบไม่สนตัวพิมพ์เล็ก-ใหญ่
 - **เสียงเตือนเบา ๆ และการสั่นเมื่อเวลาพักถึง `00:00` ในโหมดเริ่มตามแผน (`src/workoutActive.js`, `src/icons.js`, `src/style.css`, `src/workoutActive.test.js`)**:
   - เพิ่มไอคอน Phosphor Regular (`volume-on`, `volume-off`, `vibrate`) ใน `src/icons.js` และปุ่ม **`#wa-rest-alert-btn`** (`.wa-icon-btn`) บนแถบหัวหน้าต่างเริ่มตามแผน สำหรับสลับโหมดแจ้งเตือน **`เสียง + สั่น` → `สั่นเท่านั้น` → `เสียงเบา ๆ` → `ปิดเสียง/สั่น`** (จำค่าใน `localStorage` `trackme_wa_rest_alert`)
   - เพิ่ม `playRestChime()` (เสียง Chime สองโน้ต Sine เบา ๆ) + `unlockRestAudio()` ที่ปลดล็อก `AudioContext` ร่วมล่วงหน้าตั้งแต่ตอนแตะเช็กเซตหรือปรับตัวจับเวลา เพื่อให้เสียงทำงานได้บนเบราว์เซอร์มือถือเมื่อครบเวลาใน `setInterval`, และ `triggerRestCompleteAlert()` ร่วมกับการสั่น `[120, 60, 120]` ms
+- **ปฏิทินติดตามวันออกกำลังกาย (`src/workout.js`, `src/style.css`, `src/workout.test.js`)**:
+  - เพิ่มการ์ดปฏิทินรายเดือน **`#w-cal-card`** ในแท็บ `ประวัติ & ปฏิทิน` ของหน้าออกกำลังกาย (`.wcal-grid`, `.wcal-day`) ด้วย `buildWorkoutCalendarMonth()`, `renderWorkoutCalendar()` และ `renderWorkoutCalendarSelectedBar()`
+  - แสดงเครื่องหมายวันที่ทำจริง (`✓`), วันที่มีแผน (`◌`), วันนี้ และวันที่เลือก พร้อมสรุปรายเดือน (จำนวนวัน/เซสชันที่ทำจริง/ตามแผน, เวลารวม, เซตท่าหลัก) และแถบกดดูรายละเอียดหรือเพิ่ม/แก้ไขรายการของวันที่เลือกได้ทันที
+- **อ่าน `บันทึกช่วยจำ / หมายเหตุ` ในสลิปโอนเงินและจัดหมวดหมู่แม่นยำขึ้น (`src/slipOcr.js`, `src/expenseLogic.js`, `src/expense.js`, `src/slipOcr.test.js`, `src/expenseLogic.test.js`)**:
+  - เพิ่ม `normalizeThaiText()` รวมสระอำที่ OCR แยกเป็นนิคหิต + สระอา (`จํา` → `จำ`, `นํ้า` → `น้ำ`), รองรับป้ายกำกับหมายเหตุทั้งไทยและอังกฤษเอกพจน์/พหูพจน์ (`บันทึกช่วยจำ`, `หมายเหตุ`, `Notes`, `Memos`, `Remarks`, `Comments`) โดยให้ความสำคัญกับป้ายกำกับหมายเหตุโดยตรง (`STRONG_MEMO_LABEL_RE`) ก่อนหัวข้อทั่วไปอย่าง `รายละเอียด` พร้อมลบตัวอักษรลายน้ำ `Kept by krungsri` และปรับ `parseSlipText()` ให้จับยอดโอนเมื่อบรรทัดบนสลิป K+ ไม่มีคำว่า `ไปยัง`
+  - ปรับ `suggestExpenseCategory()` ให้เช็กกฎที่ผู้ใช้สอนไว้และคำสำคัญใน `หมายเหตุ/บันทึกช่วยจำ` (รวมคำอาหาร/เครื่องดื่มทั่วไป เช่น `กิน`, `ปิ่นโต`, `ค่าข้าวเที่ยง`, `Lunch`, `Iced Latte`) ก่อนชื่อผู้รับโอน, เพิ่ม `collectLearnedRulesFromRecord()` เรียนรู้กฎทั้งจากโน้ตและชื่อร้าน, และเพิ่ม `resolveSlipCategory()` ใน Modal ตรวจสลิปเพื่อแนะนำหมวดหมู่อัตโนมัติแบบ Live ขณะแก้ชื่อร้านหรือหมายเหตุ
+- **เปลี่ยนไอคอนแอป โลโก้ในแอป และ Favicon ใหม่ (`public/*`, `index.html`, `vite.config.js`, `src/onboarding.js`, `src/icons.js`, `src/style.css`, `src/icons.test.js`)**:
+  - แปลงไอคอน **Baby Blue T-Check** จากไฟล์ที่ผู้ใช้ส่งมาเป็นชุดไฟล์ `public/icon-512.png`, `public/icon-192.png`, `public/icon-maskable-512.png`, `public/apple-touch-icon.png`, `public/favicon-32x32.png`, `public/favicon-16x16.png`, `public/favicon.ico` และอัปเดต `public/icon.svg` ให้ตรงตามรูปแนบ
+  - แทนที่โลโก้หัวใจเดิมในหน้า Login (`#login-screen`), แถบหัวแอป (`#btn-logo`), หน้าต่างต้อนรับ (`src/onboarding.js`) และไอคอน `brand` ใน `src/icons.js` ให้ใช้โลโก้ T-Check ใหม่ทั้งหมด (`.logo-bubble--brand`, `.logo-bubble-img`)
+- **เพิ่มส่วนประวัติการซิงค์ข้อมูล (Sync Log) ในหน้าตั้งค่า (`src/sync.js`, `src/settings.js`, `src/sync.test.js`)**:
+  - บันทึกประวัติการซิงค์ข้อมูลสำเร็จ (`ok`, `pending-flushed`, `recovered`), ความล้มเหลวพร้อมรหัสและคำแนะนำภาษาไทย (`describeSyncError()`) และการเปลี่ยนสถานะเครือข่าย `online`/`offline` เก็บใน `localStorage` (`trackme_sync_logs`, สูงสุด `60` รายการ โดยไม่บันทึก Token หรือข้อมูลส่วนตัว)
+  - เพิ่มการ์ด **`#st-sync-log-card`** ในแท็บตั้งค่า แสดงสถานะการเชื่อมต่อปัจจุบัน, ตัวกรอง (`ทั้งหมด`, `สำเร็จ`, `ล้มเหลว / ออฟไลน์`), ปุ่ม **`คัดลอก Log`** (`formatSyncLogsReport()`) และปุ่ม **`ล้างประวัติ`** (`clearSyncLogs()`) พร้อมอัปเดตอัตโนมัติแบบเรียลไทม์ผ่าน Event `trackme:sync-log-change`
+- **แก้สแกนบาร์โค้ดข้ามเบราว์เซอร์, เร่งความเร็ว OCR ฉลาก & UI ระหว่างรอแบบมีจำนวนและ `%` (`src/barcodeScanner.js`, `src/foodsearch.js`, `src/nutrition.js`, `src/ui.js`, `src/style.css`, `src/expense.js`, `src/food.js`, `src/care.js`, `src/inventory.js`, `src/lab.js`)**:
+  - เพิ่ม Pure-JS Canvas 1D Barcode Decoder (`src/barcodeScanner.js`: `decodeEanFromScanline()`, `decodeBarcodeFromImageData()`, `detectBarcodeWithCanvas()`) รองรับ EAN-13, UPC-A และ EAN-8 ทั้งแนวนอน/แนวตั้ง/กลับหัว ทำให้ปุ่มสแกนบาร์โค้ดหน้าอาหารใช้งานได้แม้บนเบราว์เซอร์ที่ไม่มี `window.BarcodeDetector` (เช่น iOS Safari / Firefox), คืนเฟรมให้ UI อัปเดต `%` ระหว่างถอดรหัสผ่าน Canvas, แก้ `getJson(..., { allow404: true })`, ลองค้น UPC-A แบบเติม `0` นำหน้า, ดึงชื่อภาษาไทย `product_name_th` และคำนวณจากต่อหน่วยบริโภคเมื่อไม่มีค่าต่อ 100g พร้อมให้แก้เพิ่มสินค้าเองได้ทันทีเมื่อไม่พบในฐานข้อมูล
+  - เร่งความเร็วการอ่านฉลากโภชนาการและลดการค้างใน `src/nutrition.js` ด้วย `prepareOcrCanvas()` (ย่อภาพสูงสุด 1300px + grayscale/contrast), ใช้ Tesseract Worker เดียวร่วมกันผ่านคิวลำดับ (`_ocrWorkerPromise` + `_ocrQueue`), และผูกตัวรายงานความคืบหน้าตั้งแต่ช่วงโหลดชุดภาษา/ตั้งค่า Worker ให้ `runImageBatch()` ต่อเนื่องถึงช่วง OCR
+  - เพิ่มตัวช่วยแสดงสถานะรวมศูนย์ **`renderScanProgressStatus()`** (`src/ui.js`) และ `.tm-scan-progress` (`src/style.css`) เพื่อแสดงจำนวนรูปที่อัปโหลด (`x/y รูป`), ตัวเลข `%` แบบ Real-time, ข้อความขั้นตอน และแถบ `<progress>` เหมือนกันทุกจุดที่ประมวลผลรูป/OCR/AI (`#ex-ocr-status`, `#f-scan-status`, `#pet-food-scan-status`, `#inv-photo-status`, `#lab-photo-status`)
 - **ปรับโครงสร้าง `CHANGELOG.md` และซิงค์ `v6.9.0`**:
   - ย่อ `CHANGELOG.md` ให้สรุปภาพรวมเฉพาะรุ่นใหญ่ (`v1`–`v6`) โดยเก็บประวัติแยกรุ่นย่อยทั้งหมดไว้ที่ `docs/CHANGELOG.md` เพียงจุดเดียว
-  - ซิงค์ `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/TESTING.md` และ `docs/PERFORMANCE.md` เป็น `6.9.0`
-  - **ผลตรวจ**: `npm run lock:check`, `npm test` ผ่าน **276 tests จาก 48 test files** (ข้าม 5 Firestore Rules tests ใน `src/firestoreRules.test.js` เนื่องจากไม่มี `java` สำหรับ Emulator)
+  - ซิงค์ `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/PROJECT_STRUCTURE.md`, `docs/TESTING.md` และ `docs/PERFORMANCE.md` เป็น `6.9.0`
+  - **ผลตรวจ**: `npm run lock:check`, `npm test` ผ่าน **291 tests จาก 49 test files** (ข้าม 5 Firestore Rules tests ใน `src/firestoreRules.test.js` เนื่องจากไม่มี `java` สำหรับ Emulator)
 
 ---
 ## [v6.8.0] - 2026-12-01

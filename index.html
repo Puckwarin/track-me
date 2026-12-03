@@ -7,9 +7,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Track Me">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="icon" type="image/svg+xml" href="%BASE_URL%icon.svg">
+  <link rel="icon" href="%BASE_URL%favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="%BASE_URL%favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="%BASE_URL%favicon-16x16.png">
   <link rel="icon" type="image/png" sizes="192x192" href="%BASE_URL%icon-192.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%apple-touch-icon.png">
   
   <title>Track Me — อาหาร ประจำเดือน น้ำหนัก</title>
   <meta name="description" content="Personal health and wellness tracker for food, workouts, period cycle, weight, lab results, and pet care.">
@@ -27,8 +29,8 @@
   <!-- Login -->
   <div id="login-screen" class="min-h-screen flex items-center justify-center p-6">
     <div class="card cozy-hero max-w-sm w-full text-center space-y-5 !p-8">
-      <div class="logo-bubble mx-auto" aria-hidden="true" data-ph-icon="brand" data-ph-size="34">
-        <svg width="34" height="34" viewBox="0 0 24 24" fill="none"><path d="M12 20.5s-7-4.35-9-8.65C1.45 8.5 3.65 5 7.2 5c2.05 0 3.7 1.05 4.8 2.6C13.1 6.05 14.75 5 16.8 5c3.55 0 5.75 3.5 4.2 6.85-2 4.3-9 8.65-9 8.65Z" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round"/><path d="M7.5 12h2.2l1.4-2.4 1.9 4.4 1.4-2h2.1" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="logo-bubble logo-bubble--brand mx-auto" aria-hidden="true">
+        <img src="%BASE_URL%icon-192.png" alt="" width="72" height="72" class="logo-bubble-img">
       </div>
       <div class="space-y-1">
         <h1 class="text-2xl font-bold text-slate-800">Track Me</h1>
@@ -79,7 +81,9 @@
     <header class="app-header sticky top-0 z-40">
       <div class="w-full px-4 md:px-6 lg:px-8 py-2.5 flex justify-between items-center gap-2">
         <button id="btn-logo" class="flex items-center gap-2.5 min-w-0 cursor-pointer" aria-label="ไปหน้าหลัก">
-          <span class="logo-bubble logo-sm" aria-hidden="true" data-ph-icon="brand" data-ph-size="19"></span>
+          <span class="logo-bubble logo-sm logo-bubble--brand" aria-hidden="true">
+            <img src="%BASE_URL%icon-192.png" alt="" width="36" height="36" class="logo-bubble-img">
+          </span>
           <span class="text-lg font-bold text-slate-800 truncate">Track Me</span>
         </button>
         <div class="flex items-center gap-1.5">
@@ -95,14 +99,15 @@
     </header>
     <div id="preview-banner" class="preview-banner hidden no-print" role="region" aria-label="โหมดดูตัวอย่าง">
       <div class="preview-banner-inner">
-        <div class="flex items-center gap-2 min-w-0">
+        <div class="preview-banner-copy">
           <span class="preview-badge">
-            <span class="inline-flex" data-ph-icon="eye" data-ph-size="13" aria-hidden="true"></span>
-            <span>โหมดดูตัวอย่าง</span>
+            <span class="inline-flex" data-ph-icon="eye" data-ph-size="12" aria-hidden="true"></span>
+            <span>โหมดตัวอย่าง</span>
           </span>
-          <p class="text-xs text-slate-600 truncate sm:whitespace-normal">ข้อมูลจำลองเพื่อดูหน้าตาแอป · ไม่ได้ซิงค์หรือบันทึกลงบัญชีจริง</p>
+          <span class="preview-banner-note-sm sm:hidden">ข้อมูลจำลอง</span>
+          <p class="hidden sm:block text-xs text-slate-600">ข้อมูลจำลองเพื่อดูหน้าตาแอป · ไม่ได้ซิงค์หรือบันทึกลงบัญชีจริง</p>
         </div>
-        <button id="btn-exit-preview" type="button" class="btn btn-primary btn-sm min-h-[44px] whitespace-nowrap shrink-0">เข้าสู่ระบบ Google</button>
+        <button id="btn-exit-preview" type="button" class="btn btn-primary btn-sm preview-login-btn whitespace-nowrap shrink-0">เข้าสู่ระบบ Google</button>
       </div>
     </div>
     <nav id="desktop-nav" class="desktop-nav" aria-label="เมนูหลัก">
@@ -219,7 +224,7 @@
     <main id="tab-notifications" class="hidden page w-full px-4 md:px-6 lg:px-8 grid grid-cols-1 md:gap-6 lg:grid-cols-3 gap-4 lg:gap-8"></main>
     <main id="tab-settings" class="hidden page w-full px-4 md:px-6 lg:px-8 grid grid-cols-1 md:gap-6 lg:grid-cols-3 gap-4 lg:gap-8"></main>
 
-    <!-- แถบเมนูมือถือ 5 ตำแหน่ง: หน้าหลัก, อาหาร, โลโก้แอป (Bottom Sheet), ออกกำลังกาย, ดูแล -->
+    <!-- แถบเมนูมือถือ 5 ช่อง: หน้าหลัก, อาหาร, (+) ตรงกลาง, การเงิน, เพิ่มเติม -->
     <nav id="bottom-nav" class="bottom-nav" aria-label="เมนูหลัก">
       <div class="bottom-nav-inner">
         <button type="button" data-nav="home" data-tab="home" class="nav-item">
@@ -230,10 +235,10 @@
           <span class="nav-ico" aria-hidden="true" data-ph-icon="food" data-ph-size="20"></span>
           <span>อาหาร</span>
         </button>
-        <button id="btn-quick-add" type="button" class="nav-plus" data-ph-icon="plus" data-ph-size="24" data-ph-class="nav-plus-svg" aria-label="เปิดเมนูบันทึกข้อมูลด่วน" aria-haspopup="dialog" aria-expanded="false" aria-controls="quick-sheet"></button>
-        <button type="button" data-nav="health" class="nav-item">
-          <span class="nav-ico" aria-hidden="true" data-ph-icon="workout" data-ph-size="20"></span>
-          <span>ออกกำลัง</span>
+        <button id="btn-quick-add" type="button" class="nav-plus" data-ph-icon="plus" data-ph-size="22" data-ph-class="nav-plus-svg" aria-label="เปิดเมนูบันทึกข้อมูลด่วน" aria-haspopup="dialog" aria-expanded="false" aria-controls="quick-sheet"></button>
+        <button type="button" data-nav="expense" data-tab="expense" class="nav-item">
+          <span class="nav-ico" aria-hidden="true" data-ph-icon="expense" data-ph-size="20"></span>
+          <span>การเงิน</span>
         </button>
         <button type="button" data-nav="care" class="nav-item">
           <span class="nav-ico" aria-hidden="true" data-ph-icon="more" data-ph-size="20"></span>
@@ -246,11 +251,12 @@
     <div id="quick-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="quick-title">
       <div class="sheet-panel">
         <div class="sheet-handle" aria-hidden="true"></div>
-        <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center justify-between mb-3">
           <h2 id="quick-title" class="text-lg font-bold text-slate-800">วันนี้อยากบันทึกอะไรดี?</h2>
           <button id="quick-close" class="icon-btn" data-ph-icon="close" data-ph-size="18" aria-label="ปิด"></button>
         </div>
-        <div id="quick-grid" class="grid grid-cols-3 gap-3"></div>
+        <div id="quick-frequent" class="hidden mb-3.5 space-y-2.5"></div>
+        <div id="quick-grid" class="grid grid-cols-3 gap-2.5"></div>
         <button type="button" data-quick="overview" class="mt-3 w-full flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 min-h-[44px] text-left hover:bg-sky-soft/60 transition-colors">
           <span class="flex items-center gap-2.5 min-w-0">
             <span class="emoji-bubble icon-bubble emoji-sm !mr-0" aria-hidden="true" data-ph-icon="overview" data-ph-size="16"></span>

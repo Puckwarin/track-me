@@ -103,7 +103,11 @@ export const SANITIZERS = {
     repeatMonths:int(o.repeatMonths,0,120), intervalDays:int(o.intervalDays,0,3650), remindDays:int(o.remindDays,-1,365),
     ...(str(o.rawText, 300) && { rawText: str(o.rawText, 300) }),
     ...(o.rule && typeof o.rule === 'object' && { rule: sanitizeReminderRule(o.rule) }),
-    done:o.done===true, ...(validCalendarDate(o.dismissedFor)&&{dismissedFor:o.dismissedFor}), note:str(o.note,2000), createdAt:ts(o.createdAt), ...(o.updatedAt&&{updatedAt:ts(o.updatedAt)})
+    done:o.done===true, ...(validCalendarDate(o.dismissedFor)&&{dismissedFor:o.dismissedFor}),
+    ...(typeof o.lastDoneAt==='string'&&o.lastDoneAt&&{lastDoneAt:str(o.lastDoneAt,40)}),
+    ...(int(o.completedCount,0,10000)!==null&&{completedCount:o.completedCount}),
+    ...(o.paused===true&&{paused:true}),
+    note:str(o.note,2000), createdAt:ts(o.createdAt), ...(o.updatedAt&&{updatedAt:ts(o.updatedAt)})
   } : null,
   pet_food_records: o => str(o.name) && posNum(o.grams, 99999)!==null && validCalendarDate(o.date) ? { petId:str(o.petId,80), date:o.date, name:str(o.name), grams:posNum(o.grams, 99999), kcalPer100:num(o.kcalPer100), allergy:['yes','no','unknown'].includes(o.allergy)?o.allergy:'unknown', note:str(o.note,2000), createdAt:ts(o.createdAt) } : null,
   tracked_products: o => str(o.name) && str(o.unit,80) ? {
@@ -120,6 +124,9 @@ export const SANITIZERS = {
     ...(str(o.rawText, 300) && { rawText: str(o.rawText, 300) }),
     ...(o.rule && typeof o.rule === 'object' && { rule: sanitizeReminderRule(o.rule) }),
     done:o.done===true, ...(validCalendarDate(o.dismissedFor)&&{dismissedFor:o.dismissedFor}),
+    ...(typeof o.lastDoneAt==='string'&&o.lastDoneAt&&{lastDoneAt:str(o.lastDoneAt,40)}),
+    ...(int(o.completedCount,0,10000)!==null&&{completedCount:o.completedCount}),
+    ...(o.paused===true&&{paused:true}),
     note:str(o.note,2000), createdAt:ts(o.createdAt), ...(o.updatedAt&&{updatedAt:ts(o.updatedAt)})
   } : null,
 
@@ -223,6 +230,7 @@ export const SANITIZERS = {
         ? {
           kind: 'expense_recurring', planId, merchant, category, amount,
           frequency: o.frequency, nextDate: o.nextDate, dayOfMonth: o.dayOfMonth,
+          ...(validCalendarDate(o.lastConfirmedDate) && { lastConfirmedDate: o.lastConfirmedDate }),
           note: str(o.note, 200), createdAt: ts(o.createdAt), updatedAt: ts(o.updatedAt)
         }
         : null;
@@ -279,6 +287,17 @@ export const SANITIZERS = {
       proteinPerKg: numInRange(o.proteinPerKg, 0.8, 3.0) !== null ? Math.round(o.proteinPerKg * 10) / 10 : null,
       fatPct: numInRange(o.fatPct, 20, 40) !== null ? Math.round(o.fatPct) : null,
       meals: (Array.isArray(o.meals) ? o.meals : []).slice(0, 12).filter(m => m && /^[\w-]{1,40}$/.test(m.id || '') && str(m.name, 30)).map(m => ({ id: m.id, name: str(m.name, 30) })),
+      ...(o.quickDefaults && typeof o.quickDefaults === 'object' && {
+        quickDefaults: {
+          ...(['expense', 'income'].includes(o.quickDefaults.expenseType) && { expenseType: o.quickDefaults.expenseType }),
+          ...(str(o.quickDefaults.expenseCategory, 60) && { expenseCategory: str(o.quickDefaults.expenseCategory, 60) }),
+          ...(str(o.quickDefaults.incomeCategory, 60) && { incomeCategory: str(o.quickDefaults.incomeCategory, 60) }),
+          ...(typeof o.quickDefaults.foodMealId === 'string' && /^[\w-]{1,40}$/.test(o.quickDefaults.foodMealId) && { foodMealId: o.quickDefaults.foodMealId }),
+          ...(['walk', 'upper', 'lower', 'full', 'pilates', 'stretch', 'other'].includes(o.quickDefaults.workoutType) && { workoutType: o.quickDefaults.workoutType }),
+          ...(str(o.quickDefaults.remindKind, 60) && { remindKind: str(o.quickDefaults.remindKind, 60) }),
+          ...(int(o.quickDefaults.remindDays, -1, 365) !== null && { remindDays: o.quickDefaults.remindDays })
+        }
+      }),
       updatedAt: ts(o.updatedAt)
     };
   },

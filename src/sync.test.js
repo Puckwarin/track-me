@@ -120,4 +120,80 @@ describe('sync watch, snapshot metadata, and offline status indicator', () => {
     expect(nodes['#sync-text'].textContent).toBe('เชื่อมต่อไม่ได้ (permission-denied)');
     expect(nodes['#sync-dot'].className).toContain('bg-rose-400');
   });
+
+  it('logs successful/pending-flushed/failed sync attempts to localStorage, builds diagnostic reports, and clears cleanly', async () => {
+    const { store } = installDomAndStorageMocks({ online: true });
+    const {
+      watch,
+      getSyncLogs,
+      clearSyncLogs,
+      getSyncDiagnostics,
+      formatSyncLogsReport
+    } = await import('./sync.js');
+
+    const q = { name: 'expense-q' };
+    watch('expense_records', q, () => {});
+    await vi.waitFor(() => expect(listeners.has(q)).toBe(true));
+
+    // Pending local write followed by server confirmation logs a pending-flushed success entry
+    listeners.get(q).onNext({
+      metadata: { fromCache: false, hasPendingWrites: true },
+      docs: [{ id: 'e1', data: () => ({ amount: 300 }) }]
+    });
+    expect(getSyncLogs()).toHaveLength(0);
+
+    listeners.get(q).onNext({
+      metadata: { fromCache: false, hasPendingWrites: false },
+      docs: [{ id: 'e1', data: () => ({ amount: 300 }) }]
+    });
+    let logs = getSyncLogs();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      status: 'success',
+      key: 'expense_records',
+      label: 'รายรับ-รายจ่าย',
+      code: 'pending-flushed',
+      count: 1
+    });
+
+    // Sync failure records sanitized code & Thai diagnostic guidance, and dedupes immediate identical error
+    const err = Object.assign(new Error('service unavailable'), { code: 'unavailable' });
+    listeners.get(q).onError(err);
+    listeners.get(q).onError(err);
+    logs = getSyncLogs();
+    expect(logs).toHaveLength(2);
+    expect(logs[0]).toMatchObject({
+      status: 'error',
+      key: 'expense_records',
+      code: 'unavailable'
+    });
+    expect(logs[0].detail).toContain('ติดต่อเซิร์ฟเวอร์ไม่ได้ชั่วคราว');
+    expect(JSON.parse(store.get('trackme_sync_logs'))).toHaveLength(2);
+
+    const diag = getSyncDiagnostics();
+    expect(diag.activeListeners).toBe(1);
+    expect(diag.error).toBe('unavailable');
+
+    const report = formatSyncLogsReport(logs, diag);
+    expect(report).toContain('Track Me Sync Diagnostic Report');
+    expect(report).toContain('[ERROR] รายรับ-รายจ่าย (unavailable)');
+    expect(report).toContain('[SUCCESS] รายรับ-รายจ่าย (pending-flushed)');
+
+    clearSyncLogs();
+    expect(getSyncLogs()).toEqual([]);
+    expect(store.get('trackme_sync_logs')).toBeUndefined();
+  });
+
+  it('wires #st-sync-log-card with filters, copy, and clear controls inside Settings', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const settingsSrc = readFileSync(resolve(process.cwd(), 'src/settings.js'), 'utf8');
+    expect(settingsSrc).toContain('id="st-sync-log-card"');
+    expect(settingsSrc).toContain('data-st-collapse="sync-log"');
+    expect(settingsSrc).toContain('data-sync-filter="all"');
+    expect(settingsSrc).toContain('data-sync-filter="success"');
+    expect(settingsSrc).toContain('data-sync-filter="error"');
+    expect(settingsSrc).toContain('id="st-sync-copy"');
+    expect(settingsSrc).toContain('id="st-sync-clear"');
+  });
 });
