@@ -65,7 +65,8 @@ export default defineConfig({
         }
       },
       devOptions: {
-        enabled: true
+        // ปิด dev-sw เป็นค่าเริ่มต้น เพราะ vite-plugin-pwa ส่ง import.meta.hot.send ก่อน WS เชื่อมต่อ (หรือเมื่อปิด HMR) จนเกิด Error: send was called before connect บน Vite 6
+        enabled: process.env.VITE_PWA_DEV === 'true'
       },
       workbox: {
         importScripts: ['push-sw.js'],

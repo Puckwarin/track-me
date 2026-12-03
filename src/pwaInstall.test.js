@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildInstallGuideContent,
@@ -94,5 +96,11 @@ describe('PWA install platform detection and guided fallback helpers', () => {
     expect(standaloneState.showButton).toBe(false);
     expect(standaloneState.alreadyInstalled).toBe(true);
     expect(standaloneState.statusText).toContain('โหมดแอปแล้ว');
+  });
+
+  it('keeps VitePWA devOptions disabled by default so dev preview does not trigger Vite 6 HMR send-before-connect errors', () => {
+    const viteCfg = readFileSync(resolve(process.cwd(), 'vite.config.js'), 'utf8');
+    expect(viteCfg).not.toMatch(/devOptions:\s*\{\s*enabled:\s*true/);
+    expect(viteCfg).toContain('VITE_PWA_DEV');
   });
 });
