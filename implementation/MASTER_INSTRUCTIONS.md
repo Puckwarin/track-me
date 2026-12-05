@@ -1,0 +1,70 @@
+# MASTER INSTRUCTIONS — Track Me Remediation Program
+
+**สถานะเอกสาร:** `Prepared — Pending Owner Review`  
+**สถานะการอนุมัติ Phase 1:** `NOT AUTHORIZED` (Phase 0 Documentation Preparation เสร็จสิ้นแล้ว แต่ยังไม่ได้รับการอนุมัติชุดเอกสาร, ยังไม่มีการตัดสินใจ `DEC-*` ที่ปิดผล และยังไม่ได้รับอนุญาตให้เริ่ม Phase 1)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-05 (Revision 1; Initial Phase 0 package: 2026-12-04)  
+**Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
+**Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
+
+---
+
+## 1. หลักการแยกชั้นความจริง 3 ชั้น (Three-Layer Evidence Separation)
+
+ห้ามนำหลักฐานจากต่างช่วงเวลา ต่างแหล่งที่มา หรือสมมติฐานมาปนกัน ทุก Task และ Log ต้องแยกหัวข้อต่อไปนี้อย่างชัดเจน:
+
+1. **Audit Evidence (Historical Snapshot):** หลักฐานเดิมใน `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` ซึ่งอ้างอิง snapshot เดิม (`c37a1075...` / `v6.7.0` / `6.10.0` / `v6.10.1` และผลตรวจสอบวันที่ 3–4 Dec 2026) — **ห้ามแก้ไขไฟล์ต้นฉบับใน `AUDIT_REFERENCE/` หรือ Workbook ต้นฉบับโดยเด็ดขาด**
+2. **Owner-Supplied External Evidence vs Direct Verification:** ข้อมูลสภาพแวดล้อมภายนอกที่ไม่สามารถตรวจสอบโดยตรงจาก Workspace (เช่น กฎ Production Firestore Rules ปัจจุบัน) ต้องระบุแหล่งที่มาชัดเจนว่าเป็นข้อมูลที่เจ้าของโปรเจกต์จัดส่ง/ยืนยัน ห้ามอ้างว่า AI Agent เข้าถึงหรือตรวจสอบ Firebase Console โดยตรง
+3. **Current Source Evidence (`v6.10.2`):** พฤติกรรมจริง เส้นทางไฟล์ ชื่อฟังก์ชัน และเลขบรรทัดที่ตรวจสอบจากโค้ดฐาน `v6.10.2` ณ ปัจจุบัน หากพบความต่างจาก Audit เดิม ให้บันทึกไว้ในส่วน Diff และประเมินใหม่เสมอ ห้ามถือว่า Finding เก่ายังเป็น Bug โดยอัตโนมัติ
+4. **Implementation Decisions (`DEC-*`):** ประเด็นที่ต้องอาศัยการตัดสินใจจากเจ้าของโปรเจกต์ ทุกข้อมีสถานะ **`Pending Owner Decision`** จนกว่าเจ้าของโปรเจกต์จะยืนยันเป็นลายลักษณ์อักษร
+
+---
+
+## 2. กฎการจัดประเภทปัญหาและสถานะทดสอบ (Strict Classification & Test Status Policy)
+
+### 2.1 Classification
+- **Confirmed Defect / Gap:** ยืนยันสาเหตุในซอร์สโค้ด `v6.10.2` แล้ว พร้อมหลักฐานไฟล์/บรรทัด
+- **Hypothesis (Verification-First):** ข้อสังเกตจากภาพหน้าจอหรือ static CSS ที่ยังไม่พิสูจน์ในเบราว์เซอร์/อุปกรณ์จริง — **ห้ามสร้าง Task แก้โค้ดโดยตรง** จนกว่าจะรันขั้นตอน Verify (`T-*` / `DQ-*`) แล้วยืนยันได้ว่าเกิดปัญหาจริง
+- **Blocked / Requires External Verification:** งานที่ต้องพึ่งพา Java 21 / Firestore Emulator (`npm run test:rules`), บัญชีทดสอบ 2 บัญชี, Firebase Console Authorization, หรืออุปกรณ์จริง
+
+### 2.2 Evidence-Supported Test Status Policy
+ให้ใช้เฉพาะสถานะ 5 ค่าต่อไปนี้ใน `QA_CHECKLIST.md` และรายงานผล:
+- `PASS`: รันทดสอบจริงแล้วและผ่าน
+- `FAIL`: รันทดสอบจริงแล้วและไม่ผ่าน
+- `NOT EXECUTED`: ยังไม่ได้รันทดสอบ (ห้ามเปลี่ยนเป็น `PASS` จากการอ่านโค้ดเพียงอย่างเดียว)
+- `BLOCKED`: ยังไม่สามารถรันได้เนื่องจาก Blocker ที่ระบุชัดเจน (เช่น ไม่มี Java/Firestore Emulator หรืออุปกรณ์จริง)
+- `PASS WITH LIMITATION`: รันผ่านจริงแต่มีข้อจำกัดที่บันทึกไว้ชัดเจน (เช่น ข้าม `test:rules` เพราะไม่มี Java)
+
+---
+
+## 3. ขอบเขตการทำงานและ Phase Gates (Strict Stop-Gates)
+
+| Phase | ชื่อ Phase | กฎอนุมัติ / Stop-Gate |
+| --- | --- | --- |
+| **Phase 0** | Implementation Package Preparation | แก้ไขได้เฉพาะเอกสารใต้ `implementation/` (ยกเว้น `AUDIT_REFERENCE/`) ห้ามแก้ `src/`, `index.html`, `package.json`, `firestore.rules` หรือระบบภายนอก หลังจบ Phase 0 ต้อง **STOP รอการตรวจรับและอนุมัติจากเจ้าของโปรเจกต์** |
+| **Phase 1** | Critical Data Integrity & Account Isolation | แก้เฉพาะ Commit Lifecycle, Chunking/Idempotency, Account Reset & UID-scoped Storage หลังได้รับอนุมัติ Phase 1 แล้วเท่านั้น ห้ามปน UI Redesign |
+| **Phase 2** | Data Contracts & Rules Parity | ตรวจ Schema Parity, 30/31-field tests และ `firestore.rules` vs Production Parity — **การ Deploy Rules Production เป็นการดำเนินการแยกต่างหากที่ต้องขออนุมัติซ้ำอีกครั้ง** |
+| **Phase 3** | Preview & State Architecture | รวม Preview Store, เพิ่ม unsubscribe/teardown และ refresh contract |
+| **Phase 4** | Reports & CSV Export Security | แก้ `merchant`, identity, preview food และป้องกัน CSV Formula Injection แบบแยกชนิดข้อมูล (รักษาลบเชิงตัวเลข) |
+| **Phase 5** | Verified Copy, Spec Alignment & UX Hypotheses | แก้เฉพาะ Defect ที่ยืนยันแล้ว + เอกสารตาม `DEC-*` ที่อนุมัติ ส่วน Hypotheses ต้องรัน `VERIFY` ก่อนแก้ |
+| **Phase 6** | External, Offline, Device & Performance QA | รัน External/Real-Device Matrix และเก็บตัวเลข FCP/LCP/Offline/Push จริงก่อนตัดสินใจ Optimize Bundle |
+
+> **ข้อบังคับสำคัญ:** การทำ Phase หนึ่งเสร็จสมบูรณ์ **ไม่ถือเป็นการอนุมัติ Phase ถัดไปโดยอัตโนมัติ** ต้องผ่านการตรวจรับและได้รับคำสั่งอนุมัติเป็นราย Gate
+
+---
+
+## 4. Quality & Release Gates (สำหรับ Phase ที่มีการแก้โค้ดในอนาคต)
+
+1. `npm run lock:check` — lockfile ตรง (`0` error)
+2. `npm run lint` — ESLint ผ่าน (`0 errors`, `0 warnings`)
+3. `npm test` — Vitest ผ่านทั้งหมด (ระบุจำนวน `passed` / `skipped` ตามจริง)
+4. `npm run build` — Vite build ผ่านไม่มี error
+5. `npm run test:rules` (External/CI Gate) — ต้องรันในสภาพแวดล้อมที่มี Java 21 + Firestore Emulator ก่อนอนุมัติ Phase 2 และก่อนพิจารณา Deploy Rules
+6. อัปเดต `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md` และเอกสาร `docs/` ที่เกี่ยวข้องเป็นภาษาไทยให้ตรงกับพฤติกรรมที่ Implement จริง
+
+---
+
+## 5. กฎความปลอดภัยและข้อมูล (AGENTS.md Alignment)
+
+- รักษา Existing Features, Backward Compatibility (รวมถึง legacy document shape และ legacy storage keys) และห้ามลบข้อมูลเก่าของผู้ใช้โดยไม่มี Backup/Rollback
+- ห้ามเปิดเผย Secrets, Credentials, API Keys, UID จริงของผู้ใช้ หรือข้อมูลส่วนตัวในเอกสารหรือ Log
+- ห้ามแก้ไขหรือ Deploy Production Data / Production Firebase Rules / GitHub Production โดยไม่ได้รับคำสั่งอนุมัติแยกเฉพาะเจาะจง

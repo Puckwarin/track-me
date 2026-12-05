@@ -1,0 +1,57 @@
+# IMPLEMENTATION LOG — Track Me Remediation Program
+
+บันทึกหลักฐานและการตรวจสอบตามจริงเท่านั้น — **ไม่สร้างหรือสมมติข้อมูล Git commit hashes, Git revision IDs, ผลการทดสอบที่ไม่ได้รัน, หรือการเข้าถึง Firebase Console ที่ไม่ได้เกิดขึ้นจริง**
+
+---
+
+## Current Gate Status
+
+- **Phase 0 Documentation Preparation:** Completed (`2026-12-04`)
+- **Phase 0 Documentation Revision 1:** Completed (`2026-12-05`)
+- **Documentation Package Approval:** Pending Owner Review (`Prepared — Pending Owner Review`)
+- **Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05`, `DEC-06`):** All Pending Owner Decision
+- **Phase 1 Implementation Authorization:** `NOT AUTHORIZED`
+- **Gate Label:** **`STOPPED & WAITING FOR USER APPROVAL`**
+
+---
+
+## [2026-12-05] Phase 0 Documentation Revision 1 (Documentation-Only)
+
+- **Scope Executed:** แก้ไขเฉพาะเอกสาร Markdown ภายใต้ `implementation/` ตาม Consolidated Revision Request โดยไม่มีการแก้ไขไฟล์ซอร์สโค้ด (`src/*`), `index.html`, `package.json`, lockfile, `firestore.rules`, Firebase Production, หรือเอกสารอ้างอิงเดิม (`implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`)
+- **Additional Source Inspections Performed (Read-Only):**
+  - คำสั่ง: `grep -rnE "localStorage|sessionStorage" src --exclude="*.test.js" --exclude-dir=node_modules --exclude-dir=dist` (Cwd: `/app/applet`, exit code `0`) — ยืนยันคีย์เพิ่มเติมในซอร์สโค้ดจริง เช่น `reminder_notified` (`src/period.js:359-360`), `period_remind_days`/`remind_days` (`src/periodStats.js:18-33`), `trackme-vapid-key` (`src/push.js`), `trackme_nutrition_v1` (`src/nutrition.js`), `trackme_ex_media_v1` (`src/exerciseMedia.js`), `trackme_food_search_v1` (`src/foodsearch.js`), และ `onboarding` (`src/onboarding.js`) เพื่อใช้ปรับปรุงขอบเขต `T-P1-04`
+  - อ่านไฟล์แบบ read-only: `src/period.js:335-364`, `src/periodStats.js:1-45`, `src/sync.js:60-100`, `src/food.js:945-970, 2170-2195`
+- **Files Revised:**
+  - `implementation/MASTER_INSTRUCTIONS.md`
+  - `implementation/IMPLEMENTATION_ROADMAP.md`
+  - `implementation/TASKS/00-task-index.md`
+  - `implementation/TASKS/P1-data-and-account-integrity.md`
+  - `implementation/TASKS/P2-validation-and-rules.md`
+  - `implementation/TASKS/P3-preview-and-state.md`
+  - `implementation/TASKS/P4-reports-and-exports.md`
+  - `implementation/TASKS/P5-ux-spec-and-copy.md`
+  - `implementation/TASKS/P6-external-device-qa.md`
+  - `implementation/QA_CHECKLIST.md`
+  - `implementation/IMPLEMENTATION_LOG.md`
+
+---
+
+## [2026-12-04] Phase 0 Baseline & Source Evidence Verification (`v6.10.2`)
+
+- **Current Source Baseline:** `v6.10.2` (ตรวจสอบตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)
+- **Automated Commands Baseline (`v6.10.2`, 2026-12-04 — Prior to Phase 0 docs; zero `src/` changes since):**
+  - `npm run lock:check` -> `PASS` (`0` errors)
+  - `npm run lint` -> `PASS` (`0 errors, 0 warnings`)
+  - `npm test` -> `PASS WITH LIMITATION` (`293 passed | 5 skipped` across `49 passed | 1 skipped (50)` files; `src/firestoreRules.test.js` skipped 5 tests because Java runtime is unavailable locally)
+  - `npm run build` -> `PASS` (`260 modules`; Entry JS `540.49 kB` / `148.24 kB` gz; Async Firestore chunk `698.58 kB` / `182.43 kB` gz; CSS `175.74 kB` / `32.97 kB` gz; PWA precache `68 entries / 3,036.80 KiB`)
+  - `npm run test:rules` -> `BLOCKED` (cannot execute without Java / Firestore Emulator)
+- **Evidence Limitations & Provenance Notes (Recorded Transparently):**
+  - **Git Metadata:** Local workspace (`/app/applet`) ไม่มี `.git/` directory จึงไม่สามารถตรวจสอบ Git commit hash / revision ID / local git tags ด้วยคำสั่ง `git` ในเครื่องนี้ได้ (ระบุเฉพาะเวอร์ชัน `v6.10.2` จากไฟล์โปรเจกต์ใน workspace และประวัติการอ้างอิง commit `c37a1075...` ใน Audit Reference)
+  - **Deployed Firestore Rules (`AR-09`):** ข้อมูลรายละเอียด Active Production Rules มาจากการที่ **เจ้าของโปรเจกต์เป็นผู้ส่งข้อมูลและยืนยันให้เทียบ** — **AI Agent ไม่ได้เข้าถึงหรือตรวจสอบ Firebase Console โดยตรง**
+  - **Real Devices & Dual Accounts (`DQ-01..12`, `RT-01`, `RT-15..20`):** ยังไม่ได้รันทดสอบ (`NOT EXECUTED` / `BLOCKED`)
+
+### สรุปหลักฐานโค้ด `v6.10.2` ที่ตรวจพบจริงระหว่าง Phase 0
+1. **Batch Commit Audit (`writeBatch` / `.commit()`):** พบ unawaited commits ใน `src/expense.js` (`L188, 1268, 1377`), `src/inventory.js` (`L301`), `src/care.js` (`L378`), `src/remindLog.js` (`L440, 462, 485`), `src/reminders.js` (`L421, 517`), `src/food.js` (`L699, 1606, 1881, 2089, 2118, 2155, 2348`), `src/lab.js` (`L279, 371`) และขาด chunking ใน `src/inventory.js:295-301` กับ `src/care.js:375-378`
+2. **State, Account & Storage Audit:** `src/settings.js:601-611` (`refreshAccount`), `src/reports.js:124` (`#r-name`), `src/state.js:36` (`on`), non-UID keys และ `src/overviewLogic.js:611` (ใช้ `${uid}:${count}` ภายใน JSON แล้ว)
+3. **Preview, Reports & CSV Audit:** `src/reports.js:172` (`state.demoFoodRecords`), `src/summary.js:2` (`./demo.js`), `src/reports.js:355, 432` (`note || title` / `title` แทน `merchant`), `src/util.js:71-74` (`csvCell`)
+4. **UX & Spec Diff vs Audit Reference:** `src/care.js:742` & `src/services/localAssistant.js:506` (`"น้องหมา"`), `src/expenseLogic.js:180` (`predictedNextDate`), `src/style.css:518, 939, 1034, 1415, 2263`, และเลขบรรทัด `src/app.js` (`startData` `L782-903`, `on('auth')` `L905-935`)

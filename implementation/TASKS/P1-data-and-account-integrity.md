@@ -1,0 +1,142 @@
+# Phase 1 Tasks — Critical Data Integrity & Account Isolation
+
+> **สถานะ:** `Prepared — Pending Owner Review` (`Phase 1: NOT AUTHORIZED`)  
+> ห้ามแก้ไขซอร์สโค้ดจนกว่าชุดเอกสาร Phase 0 จะได้รับการตรวจรับและอนุมัติ Phase 1 แล้ว
+
+---
+
+## T-P1-01: Awaited Batch Commits, Duplicate-Submit Lock & Error Handling
+
+- **Linked Audit IDs:** `AR-07`, `R-01`, `RT-12`
+- **Classification:** Confirmed Defect (Critical Data Safety)
+- **Current Source Evidence (`v6.10.2`):**
+  ตรวจ `writeBatch` และ `.commit()` ทั่ว `src/` พบ 7 โมดูล (15+ จุดเรียกใช้) ที่ไม่ได้ `await batch.commit()` / `Promise.all(commits)` หรือไม่ป้องกันการกดซ้ำระหว่างรอผล:
+  1. `src/expense.js`: `saveBatchExpenseRecords` (`L184-190`, `L1196-1205`), budget batch (`L1268`), recurring rules batch (`L1377`)
+  2. `src/inventory.js`: stock import batch (`L295-308`)
+  3. `src/care.js`: pet food scan import (`L375-387`)
+  4. `src/remindLog.js`: bulk category / dependency / action batches (`L440`, `L462`, `L485`)
+  5. `src/reminders.js`: batch recurring / dismiss actions (`L421`, `L517`)
+  6. `src/food.js`: bulk sync / move / scan / add / category / delete / quick batch (`L699`, `L1606`, `L1881`, `L2089`, `L2118`, `L2155`, `L2348`)
+  7. `src/lab.js`: batch scan & batch manual entry (`L279`, `L371`)
+  - *(Reference Pattern ที่มีอยู่ใน repo:* `src/backup.js:125`, `src/migrate.js:55`, `src/app.js:704`, `src/body.js:755`, `src/profile.js:446`, `src/foodHistory.js:112`)*
+- **Root Cause:** UI ปิด Modal ล้าง Draft/Selection และแสดง Toast สำเร็จแบบ optimistic ก่อน Commit เสร็จจริง และไม่มีการป้องกันการกดส่งซ้ำขณะงานเดิมกำลังค้างอยู่
+- **ข้อกำหนดเชิงพฤติกรรมที่บังคับ (Mandatory Requirements):**
+  1. **Duplicate-Submission Guard:** ป้องกันการกดส่งซ้ำ (in-flight lock + disable button / guard state) ระหว่างที่ batch commit กำลังทำงานอยู่
+  2. **Await Every Batch Commit:** `batch.commit()` หรือลำดับ chunk commits ในทุกโมดูลทั้ง 7 ไฟล์ต้องถูก `await` ครบถ้วนก่อนสรุปผล
+  3. **Preserve User Drafts on Failure:** เมื่อ commit ล้มเหลว ห้ามปิด Modal ห้ามล้างค่าที่กรอกไว้ (`pendingStatement`, รายการที่สแกน, checkbox `selectedKeys`, `selectedFoodIds`, input fields)
+  4. **Clear Error State:** แสดงข้อความผิดพลาดชัดเจนแทนการทำข้อมูลหายเงียบ ๆ หรือแสดงข้อความสำเร็จหลอก
+  5. **Safe Retry After Failure:** คืนสถานะปุ่ม/UI ให้ผู้ใช้กดบันทึกซ้ำได้อย่างปลอดภัยหลังจากเกิดข้อผิดพลาด
+  6. **No Duplicate Records on Retry:** การกด Retry หลังล้มเหลวต้องไม่สร้างข้อมูลซ้ำ (ต้องเชื่อมโยงกับ `T-P1-02`; การเพิ่ม `await` เพียงอย่างเดียว **ไม่สามารถแก้ปัญหา data integrity และ duplicate retry ได้ทั้งหมด**)
+- **Target Files / Symbols:** `src/expense.js`, `src/inventory.js`, `src/care.js`, `src/remindLog.js`, `src/reminders.js`, `src/food.js`, `src/lab.js`
+- **Acceptance Criteria:**
+  - ทุกจุด `writeBatch` ในทั้ง 7 โมดูล `await` commit เสร็จจริงก่อนเปลี่ยนสถานะสำเร็จ/ปิด Modal
+  - การกด Submit ซ้ำระหว่างที่ commit แรกยัง pending อยู่ถูกสกัดและไม่สร้าง batch ซ้ำ
+  - เมื่อ commit reject หรือ offline/network failure: error state แสดงชัดเจน, modal ยังเปิด (ถ้ามี modal), draft/selection ครบ, ปุ่มพร้อมให้ retry อย่างปลอดภัยโดยไม่เกิด duplicate records
+- **Required QA Test Cases (`QA-P1-01-01` .. `QA-P1-01-06`):**
+  1. Normal successful commit (ครบทั้ง 7 โมดูล)
+  2. Commit rejection (permission / server error)
+  3. Offline or network failure during commit
+  4. Repeated submit attempts while the first commit is still pending
+  5. Retry after a failed commit (ต้องไม่เกิดรายการซ้ำ)
+  6. Draft and selection preservation after failure
+- **Dependencies:** ต้องทำควบคู่กับ `T-P1-02` เพื่อให้การ Retry ปลอดภัยจากข้อมูลซ้ำอย่างแท้จริง
+
+---
+
+## T-P1-02: Batch Chunking (<=400 Docs), Deterministic IDs & Collision Safeguards
+
+- **Linked Audit IDs:** `AR-07`, `R-01`, `DF-06`, `DF-10`, `DF-11`, `RT-12`
+- **Classification:** Confirmed Defect
+- **Current Source Evidence (`v6.10.2`):**
+  1. `src/inventory.js:295-301` และ `src/care.js:375-378` ไม่มี chunking หากรายการเกิน 500 write limit ของ Firestore จะพังทั้งก้อน
+  2. `src/expense.js:1179` (`saveBatchExpenseRecords`) ใช้ random timestamp/random string (`'ex' + Date.now().toString(36) + ...`) ขณะที่ `app.js:694-711` มี `stableLegacyExpenseId`
+  3. `src/inventory.js:298`, `src/care.js:377`, `src/lab.js:276, 368`, `src/food.js:1843, 2315` ใช้ `doc(colRef)` แบบสุ่ม ซึ่งเสี่ยงสร้างข้อมูลซ้ำหาก chunk หลังล้มเหลวแล้วผู้ใช้ retry ทั้งชุด
+- **ข้อกำหนดด้าน Chunking (Batch Limit Strategy):**
+  - แบ่ง Batch สูงสุดไม่เกิน **400 operations ต่อ 1 `writeBatch`** (`<= 400`, ต่ำกว่าเพดาน 500 ของ Firestore เสมอ)
+  - บังคับ boundary tests ที่ **400**, **401**, และ **805** รายการ เพื่อยืนยันจำนวน chunk และไม่เกินเพดาน 400 ต่อก้อน
+- **ข้อกำหนดด้าน Deterministic Document IDs (Behavioral Spec — ไม่ผูกมัดอัลกอริทึมเฉพาะจนกว่าจะตรวจซอร์สโค้ด):**
+  - **ห้ามกำหนด Deterministic IDs โดยอาศัยเพียงลำดับแถว (row index alone)**
+  - แนวทางการออกแบบ ID ต้องรองรับครบทุกเงื่อนไขต่อไปนี้:
+    1. **Stable import/source identity or file fingerprint** (อัตลักษณ์ของแหล่งนำเข้า/ไฟล์/ข้อความต้นทาง)
+    2. **Normalized record content** (เนื้อหารายการที่ผ่านการ normalize เช่น วันที่ จำนวนเงิน ร้าน/ชื่อรายการ)
+    3. **Occurrence index / disambiguation mechanism** สำหรับแยกแยะรายการที่เหมือนกันจริง ๆ หลายรายการภายในแหล่งนำเข้าเดียวกัน (โดยนับความถี่ของเนื้อหาที่ normalize แล้ว ไม่ใช่เลขลำดับแถวดิบทั้งไฟล์)
+    4. **Stable behavior when row order changes:** ลำดับแถวที่เปลี่ยนต้องไม่ทำให้รายการที่มีอยู่แล้วกลายเป็นการเขียนซ้ำหรือสลับอัตลักษณ์มั่ว
+    5. **Retry after partial failure & Duplicate imports:** การ import ซ้ำหรือ retry หลัง chunk ก่อนหน้าสำเร็จบางส่วนต้องไม่สร้างแถวซ้ำซ้อน
+    6. **Collision & Overwrite Safeguard (บังคับ):** **ห้ามเขียนทับหรือลบเอกสารเดิมที่มีอยู่แล้วของผู้ใช้โดยเงียบ (No silent overwrite or deletion)** ต้องตรวจการชนของ ID / legacy IDs และรักษาความเข้ากันได้กับเอกสารเดิมใน Firestore
+- **Target Files / Symbols:** `src/expense.js`, `src/inventory.js`, `src/care.js`, `src/lab.js`, `src/food.js` (และตรวจสอบจุด batch import อื่นทั้งหมด)
+- **Acceptance Criteria:**
+  - ไม่มี `writeBatch` ใดเกิน 400 operations
+  - การสร้าง ID รองรับ source identity + normalized content + identical-row disambiguation และมี safeguard ป้องกันการเขียนทับเอกสารเดิมโดยไม่ได้รับยืนยัน
+  - ผ่าน boundary & retry scenarios ทั้งหมดโดยไม่เกิด duplicate หรือ silent data overwrite
+- **Required QA Test Cases (`QA-P1-02-01` .. `QA-P1-02-10`):**
+  1. Chunk boundary ที่ `400` records (1 batch)
+  2. Chunk boundary ที่ `401` records (2 batches)
+  3. Chunk boundary ที่ `805` records (3 batches, ไม่มี batch เกิน 400)
+  4. Reordering imported rows (สลับลำดับแถวในแหล่งเดียวกัน)
+  5. Re-importing the same source (นำเข้าแหล่งเดิมซ้ำ)
+  6. Retrying after partial success
+  7. Identical rows appearing multiple times in one import
+  8. Existing documents with legacy IDs (ตรวจความเข้ากันได้และห้ามทับเงียบ)
+  9. Failure in a later chunk after earlier chunks have committed
+  10. Compatibility check with existing user data shapes
+
+---
+
+## T-P1-03: Account Transition Reset Contract & Async Cancellation Guard
+
+- **Linked Audit IDs:** `AR-05`, `AR-04`, `R-02`, `G3-UX-05`, `G3-UX-14`, `RT-01`
+- **Classification:** Confirmed Defect + Lifecycle Architecture Requirement
+- **Current Source Evidence (`v6.10.2`):**
+  - `src/app.js:905-935`: เรียก `stopAll()` และรีเซ็ต `state` หลัก + `state.loaded` (`L913-915`) แต่ยังขาดสัญญาการล้าง DOM, module RAM, และ pending async callbacks
+  - `src/settings.js:601-611`: `refreshAccount()` อัปเดตเฉพาะ `#st-user` และ `#st-out` **ไม่รีเฟรช/ล้าง `#st-pin-state`, `#st-nf-summary`, push status, sync log**
+  - `src/reports.js:124`: `#r-name` กำหนดครั้งเดียวใน `mountReport()`; rendered preview DOM และข้อมูลใน closure ไม่ถูกล้างตอนเปลี่ยนบัญชี
+  - Module transient RAM: `backup.js` (`parsed`), `migrate.js` (`found`), `expense.js` (`pendingStatement`, month/editing state), `reminders.js` (`selectedKeys`), `remindLog.js` (`selectedKeys`), `food.js` (`selectedFoodIds`), `summary.js` (`current`, `prefsUid`)
+- **ข้อกำหนดด้าน Account Lifecycle (Mandatory Requirements):**
+  1. ครอบคลุมทุกเส้นทางเปลี่ยนสถานะ: **Account A → Logout → Account B**, **Logout ระหว่างที่ async operation กำลังทำงานอยู่**, **Preview → Login**, และ **Login → Preview (ถ้าแอปสนับสนุน)**
+  2. ล้างหน่วยความจำเฉพาะบัญชี (`state`, module caches, drafts/selections), DOM content (`#report-preview`, `#st-*`, lists), subscriptions และ pending work ที่ผูกกับบัญชีเดิม
+  3. ป้องกัน **Stale Async Callbacks** ของบัญชี A (เช่น `getDocs`, OCR, fetch ที่ resolve ช้า) ไม่ให้เขียนลง `state` หรือ DOM หลังจาก logout หรือหลังจากบัญชี B เข้ามา active แล้ว *(หมายเหตุแนวทางออกแบบ: อาจพิจารณาใช้ Session Generation / Epoch Guard หรือกลไกเทียบเท่า แต่ **ยังไม่ถือว่ากลไกนี้ได้รับอนุมัติ** จนกว่าจะตรวจซอร์สโค้ดครบและอนุมัติแผน Implementation ใน Phase 1)*
+  4. Preview mode ต้องไม่เข้าถึง อ่าน หรือแก้ไขข้อมูลของบัญชีที่เคยล็อกอินค้างอยู่
+- **Target Files / Symbols:** `src/app.js` (`on('auth', ...)`), `src/state.js`, `src/settings.js`, `src/reports.js`, `src/summary.js`, `src/backup.js`, `src/migrate.js`, `src/expense.js`, `src/reminders.js`, `src/remindLog.js`, `src/food.js`
+- **Acceptance Criteria:**
+  - ข้อมูลของบัญชี A ไม่ปรากฏบนหน้าจอ สถานะ หรือ reports ของบัญชี B
+  - Async callback จากบัญชี A ที่ resolve ช้าหลัง logout หรือหลัง B ล็อกอินแล้ว ไม่สามารถ repopulate ข้อมูลของ A กลับเข้ามาได้
+  - Logout ล้าง state เฉพาะบัญชีครบทุกโมดูล; Preview ไม่แตะข้อมูลบัญชีจริง; ไม่เหลือ stale UI หรือ subscriptions เก่า
+- **Required QA Test Cases (`QA-P1-03-01` .. `QA-P1-03-05`):**
+  1. `Account A → Logout → Account B`
+  2. `Account A → Logout while a request is pending → Account B`
+  3. `Async callback from Account A resolving after Account B is active`
+  4. `Preview → Login`
+  5. `Login → Preview` (where supported)
+
+---
+
+## T-P1-04: Complete Browser Storage Inventory, UID-Scoping & Migration Safety
+
+- **Linked Audit IDs:** `AR-05`, `G3-UX-08`, `DF-15`, `RT-01`
+- **Classification:** Confirmed Defect + Inventory-First Gate
+- **Current Source Evidence (`v6.10.2`):**
+  - ตรวจ grep เบื้องต้นพบคีย์ใน `localStorage`/`sessionStorage` กระจายหลายโมดูล:
+    - UID-scoped แล้วบางส่วน: `trackme-pin-${uid}`, `trackme-navigation-v1:${uid}`, `trackme-quick-defaults-v1:${uid}`, `trackme-overview-prefs-v1:${uid}`, `summary_cache_${uid}`, `hs_chart_mode_${uid}`, และ internal map `${uid}:${count}` ใน `trackme_overview_cache_v1`
+    - Global / Non-UID ที่พบใน Audit ตัวอย่าง (ยังไม่ถือว่าครบถ้วนจนกว่าจะตรวจทุกไฟล์): `reminder_dismissed`, `reminder_notified`, `period_remind_days`, `remind_days`, `BUILTIN_FAV_KEY`, `HIDDEN_BUILTINS_KEY`, `trackme_sync_logs`, `last_sync`, `trackme_wa_rest_sec`, `trackme_wa_rest_alert`, `gemini_key`, `usda_key`, `trackme-vapid-key`, `active_tab`, `trackme_overview_range`, `room_code`, caches (`trackme_nutrition_v1`, `trackme_food_search_v1`, `trackme_ex_media_v1`) และ onboarding keys
+- **ขั้นตอนบังคับก่อนแก้โค้ด (Mandatory Inventory & Classification):**
+  ก่อนเขียนโค้ดเปลี่ยน key ใด ๆ ต้องจัดทำ **Complete Inventory** ของคีย์ `localStorage` และ `sessionStorage` ทั้งหมดในแอป และจำแนกทุกคีย์เป็น 1 ใน 4 ประเภทเท่านั้น:
+  1. **Account-level** (ต้องแยกตาม UID และไม่ปนระหว่าง A กับ B)
+  2. **Device-level** (คงอยู่ข้ามบัญชีบนเครื่องเดียวกันได้ แต่ต้องกำหนดพฤติกรรมชัดเจน)
+  3. **Shared/global** (เช่น lookup cache กลางที่ไม่มีข้อมูลส่วนบุคคล)
+  4. **Uncertain — requires an owner decision** (`DEC-06`: ต้องขอคำตอบจากเจ้าของโปรเจกต์ก่อนเปลี่ยน เช่น AI keys, period remind days, workout rest alert, builtin food prefs)
+- **มาตรการความปลอดภัยในการ Migrate (Mandatory Safeguards):**
+  1. **ห้าม** migrate ค่า Shared/Global เก่าเข้าสู่บัญชีแรกที่ล็อกอินโดยอัตโนมัติ
+  2. **ห้าม** ลบหรือทิ้งค่า legacy เดิมโดยเงียบ (No silent discard)
+  3. **ห้าม** ทำ destructive migration หากยังไม่มีเอกสาร Backup & Rollback Strategy ชัดเจน
+  4. ระบุให้ชัดว่าเมื่อสลับบัญชี คีย์ **Account-level** แต่ละตัวจัดการอย่างไร และคีย์ **Device-level** ทำงานข้ามบัญชีอย่างไร
+  5. คีย์ที่ไม่ชัดเจน (**Uncertain**) ต้องรอ Owner Decision (`DEC-06`) ก่อนตัดสินใจย้ายหรือแยก
+- **Acceptance Criteria:**
+  - มีเอกสาร Complete Inventory ครบทุก key ใน `localStorage`/`sessionStorage` พร้อมการจำแนกทั้ง 4 ประเภท และ `DEC-06` ที่อนุมัติแล้วสำหรับกลุ่ม Uncertain
+  - บัญชี A และ B แยกข้อมูล Account-level ออกจากกันสมบูรณ์, Preview ไม่เขียนทับข้อมูลบัญชีจริง, Legacy migration รองรับ rollback/recovery โดยไม่สูญเสียค่าเดิม
+- **Required QA Test Cases (`QA-P1-04-01` .. `QA-P1-04-06`):**
+  1. Two accounts with separate data
+  2. Logout and login with another account
+  3. Legacy storage migration behavior (ไม่ auto-assign ให้บัญชีแรกโดยไม่ตั้งใจ และไม่ทิ้งค่าเก่า)
+  4. Preview mode storage isolation
+  5. Shared / device-level preferences behavior across accounts
+  6. Migration rollback or recovery behavior

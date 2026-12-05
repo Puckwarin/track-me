@@ -1,0 +1,91 @@
+# IMPLEMENTATION ROADMAP — Track Me (Baseline `v6.10.2`)
+
+**Current Gate:** `Phase 0 Complete — Pending Owner Review`  
+**Phase 1 Authorization:** `NOT AUTHORIZED` (รอการอนุมัติชุดเอกสารและ Owner Decisions จากเจ้าของโปรเจกต์)  
+
+แผนการปรับปรุงนี้ออกแบบตามลำดับ **Risk -> Severity -> Dependencies -> Data Safety** โดยคง `v6.10.2` เป็นฐานอ้างอิง และแยกหลักฐาน Audit เดิม ข้อมูลจากเจ้าของโปรเจกต์ และสถานะโค้ด `v6.10.2` ออกจากกันอย่างชัดเจน
+
+---
+
+## 1. ความแตกต่างระหว่าง Audit Reference กับ Current Source (`v6.10.2`)
+
+| หัวข้อ | Audit Evidence (เอกสารเดิม) | Current Source Evidence (`v6.10.2`) / Provenance | การประเมินใหม่สำหรับ Roadmap |
+| --- | --- | --- | --- |
+| **Version Drift** (`G3-UX-07`, `A-07`, `B-05`) | Tag `v6.10.1` vs app/package/docs `6.10.0` (และ baseline workbook เดิม `v6.7.0`) | ไฟล์ `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md` ปรับเป็น `6.10.2` แล้ว | **Resolved in `v6.10.2`** — ปิดงาน metadata drift แล้ว; คงประวัติอ้างอิงไว้ใน `AUDIT_REFERENCE/` |
+| **เลขบรรทัดใน `src/app.js`** (`State & Event Map`) | ระบุ `startData` / `auth` callback ช่วง `src/app.js:855-885` | ใน `v6.10.2`: `startData()` อยู่ที่ `L782-903`, `on('auth', ...)` อยู่ที่ `L905-935`, `stopAll()` ที่ `L906`, reset `state.loaded` ที่ `L913-915` | อัปเดตเลขบรรทัดอ้างอิงใน Task specs ให้ตรงกับ `v6.10.2` |
+| **`overviewLogic.js` cache key** (`AR-05`) | รวม `trackme_overview_cache_v1` ในกลุ่ม cache ที่ต้องตรวจ cross-account | `src/overviewLogic.js:611` ใช้ key `${uid}:${count}` ภายใน JSON แล้ว แต่ยังไม่มีการล้าง cache ของบัญชีเก่าเมื่อ logout/switch | จัดเป็นส่วนหนึ่งของการทำ Complete Storage Inventory ใน `T-P1-04` |
+| **Unawaited Batches เพิ่มเติม** (`AR-07`) | ชี้ภาพรวม batch/imports แต่ยังไม่แจกแจงครบทุกไฟล์ | ตรวจทั้ง repo ใน `v6.10.2` พบ unawaited `batch.commit()` / `Promise.all(commits)` ใน **`expense.js` (`L188, 1268, 1377`), `inventory.js` (`L301`), `care.js` (`L378`), `remindLog.js` (`L440, 462, 485`), `reminders.js` (`L421, 517`), `food.js` (`L699, 1606, 1881, 2089, 2118, 2155, 2348`) และ `lab.js` (`L279, 371`)** | ระบุครบทั้ง 7 โมดูลใน `T-P1-01`, `T-P1-02` และ `QA_CHECKLIST.md` |
+| **Deployed Rules Parity** (`AR-09`) | Snapshot แรกเป็น Needs testing -> Latest Status Overlay ยืนยัน mismatch | **Owner-Supplied Evidence:** เจ้าของโปรเจกต์นำกฎ Deployed Rules มาให้เทียบ — ขาด `runtime_error_logs`/`validRuntimeError`, ขาด `validCommonFieldTypes` และ exclusion บน matcher ทั่วไป; 18 collections + `isOwner` + `<= 30` keys ตรงกัน *(AI Agent ไม่ได้เข้าถึง Firebase Console โดยตรง)* | จัดเป็น `Confirmed Mismatch (Owner-Supplied) / Blocked for Emulator & Deploy Auth` ใน `T-P2-03` |
+
+---
+
+## 2. สรุป Phases, Dependencies และ Exit Criteria
+
+> **กฎการข้าม Phase:** การที่ Phase ก่อนหน้าเสร็จสิ้น **ไม่ถือเป็นการอนุญาตให้เริ่ม Phase ถัดไปโดยอัตโนมัติ** ทุก Phase มี Approval Gate แยกกัน
+
+```
+Phase 0: Implementation Package Preparation [Gate: Phase 0 Complete — Pending Owner Review]
+   │  Exit: เอกสารครบ + Cross-Document Check ผ่าน + Owner อนุมัติ Phase 1
+   ▼
+Phase 1: Critical Data Integrity & Account Isolation [P1 — NOT AUTHORIZED]
+   ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling
+   ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard
+   ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard
+   └── T-P1-04 Complete Storage Inventory, UID-Scoping & Non-Destructive Migration
+   │  Exit: Unit/Integration tests Phase 1 ผ่าน + Audit gates ผ่าน + Owner อนุมัติ Phase 2 / 3
+   ├──────────────────────────────────────────┐
+   ▼                                          ▼
+Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architecture [P2]
+   ├── T-P2-01 CRUD vs SANITIZERS Parity       ├── T-P3-01 Unify Preview Store (0 Firestore Calls)
+   ├── T-P2-02 30/31 Boundary [BLOCKED]        ├── T-P3-02 State Bus Unsubscribe & Settings Teardown
+   └── T-P2-03 Rules Parity [BLOCKED/GATE]     └── T-P3-03 Cross-Module Refresh Contract
+   │  Exit: Emulator ผ่าน (0 skipped)             │  Exit: Preview/Unsubscribe/Refresh tests ผ่าน
+   │        + แยกขออนุมัติ Deploy Rules              ▼
+                                            Phase 4: Reports & CSV Export Security [P1/P2]
+                                               ├── T-P4-01 Reports `merchant` & Identity Refresh
+                                               └── T-P4-02 Type-Aware CSV Formula Injection (`DEC-04`)
+                                               │  Exit: Reports & CSV tests ผ่าน + Owner อนุมัติ Phase 5
+                                               ▼
+                                            Phase 5: UX Spec Alignment & Confirmed Copy [P2]
+                                               ├── T-P5-01 Pet Species Copy Fix
+                                               ├── T-P5-02 `predictedNextDate` Fix (`DEC-01`)
+                                               ├── T-P5-03 Navigation Doc & Input/Touch (`DEC-02A/02B/03`)
+                                               └── T-P5-04 Mobile UX Hypotheses (VERIFY-First Only)
+                                               │  Exit: Verified UI checks + Owner อนุมัติ Phase 6
+                                               ▼
+                                            Phase 6: External, Offline, Device & Perf QA [BLOCKED]
+                                               ├── T-P6-01 Offline, Reconnect & Multi-Tab A→B Tests
+                                               ├── T-P6-02 A4 PDF Print & Real-Image OCR Tests
+                                               ├── T-P6-03 Workout Audio/Timer & 12:15 Push on Devices
+                                               └── T-P6-04 Real-Device Perf Baseline & Bundle Gate
+```
+
+### เหตุผลของ Dependencies
+- **Phase 1 ต้องทำก่อนทั้งหมด:** เพื่ออุดความเสี่ยงข้อมูลหาย/ซ้ำ (`AR-07`) และการรั่วไหลข้ามบัญชี (`AR-05`) และต้องมี Account Transition Contract (`T-P1-03`) ก่อนออกแบบ `T-P3-02`, `T-P3-03` และ `T-P4-01`
+- **Phase 2 กับ Phase 3 สามารถวางแผนขนานหลังจบ Phase 1 แต่ห้ามข้าม Gate:** `T-P2-02` และ `T-P2-03` ยังคงถูก **BLOCKED** จนกว่าจะมี Java 21 / Firebase Emulator และคำสั่งอนุมัติแยกต่างหาก
+- **Phase 4 พึ่งพา `T-P1-03` และ `T-P3-01`:** ต้องมี Account Reset Contract และ Unified Preview Store ก่อนจึงปิดปัญหา Reports Preview ว่าง (`G3-UX-13`) และ header ชื่อบัญชีค้าง (`G3-UX-14`) ได้สมบูรณ์
+- **Phase 5 (`T-P5-02`, `T-P5-03`) รอ Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`):** ส่วน `T-P5-04` ต้องทำ Verification ก่อนแก้โค้ด
+
+---
+
+## 3. Blockers ภายนอกที่ยังมีอยู่ ณ ปัจจุบัน
+
+1. **Java Runtime / Firestore Emulator (`T-P2-02`, `T-P2-03`, `RT-01..18`):** เครื่อง Workspace ปัจจุบันไม่มี Java ทำให้ `npm run test:rules` รันไม่ได้และ `npm test` ข้าม 5 เคสใน `src/firestoreRules.test.js`
+2. **External Firebase Rules Verification & Separate Deployment Authorization (`T-P2-03`, `AR-09`, `DEC-05`):** AI Agent ไม่สามารถเข้าถึง Firebase Console ได้โดยตรง และการ Deploy Production Rules ต้องมี Emulator verification + คำสั่งอนุมัติแยกเฉพาะ
+3. **Real Devices & Dual Isolated Test Accounts (`T-P5-04`, `T-P6-01..04`, `DQ-01..12`):** iOS Safari / Android Chrome / iOS PWA 16.4+ / บัญชีทดสอบ 2 บัญชี / Lighthouse 3G/4G ยังไม่ได้ทดสอบจริง
+
+---
+
+## 4. รายการตัดสินใจที่รอเจ้าของโปรเจกต์ (Owner Decision Queue — ALL PENDING)
+
+> **ทุกข้อมีสถานะ `Pending Owner Decision`** — ห้ามตีความว่าข้อใดได้รับการอนุมัติแล้ว
+
+| Decision ID | ประเด็นที่ต้องตัดสินใจ | ทางเลือกที่เสนอ (Alternatives) | กระทบ Task | สถานะ |
+| --- | --- | --- | --- | --- |
+| **DEC-01** | ความหมายและพฤติกรรมของ `คาดรอบถัดไป 14 พ.ย. 2569` เมื่อเลยวันอ้างอิง (`D-08` / `B-02` / `src/expenseLogic.js:180`) | **Option A:** เลื่อนวันที่คาดการณ์ไปข้างหน้าโดยอัตโนมัติจน `>= referenceDate`<br>**Option B:** คงวันที่คาดการณ์เดิมไว้และแสดงป้าย/ตัวบ่งชี้ว่า `"เลยกำหนด / คาดคลาดเคลื่อน"` | `T-P5-02` | `Pending Owner Decision` |
+| **DEC-02A** | ขนาดตัวอักษรของช่องกรอกข้อมูลบนมือถือ (`src/style.css:1415` vs `docs/DESIGN_SYSTEM.md`, `G3-UX-02`) *(ตัดสินใจแยกอิสระจาก `DEC-02B`)* | **Option A:** คง `14px` ตามเลย์เอาต์ปัจจุบัน (ทดสอบ iOS auto-zoom ใน `DQ-01`)<br>**Option B:** ปรับ mobile input/select/textarea เป็น `16px` ตาม Design System | `T-P5-03` | `Pending Owner Decision` |
+| **DEC-02B** | ความสูงขั้นต่ำของปุ่ม/เป้าสัมผัสขนาดเล็ก (`.ov-cat-btn`, `.wa-*`, input controls, `G3-UX-03`) *(ตัดสินใจแยกอิสระจาก `DEC-02A`)* | **Option A:** คงขนาด compact เดิม<br>**Option B:** ปรับ interactive touch target ขั้นต่ำเป็น `>= 44px` ตาม Design System | `T-P5-03` | `Pending Owner Decision` |
+| **DEC-03** | ความคลาดเคลื่อนของเอกสาร Bottom Navigation (`docs/DESIGN_SYSTEM.md` ระบุช่อง 4 = "ออกกำลัง" vs `index.html` ปัจจุบัน = "การเงิน", `G3-UX-01`) | อัปเดตเอกสาร `docs/DESIGN_SYSTEM.md` ให้ตรงกับ Production จริง (`การเงิน`) พร้อมหมายเหตุประวัติสั้น ๆ โดยไม่แก้แอป (`index.html`) | `T-P5-03` | `Pending Owner Decision` |
+| **DEC-04** | นโยบาย CSV Type-Aware Escaping (`QA-11`, `src/util.js:71-74`) | ยืนยันให้คงตัวเลขติดลบจริง (เช่น `-150`) เป็นชนิดตัวเลข และเติม prefix ป้องกันสูตรเฉพาะค่าข้อความที่ขึ้นต้นด้วย `=`, `+`, `-`, `@`, `\t`, `\r` | `T-P4-02` | `Pending Owner Decision` |
+| **DEC-05** | ลำดับขั้นตอนทดสอบและ Deploy `firestore.rules` (`AR-09`) | ยืนยันลำดับ: (1) เตรียม Rules test spec -> (2) รันใน local/CI Emulator เมื่อพร้อมและได้รับอนุญาตแยก -> (3) รีวิวผล -> (4) ขออนุมัติแยกอีกครั้งก่อน Deploy Production *(การแก้ Phase 0–2 ไม่รวมสิทธิ์ Deploy)* | `T-P2-03` | `Pending Owner Decision` |
+| **DEC-06** | การจำแนกประเภทของ Browser Storage Keys ที่ไม่ชัดเจน (`Uncertain — requires an owner decision` ใน `T-P1-04`: เช่น `gemini_key`, `usda_key`, `period_remind_days`, `remind_days`, `trackme_wa_rest_*`, `BUILTIN_FAV_KEY`, `HIDDEN_BUILTINS_KEY`) | Owner เลือกว่าคีย์ใดควรเป็น **Account-level**, **Device-level** หรือ **Shared/global** จากผลการทำ Complete Storage Inventory ก่อนลงมือแก้ใน `T-P1-04` | `T-P1-04` | `Pending Owner Decision` |
