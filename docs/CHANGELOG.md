@@ -3,6 +3,14 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v6.10.2] - 2026-12-04
+
+### ซิงค์เวอร์ชันเอกสารและ Metadata ของโปรเจกต์เป็น `v6.10.2`
+- **ปรับเลขเวอร์ชันให้ตรงกันทุกจุด (`package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)**:
+  - รวมเลขเวอร์ชันระหว่าง Metadata ในโค้ด (`6.10.0` เดิม) กับแท็กอ้างอิง (`v6.10.1` เดิม) ให้เป็น **`v6.10.2`** เดียวกันทั้งแอปและเอกสาร โดยไม่มีการเปลี่ยนแปลง Business Logic, UI หรือ Firestore Rules.
+  - อัปเดตผลทดสอบและขนาด Production Build ล่าสุดใน `docs/TESTING.md` และ `docs/PERFORMANCE.md` ให้ตรงกับผลรันจริง (`npm test`: 293 passed / 5 skipped, `npm run build`: `260 modules`, Entry JS `540.49 kB` / `148.24 kB` gzip, PWA precache `68 entries` / `3,036.80 KiB`).
+
+---
 ## [v6.10.0] - 2026-12-03
 
 ### ยกระดับการแจ้งเตือนตัวจับเวลาพักระหว่างเซต (เสียง/สั่น + เอฟเฟกต์ไฮไลต์เมื่อครบ `00:00`) & ปรับความกระชับ UI มือถือ

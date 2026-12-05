@@ -1,6 +1,6 @@
 {
   "name": "track-me",
-  "version": "6.10.0",
+  "version": "6.10.2",
   "private": true,
   "type": "module",
   "scripts": {
