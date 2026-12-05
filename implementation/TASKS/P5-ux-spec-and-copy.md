@@ -53,6 +53,7 @@
 ## T-P5-04: Mobile UX Hypotheses Verification (`VERIFY-Only` Before Code Changes)
 
 - **Linked Audit IDs:** `M-05`..`M-12`, `B-03`, `B-04`, `B-07`, `T-01`..`T-05`, `G3-UX-15`..`G3-UX-18`, `RT-19`
+- **Coverage boundary:** `T-01`..`T-05` and `M-05`..`M-12` are the hypotheses enumerated in this task. `T-06`..`T-12` remain linked to the relevant data/account/device tasks and are tracked through `RT-19` plus QA-P6 rows; this task alone does not cover them.
 - **Classification:** **`NOT EXECUTED — Hypothesis Verification Only (ห้ามแก้โค้ดก่อนทดสอบจริง)`**
 - **รายการทดสอบตรวจสอบข้อเท็จจริง:**
   1. `T-01` / `M-07`: Mobile Settings navigation จาก fresh Preview

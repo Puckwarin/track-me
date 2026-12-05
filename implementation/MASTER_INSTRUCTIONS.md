@@ -2,8 +2,9 @@
 
 **สถานะเอกสาร:** `Prepared — Pending Owner Review`  
 **สถานะการอนุมัติ Phase 1:** `NOT AUTHORIZED` (Phase 0 Documentation Preparation เสร็จสิ้นแล้ว แต่ยังไม่ได้รับการอนุมัติชุดเอกสาร, ยังไม่มีการตัดสินใจ `DEC-*` ที่ปิดผล และยังไม่ได้รับอนุญาตให้เริ่ม Phase 1)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-05 (Revision 1; Initial Phase 0 package: 2026-12-04)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-05 (Revision 2; Initial Phase 0 package: 2026-12-04)  
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
+**Pinned Source Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (parent ของ documentation package commit `897ec472db364d27cc9feb003394fc55c47d90ce` ณ ก่อน Revision 2)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
 
 ---
@@ -13,7 +14,7 @@
 ห้ามนำหลักฐานจากต่างช่วงเวลา ต่างแหล่งที่มา หรือสมมติฐานมาปนกัน ทุก Task และ Log ต้องแยกหัวข้อต่อไปนี้อย่างชัดเจน:
 
 1. **Audit Evidence (Historical Snapshot):** หลักฐานเดิมใน `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` ซึ่งอ้างอิง snapshot เดิม (`c37a1075...` / `v6.7.0` / `6.10.0` / `v6.10.1` และผลตรวจสอบวันที่ 3–4 Dec 2026) — **ห้ามแก้ไขไฟล์ต้นฉบับใน `AUDIT_REFERENCE/` หรือ Workbook ต้นฉบับโดยเด็ดขาด**
-2. **Owner-Supplied External Evidence vs Direct Verification:** ข้อมูลสภาพแวดล้อมภายนอกที่ไม่สามารถตรวจสอบโดยตรงจาก Workspace (เช่น กฎ Production Firestore Rules ปัจจุบัน) ต้องระบุแหล่งที่มาชัดเจนว่าเป็นข้อมูลที่เจ้าของโปรเจกต์จัดส่ง/ยืนยัน ห้ามอ้างว่า AI Agent เข้าถึงหรือตรวจสอบ Firebase Console โดยตรง
+2. **Owner-Supplied External Evidence vs Direct Verification:** ข้อมูลภายนอกที่ตรวจสอบโดยตรงไม่ได้ (เช่น Production Firestore Rules) ต้องระบุว่าเป็นข้อมูลที่เจ้าของโปรเจกต์รายงาน/จัดส่ง ห้ามอ้างว่า AI Agent เข้าถึง Firebase Console โดยตรง หากไม่มี artifact ที่มีวันที่/รุ่นและตรวจทานซ้ำได้ ให้จัดเป็น **Owner-reported, not independently verified** ไม่ใช่ Confirmed Mismatch
 3. **Current Source Evidence (`v6.10.2`):** พฤติกรรมจริง เส้นทางไฟล์ ชื่อฟังก์ชัน และเลขบรรทัดที่ตรวจสอบจากโค้ดฐาน `v6.10.2` ณ ปัจจุบัน หากพบความต่างจาก Audit เดิม ให้บันทึกไว้ในส่วน Diff และประเมินใหม่เสมอ ห้ามถือว่า Finding เก่ายังเป็น Bug โดยอัตโนมัติ
 4. **Implementation Decisions (`DEC-*`):** ประเด็นที่ต้องอาศัยการตัดสินใจจากเจ้าของโปรเจกต์ ทุกข้อมีสถานะ **`Pending Owner Decision`** จนกว่าเจ้าของโปรเจกต์จะยืนยันเป็นลายลักษณ์อักษร
 
@@ -58,7 +59,7 @@
 2. `npm run lint` — ESLint ผ่าน (`0 errors`, `0 warnings`)
 3. `npm test` — Vitest ผ่านทั้งหมด (ระบุจำนวน `passed` / `skipped` ตามจริง)
 4. `npm run build` — Vite build ผ่านไม่มี error
-5. `npm run test:rules` (External/CI Gate) — ต้องรันในสภาพแวดล้อมที่มี Java 21 + Firestore Emulator ก่อนอนุมัติ Phase 2 และก่อนพิจารณา Deploy Rules
+5. `npm run test:rules` (External/CI Gate) — ต้องรันในสภาพแวดล้อมที่มี Java 21 + Firestore Emulator ก่อนปิดงาน Rules-parity; การ Deploy Rules ยังต้องได้รับอนุมัติแยกต่างหาก
 6. อัปเดต `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md` และเอกสาร `docs/` ที่เกี่ยวข้องเป็นภาษาไทยให้ตรงกับพฤติกรรมที่ Implement จริง
 
 ---

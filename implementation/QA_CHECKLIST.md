@@ -53,19 +53,25 @@
 | **QA-P1-04-05** | `T-P1-04` | Automated + Manual | Shared / Device-level preferences behavior across accounts | Vitest (`Pending DEC-06`) | `NOT EXECUTED` |
 | **QA-P1-04-06** | `T-P1-04` | Automated (Unit) | Migration rollback or recovery behavior | Vitest | `NOT EXECUTED` |
 | **QA-P2-01-01** | `T-P2-01` | Automated (Unit) | 18-collection CRUD vs `SANITIZERS` Round-Trip Parity + `skincare_products` / `replacement_records` audit | Vitest (รอ Phase 2 Authorization) | `NOT EXECUTED` |
-| **QA-P2-02-01** | `T-P2-02` | Automated + Emulator | Payload field-count audit + Emulator 30 fields (Allow) vs 31 fields (Deny) | **Blocker:** No Java / Emulator | `BLOCKED` |
+| **QA-P2-02-01** | `T-P2-02` | Automated (Unit) | Payload builder / sanitizer top-level key-count audit; count actual write operations separately | Vitest | `NOT EXECUTED` |
+| **QA-P2-02-02** | `T-P2-02` | Emulator Rules | 30 top-level keys (Allow) vs 31 (Deny), create and update, against repository Rules policy | **Blocker:** No Java / Emulator | `BLOCKED` |
 | **QA-P2-03-01** | `T-P2-03` | Emulator Rules | `runtime_error_logs`, `validCommonFieldTypes`, cross-uid denial & legacy compatibility | **Blocker:** No Java / Emulator + Deploy Auth (`DEC-05`) | `BLOCKED` |
 | **QA-P3-01-01** | `T-P3-01` | Automated (Unit) | Preview Store parity + 0 unintended Firestore calls (`addDoc`/`setDoc`/`updateDoc`/`deleteDoc`/`writeBatch`/`getDocs`) | Vitest (รอ Phase 3 Authorization) | `NOT EXECUTED` |
 | **QA-P3-02-01** | `T-P3-02` | Automated (Unit) | `state.on` unsubscribe & `settings.js` teardown / no stale subscriptions post-switch | Vitest | `NOT EXECUTED` |
 | **QA-P3-03-01** | `T-P3-03` | Automated (Unit) | Cross-module refresh (Food/Expense/Workout -> Summary/Reports) without stale callbacks | Vitest | `NOT EXECUTED` |
 | **QA-P4-01-01** | `T-P4-01` | Automated + Manual | Reports HTML/PDF/CSV `merchant` vs legacy `title` + Preview Food + `#r-name` account switch | Vitest + Browser Print Preview | `NOT EXECUTED` |
-| **QA-P4-02-01** | `T-P4-02` | Automated (Unit) | Type-aware CSV: numeric negative `-150` preserved as number (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-01** | `T-P4-02` | Automated (Unit) | Type-aware CSV: numeric `-150` serialized without formula-neutralizing prefix; spreadsheet interpretation checked separately (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-02** | `T-P4-02` | Automated (Unit) | Text beginning with `=`, `+`, `-`, `@`, `\t`, `\r` formula-escaped (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-03** | `T-P4-02` | Automated + Manual | Thai text, embedded quotes, UTF-8 BOM + CRLF + Excel / LibreOffice / Apple Numbers (`DQ-12`) | Vitest + Spreadsheet Apps | `NOT EXECUTED` |
 | **QA-P5-01-01** | `T-P5-01` | Automated + Manual | Pet species copy (`cat`, `dog`, empty profile) ใน Care & Local Assistant | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P5-02-01** | `T-P5-02` | Automated + Manual | `predictedNextDate` boundary dates (`Pending DEC-01`) | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P5-03-01** | `T-P5-03` | Manual + CSS Check | `DESIGN_SYSTEM.md` Nav slot 4 (`DEC-03`) + Input `14px/16px` (`DEC-02A`) + Target `>=44px` (`DEC-02B`) at `360px` | Browser + Pending `DEC-02A/02B/03` | `NOT EXECUTED` |
-| **QA-P5-04-01** | `T-P5-04` | Manual / Real Device | Mobile UX Hypotheses verification (`T-01`..`T-05`, `B-03`, `B-04`, `G3-UX-15`..`18`) | Physical Devices / Mobile Viewports | `NOT EXECUTED` |
+| **QA-P5-04-01** | `T-P5-04` | Manual / Real Device | Verify-first hypotheses enumerated in `T-P5-04` (`T-01`..`T-05`, `M-05`..`M-12`, `B-03`, `B-04`, `B-07`, `G3-UX-15`..`18`) | Physical Devices / Mobile Viewports | `NOT EXECUTED` |
+
+| **QA-P6-01-01** | `T-P6-01` | Emulator + Manual | Offline write/reconnect, pending writes/server ack, two-tab A→B and second-account isolation (`RT-01`, `RT-15`, `RT-16`, `DQ-08`, `DQ-09`) | Emulator + 2 isolated test accounts + controlled network | `NOT EXECUTED` |
+| **QA-P6-02-01** | `T-P6-02` | Manual / Browser | A4 print/PDF on desktop and mobile; synthetic-image OCR + retry (`RT-20`, `DQ-05`, `DQ-10`) | Desktop browser + physical mobile devices; synthetic data only | `NOT EXECUTED` |
+| **QA-P6-03-01** | `T-P6-03` | Manual / Device | Workout timer audio/vibration and scheduled 12:15 push (`T-10`, `T-11`, `DQ-06`, `DQ-07`) | iOS PWA 16.4+ / Android Chrome + push service | `NOT EXECUTED` |
+| **QA-P6-04-01** | `T-P6-04` | Manual / Performance | Real-device FCP/LCP/CLS/long tasks/scroll FPS and PWA precache (`DQ-11`, `QA-17`) | Representative mobile devices + Lighthouse/network profile | `NOT EXECUTED` |
 
 ---
 
@@ -75,7 +81,7 @@
 
 | RT ID | สถานการณ์ทดสอบ | Task เชื่อมโยง | ประเภท / สภาพแวดล้อมที่ต้องการ | Test Status | บันทึก / Blocker |
 | --- | --- | --- | --- | --- | --- |
-| **RT-01** | Auth A → B → Logout listener, storage & state teardown | `T-P1-03`, `T-P1-04`, `T-P6-01` | Vitest + 2 Isolated Test Users / Emulator | `NOT EXECUTED` | รอ Phase 1 + 2 Test Users |
+| **RT-01** | Auth A → B → Logout listener, storage & state teardown | `T-P1-03`, `T-P1-04`, `T-P6-01` | Vitest + 2 Isolated Test Users / Emulator | `NOT EXECUTED` | แยกผล unit จากการทดสอบผู้ใช้/Emulator; ส่วนที่ต้องใช้ Emulator ให้ `BLOCKED` จนกว่าสภาพแวดล้อมพร้อม |
 | **RT-02** | Period CRUD & Rules boundary (missing/invalid/end<start) | `T-P2-01`, `T-P2-03` | Emulator Rules + Vitest | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-03** | Body & Zepp same-date merge | `T-P2-01` | Emulator + sample CSV | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-04** | Food & Custom Food CRUD + nested nutrition | `T-P1-01`, `T-P2-01` | Emulator + isolated account | `BLOCKED` | ไม่มี Java / Firestore Emulator |
@@ -92,8 +98,8 @@
 | **RT-15** | Offline write, pending snapshot, server ack & sync log | `T-P6-01` | Emulator + Controlled Network | `BLOCKED` | ไม่มี Java / Emulator + External Test Env |
 | **RT-16** | Offline/reconnect + 2 Tabs + Account switch | `T-P6-01` | 2 Browser Tabs + 2 Test Users | `BLOCKED` | ต้องใช้ 2 Test Accounts + Browser Matrix |
 | **RT-17** | Preview all visible CRUD/Import = 0 Firestore calls | `T-P3-01` | Preview + Spy/Network Log | `NOT EXECUTED` | รอ Phase 3 |
-| **RT-18** | Production Deployed Rules vs `firestore.rules` parity | `T-P2-03` | Authorized Firebase Console + Emulator | `BLOCKED` | พบ mismatch จากข้อมูลเจ้าของโปรเจกต์ (`AR-09`); Deploy/Console verification ถูก Block |
-| **RT-19** | Mobile UX verification (`T-01`..`T-12`, `B-01`..`B-07`) | `T-P5-01`..`T-P5-04` | Real iOS Safari & Android Chrome | `NOT EXECUTED` | ต้องทดสอบบนอุปกรณ์จริง |
+| **RT-18** | Production Deployed Rules vs `firestore.rules` parity | `T-P2-03` | Owner-provided snapshot + Authorized Firebase Console (if later approved) + Emulator | `BLOCKED` | มีเพียง owner-reported mismatch; ไม่มี snapshot/artifact ใน branch และยังไม่ตรวจ Console; ห้ามสรุปเป็น Confirmed จนมีหลักฐานตรวจทานได้ |
+| **RT-19** | Mobile UX verification (`T-01`..`T-12`, `B-01`..`B-07`) | `T-P5-01`..`T-P5-04`, `T-P6-01`, `T-P6-03` | Real iOS Safari & Android Chrome | `NOT EXECUTED` | Crosswalk อยู่ใน T-P5-04 / T-P6-01 / T-P6-03; บันทึกผลแยกตาม scenario และอุปกรณ์จริง |
 | **RT-20** | Mobile Perf baseline + PDF/CSV export layout | `T-P4-01`, `T-P6-02`, `T-P6-04` | Real Devices + Lighthouse | `BLOCKED` | ต้องใช้อุปกรณ์จริง + Lighthouse |
 
 ---
@@ -106,11 +112,11 @@
 | **DQ-02** | iOS Safari | Keyboard toolbar & `visualViewport` | `T-P5-04` | Real Device | `NOT EXECUTED` | ต้องใช้เครื่อง iOS Safari จริง |
 | **DQ-03** | Android Chrome | Keyboard toolbar & modal focus | `T-P5-04` | Real Device | `NOT EXECUTED` | ต้องใช้เครื่อง Android Chrome จริง |
 | **DQ-04** | iOS + Android | Expense swipe row vs scroll & `⋯` | `T-P5-04` | Real Device | `NOT EXECUTED` | ต้องใช้อุปกรณ์มือถือจริง |
-| **DQ-05** | Desktop + Mobile | Reports A4 Print / PDF (รวมตาราง Workout) | `T-P6-02` | Real Device / Browser | `NOT EXECUTED` | ต้องสั่ง Print / Save as PDF จริง |
+| **DQ-05** | Desktop + Mobile | Reports A4 Print / PDF (รวมตาราง Workout) | `T-P6-02` | Desktop browser + physical mobile browsers (record platform per run) | `NOT EXECUTED` | ต้องสั่ง Print / Save as PDF จริง |
 | **DQ-06** | iOS PWA | Workout timer audio/vibration + lock screen | `T-P6-03` | Real Device (iOS PWA) | `NOT EXECUTED` | ต้องใช้ iOS Standalone PWA จริง |
 | **DQ-07** | iOS PWA 16.4+ | Web Push 12:15 Asia/Bangkok delivery | `T-P6-03` | Real Device (iOS PWA) | `NOT EXECUTED` | ต้องใช้ iOS 16.4+ PWA + Push Server |
 | **DQ-08** | iOS + Android | Offline write → Reconnect → Sync Log | `T-P6-01` | Real Device | `NOT EXECUTED` | ต้องใช้อุปกรณ์จริง + Test Account |
 | **DQ-09** | Desktop + Mobile | 2-Tab Account A→B switching | `T-P6-01` | Manual Multi-Tab | `NOT EXECUTED` | ต้องใช้ 2 Test Accounts |
 | **DQ-10** | Desktop + Mobile | OCR real receipt/label synthetic image | `T-P6-02` | Manual / Real Image | `NOT EXECUTED` | ต้องใช้ภาพตัวอย่างจำลอง |
 | **DQ-11** | Mobile | Lighthouse & Real-Device FCP/LCP/Scroll FPS | `T-P6-04` | Real Device Perf | `NOT EXECUTED` | ต้องใช้อุปกรณ์ระดับกลาง/ล่างจริง |
-| **DQ-12** | Desktop + Mobile | CSV Thai/BOM/CRLF/Formula safety (`-150`, `=`, `+`, `-`, `@`, `merchant`) | `T-P4-01`, `T-P4-02` | Manual (Excel / LibreOffice / Apple Numbers) | `NOT EXECUTED` | รอ Phase 4 และเปิดตรวจในสเปรดชีตจริง |
+| **DQ-12** | Desktop + Mobile | CSV Thai/BOM/CRLF/Formula safety (numeric `-150` unprefixed; dangerous text; `merchant`) | `T-P4-01`, `T-P4-02` | Manual (Excel / LibreOffice / Apple Numbers) | `NOT EXECUTED` | รอ Phase 4; บันทึกการ parse/แสดงผลแยกตาม spreadsheet app จริง |

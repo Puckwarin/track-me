@@ -52,8 +52,8 @@
   2. `src/expense.js:1179` (`saveBatchExpenseRecords`) ใช้ random timestamp/random string (`'ex' + Date.now().toString(36) + ...`) ขณะที่ `app.js:694-711` มี `stableLegacyExpenseId`
   3. `src/inventory.js:298`, `src/care.js:377`, `src/lab.js:276, 368`, `src/food.js:1843, 2315` ใช้ `doc(colRef)` แบบสุ่ม ซึ่งเสี่ยงสร้างข้อมูลซ้ำหาก chunk หลังล้มเหลวแล้วผู้ใช้ retry ทั้งชุด
 - **ข้อกำหนดด้าน Chunking (Batch Limit Strategy):**
-  - แบ่ง Batch สูงสุดไม่เกิน **400 operations ต่อ 1 `writeBatch`** (`<= 400`, ต่ำกว่าเพดาน 500 ของ Firestore เสมอ)
-  - บังคับ boundary tests ที่ **400**, **401**, และ **805** รายการ เพื่อยืนยันจำนวน chunk และไม่เกินเพดาน 400 ต่อก้อน
+  - แบ่งแต่ละ `writeBatch` สูงสุด **400 write operations** (headroom ต่ำกว่าขีดสูงสุด 500 writes ต่อ batch ตาม [Firebase batched-writes documentation](https://firebase.google.com/docs/firestore/manage-data/transactions); จำนวน records ไม่จำเป็นต้องเท่ากับจำนวน operations)
+  - บังคับ boundary tests ที่ **400**, **401**, และ **805 write operations** เพื่อยืนยันจำนวน chunk; เพิ่มกรณีหนึ่ง record สร้างหลาย writes เพื่อไม่ให้นับ record แทน operation
 - **ข้อกำหนดด้าน Deterministic Document IDs (Behavioral Spec — ไม่ผูกมัดอัลกอริทึมเฉพาะจนกว่าจะตรวจซอร์สโค้ด):**
   - **ห้ามกำหนด Deterministic IDs โดยอาศัยเพียงลำดับแถว (row index alone)**
   - แนวทางการออกแบบ ID ต้องรองรับครบทุกเงื่อนไขต่อไปนี้:

@@ -13,7 +13,7 @@
 - **Verification Scope (`DQ-08`, `DQ-09`, `RT-15`, `RT-16`):**
   1. ทดสอบ Offline write/edit -> reload -> pending writes (`hasPendingWrites`) -> reconnect -> server ack -> ตรวจการซ้ำซ้อนและข้อมูลบนอุปกรณ์/แท็บที่ 2
   2. ทดสอบ Multi-Tab (Tab 1 & Tab 2) สลับบัญชี A → B ทั้งตอน Online และตอนมี Offline Pending Writes ตรวจว่า Tab 2 ไม่แสดง UI/cache/listeners ของ A
-- **Acceptance Criteria:** ผ่าน `RT-01`, `RT-15`, `RT-16`, `DQ-08`, `DQ-09` พร้อมบันทึกหลักฐาน Browser/OS และ state จริง
+- **Acceptance Criteria:** ผ่าน `RT-01`, `RT-15`, `RT-16`, `DQ-08`, `DQ-09` พร้อมบันทึกหลักฐาน Browser/OS และ state จริง; แยกผล unit (`NOT EXECUTED`/`PASS`/`FAIL`) จากผล Emulator/device ที่อาจ `BLOCKED`
 
 ---
 
@@ -35,7 +35,7 @@
 - **Verification Scope (`DQ-06`, `DQ-07`, `T-10`):**
   1. ทดสอบ Rest timer audio/vibration บน iOS PWA Standalone ทั้งหน้าจอเปิด/ล็อก/background (`workoutActive.js:311`)
   2. ทดสอบ Web Push schedule `12:15` (Asia/Bangkok) และ permission states (`granted`/`denied`/`unsupported`)
-- **Acceptance Criteria:** เอกสารข้อจำกัดบน iOS/Android ตรงกับผลทดสอบจริงครบถ้วน
+- **Acceptance Criteria:** เอกสารข้อจำกัดบน iOS/Android ตรงกับผลทดสอบจริงครบถ้วน; scheduled push, timer audio and device checks remain `NOT EXECUTED` until actually run, with blockers recorded separately
 
 ---
 
@@ -46,4 +46,4 @@
 - **Baseline Build Figures (`v6.10.2`, 2026-12-04):**
   Initial JS Entry `540.49 kB` (`148.24 kB` gz), Async Firestore chunk `698.58 kB` (`182.43 kB` gz), CSS `175.74 kB` (`32.97 kB` gz), PWA Precache `68 entries / 3,036.80 KiB`
 - **Verification Scope (`DQ-11`, `QA-17`):** วัด FCP, LCP, CLS, Long Tasks, Scroll FPS และ PWA precache duration บนอุปกรณ์ระดับกลาง/ล่างทั้งเครือข่ายปกติและ 3G/4G ก่อนพิจารณาแยก Bundle
-- **Acceptance Criteria:** อัปเดต `docs/PERFORMANCE.md` และ `implementation/QA_CHECKLIST.md` ด้วยตัวเลขวัดจริงจากอุปกรณ์
+- **Acceptance Criteria:** อัปเดต `docs/PERFORMANCE.md` และ `implementation/QA_CHECKLIST.md` ด้วยตัวเลขวัดจริงจากอุปกรณ์; build-size baseline is not a substitute for device results

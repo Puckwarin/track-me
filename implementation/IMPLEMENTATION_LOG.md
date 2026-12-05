@@ -15,6 +15,16 @@
 
 ---
 
+## [2026-12-05] Phase 0 Documentation Revision 2 (Documentation-Only)
+
+- **Branch:** `docs/phase-0-owner-review`; starting head `897ec472db364d27cc9feb003394fc55c47d90ce`.
+- **Pinned source baseline:** parent commit `0fde16c05d58bd8f018c58ff441f35229c528086` (`v6.10.2`); branch head is the documentation-package commit, not a source-code baseline.
+- **Revision scope:** clarified the app-defined 30-key Rules policy, downgraded deployed-rules claims to owner-reported/unverified because the referenced snapshot is not included in this branch, reconciled RT/QA status wording, and clarified operation-count and CSV serialization criteria.
+- **Files revised:** `implementation/MASTER_INSTRUCTIONS.md`, `implementation/IMPLEMENTATION_ROADMAP.md`, `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md`, `implementation/TASKS/00-task-index.md`, `implementation/TASKS/P1-data-and-account-integrity.md`, `implementation/TASKS/P2-validation-and-rules.md`, `implementation/TASKS/P4-reports-and-exports.md`, `implementation/TASKS/P5-ux-spec-and-copy.md`, `implementation/TASKS/P6-external-device-qa.md`.
+- **Audit workbook limitation:** `docs/Track-Me-Complete-Architecture-Audit v2.xlsx` remains unchanged and was not read during this revision; the GitHub text reader cannot return binary workbook contents. Markdown Audit Reference was reviewed.
+
+---
+
 ## [2026-12-05] Phase 0 Documentation Revision 1 (Documentation-Only)
 
 - **Scope Executed:** แก้ไขเฉพาะเอกสาร Markdown ภายใต้ `implementation/` ตาม Consolidated Revision Request โดยไม่มีการแก้ไขไฟล์ซอร์สโค้ด (`src/*`), `index.html`, `package.json`, lockfile, `firestore.rules`, Firebase Production, หรือเอกสารอ้างอิงเดิม (`implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`)
@@ -38,7 +48,7 @@
 
 ## [2026-12-04] Phase 0 Baseline & Source Evidence Verification (`v6.10.2`)
 
-- **Current Source Baseline:** `v6.10.2` (ตรวจสอบตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)
+- **Current Source Baseline:** `v6.10.2` (ตรวจสอบตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`); source commit ที่ปักหมุดคือ `0fde16c05d58bd8f018c58ff441f35229c528086` (branch head ก่อน Revision 2: `897ec472db364d27cc9feb003394fc55c47d90ce`)
 - **Automated Commands Baseline (`v6.10.2`, 2026-12-04 — Prior to Phase 0 docs; zero `src/` changes since):**
   - `npm run lock:check` -> `PASS` (`0` errors)
   - `npm run lint` -> `PASS` (`0 errors, 0 warnings`)
