@@ -2,7 +2,7 @@
 
 **สถานะเอกสาร:** `Revision 7 merged into main via PR #31`  
 **สถานะ Phase 0 Handoff:** `ACCEPTED` (Owner Acceptance ประกาศเมื่อ 2026-12-06 หลัง Final Cross-Document Review: PASS, 0 Blocking Findings)  
-**สถานะการอนุมัติ Phase 1:** `AUTHORIZED` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; ขอบเขตตาม T-P1-01 ถึง T-P1-04 โดย T-P1-04 อนุญาตเฉพาะ Complete Storage Inventory และการวิเคราะห์แบบไม่เปลี่ยนคีย์; การตัดสินใจ/เปลี่ยน Uncertain keys ต้องรอ DEC-06)  
+**สถานะการอนุมัติ Phase 1:** `AUTHORIZED` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; ขอบเขตตาม T-P1-01 ถึง T-P1-04 โดย T-P1-04 ต้องทำ Complete Storage Inventory/Classification ก่อน และอนุญาตให้เปลี่ยนหรือ migrate เฉพาะ keys ที่ยืนยันประเภทจากหลักฐานแล้ว; Uncertain keys ต้องคงเดิมโดยไม่ย้าย ไม่ลบ และไม่ reclassify จนกว่าจะมี Owner Decision เฉพาะเพิ่มเติม)  
 **วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Phase 0 Handoff ACCEPTED; Phase 1 AUTHORIZED; Governance authorization record only; Revision 7 remains the latest numbered documentation revision)  
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
 **Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
@@ -24,7 +24,7 @@
 - **Phase 0 Handoff:** `ACCEPTED` on 2026-12-06 by explicit Owner Acceptance, following Final Cross-Document Review verdict `PASS` with `0 Blocking Findings`.
 - **Phase 1:** `AUTHORIZED` on 2026-12-06 by explicit Owner instruction to begin Phase 1.
 - **Authorized scope:** Phase 1 Critical Data Integrity & Account Isolation, limited to `T-P1-01` through `T-P1-04` and their documented acceptance criteria.
-- **DEC-06 stop-gate:** `T-P1-04` may perform complete read-only storage inventory, classification proposal, and backup/rollback analysis. No migration or reclassification of any `Uncertain` key may be implemented until DEC-06 is explicitly decided.
+- **DEC-06 B stop-gate:** `T-P1-04` must complete the storage inventory/classification first. Changes or migration are permitted only for keys whose ownership/scope is confirmed by evidence. Any `Uncertain` key must remain unchanged (no migration, deletion, or reclassification) until a further key-specific Owner decision is recorded.
 - **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; detailed rationale and task scope are recorded in `IMPLEMENTATION_ROADMAP.md` §4. These decisions do not authorize their later Phases.
 - **Out of scope:** Phase 2–6 implementation, Production data changes, Firebase Console/Production Rules changes, Rules deployment, and production deployment remain unauthorized and require separate approvals where applicable.
 
