@@ -151,7 +151,7 @@
 | Original Audit ID | Current owner / coverage | QA reference | Status | Scope note |
 | --- | --- | --- | --- | --- |
 | `T-01`–`T-05` | `T-P5-04` | `QA-P5-04-01`, `RT-19` | `NOT EXECUTED` | Mobile UX verification hypotheses. |
-| `T-06` | `T-P5-02` | `QA-P5-02-01` | `NOT EXECUTED` | Finance date semantics and boundary behavior; pending `DEC-01`. |
+| `T-06` | `T-P5-02` | `QA-P5-02-01` | `NOT EXECUTED` | Finance date semantics and boundary behavior; `DEC-01 ACCEPTED`. |
 | `T-07` | `T-P5-01` | `QA-P5-01-01` | `NOT EXECUTED` | Species-specific copy coverage. |
 | `T-08` | QA-only; no remediation task assigned | `QA-AUDIT-T-08-01` | `NOT EXECUTED` | AI Assistant review; source/security review first, runtime prompt only with non-sensitive test data and explicit approval. |
 | `T-09` | QA-only; scope inventory required before execution | `QA-AUDIT-T-09-01` | `NOT EXECUTED` | Broad data mutation coverage; enumerate concrete operations and safe environment before execution. |
