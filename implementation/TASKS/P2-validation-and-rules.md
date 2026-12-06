@@ -1,7 +1,7 @@
 # Phase 2 Tasks — Data Contracts, Repository Rules Key Limit & Rules Parity
 
 > **สถานะ:** `Prepared — Pending Phase 0 Handoff Acceptance` (`Phase 2: NOT AUTHORIZED`)  
-> สำหรับ `T-P2-02` เฉพาะ 30/31-key Emulator boundary (`QA-P2-02-02`) เป็น **`BLOCKED`**; ส่วน static key-count audit (`QA-P2-02-01`) เป็น **`NOT EXECUTED`** และทำได้โดยไม่ใช้ Emulator. `T-P2-03` ยังคง **`BLOCKED`** เนื่องจากต้องใช้ Java 21 / Firestore Emulator; การ Deploy Production Rules ต้องขออนุมัติแยกต่างหาก
+> สำหรับ `T-P2-02` เฉพาะ 30/31-key Emulator boundary (`QA-P2-02-02`) เป็น **`BLOCKED`**; ส่วน static key-count audit (`QA-P2-02-01`) เป็น **`NOT EXECUTED`** และทำได้โดยไม่ใช้ Emulator. `T-P2-03` แยก Repository Rules Emulator tests (`QA-P2-03-01`) ออกจาก Production Rules read-only parity (`QA-P2-03-02`); ทั้งสองส่วนยัง `BLOCKED` ด้วยคนละเหตุผล. การ Deploy Production Rules ต้องขออนุมัติแยกต่างหากและไม่ใช่เงื่อนไขของการทดสอบ Read-only.
 
 ---
 
