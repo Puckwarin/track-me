@@ -25,7 +25,7 @@
 - **Phase 1:** `AUTHORIZED` on 2026-12-06 by explicit Owner instruction to begin Phase 1.
 - **Authorized scope:** Phase 1 Critical Data Integrity & Account Isolation, limited to `T-P1-01` through `T-P1-04` and their documented acceptance criteria.
 - **DEC-06 stop-gate:** `T-P1-04` may perform complete read-only storage inventory, classification proposal, and backup/rollback analysis. No migration or reclassification of any `Uncertain` key may be implemented until DEC-06 is explicitly decided.
-- **Unchanged decisions:** `DEC-01` through `DEC-06` remain `Pending Owner Decision`; DEC-01–05 remain scoped to their linked later-phase tasks.
+- **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; detailed rationale and task scope are recorded in `IMPLEMENTATION_ROADMAP.md` §4. These decisions do not authorize their later Phases.
 - **Out of scope:** Phase 2–6 implementation, Production data changes, Firebase Console/Production Rules changes, Rules deployment, and production deployment remain unauthorized and require separate approvals where applicable.
 
 ---
@@ -37,7 +37,7 @@
 1. **Audit Evidence (Historical Snapshot):** หลักฐานเดิมใน `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` ซึ่งอ้างอิง snapshot เดิม (`c37a1075...` / `v6.7.0` / `6.10.0` / `v6.10.1` และผลตรวจสอบวันที่ 3–4 Dec 2026) — **ห้ามแก้ไขไฟล์ต้นฉบับใน `AUDIT_REFERENCE/` หรือ Workbook ต้นฉบับโดยเด็ดขาด**
 2. **Owner-Supplied External Evidence vs Direct Verification:** ข้อมูลภายนอกที่ตรวจสอบโดยตรงไม่ได้ (เช่น Production Firestore Rules) ต้องระบุว่าเป็นข้อมูลที่เจ้าของโปรเจกต์รายงาน/จัดส่ง ห้ามอ้างว่า AI Agent เข้าถึง Firebase Console โดยตรง หากไม่มี artifact ที่มีวันที่/รุ่นและตรวจทานซ้ำได้ ให้จัดเป็น **Owner-reported, not independently verified** ไม่ใช่ Confirmed Mismatch
 3. **Current Source Evidence (`v6.10.2`):** พฤติกรรมจริง เส้นทางไฟล์ ชื่อฟังก์ชัน และเลขบรรทัดที่ตรวจสอบจากโค้ดฐาน `v6.10.2` ณ ปัจจุบัน หากพบความต่างจาก Audit เดิม ให้บันทึกไว้ในส่วน Diff และประเมินใหม่เสมอ ห้ามถือว่า Finding เก่ายังเป็น Bug โดยอัตโนมัติ
-4. **Implementation Decisions (`DEC-*`):** ประเด็นที่ต้องอาศัยการตัดสินใจจากเจ้าของโปรเจกต์ ทุกข้อมีสถานะ **`Pending Owner Decision`** จนกว่าเจ้าของโปรเจกต์จะยืนยันเป็นลายลักษณ์อักษร โดยแต่ละ DEC เป็น Gate เฉพาะ Task/Phase ที่ระบุ ไม่ใช่เงื่อนไขรวมสำหรับทุก Phase และไม่ใช้แทน Phase Authorization
+4. **Implementation Decisions (`DEC-*`):** บันทึกสถานะตาม Owner Decision Register ใน `IMPLEMENTATION_ROADMAP.md` §4. เมื่อเจ้าของยืนยันแล้วให้ระบุ `ACCEPTED` พร้อมวันที่ ตัวเลือก เหตุผล และ Task scope; การยืนยัน DEC เป็นข้อกำหนดเชิงพฤติกรรมเฉพาะ Task ไม่ใช่ Phase Authorization และไม่ใช่หลักฐานว่า Implement/ทดสอบแล้ว. รายการที่ยังไม่ยืนยันเท่านั้นจึงคง `Pending Owner Decision`.
 
 ---
 
