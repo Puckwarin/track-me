@@ -1,12 +1,18 @@
 # MASTER INSTRUCTIONS — Track Me Remediation Program
 
-**สถานะเอกสาร:** `Revision 3 merged into main — Revision 4 pending owner review`  
-**สถานะ Phase 0 Handoff:** `Pending Owner Acceptance` (เอกสาร Revision 3 อยู่บน `main`; Revision 4 เป็นการเก็บ cross-document consistency ก่อนขอปิด Handoff อย่างเป็นทางการ)  
-**สถานะการอนุมัติ Phase 1:** `NOT AUTHORIZED` (การ Merge เอกสารไม่ถือเป็นการอนุมัติ Phase 1; DEC-01 ถึง DEC-06 ยังคง Pending Owner Decision)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Revision 4; Initial Phase 0 package: 2026-12-04)  
+**สถานะเอกสาร:** `Revision 4 merged into main — Revision 5 in progress on docs/phase-0-revision-5`  
+**สถานะ Phase 0 Handoff:** `Pending Owner Acceptance` (Revision 4 merged ผ่าน PR #28; Revision 5 เป็นการเก็บ cross-document consistency และ gate/status alignment ก่อนขอปิด Handoff อย่างเป็นทางการ)  
+**สถานะการอนุมัติ Phase 1:** `NOT AUTHORIZED` (ต้องได้รับ Phase 0 Handoff Acceptance และคำสั่งอนุมัติ Phase 1 แยกต่างหาก; Owner Decisions เป็นเงื่อนไขเฉพาะ Task/Phase โดย DEC-06 กระทบ T-P1-04 ส่วน DEC-01 ถึง DEC-05 กระทบงานใน Phase อื่น)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Revision 5; Initial Phase 0 package: 2026-12-04)  
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
 **Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
+
+## Verified Documentation Merge History
+
+- **Revision 3:** GitHub PR #27 merged into `main`; source branch `docs/phase-0-revision-3`, reviewed head `be0fe56550c70a271aaa596e74b112dad6087c15`, merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1`.
+- **Revision 4:** GitHub PR #28 merged into `main`; source branch `docs/phase-0-revision-4`, reviewed head `7f1de039170f73c0cce6de9ee9e0f16691083fba`, merge commit `9f22ecd2f9970d0c9a7d85faf090b944ddb646c3`.
+- These documentation merge commits do not change the pinned source baseline and do not authorize implementation.
 
 ---
 
@@ -15,11 +21,9 @@
 ห้ามนำหลักฐานจากต่างช่วงเวลา ต่างแหล่งที่มา หรือสมมติฐานมาปนกัน ทุก Task และ Log ต้องแยกหัวข้อต่อไปนี้อย่างชัดเจน:
 
 1. **Audit Evidence (Historical Snapshot):** หลักฐานเดิมใน `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` ซึ่งอ้างอิง snapshot เดิม (`c37a1075...` / `v6.7.0` / `6.10.0` / `v6.10.1` และผลตรวจสอบวันที่ 3–4 Dec 2026) — **ห้ามแก้ไขไฟล์ต้นฉบับใน `AUDIT_REFERENCE/` หรือ Workbook ต้นฉบับโดยเด็ดขาด**
-**Verified Documentation Merge (Revision 3):** Revision 3 was merged into the default branch `main` by GitHub PR #27 (`Docs/phase 0 revision 3`), merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1`. The PR source branch was `docs/phase-0-revision-3`, whose reviewed head was `be0fe56550c70a271aaa596e74b112dad6087c15`. This merge metadata does not change the pinned source baseline above and does not authorize implementation.
-
 2. **Owner-Supplied External Evidence vs Direct Verification:** ข้อมูลภายนอกที่ตรวจสอบโดยตรงไม่ได้ (เช่น Production Firestore Rules) ต้องระบุว่าเป็นข้อมูลที่เจ้าของโปรเจกต์รายงาน/จัดส่ง ห้ามอ้างว่า AI Agent เข้าถึง Firebase Console โดยตรง หากไม่มี artifact ที่มีวันที่/รุ่นและตรวจทานซ้ำได้ ให้จัดเป็น **Owner-reported, not independently verified** ไม่ใช่ Confirmed Mismatch
 3. **Current Source Evidence (`v6.10.2`):** พฤติกรรมจริง เส้นทางไฟล์ ชื่อฟังก์ชัน และเลขบรรทัดที่ตรวจสอบจากโค้ดฐาน `v6.10.2` ณ ปัจจุบัน หากพบความต่างจาก Audit เดิม ให้บันทึกไว้ในส่วน Diff และประเมินใหม่เสมอ ห้ามถือว่า Finding เก่ายังเป็น Bug โดยอัตโนมัติ
-4. **Implementation Decisions (`DEC-*`):** ประเด็นที่ต้องอาศัยการตัดสินใจจากเจ้าของโปรเจกต์ ทุกข้อมีสถานะ **`Pending Owner Decision`** จนกว่าเจ้าของโปรเจกต์จะยืนยันเป็นลายลักษณ์อักษร
+4. **Implementation Decisions (`DEC-*`):** ประเด็นที่ต้องอาศัยการตัดสินใจจากเจ้าของโปรเจกต์ ทุกข้อมีสถานะ **`Pending Owner Decision`** จนกว่าเจ้าของโปรเจกต์จะยืนยันเป็นลายลักษณ์อักษร โดยแต่ละ DEC เป็น Gate เฉพาะ Task/Phase ที่ระบุ ไม่ใช่เงื่อนไขรวมสำหรับทุก Phase และไม่ใช้แทน Phase Authorization
 
 ---
 
@@ -44,7 +48,7 @@
 
 | Phase | ชื่อ Phase | กฎอนุมัติ / Stop-Gate |
 | --- | --- | --- |
-| **Phase 0** | Implementation Package Preparation | แก้ไขได้เฉพาะเอกสารใต้ `implementation/` (ยกเว้น `AUDIT_REFERENCE/`) ห้ามแก้ `src/`, `index.html`, `package.json`, `firestore.rules` หรือระบบภายนอก หลังจบ Phase 0 ต้อง **STOP รอการตรวจรับและอนุมัติจากเจ้าของโปรเจกต์** |
+| **Phase 0** | Implementation Package Preparation | แก้ไขได้เฉพาะเอกสารใต้ `implementation/` (ยกเว้น `AUDIT_REFERENCE/`) ห้ามแก้ `src/`, `index.html`, `package.json`, `firestore.rules` หรือระบบภายนอก หลังจัดทำเอกสาร Phase 0 เสร็จต้อง **STOP รอ Owner Acceptance ของ Phase 0 Handoff**; การอนุมัติให้เริ่ม Phase 1 เป็น Gate แยกต่างหากและต้องได้รับคำสั่งชัดเจน |
 | **Phase 1** | Critical Data Integrity & Account Isolation | แก้เฉพาะ Commit Lifecycle, Chunking/Idempotency, Account Reset & UID-scoped Storage หลังได้รับอนุมัติ Phase 1 แล้วเท่านั้น ห้ามปน UI Redesign |
 | **Phase 2** | Data Contracts & Rules Parity | ตรวจ Schema Parity, 30/31-field tests และ `firestore.rules` vs Production Parity — **การ Deploy Rules Production เป็นการดำเนินการแยกต่างหากที่ต้องขออนุมัติซ้ำอีกครั้ง** |
 | **Phase 3** | Preview & State Architecture | รวม Preview Store, เพิ่ม unsubscribe/teardown และ refresh contract |
