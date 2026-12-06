@@ -46,7 +46,7 @@
 - **Classification:** Confirmed Defect
 - **Current Source Evidence (`v6.10.2`):**
   1. `src/inventory.js:295-301` และ `src/care.js:375-378` ไม่มี chunking หากรายการเกิน 500 write limit ของ Firestore จะพังทั้งก้อน
-  2. `src/expense.js:1179` (`saveBatchExpenseRecords`) ใช้ random timestamp/random string (`'ex' + Date.now().toString(36) + ...`) ขณะที่ `app.js:694-711` มี `stableLegacyExpenseId`
+  2. `src/expense.js:1179` (`saveBatchExpenseRecords`) ใช้ random timestamp/random string (`'ex' + Date.now().toString(36) + ...`) ขณะที่ `src/app.js:644-650` มี `stableLegacyExpenseId`
   3. `src/inventory.js:298`, `src/care.js:377`, `src/lab.js:276, 368`, `src/food.js:1843, 2315` ใช้ `doc(colRef)` แบบสุ่ม ซึ่งเสี่ยงสร้างข้อมูลซ้ำหาก chunk หลังล้มเหลวแล้วผู้ใช้ retry ทั้งชุด
 - **ข้อกำหนดด้าน Chunking (Batch Limit Strategy):**
   - แบ่งแต่ละ `writeBatch` สูงสุด **400 write operations** (headroom ต่ำกว่าขีดสูงสุด 500 writes ต่อ batch ตาม [Firebase batched-writes documentation](https://firebase.google.com/docs/firestore/manage-data/transactions); จำนวน records ไม่จำเป็นต้องเท่ากับจำนวน operations)
@@ -60,7 +60,7 @@
     4. **Stable behavior when row order changes:** ลำดับแถวที่เปลี่ยนต้องไม่ทำให้รายการที่มีอยู่แล้วกลายเป็นการเขียนซ้ำหรือสลับอัตลักษณ์มั่ว
     5. **Retry after partial failure & Duplicate imports:** การ import ซ้ำหรือ retry หลัง chunk ก่อนหน้าสำเร็จบางส่วนต้องไม่สร้างแถวซ้ำซ้อน
     6. **Collision & Overwrite Safeguard (บังคับ):** **ห้ามเขียนทับหรือลบเอกสารเดิมที่มีอยู่แล้วของผู้ใช้โดยเงียบ (No silent overwrite or deletion)** ต้องตรวจการชนของ ID / legacy IDs และรักษาความเข้ากันได้กับเอกสารเดิมใน Firestore
-- **Target Files / Symbols:** `src/expense.js`, `src/inventory.js`, `src/care.js`, `src/lab.js`, `src/food.js` (และตรวจสอบจุด batch import อื่นทั้งหมด)
+- **Target Files / Symbols:** `src/expense.js`, `src/inventory.js`, `src/care.js`, `src/lab.js`, `src/food.js` สำหรับ batch import/chunking และ deterministic-ID remediation; ให้ตรวจ `src/reminders.js` และ `src/remindLog.js` เพิ่มในฐานะ existing bulk-update batch callsites (ปัจจุบันแบ่ง batch ละ 450 operations) เพื่อประเมินเพดาน 400 operations แยกต่างหาก โดยไม่ขยายข้อกำหนด deterministic import IDs ไปใช้กับ bulk updates ที่ไม่ใช่ import โดยอัตโนมัติ
 - **Acceptance Criteria:**
   - ไม่มี `writeBatch` ใดเกิน 400 operations
   - การสร้าง ID รองรับ source identity + normalized content + identical-row disambiguation และมี safeguard ป้องกันการเขียนทับเอกสารเดิมโดยไม่ได้รับยืนยัน

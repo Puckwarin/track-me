@@ -41,7 +41,7 @@
 - **Required QA Test Case:** `QA-P5-03-01` (navigation documentation, input sizing and touch-target checks after owner decisions)
 - **Current Source Evidence (`v6.10.2`):**
   1. **Bottom Navigation Doc (`DEC-03`):** `index.html` มีช่อง 4 คือ `"การเงิน"` แต่ `docs/DESIGN_SYSTEM.md` ยังระบุเป็น `"ออกกำลัง"` (`G3-UX-01`)
-  2. **Mobile Input Font Size (`DEC-02A`):** `src/style.css:1415` ใช้ `html { font-size: 14px; }` ทำให้อินพุต/select บนมือถือบางส่วนเป็น `14px` ขัดกับ `docs/DESIGN_SYSTEM.md` (`16px`, `G3-UX-02`) และไม่ตั้ง `maximum-scale=1`
+  2. **Mobile Input Font Size (`DEC-02A`):** `src/style.css:1415` กำหนด root `font-size: 14px` (และมี breakpoint ที่ `src/style.css:1456` ลด root เป็น `13.5px`); กฎ mobile input/select/textarea ที่ `src/style.css:3090, 3144–3176` ใช้ `font-size: 0.875rem` จึงคำนวณได้ `12.25px` เมื่อ root = `14px` และ `11.8125px` (ประมาณ `11.81px`) เมื่อ root = `13.5px` ไม่ใช่ `14px` ตามข้อความเดิม. `docs/DESIGN_SYSTEM.md:33` ระบุ `16px` ขณะที่ L449 ระบุ `0.875rem` จึงขัดแย้งกันเอง; ต้อง reconcile เอกสารตามผล DEC-02A โดยไม่ตัดสินใจแทน Owner. Viewport ยังไม่ตั้ง `maximum-scale=1`
   3. **Minimum Touch Target (`DEC-02B`):** `.ov-cat-btn`, `.wa-mini-btn`, `.wa-sec-tab` และคอนโทรลบางตัวใน `src/style.css:939, 1034, 2263` มีความสูง `36–40px` และ select ย่อย ~`32.8px` ขณะที่ `docs/DESIGN_SYSTEM.md` ระบุ `44px` (`G3-UX-03`)
 - **การแยกตัดสินใจอิสระ (Independent Owner Decisions):**
   - **`DEC-02A`:** เลือก Mobile input font size (`14px` vs `16px`)

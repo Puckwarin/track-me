@@ -1,6 +1,6 @@
 # IMPLEMENTATION ROADMAP — Track Me (Baseline `v6.10.2`)
 
-**Current Gate:** `Revision 4 merged; Revision 5 in progress — Phase 0 Handoff Pending Owner Acceptance`  
+**Current Gate:** `Revision 5 merged; Revision 6 in progress — Phase 0 Handoff Pending Owner Acceptance`  
 **Phase 1 Authorization:** `NOT AUTHORIZED` (เริ่มได้เมื่อ Phase 0 Handoff ได้รับการตรวจรับ และเจ้าของโปรเจกต์อนุมัติ Phase 1 แยกต่างหาก; DEC แต่ละข้อเป็น Gate เฉพาะ Task/Phase ไม่ใช่เงื่อนไขรวมของ Phase 1)  
 
 แผนการปรับปรุงนี้ออกแบบตามลำดับ **Risk -> Severity -> Dependencies -> Data Safety** โดยคง `v6.10.2` เป็นฐานอ้างอิง และแยกหลักฐาน Audit เดิม ข้อมูลจากเจ้าของโปรเจกต์ และสถานะโค้ด `v6.10.2` ออกจากกันอย่างชัดเจน
@@ -24,7 +24,7 @@
 > **กฎการข้าม Phase:** การที่ Phase ก่อนหน้าเสร็จสิ้น **ไม่ถือเป็นการอนุญาตให้เริ่ม Phase ถัดไปโดยอัตโนมัติ** ทุก Phase มี Approval Gate แยกกัน
 
 ```
-Phase 0: Implementation Package Preparation [Gate: Revision 5 documentation review in progress — Handoff Pending Owner Acceptance]
+Phase 0: Implementation Package Preparation [Gate: Revision 6 documentation review in progress — Handoff Pending Owner Acceptance]
    │  Exit: เอกสารครบ + Cross-Document Check ผ่าน + Owner ยอมรับ Phase 0 Handoff
    ▼
    Phase 1 จะเริ่มได้ต่อเมื่อได้รับ Phase 1 Authorization แยกต่างหาก
@@ -85,7 +85,7 @@ Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architectur
 | Decision ID | ประเด็นที่ต้องตัดสินใจ | ทางเลือกที่เสนอ (Alternatives) | กระทบ Task | สถานะ |
 | --- | --- | --- | --- | --- |
 | **DEC-01** | ความหมายและพฤติกรรมของ `คาดรอบถัดไป 14 พ.ย. 2569` เมื่อเลยวันอ้างอิง (`D-08` / `B-02` / `src/expenseLogic.js:180`) | **Option A:** เลื่อนวันที่คาดการณ์ไปข้างหน้าโดยอัตโนมัติจน `>= referenceDate`<br>**Option B:** คงวันที่คาดการณ์เดิมไว้และแสดงป้าย/ตัวบ่งชี้ว่า `"เลยกำหนด / คาดคลาดเคลื่อน"` | `T-P5-02` | `Pending Owner Decision` |
-| **DEC-02A** | ขนาดตัวอักษรของช่องกรอกข้อมูลบนมือถือ (`src/style.css:1415` vs `docs/DESIGN_SYSTEM.md`, `G3-UX-02`) *(ตัดสินใจแยกอิสระจาก `DEC-02B`)* | **Option A:** คง `14px` ตามเลย์เอาต์ปัจจุบัน (ทดสอบ iOS auto-zoom ใน `DQ-01`)<br>**Option B:** ปรับ mobile input/select/textarea เป็น `16px` ตาม Design System | `T-P5-03` | `Pending Owner Decision` |
+| **DEC-02A** | ขนาดตัวอักษรของช่องกรอกข้อมูลบนมือถือ (`src/style.css:1415, 3090, 3144–3176` vs `docs/DESIGN_SYSTEM.md:33, 449`, `G3-UX-02`) *(ตัดสินใจแยกอิสระจาก `DEC-02B`)* | **Option A:** คงพฤติกรรมปัจจุบันตาม CSS (`0.875rem`; คำนวณได้ `12.25px` เมื่อ root = `14px` และ `11.81px` เมื่อ root = `13.5px`; ทดสอบ iOS auto-zoom ใน `DQ-01`)<br>**Option B:** ปรับ mobile input/select/textarea เป็น `16px` ตาม Design System | `T-P5-03` | `Pending Owner Decision` |
 | **DEC-02B** | ความสูงขั้นต่ำของปุ่ม/เป้าสัมผัสขนาดเล็ก (`.ov-cat-btn`, `.wa-*`, input controls, `G3-UX-03`) *(ตัดสินใจแยกอิสระจาก `DEC-02A`)* | **Option A:** คงขนาด compact เดิม<br>**Option B:** ปรับ interactive touch target ขั้นต่ำเป็น `>= 44px` ตาม Design System | `T-P5-03` | `Pending Owner Decision` |
 | **DEC-03** | ความคลาดเคลื่อนของเอกสาร Bottom Navigation (`docs/DESIGN_SYSTEM.md` ระบุช่อง 4 = "ออกกำลัง" vs `index.html` ปัจจุบัน = "การเงิน", `G3-UX-01`) | อัปเดตเอกสาร `docs/DESIGN_SYSTEM.md` ให้ตรงกับ Production จริง (`การเงิน`) พร้อมหมายเหตุประวัติสั้น ๆ โดยไม่แก้แอป (`index.html`) | `T-P5-03` | `Pending Owner Decision` |
 | **DEC-04** | นโยบาย CSV Type-Aware Escaping (`QA-11`, `src/util.js:71-74`) | ยืนยันการ serialize ตัวเลขติดลบโดยไม่เติม prefix และการ neutralize ข้อความที่ขึ้นต้นด้วย `=`, `+`, `-`, `@`, `\t`, `\r`; ระบุเพิ่มว่าจะจัดการ leading whitespace/line-feed ก่อนอักขระสูตรอย่างไร | `T-P4-02` | `Pending Owner Decision` |
