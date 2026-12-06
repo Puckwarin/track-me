@@ -121,7 +121,7 @@
   1. **Account-level** (ต้องแยกตาม UID และไม่ปนระหว่าง A กับ B)
   2. **Device-level** (คงอยู่ข้ามบัญชีบนเครื่องเดียวกันได้ แต่ต้องกำหนดพฤติกรรมชัดเจน)
   3. **Shared/global** (เช่น lookup cache กลางที่ไม่มีข้อมูลส่วนบุคคล)
-  4. **Uncertain — requires an owner decision** (`DEC-06`: ต้องขอคำตอบจากเจ้าของโปรเจกต์ก่อนเปลี่ยน เช่น AI keys, period remind days, workout rest alert, builtin food prefs)
+  4. **Uncertain — requires a further key-specific owner decision** (ตาม `DEC-06 B`: AI keys, period remind days, workout rest alert, builtin food prefs และ keys ที่ยังไม่มีหลักฐานเพียงพอ ต้องคงเดิมจนกว่าจะมีมติเฉพาะเพิ่มเติม)
 - **มาตรการความปลอดภัยในการ Migrate (Mandatory Safeguards):**
   1. **ห้าม** migrate ค่า Shared/Global เก่าเข้าสู่บัญชีแรกที่ล็อกอินโดยอัตโนมัติ
   2. **ห้าม** ลบหรือทิ้งค่า legacy เดิมโดยเงียบ (No silent discard)
