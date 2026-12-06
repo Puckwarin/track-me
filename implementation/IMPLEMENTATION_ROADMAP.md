@@ -1,7 +1,7 @@
 # IMPLEMENTATION ROADMAP — Track Me (Baseline `v6.10.2`)
 
-**Current Gate:** `Revision 7 merged via PR #31 — Phase 0 Handoff Pending Owner Acceptance`  
-**Phase 1 Authorization:** `NOT AUTHORIZED` (เริ่มได้เมื่อ Phase 0 Handoff ได้รับการตรวจรับ และเจ้าของโปรเจกต์อนุมัติ Phase 1 แยกต่างหาก; DEC แต่ละข้อเป็น Gate เฉพาะ Task/Phase ไม่ใช่เงื่อนไขรวมของ Phase 1)  
+**Current Gate:** `Phase 0 Handoff ACCEPTED — Phase 1 AUTHORIZED / IN PROGRESS`  
+**Phase 1 Authorization:** `AUTHORIZED` (Owner approval: 2026-12-06; DEC แต่ละข้อยังเป็น Gate เฉพาะ Task/Phase; `DEC-06` ห้ามเปลี่ยน Uncertain storage keys ใน `T-P1-04` จนกว่าจะได้รับมติ)  
 
 แผนการปรับปรุงนี้ออกแบบตามลำดับ **Risk -> Severity -> Dependencies -> Data Safety** โดยคง `v6.10.2` เป็นฐานอ้างอิง และแยกหลักฐาน Audit เดิม ข้อมูลจากเจ้าของโปรเจกต์ และสถานะโค้ด `v6.10.2` ออกจากกันอย่างชัดเจน
 
@@ -24,11 +24,11 @@
 > **กฎการข้าม Phase:** การที่ Phase ก่อนหน้าเสร็จสิ้น **ไม่ถือเป็นการอนุญาตให้เริ่ม Phase ถัดไปโดยอัตโนมัติ** ทุก Phase มี Approval Gate แยกกัน
 
 ```
-Phase 0: Implementation Package Preparation [Gate: Revision 7 merged via PR #31 — Handoff Pending Owner Acceptance]
-   │  Exit: เอกสารครบ + Cross-Document Check ผ่าน + Owner ยอมรับ Phase 0 Handoff
+Phase 0: Implementation Package Preparation [Gate: ACCEPTED — 2026-12-06]
+   │  Exit: เอกสารครบ + Cross-Document Check PASS + Owner Acceptance recorded
    ▼
-   Phase 1 จะเริ่มได้ต่อเมื่อได้รับ Phase 1 Authorization แยกต่างหาก
-Phase 1: Critical Data Integrity & Account Isolation [P1 — NOT AUTHORIZED]
+Phase 1: Critical Data Integrity & Account Isolation [AUTHORIZED — IN PROGRESS]
+   │  Scope: T-P1-01..T-P1-04; T-P1-04 inventory/classification only until DEC-06 is decided
    ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling
    ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard
    ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard
