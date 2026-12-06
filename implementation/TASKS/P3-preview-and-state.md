@@ -8,6 +8,7 @@
 
 - **Linked Audit IDs:** `AR-06`, `A-03`, `F-04`, `G3-UX-13`, `QA-13`, `RT-17`
 - **Classification:** Confirmed Defect
+- **Required QA Test Case:** `QA-P3-01-01` (Preview Store parity and zero unintended Firestore calls)
 - **Current Source Evidence (`v6.10.2`):**
   1. `src/reports.js:172` (Preview Food branch) อ่าน `state.demoFoodRecords` แทน `getPreviewRecordsInRange('food_records', from, to)` (หรือ `getFoodRecordsInRange`) ทำให้รายงานและ CSV หมวดอาหารใน Preview ว่างเปล่าแม้ Preview Store มีข้อมูลแล้ว
   2. `src/summary.js:2` import `isPreviewMode` จาก `./demo.js` แทน `./preview.js`
@@ -30,6 +31,7 @@
 
 - **Linked Audit IDs:** `AR-04`, `G3-UX-06`, `R-09`, `RT-14`
 - **Classification:** Confirmed Lifecycle Gap
+- **Required QA Test Case:** `QA-P3-02-01` (unsubscribe, Settings teardown and stale-subscription prevention)
 - **Current Source Evidence (`v6.10.2`):**
   1. `src/state.js:36`: `export const on = (name, fn) => bus.addEventListener(name, e => fn(e.detail));` — ไม่คืนค่า unsubscribe function
   2. `src/settings.js:522-590`: `mountSettings()` ลงทะเบียน `window.addEventListener(...)` 6 จุดโดยไม่มีฟังก์ชัน teardown/cleanup
@@ -48,6 +50,7 @@
 
 - **Linked Audit IDs:** `AR-04`, `F-05`, `State & Event Map`
 - **Classification:** Confirmed Architecture Gap
+- **Required QA Test Case:** `QA-P3-03-01` (cross-module refresh without stale callbacks)
 - **Current Source Evidence (`v6.10.2`):**
   `src/app.js:782-903` กระจาย snapshot callbacks ไปยัง renderers แบบ ad-hoc ขณะที่ `reports.js` และ cache บางส่วนไม่ invalidate อัตโนมัติเมื่อข้อมูลต้นทางเปลี่ยนหรือเมื่อเกิด account transition
 - **Implementation Scope:**
