@@ -8,10 +8,22 @@
 
 - **Phase 0 Documentation Preparation:** Completed (`2026-12-04`)
 - **Phase 0 Documentation Revision 1:** Completed (`2026-12-05`)
+- **Phase 0 Documentation Revision 2:** Completed (`2026-12-05`)
+- **Phase 0 Documentation Revision 3:** Drafted for Owner Review (`2026-12-06`)
 - **Documentation Package Approval:** Pending Owner Review (`Prepared — Pending Owner Review`)
 - **Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05`, `DEC-06`):** All Pending Owner Decision
 - **Phase 1 Implementation Authorization:** `NOT AUTHORIZED`
 - **Gate Label:** **`STOPPED & WAITING FOR USER APPROVAL`**
+
+---
+
+## [2026-12-06] Phase 0 Documentation Revision 3 (Documentation-Only — Draft for Owner Review)
+
+- **Starting branch/head:** `docs/phase-0-owner-review` at `a00313256ddb8700af1864c4602e44ae8e307a70`; Revision 3 is prepared on a separate review branch so the Revision 2 branch remains unchanged.
+- **Scope:** split compound Phase 6 QA rows into independently reportable scenarios; map `RT-01` into `T-P6-01`; separate runnable unit-test status from Emulator-blocked portions for `RT-02` and `RT-12`; add explicit sub-status mapping for compound `RT-20`; correct expense batch callsite line ranges and clarify four evidence layers.
+- **Files changed:** `implementation/MASTER_INSTRUCTIONS.md`, `implementation/IMPLEMENTATION_ROADMAP.md`, `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md`, `implementation/TASKS/00-task-index.md`, `implementation/TASKS/P1-data-and-account-integrity.md`, `implementation/TASKS/P2-validation-and-rules.md`, `implementation/TASKS/P6-external-device-qa.md`.
+- **No source code, Firebase Rules, Firebase Console, Production data, or Audit Reference workbook was changed. No code tests/build/lint were run because this revision changes documentation only.
+- **Audit workbook limitation remains:** `docs/Track-Me-Complete-Architecture-Audit v2.xlsx` was not read or modified; the Audit ID crosswalk still requires comparison against the actual workbook before final Phase 0 acceptance.
 
 ---
 
@@ -61,7 +73,7 @@
   - **Real Devices & Dual Accounts (`DQ-01..12`, `RT-01`, `RT-15..20`):** ยังไม่ได้รันทดสอบ (`NOT EXECUTED` / `BLOCKED`)
 
 ### สรุปหลักฐานโค้ด `v6.10.2` ที่ตรวจพบจริงระหว่าง Phase 0
-1. **Batch Commit Audit (`writeBatch` / `.commit()`):** พบ unawaited commits ใน `src/expense.js` (`L188, 1268, 1377`), `src/inventory.js` (`L301`), `src/care.js` (`L378`), `src/remindLog.js` (`L440, 462, 485`), `src/reminders.js` (`L421, 517`), `src/food.js` (`L699, 1606, 1881, 2089, 2118, 2155, 2348`), `src/lab.js` (`L279, 371`) และขาด chunking ใน `src/inventory.js:295-301` กับ `src/care.js:375-378`
+1. **Batch Commit Audit (`writeBatch` / `.commit()`):** พบ unawaited commits ใน `src/expense.js` (`saveBatchExpenseRecords: L184-190`, `L1196-1205`, `L1268`, `L1377`), `src/inventory.js` (`L301`), `src/care.js` (`L378`), `src/remindLog.js` (`L440, 462, 485`), `src/reminders.js` (`L421, 517`), `src/food.js` (`L699, 1606, 1881, 2089, 2118, 2155, 2348`), `src/lab.js` (`L279, 371`) และขาด chunking ใน `src/inventory.js:295-301` กับ `src/care.js:375-378`
 2. **State, Account & Storage Audit:** `src/settings.js:601-611` (`refreshAccount`), `src/reports.js:124` (`#r-name`), `src/state.js:36` (`on`), non-UID keys และ `src/overviewLogic.js:611` (ใช้ `${uid}:${count}` ภายใน JSON แล้ว)
 3. **Preview, Reports & CSV Audit:** `src/reports.js:172` (`state.demoFoodRecords`), `src/summary.js:2` (`./demo.js`), `src/reports.js:355, 432` (`note || title` / `title` แทน `merchant`), `src/util.js:71-74` (`csvCell`)
 4. **UX & Spec Diff vs Audit Reference:** `src/care.js:742` & `src/services/localAssistant.js:506` (`"น้องหมา"`), `src/expenseLogic.js:180` (`predictedNextDate`), `src/style.css:518, 939, 1034, 1415, 2263`, และเลขบรรทัด `src/app.js` (`startData` `L782-903`, `on('auth')` `L905-935`)
