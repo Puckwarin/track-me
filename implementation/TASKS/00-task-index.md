@@ -1,6 +1,6 @@
 # TASK INDEX — Phase 0 Registry (`v6.10.2`)
 
-**สถานะชุดสเปก:** `Prepared — Pending Owner Review` (ยังไม่อนุมัติให้เริ่มลงมือแก้โค้ด Phase 1 หรือ Phase ถัดไป)
+**สถานะชุดสเปก:** `Prepared — Pending Phase 0 Handoff Acceptance` (ทุก Phase ยังคง NOT AUTHORIZED จนกว่าจะได้รับอนุมัติแยกตาม Gate)
 
 ---
 
@@ -8,13 +8,13 @@
 
 | Task ID | Phase | ไฟล์สเปก | ประเภทงาน (Classification) | Priority | Audit IDs ที่เกี่ยวข้อง | สถานะปัจจุบัน |
 | --- | --- | --- | --- | --- | --- | --- |
-| **T-P1-01** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `RT-12` | `Pending Phase 0 Review & Phase 1 Authorization` |
-| **T-P1-02** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `DF-06`, `DF-10`, `DF-11`, `RT-12` | `Pending Phase 0 Review & Phase 1 Authorization` |
-| **T-P1-03** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect + Verification | P1 (High) | `AR-05`, `AR-04`, `R-02`, `G3-UX-05`, `G3-UX-14`, `RT-01` | `Pending Phase 0 Review & Phase 1 Authorization` |
-| **T-P1-04** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (High) | `AR-05`, `G3-UX-08`, `DF-15`, `RT-01` | `Pending Phase 0 Review & DEC-06` |
+| **T-P1-01** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `RT-12` | `Pending Phase 0 Handoff Acceptance & Phase 1 Authorization` |
+| **T-P1-02** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `DF-06`, `DF-10`, `DF-11`, `RT-12` | `Pending Phase 0 Handoff Acceptance & Phase 1 Authorization` |
+| **T-P1-03** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect + Verification | P1 (High) | `AR-05`, `AR-04`, `R-02`, `G3-UX-05`, `G3-UX-14`, `RT-01` | `Pending Phase 0 Handoff Acceptance & Phase 1 Authorization` |
+| **T-P1-04** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (High) | `AR-05`, `G3-UX-08`, `DF-15`, `RT-01` | `Pending Phase 0 Handoff Acceptance, DEC-06 & Phase 1 Authorization` |
 | **T-P2-01** | Phase 2 | `P2-validation-and-rules.md` | Confirmed Implementation Gap | P1 (High) | `AR-01`, `B-06`, `F-03`, `DV-01..18`, `RT-02..13` | `Pending Phase 1 Completion & Phase 2 Authorization` |
-| **T-P2-02** | Phase 2 | `P2-validation-and-rules.md` | Static audit NOT EXECUTED; Emulator boundary portion BLOCKED | P2 (Medium) | `AR-03`, `F-06`, `DV-14`, `DV-17`, `RT-13` | **`BLOCKED (Emulator boundary portion only)`** |
-| **T-P2-03** | Phase 2 | `P2-validation-and-rules.md` | Owner-reported mismatch (not independently verified) + External verification blocked | P1 candidate (pending verification) | `AR-02`, `AR-09`, `F-01`, `F-02`, `F-07`, `DV-19`, `DV-20`, `RT-18` | **`BLOCKED (Emulator + Separate Deploy Authorization)`** |
+| **T-P2-02** | Phase 2 | `P2-validation-and-rules.md` | Static audit NOT EXECUTED; Emulator boundary portion BLOCKED | P2 (Medium) | `AR-03`, `F-06`, `DV-14`, `DV-17`, `RT-09`, `RT-13` | **`BLOCKED (Emulator boundary portion only)`** |
+| **T-P2-03** | Phase 2 | `P2-validation-and-rules.md` | Owner-reported mismatch (not independently verified) + External verification blocked | P1 candidate (pending verification) | `AR-02`, `AR-09`, `F-01`, `F-02`, `F-07`, `DV-19`, `DV-20`, `RT-18` | **`BLOCKED (Emulator test gate + Production Rules evidence/access; Deploy approval is a separate later gate)`** |
 | **T-P3-01** | Phase 3 | `P3-preview-and-state.md` | Confirmed Defect | P2 (Medium) | `AR-06`, `A-03`, `F-04`, `G3-UX-13`, `QA-13`, `RT-17` | `Pending Phase 1 Completion & Phase 3 Authorization` |
 | **T-P3-02** | Phase 3 | `P3-preview-and-state.md` | Confirmed Lifecycle Gap | P2/P3 | `AR-04`, `G3-UX-06`, `R-09`, `RT-14` | `Pending Phase 1 Completion & Phase 3 Authorization` |
 | **T-P3-03** | Phase 3 | `P3-preview-and-state.md` | Confirmed Architecture Gap | P2 (Medium–High) | `AR-04`, `F-05`, `State & Event Map` | `Pending T-P1-03, T-P3-02 & Phase 3 Authorization` |

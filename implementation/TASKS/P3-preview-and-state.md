@@ -1,6 +1,6 @@
 # Phase 3 Tasks — Preview Store Parity & State Ownership Architecture
 
-> **สถานะ:** `Prepared — Pending Owner Review` (`Phase 3: NOT AUTHORIZED`)
+> **สถานะ:** `Prepared — Pending Phase 0 Handoff Acceptance` (`Phase 3: NOT AUTHORIZED`)
 
 ---
 

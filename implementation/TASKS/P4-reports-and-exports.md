@@ -1,6 +1,6 @@
 # Phase 4 Tasks — Reports Correctness & CSV Export Security
 
-> **สถานะ:** `Prepared — Pending Owner Review` (`Phase 4: NOT AUTHORIZED`)
+> **สถานะ:** `Prepared — Pending Phase 0 Handoff Acceptance` (`Phase 4: NOT AUTHORIZED`)
 
 ---
 

@@ -4,7 +4,7 @@
 > - `PASS` = รันทดสอบจริงแล้วและผ่าน
 > - `FAIL` = รันทดสอบจริงแล้วและไม่ผ่าน
 > - `NOT EXECUTED` = ยังไม่ได้รันทดสอบ (ห้ามเปลี่ยนเป็น `PASS` จากการอ่านโค้ด)
-> - `BLOCKED` = ยังรันไม่ได้เนื่องจาก Blocker ที่ระบุชัดเจน
+> - `BLOCKED` = ยังรันไม่ได้เนื่องจาก Blocker ที่ระบุชัดเจนและยืนยันว่าเป็นอุปสรรคใน environment/authorization ปัจจุบัน; หากเพียงระบุว่าต้องใช้ทรัพยากรบางอย่างแต่ยังไม่ยืนยันว่าไม่มี ให้คง `NOT EXECUTED`
 > - `PASS WITH LIMITATION` = รันผ่านจริงแต่มีข้อจำกัดที่บันทึกไว้ชัดเจน
 
 ---
@@ -57,9 +57,11 @@
 | **QA-P2-01-01** | `T-P2-01` | Automated (Unit) | 18-collection CRUD vs `SANITIZERS` Round-Trip Parity + `skincare_products` / `replacement_records` audit | Vitest (รอ Phase 2 Authorization) | `NOT EXECUTED` |
 | **QA-P2-01-02** | `T-P2-01` | Automated (Unit) | Period CRUD input/validation behavior: missing fields, invalid dates/values, and end-before-start boundaries; isolate validation from Firestore Rules authorization | Vitest (no Emulator required for pure validation) | `NOT EXECUTED` |
 | **QA-P2-01-03** | `T-P2-01` | Emulator Rules | Period Rules authorization boundaries for missing/invalid fields and end-before-start values (create/update) | Java 21 + Firestore Emulator | `BLOCKED` |
+| **QA-P2-01-04** | `T-P2-01` | Emulator Integration | Workout + Planner create/update/status/recovery persistence and nested-payload round-trip; verify persisted state and dependent views (`RT-09`) | Java 21 + Firestore Emulator + synthetic records | `BLOCKED` |
 | **QA-P2-02-01** | `T-P2-02` | Automated (Unit) | Payload builder / sanitizer top-level key-count audit; count actual write operations separately | Vitest | `NOT EXECUTED` |
 | **QA-P2-02-02** | `T-P2-02` | Emulator Rules | 30 top-level keys (Allow) vs 31 (Deny), create and update, against repository Rules policy | **Blocker:** No Java / Emulator | `BLOCKED` |
-| **QA-P2-03-01** | `T-P2-03` | Emulator Rules | `runtime_error_logs`, `validCommonFieldTypes`, cross-uid denial & legacy compatibility | **Blocker:** No Java / Emulator + Deploy Auth (`DEC-05`) | `BLOCKED` |
+| **QA-P2-03-01** | `T-P2-03` | Emulator Rules | Repository Rules: `runtime_error_logs`, `validCommonFieldTypes`, cross-uid denial & legacy compatibility | **Blocker:** No Java 21 / Firestore Emulator + pending DEC-05 approval for test execution; no Production deploy is performed | `BLOCKED` |
+| **QA-P2-03-02** | `T-P2-03` | Manual / Read-only Production Parity | Compare active Production Rules with repository `firestore.rules` using a dated owner-provided snapshot/hash or authorized read-only Console evidence; no Rules writes/deploy | **Blocker:** No dated Production Rules artifact or authorized read-only Console evidence is included | `BLOCKED` |
 | **QA-P3-01-01** | `T-P3-01` | Automated (Unit) | Preview Store parity + 0 unintended Firestore calls (`addDoc`/`setDoc`/`updateDoc`/`deleteDoc`/`writeBatch`/`getDocs`) | Vitest (รอ Phase 3 Authorization) | `NOT EXECUTED` |
 | **QA-P3-02-01** | `T-P3-02` | Automated (Unit) | `state.on` unsubscribe & `settings.js` teardown / no stale subscriptions post-switch | Vitest | `NOT EXECUTED` |
 | **QA-P3-03-01** | `T-P3-03` | Automated (Unit) | Cross-module refresh (Food/Expense/Workout -> Summary/Reports) without stale callbacks | Vitest | `NOT EXECUTED` |
@@ -80,8 +82,7 @@
 | **QA-P5-04-01** | `T-P5-04` | Manual / Real Device | Verify-first mobile hypotheses (`T-01`..`T-05`, `M-05`..`M-12`, `B-03`, `B-04`, `B-07`, `G3-UX-15`..`18`); excludes AI Assistant and broad data-mutation checks | Physical Devices / Mobile Viewports | `NOT EXECUTED` |
 | **QA-AUDIT-T-08-01** | Audit-only (no remediation task assigned) | Manual / Security & UX Review | AI Assistant entry, disclosure, provider/key handling, error states and non-sensitive prompt flow (`T-08`, `D-15`, `A-05`) | Read-only source review first; if runtime test is approved, use non-sensitive prompt and test key only | `NOT EXECUTED` |
 | **QA-AUDIT-T-09-01** | Audit-only (cross-feature scope) | Manual / Data Mutation Matrix | Representative create/update/delete/complete/import paths from original Audit `T-09`; enumerate feature, operation, expected persistence, reload result and Preview-vs-production boundary before execution | Resettable Preview or isolated test account only; never production data | `NOT EXECUTED` |
-
-| **QA-P6-01-01** | `T-P6-01` | Emulator + Manual | Offline write/edit → reload → pending writes → reconnect → server ack; verify no duplicate/lost data (`RT-15`, `DQ-08`) | Emulator + controlled network + isolated test account; physical device where applicable | `NOT EXECUTED` |
+| **QA-P6-01-01** | `T-P6-01` | Emulator + Manual | Offline write/edit → reload → pending writes → reconnect → server ack; verify no duplicate/lost data (`RT-15`, `DQ-08`) | **Blocker:** Java 21 / Firestore Emulator unavailable in current Workspace; controlled network + isolated test account also required | `BLOCKED` |
 | **QA-P6-01-02** | `T-P6-01` | Manual / Multi-Tab | Tab 1 & Tab 2: Account A → Logout → Account B, including switch while offline writes are pending; verify no A data/listeners in B (`RT-01`, `RT-16`, `DQ-09`) | 2 browser tabs + 2 isolated test accounts; online and pending-write states | `NOT EXECUTED` |
 | **QA-P6-02-01** | `T-P6-02` | Manual / Browser Print | A4 portrait Print / Save as PDF; verify page breaks, clipping, Workout table and account heading (`RT-20`, `DQ-05`) | Desktop browser + physical mobile browsers; record platform per run | `NOT EXECUTED` |
 | **QA-P6-02-02** | `T-P6-02` | Manual / OCR | Synthetic receipt/food-label/lab images; OCR extraction, validation, error and retry path (`DQ-10`) | Synthetic data only; browser/device with OCR capability | `NOT EXECUTED` |
@@ -97,7 +98,7 @@
 
 | RT ID | สถานการณ์ทดสอบ | Task เชื่อมโยง | ประเภท / สภาพแวดล้อมที่ต้องการ | Test Status | บันทึก / Blocker |
 | --- | --- | --- | --- | --- | --- |
-| **RT-01** | Auth A → B → Logout listener, storage & state teardown | `T-P1-03`, `T-P1-04`, `T-P6-01` | Vitest + 2 Isolated Test Users / Emulator | `NOT EXECUTED` | แยกผล unit จากการทดสอบผู้ใช้/Emulator; ส่วนที่ต้องใช้ Emulator ให้ `BLOCKED` จนกว่าสภาพแวดล้อมพร้อม |
+| **RT-01** | Auth A → B → Logout listener, storage & state teardown | `T-P1-03`, `T-P1-04`, `T-P6-01` | Vitest + 2 isolated test accounts; Emulator may be used for isolated backend execution | `NOT EXECUTED` | แยก Unit, single-browser account switch และ multi-tab subtests ใน §3.1; core auth/state flow ยังไม่มีหลักฐานว่า Emulator เป็นเงื่อนไขบังคับทุกกรณี; หากเลือก Emulator-backed variant ให้ mark เฉพาะ variant นั้นเป็น `BLOCKED` ใน Workspace ที่ไม่มี Java 21 |
 | **RT-02** | Period CRUD validation & Rules boundary (missing/invalid/end<start) | `T-P2-01`, `T-P2-03` | Vitest validation (`QA-P2-01-02`) + Emulator Rules (`QA-P2-01-03`) | `BLOCKED` | Unit validation: `NOT EXECUTED` (Vitest can run independently); Rules authorization: `BLOCKED` (no Java / Firestore Emulator). Keep these outcomes separate. |
 | **RT-03** | Body & Zepp same-date merge | `T-P2-01` | Emulator + sample CSV | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-04** | Food & Custom Food CRUD + nested nutrition | `T-P1-01`, `T-P2-01` | Emulator + isolated account | `BLOCKED` | ไม่มี Java / Firestore Emulator |
@@ -105,30 +106,40 @@
 | **RT-06** | Inventory/Replacements threshold/PAO/recurrence | `T-P1-01`, `T-P1-02`, `T-P2-01` | Emulator + fixed dates | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-07** | Symptoms date-keyed write & consumer fan-out | `T-P2-01`, `T-P3-03` | Emulator + disposable dates | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-08** | Skin symptom map & result bounds | `T-P2-01`, `T-P2-03` | Emulator | `BLOCKED` | ไม่มี Java / Firestore Emulator |
-| **RT-09** | Workout + Planner status/recovery + field cap | `T-P2-01`, `T-P2-02` | Emulator | `BLOCKED` | ไม่มี Java / Firestore Emulator |
+| **RT-09** | Workout + Planner status/recovery + field cap | `T-P2-01`, `T-P2-02` | Vitest static key-count audit + Workout/Planner Emulator integration and Rules boundary (`QA-P2-01-04`, `QA-P2-02-01`, `QA-P2-02-02`) | `BLOCKED` | Static key-count audit remains `NOT EXECUTED`; Workout/Planner persistence and 30/31 Rules boundary are `BLOCKED` without Java 21 / Firestore Emulator; see §3.1 |
 | **RT-10** | Lab rows & Care renderer | `T-P1-01`, `T-P2-01` | Emulator | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-11** | Workout template nested array parity | `T-P2-01` | Emulator | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-12** | Expense import/migration retry & idempotency | `T-P1-01`, `T-P1-02` | Vitest deterministic-ID/retry logic (`QA-P1-02-11`) + Emulator persistence/legacy collision integration | `BLOCKED` | Unit logic: `NOT EXECUTED` (mocked persistence; no Emulator required); Emulator persistence, partial-commit and legacy-collision verification: `BLOCKED` (no Java / Firestore Emulator). |
 | **RT-13** | Settings kinds + exact 30/31-field boundary | `T-P2-02` | Vitest payload key-count audit (`QA-P2-02-01`) + Emulator Rules (`QA-P2-02-02`) | `BLOCKED` | Static key-count unit portion: `NOT EXECUTED`; 30/31 create/update Rules boundary: `BLOCKED` (no Java / Firestore Emulator).
 | **RT-14** | State bus unsubscribe & settings teardown | `T-P3-02` | Vitest (Automated Unit) | `NOT EXECUTED` | รอ Phase 3 |
-| **RT-15** | Offline write, pending snapshot, server ack & sync log | `T-P6-01` | Emulator + Controlled Network | `BLOCKED` | ไม่มี Java / Emulator + External Test Env |
-| **RT-16** | Offline/reconnect + 2 Tabs + Account switch | `T-P6-01` | 2 Browser Tabs + 2 Test Users | `BLOCKED` | ต้องใช้ 2 Test Accounts + Browser Matrix |
+| **RT-15** | Offline write, pending snapshot, server ack & sync log | `T-P6-01` | Emulator + Controlled Network | `BLOCKED` | Requires Java 21 / Firestore Emulator, unavailable in the current Workspace; manual device evidence is tracked separately in `DQ-08` |
+| **RT-16** | Multi-tab account switch & cross-tab cache/listener isolation | `T-P6-01` | 2 Browser Tabs + 2 isolated Test Accounts | `NOT EXECUTED` | Includes account switch while offline writes are pending as a stress context; offline write/reconnect/server-ack outcome belongs to `RT-15`; no confirmed test-account blocker is recorded yet |
 | **RT-17** | Preview all visible CRUD/Import = 0 Firestore calls | `T-P3-01` | Preview + Spy/Network Log | `NOT EXECUTED` | รอ Phase 3 |
-| **RT-18** | Production Deployed Rules vs `firestore.rules` parity | `T-P2-03` | Owner-provided snapshot + Authorized Firebase Console (if later approved) + Emulator | `BLOCKED` | มีเพียง owner-reported mismatch; ไม่มี snapshot/artifact ใน branch และยังไม่ตรวจ Console; ห้ามสรุปเป็น Confirmed จนมีหลักฐานตรวจทานได้ |
+| **RT-18** | Production Deployed Rules vs `firestore.rules` parity | `T-P2-03` | Repository Rules Emulator tests + read-only Production Rules snapshot/authorized Console evidence | `BLOCKED` | แยก `QA-P2-03-01` (Emulator; DEC-05 test approval) กับ `QA-P2-03-02` (read-only Production parity; dated snapshot/access); Production deploy ต้องขออนุมัติแยกและไม่ใช่ส่วนของ RT-18 QA |
 | **RT-19** | Mobile UX verification (`T-01`..`T-05`, `B-03`, `B-04`, `B-07`, `M-05`..`M-12`) | `T-P5-04` | Real iOS Safari & Android Chrome / narrow mobile viewports | `NOT EXECUTED` | จำกัดเฉพาะ Mobile UX hypotheses; `T-06`/`T-07` อยู่กับ P5-01/02, `T-10`/`T-11`/`T-12` อยู่กับ P6 device scenarios, `T-08`/`T-09` อยู่ใน QA-only ledger แยกต่างหาก |
 | **RT-20** | Mobile Perf baseline + PDF/CSV export layout | `T-P4-01`, `T-P6-02`, `T-P6-04` | Real Devices + Lighthouse | `BLOCKED` | ต้องใช้อุปกรณ์จริง + Lighthouse |
 
 
 ### 3.1 Mixed Regression Scenario Status Breakdown
 
-> สถานะรวมของ RT ยังคงเป็น `BLOCKED` เมื่อมีองค์ประกอบที่จำเป็นต้องใช้ Emulator ซึ่งยังรันไม่ได้ แต่ต้องแสดงสถานะขององค์ประกอบที่รันแยกได้อย่างอิสระด้วย ห้ามนำ `BLOCKED` ของ Emulator ไปกลบสถานะ Unit ที่ยัง `NOT EXECUTED` หรือกลับกัน
+> Parent RT ใช้ `BLOCKED` เมื่อมีองค์ประกอบที่จำเป็นต้องใช้ทรัพยากร/สิทธิ์ซึ่งยืนยันแล้วว่ายังไม่พร้อม; ใช้ `NOT EXECUTED` เมื่อยังไม่ได้รันทดสอบและยังไม่มี blocker ที่ยืนยันได้. ต้องแสดงสถานะของ sub-scenario ที่รันแยกได้อย่างอิสระด้วย ห้ามนำ `BLOCKED` ของ Emulator ไปกลบสถานะ Unit ที่ยัง `NOT EXECUTED` หรือกลับกัน; การใช้ Emulator เป็นทางเลือกไม่ทำให้ core scenario ถูก BLOCKED โดยอัตโนมั`.
 
 | Parent RT | Independent sub-scenario | QA reference | Status | Evidence / blocker |
 | --- | --- | --- | --- | --- |
+| `RT-01` | Async account-transition unit guards (pending request and stale callback) | `QA-P1-03-02`, `QA-P1-03-03` | `NOT EXECUTED` | Vitest unit cases can run independently; not yet run. |
+| `RT-01` | Single-browser A→B/logout state, DOM and storage isolation | `QA-P1-03-01`, `QA-P1-04-02` | `NOT EXECUTED` | Requires two isolated test accounts and browser evidence; not yet run. |
+| `RT-01` / `RT-16` | Multi-tab A→B account switch and cross-tab cache/listener isolation | `QA-P6-01-02`, `DQ-09` | `NOT EXECUTED` | Shared subtest; record once and reference both RTs. Two test accounts required; no confirmed availability blocker recorded. |
 | `RT-02` | Period CRUD validation (missing/invalid/end-before-start) | `QA-P2-01-02` | `NOT EXECUTED` | Vitest can run without Emulator; not yet run. |
 | `RT-02` | Period Rules authorization boundary | `QA-P2-01-03` | `BLOCKED` | Requires Java 21 / Firestore Emulator. |
+| `RT-09` | Static Workout/Planner payload key-count audit | `QA-P2-02-01` | `NOT EXECUTED` | Vitest static audit can run without Emulator; not yet run. |
+| `RT-09` | Workout/Planner CRUD, status/recovery persistence and nested payload | `QA-P2-01-04` | `BLOCKED` | Requires Java 21 / Firestore Emulator and synthetic records. |
+| `RT-09` | 30/31 top-level key Rules boundary | `QA-P2-02-02` | `BLOCKED` | Requires Java 21 / Firestore Emulator. |
 | `RT-12` | Deterministic ID, row-order stability and occurrence disambiguation | `QA-P1-02-04`, `QA-P1-02-07`, `QA-P1-02-11` | `NOT EXECUTED` | Vitest/mock-based unit tests can run without Emulator; not yet run. |
 | `RT-12` | Persisted retry, partial chunk success and legacy-ID collision behavior | `QA-P1-02-05`, `QA-P1-02-06`, `QA-P1-02-08`, `QA-P1-02-09` | `BLOCKED` | Requires Firestore Emulator / synthetic legacy documents. |
+| `RT-13` | Static key-count unit portion | `QA-P2-02-01` | `NOT EXECUTED` | Payload key-count audit can run without Emulator; not yet run. |
+| `RT-13` | 30/31 create/update Rules boundary | `QA-P2-02-02` | `BLOCKED` | Requires Java 21 / Firestore Emulator. |
+| `RT-18` | Repository Rules parity and authorization tests | `QA-P2-03-01` | `BLOCKED` | Requires Java 21 / Firestore Emulator and DEC-05 approval for test execution. |
+| `RT-18` | Production Rules read-only parity | `QA-P2-03-02` | `BLOCKED` | Requires a dated owner-provided snapshot/hash or authorized read-only Console evidence; no deploy is involved. |
 | `RT-20` | A4 print/PDF layout | `QA-P6-02-01`, `DQ-05` | `NOT EXECUTED` | Browser print/PDF verification pending. |
 | `RT-20` | CSV export serialization and spreadsheet compatibility | `QA-P4-02-08`, `DQ-12` | `NOT EXECUTED` | Spreadsheet application/device verification pending. |
 | `RT-20` | Real-device performance baseline | `QA-P6-04-01`, `DQ-11` | `NOT EXECUTED` | Physical device and Lighthouse profile pending. |
