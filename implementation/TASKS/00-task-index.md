@@ -1,6 +1,6 @@
 # TASK INDEX — Remediation Program Registry (`v6.10.2`)
 
-**สถานะชุดสเปก:** `Phase 0 Handoff ACCEPTED; Phase 1 AUTHORIZED / IN PROGRESS` (Phase 2–6 ยังคงรอ Authorization แยกตาม Gate)
+**สถานะชุดสเปก:** `Phase 0 Handoff ACCEPTED; Phase 1 AUTHORIZED — READY TO START` (ยังไม่มีการยืนยันว่าเริ่มแก้ Source Code แล้ว; Phase 2–6 รอ Authorization แยกตาม Gate)
 
 ---
 
@@ -14,15 +14,15 @@
 | **T-P1-04** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (High) | `AR-05`, `G3-UX-08`, `DF-15`, `RT-01` | `Inventory/classification permitted; Uncertain-key changes blocked pending DEC-06` |
 | **T-P2-01** | Phase 2 | `P2-validation-and-rules.md` | Confirmed Implementation Gap | P1 (High) | `AR-01`, `B-06`, `F-03`, `DV-01..18`, `RT-02..13` | `Pending Phase 1 Completion & Phase 2 Authorization` |
 | **T-P2-02** | Phase 2 | `P2-validation-and-rules.md` | Static audit NOT EXECUTED; Emulator boundary portion BLOCKED | P2 (Medium) | `AR-03`, `F-06`, `DV-14`, `DV-17`, `RT-09`, `RT-13` | **`BLOCKED (Emulator boundary portion only)`** |
-| **T-P2-03** | Phase 2 | `P2-validation-and-rules.md` | Owner-reported mismatch (not independently verified) + External verification blocked | P1 candidate (pending verification) | `AR-02`, `AR-09`, `F-01`, `F-02`, `F-07`, `DV-19`, `DV-20`, `RT-18` | **`BLOCKED (Emulator test gate + Production Rules evidence/access; Deploy approval is a separate later gate)`** |
+| **T-P2-03** | Phase 2 | `P2-validation-and-rules.md` | Owner-reported mismatch (not independently verified) + External verification blocked | P1 candidate (pending verification) | `AR-02`, `AR-09`, `F-01`, `F-02`, `F-07`, `DV-19`, `DV-20`, `RT-18` | **`BLOCKED (Emulator environment + Production Rules evidence/access; Production change approval remains a separate later gate)`** |
 | **T-P3-01** | Phase 3 | `P3-preview-and-state.md` | Confirmed Defect | P2 (Medium) | `AR-06`, `A-03`, `F-04`, `G3-UX-13`, `QA-13`, `RT-17` | `Pending Phase 1 Completion & Phase 3 Authorization` |
 | **T-P3-02** | Phase 3 | `P3-preview-and-state.md` | Confirmed Lifecycle Gap | P2/P3 | `AR-04`, `G3-UX-06`, `R-09`, `RT-14` | `Pending Phase 1 Completion & Phase 3 Authorization` |
 | **T-P3-03** | Phase 3 | `P3-preview-and-state.md` | Confirmed Architecture Gap | P2 (Medium–High) | `AR-04`, `F-05`, `State & Event Map` | `Pending T-P1-03, T-P3-02 & Phase 3 Authorization` |
 | **T-P4-01** | Phase 4 | `P4-reports-and-exports.md` | Confirmed Defect | P1 (High) | `G3-UX-12`, `G3-UX-13`, `G3-UX-14`, `QA-12`, `QA-13`, `R-04` | `Pending T-P1-03, T-P3-01 & Phase 4 Authorization` |
-| **T-P4-02** | Phase 4 | `P4-reports-and-exports.md` | Confirmed Security Gap | P2 (Medium) | `QA-10`, `QA-11`, `R-08`, `DQ-12` | `Pending DEC-04 & Phase 4 Authorization` |
+| **T-P4-02** | Phase 4 | `P4-reports-and-exports.md` | Confirmed Security Gap | P2 (Medium) | `QA-10`, `QA-11`, `R-08`, `DQ-12` | `DEC-04 ACCEPTED — implementation pending Phase 4 Authorization` |
 | **T-P5-01** | Phase 5 | `P5-ux-spec-and-copy.md` | Confirmed Defect | P2 | `D-09`, `B-01`, `T-07`, `AR-10` | `Pending Phase 5 Authorization` |
-| **T-P5-02** | Phase 5 | `P5-ux-spec-and-copy.md` | Confirmed Logic Cause / Pending Decision | P2 | `D-08`, `M-10`, `B-02`, `T-06`, `AR-10` | **`Pending DEC-01 & Phase 5 Authorization`** |
-| **T-P5-03** | Phase 5 | `P5-ux-spec-and-copy.md` | Confirmed Doc/CSS Spec Drift | P1/P2 | `G3-UX-01`, `G3-UX-02`, `G3-UX-03`, `R-07`, `R-10` | **`Pending DEC-02A, DEC-02B, DEC-03 & Phase 5 Auth`** |
+| **T-P5-02** | Phase 5 | `P5-ux-spec-and-copy.md` | Confirmed Logic Cause / Pending Decision | P2 | `D-08`, `M-10`, `B-02`, `T-06`, `AR-10` | **`DEC-01 ACCEPTED — implementation pending Phase 5 Authorization`** |
+| **T-P5-03** | Phase 5 | `P5-ux-spec-and-copy.md` | Confirmed Doc/CSS Spec Drift | P1/P2 | `G3-UX-01`, `G3-UX-02`, `G3-UX-03`, `R-07`, `R-10` | **`DEC-02A/02B/03 ACCEPTED — implementation pending Phase 5 Authorization`** |
 | **T-P5-04** | Phase 5 | `P5-ux-spec-and-copy.md` | **Hypothesis Verification Only** | P2 / Needs testing | `M-05..12`, `B-03`, `B-04`, `B-07`, `T-01..05`, `G3-UX-15..18`, `RT-19` | **`NOT EXECUTED — Verify-First (ห้ามแก้โค้ดก่อนทดสอบ)`** |
 | **T-P6-01** | Phase 6 | `P6-external-device-qa.md` | Blocked External (Emulator/Devices) | P1/P2 | `AR-08`, `AR-05`, `A-06`, `F-08`, `T-12`, `RT-01`, `RT-15`, `RT-16`, `DQ-08`, `DQ-09`, `QA-16` | **`BLOCKED (Requires External Accounts/Devices)`** |
 | **T-P6-02** | Phase 6 | `P6-external-device-qa.md` | Blocked External (Browser/OCR) | P2 | `G3-UX-15`, `QA-14`, `T-05`, `DQ-05`, `DQ-10`, `QA-16`, `RT-20` | **`BLOCKED (Requires Real Device/Print/OCR)`** |
