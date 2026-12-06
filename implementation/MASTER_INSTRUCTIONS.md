@@ -1,9 +1,9 @@
 # MASTER INSTRUCTIONS — Track Me Remediation Program
 
 **สถานะเอกสาร:** `Revision 7 merged into main via PR #31`  
-**สถานะ Phase 0 Handoff:** `Pending Owner Acceptance` (Revision 7 merged ผ่าน PR #31; รอ Final Cross-Document Review และ Owner Acceptance)  
-**สถานะการอนุมัติ Phase 1:** `NOT AUTHORIZED` (ต้องได้รับ Phase 0 Handoff Acceptance และคำสั่งอนุมัติ Phase 1 แยกต่างหาก; Owner Decisions เป็นเงื่อนไขเฉพาะ Task/Phase โดย DEC-06 กระทบ T-P1-04 ส่วน DEC-01 ถึง DEC-05 กระทบงานใน Phase อื่น)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Revision 7 merged into main via PR #31; Initial Phase 0 package: 2026-12-04)  
+**สถานะ Phase 0 Handoff:** `ACCEPTED` (Owner Acceptance ประกาศเมื่อ 2026-12-06 หลัง Final Cross-Document Review: PASS, 0 Blocking Findings)  
+**สถานะการอนุมัติ Phase 1:** `AUTHORIZED` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; ขอบเขตตาม T-P1-01 ถึง T-P1-04 โดย T-P1-04 อนุญาตเฉพาะ Complete Storage Inventory และการวิเคราะห์แบบไม่เปลี่ยนคีย์; การตัดสินใจ/เปลี่ยน Uncertain keys ต้องรอ DEC-06)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Phase 0 Handoff ACCEPTED; Phase 1 AUTHORIZED; Governance authorization record only; Revision 7 remains the latest numbered documentation revision)  
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
 **Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
@@ -15,7 +15,18 @@
 - **Revision 5:** GitHub PR #29 merged into `main`; source branch `docs/phase-0-revision-5`, reviewed head `3353374898f2a5b40a5e9aaa23b60092da4ce812`, merge commit `1908e77e2d917522a3402fff87c42280e7cb4231`.
 - **Revision 6:** GitHub PR #30 merged into `main`; source branch `docs/phase-0-revision-6`, merge commit `c06e299e6062bda9ef206af731aa7cbcb8ca3c98`.
 - **Revision 7:** GitHub PR #31 merged into `main`; source branch `docs/phase-0-revision-7`, reviewed head `6ff54849757d726bf9f07541f559bf67f1f938d9`, merge commit `8353a28df2cd0e467d161f85223f67accf3b2ce3`. Scope: final post-merge metadata synchronization only.
-- These documentation merge commits do not change the pinned source baseline and do not authorize implementation.
+- These documentation merge commits do not change the pinned source baseline. Phase 0 Handoff Acceptance and Phase 1 Authorization are recorded separately below; implementation is authorized only within the Phase 1 scope and stop-gates.
+
+---
+
+## Phase 0 Handoff Acceptance & Phase 1 Authorization Record
+
+- **Phase 0 Handoff:** `ACCEPTED` on 2026-12-06 by explicit Owner Acceptance, following Final Cross-Document Review verdict `PASS` with `0 Blocking Findings`.
+- **Phase 1:** `AUTHORIZED` on 2026-12-06 by explicit Owner instruction to begin Phase 1.
+- **Authorized scope:** Phase 1 Critical Data Integrity & Account Isolation, limited to `T-P1-01` through `T-P1-04` and their documented acceptance criteria.
+- **DEC-06 stop-gate:** `T-P1-04` may perform complete read-only storage inventory, classification proposal, and backup/rollback analysis. No migration or reclassification of any `Uncertain` key may be implemented until DEC-06 is explicitly decided.
+- **Unchanged decisions:** `DEC-01` through `DEC-06` remain `Pending Owner Decision`; DEC-01–05 remain scoped to their linked later-phase tasks.
+- **Out of scope:** Phase 2–6 implementation, Production data changes, Firebase Console/Production Rules changes, Rules deployment, and production deployment remain unauthorized and require separate approvals where applicable.
 
 ---
 
