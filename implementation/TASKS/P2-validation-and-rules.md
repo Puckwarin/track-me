@@ -1,7 +1,7 @@
 # Phase 2 Tasks — Data Contracts, Repository Rules Key Limit & Rules Parity
 
 > **สถานะ:** `Prepared — Pending Owner Review` (`Phase 2: NOT AUTHORIZED`)  
-> งาน `T-P2-02` และ `T-P2-03` มีสถานะ **`BLOCKED`** ใน Workspace นี้เนื่องจากไม่มี Java 21 / Firestore Emulator และการ Deploy Rules ต้องขออนุมัติแยกต่างหาก
+> สำหรับ `T-P2-02` เฉพาะ 30/31-key Emulator boundary (`QA-P2-02-02`) เป็น **`BLOCKED`**; ส่วน static key-count audit (`QA-P2-02-01`) เป็น **`NOT EXECUTED`** และทำได้โดยไม่ใช้ Emulator. `T-P2-03` ยังคง **`BLOCKED`** เนื่องจากต้องใช้ Java 21 / Firestore Emulator; การ Deploy Production Rules ต้องขออนุมัติแยกต่างหาก
 
 ---
 
