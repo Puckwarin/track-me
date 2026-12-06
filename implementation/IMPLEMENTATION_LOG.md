@@ -9,17 +9,31 @@
 - **Phase 0 Documentation Preparation:** Completed (`2026-12-04`)
 - **Phase 0 Documentation Revision 1:** Completed (`2026-12-05`)
 - **Phase 0 Documentation Revision 2:** Completed (`2026-12-05`)
-- **Phase 0 Documentation Revision 3:** Drafted for Owner Review (`2026-12-06`)
-- **Documentation Package Approval:** Pending Owner Review (`Prepared — Pending Owner Review`)
+- **Phase 0 Documentation Revision 3:** Merged into `main` via GitHub PR #27 (merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1`; source branch `docs/phase-0-revision-3`, head `be0fe56550c70a271aaa596e74b112dad6087c15`)
+- **Phase 0 Documentation Revision 4:** In progress on `docs/phase-0-revision-4`; documentation-only consistency corrections pending owner review
+- **Documentation Package Approval / Phase 0 Handoff Acceptance:** Pending Owner Review
 - **Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05`, `DEC-06`):** All Pending Owner Decision
 - **Phase 1 Implementation Authorization:** `NOT AUTHORIZED`
 - **Gate Label:** **`STOPPED & WAITING FOR USER APPROVAL`**
 
 ---
 
-## [2026-12-06] Phase 0 Documentation Revision 3 (Documentation-Only — Draft for Owner Review)
+## [2026-12-06] Phase 0 Documentation Revision 4 (Documentation-Only — Pending Owner Review)
 
-- **Starting branch/head:** `docs/phase-0-owner-review` at `a00313256ddb8700af1864c4602e44ae8e307a70`; Revision 3 is prepared on a separate review branch so the Revision 2 branch remains unchanged.
+- **Starting point:** default branch `main` at verified merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1` (Revision 3 PR #27).
+- **Working branch:** `docs/phase-0-revision-4`.
+- **Scope:** correct the stale RT-19 coverage sentence in T-P5-04; split QA-P1-01-05 into independently reportable Unit (`NOT EXECUTED`) and Emulator (`BLOCKED`) cases; add explicit QA IDs to T-P2-02, T-P2-03 and T-P6-04; distinguish T-P2-02 static audit from Emulator boundary in the Roadmap; and correct current merge/gate metadata while preserving historical revision records.
+- **Authorization:** documentation-only changes under `implementation/`; no source code, Firebase Rules, Firebase Console, production data, deployment, or Phase 1–6 implementation work is authorized.
+- **Source baseline:** remains `v6.10.2`, pinned to `0fde16c05d58bd8f018c58ff441f35229c528086`.
+- **No tests/build/lint were run:** this revision changes documentation only. QA statuses remain unchanged except that the mixed QA-P1-01-05 scenario is now explicitly split into `NOT EXECUTED` and `BLOCKED` subcases.
+
+---
+
+## [2026-12-06] Phase 0 Documentation Revision 3 (Documentation-Only — Merged)
+
+- **Revision 3 review branch/head:** `docs/phase-0-revision-3` at `be0fe56550c70a271aaa596e74b112dad6087c15`.
+- **Earlier review-history reference:** `docs/phase-0-owner-review` at `a00313256ddb8700af1864c4602e44ae8e307a70` is an earlier branch/head in the package history, not the Revision 3 PR source head.
+- **Merge verification:** GitHub PR #27 (`Docs/phase 0 revision 3`) merged into default branch `main`; merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1`. GitHub compare confirms `main` is identical to this merge commit at the time of Revision 4 preparation.
 - **Scope:** split compound Phase 6 QA rows into independently reportable scenarios; map `RT-01` into `T-P6-01`; separate runnable unit-test status from Emulator-blocked portions for `RT-02`, `RT-12` and `RT-13`; map compound `RT-20`; align Phase 3 and Phase 5 task specs with their explicit QA test IDs; align Phase 4 Reports and CSV task acceptance cases with distinct QA IDs (`QA-P4-01-01..03`, `QA-P4-02-01..08`); split `RT-13` static key-count and Emulator boundary status; correct `RT-20` CSV cross-reference and `DQ-12`; correct expense batch evidence to distinguish the awaited Statement-import caller from unawaited commit callsites; clarify four evidence layers; compare the Markdown Audit Reference against the implementation crosswalk and isolate unassigned Audit tests `T-08`/`T-09`.
 - **Files changed:** `implementation/MASTER_INSTRUCTIONS.md`, `implementation/IMPLEMENTATION_ROADMAP.md`, `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md`, `implementation/TASKS/00-task-index.md`, `implementation/TASKS/P1-data-and-account-integrity.md`, `implementation/TASKS/P2-validation-and-rules.md`, `implementation/TASKS/P6-external-device-qa.md`.
 - **No source code, Firebase Rules, Firebase Console, Production data, or Audit Reference workbook was changed. No code tests/build/lint were run because this revision changes documentation only.
