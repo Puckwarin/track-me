@@ -14,6 +14,7 @@
 - **Implementation Scope:**
   1. ทำ Parity Matrix เปรียบเทียบ CRUD payload กับ `SANITIZERS` ครบทั้ง 18 collections รวมถึงตรวจเส้นทางเขียนของ `skincare_products` (`DV-07`) และ `replacement_records` (`DV-13`)
   2. แก้ `SANITIZERS` ที่ตกหล่นฟิลด์ที่ CRUD ใช้งานจริง (ป้องกันข้อมูลหายตอน Restore) และจัดให้มี contract สอดคล้องกันระหว่าง CRUD กับ Import/Restore
+- **Required QA Test Cases:** `QA-P2-01-01` (18-collection CRUD/SANITIZERS round-trip parity) และ `QA-P2-01-02` (Period CRUD validation boundaries: missing/invalid/end-before-start; unit-only validation separated from Rules authorization).
 - **Acceptance Criteria:**
   - ทุก collection มี Round-Trip Parity Test (`CRUD output -> SANITIZERS -> no unintended field drop/rejection`)
   - ข้อมูลที่ CRUD สร้างต้องกู้คืนผ่าน Restore ได้ครบ และข้อมูลผิดรูปแบบต้องถูกกันในทิศทางเดียวกัน
