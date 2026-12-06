@@ -10,17 +10,29 @@
 - **Phase 0 Documentation Revision 1:** Completed (`2026-12-05`)
 - **Phase 0 Documentation Revision 2:** Completed (`2026-12-05`)
 - **Phase 0 Documentation Revision 3:** Merged into `main` via GitHub PR #27 (merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1`; source branch `docs/phase-0-revision-3`, head `be0fe56550c70a271aaa596e74b112dad6087c15`)
-- **Phase 0 Documentation Revision 4:** In progress on `docs/phase-0-revision-4`; documentation-only consistency corrections pending owner review
-- **Documentation Package Approval / Phase 0 Handoff Acceptance:** Pending Owner Review
-- **Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05`, `DEC-06`):** All Pending Owner Decision
+- **Phase 0 Documentation Revision 4:** Merged into `main` via GitHub PR #28 (source branch `docs/phase-0-revision-4`, reviewed head `7f1de039170f73c0cce6de9ee9e0f16691083fba`, merge commit `9f22ecd2f9970d0c9a7d85faf090b944ddb646c3`)
+- **Phase 0 Handoff Acceptance:** Pending Owner Acceptance
+- **Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05`, `DEC-06`):** All Pending Owner Decision; each is scoped to its linked Task/Phase and is not a blanket prerequisite for Phase 1 (only `DEC-06` gates the uncertain-key decisions in `T-P1-04`)
 - **Phase 1 Implementation Authorization:** `NOT AUTHORIZED`
-- **Gate Label:** **`STOPPED & WAITING FOR USER APPROVAL`**
+- **Gate Label:** **`STOPPED — PENDING PHASE 0 HANDOFF ACCEPTANCE; PHASE 1 NOT AUTHORIZED`**
 
 ---
 
-## [2026-12-06] Phase 0 Documentation Revision 4 (Documentation-Only — Pending Owner Review)
+## [2026-12-06] Phase 0 Documentation Revision 5 (Documentation-Only — In Progress)
+
+- **Starting point:** verified `main` at Revision 4 merge commit `9f22ecd2f9970d0c9a7d85faf090b944ddb646c3` (GitHub PR #28).
+- **Working branch:** `docs/phase-0-revision-5`.
+- **Scope:** align current Revision/Merge metadata; separate Phase 0 Handoff acceptance from Phase 1 authorization; scope Owner Decisions to their linked Tasks/Phases; repair QA Checklist table structure; split and cross-reference mixed Regression scenarios (RT-01, RT-09, RT-13, RT-18, RT-16); distinguish RT-15 offline/reconnect from RT-16 multi-tab; separate Repository Rules Emulator testing, read-only Production Rules parity, and Production deployment authorization; add explicit QA cases for Workout/Planner persistence and Production Rules read-only parity.
+- **Authorization:** documentation-only changes under `implementation/`; no source code, Firebase Rules, Firebase Console changes, production data, deployment, or Phase 1–6 implementation work is authorized.
+- **Source baseline:** remains `v6.10.2`, pinned to `0fde16c05d58bd8f018c58ff441f35229c528086`.
+- **Audit Reference:** used the Markdown conversion `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` for text cross-reference; the binary XLSX was not modified and its workbook formatting/formulas were not independently audited.
+- **No tests/build/lint were run:** this revision changes documentation only. QA statuses were adjusted only where the current Workspace has a confirmed blocker (for example, Emulator-dependent `QA-P6-01-01`); unexecuted tests with no confirmed blocker remain `NOT EXECUTED`.
+
+---
+## [2026-12-06] Phase 0 Documentation Revision 4 (Documentation-Only — Merged)
 
 - **Starting point:** default branch `main` at verified merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1` (Revision 3 PR #27).
+- **Merge verification:** GitHub PR #28 merged Revision 4 into `main`; source branch `docs/phase-0-revision-4`, reviewed head `7f1de039170f73c0cce6de9ee9e0f16691083fba`, merge commit `9f22ecd2f9970d0c9a7d85faf090b944ddb646c3.
 - **Working branch:** `docs/phase-0-revision-4`.
 - **Scope:** correct the stale RT-19 coverage sentence in T-P5-04; split QA-P1-01-05 into independently reportable Unit (`NOT EXECUTED`) and Emulator (`BLOCKED`) cases; add explicit QA IDs to T-P2-02, T-P2-03 and T-P6-04; distinguish T-P2-02 static audit from Emulator boundary in the Roadmap; and correct current merge/gate metadata while preserving historical revision records.
 - **Authorization:** documentation-only changes under `implementation/`; no source code, Firebase Rules, Firebase Console, production data, deployment, or Phase 1–6 implementation work is authorized.
