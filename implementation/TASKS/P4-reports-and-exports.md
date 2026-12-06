@@ -50,7 +50,7 @@
   3. Text beginning with `+` (เช่น `'+SUM(1,2)'`)
   4. Text beginning with `-` (เช่น `'-2+3'` ที่เป็นชนิด string)
   5. Text beginning with `@` (เช่น `'@SUM(A1:A2)'`)
-  6. Text containing leading `\t` or `\r`, plus policy-decision coverage for leading whitespace/line-feed
+  6. Text containing leading `\t` or `\r`, plus leading whitespace/line-feed formula-prefix coverage
   7. Thai text & embedded quotes/commas
   8. UTF-8 BOM (`\uFEFF`) and CRLF (`\r\n`) line endings + external verification in **Excel, LibreOffice, and Apple Numbers (`DQ-12` — `NOT EXECUTED`)**
 - **Dependencies:** `DEC-04 ACCEPTED`; implementation ยังต้องรอ Phase 4 authorization
