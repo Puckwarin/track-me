@@ -9,6 +9,7 @@
 
 - **Linked Audit IDs:** `D-09`, `B-01`, `T-07`, `AR-10`
 - **Classification:** Confirmed Defect
+- **Required QA Test Case:** `QA-P5-01-01` (cat, dog and empty-profile copy behavior)
 - **Current Source Evidence (`v6.10.2`):**
   - `src/care.js:742`: แสดง `'ยังไม่มีบันทึกอาการน้องหมา'` แม้เลือกโปรไฟล์แมว ("โมจิ")
   - `src/services/localAssistant.js:505-506`: hardcode `'🐶 **อาการน้องหมาล่าสุด...'` และ `'🐶 ยังไม่มีบันทึกอาการน้องหมา'`
@@ -22,6 +23,7 @@
 
 - **Linked Audit IDs:** `D-08`, `M-10`, `B-02`, `T-06`, `AR-10`
 - **Classification:** Confirmed Code Cause (`v6.10.2`) / **`Pending Owner Decision (DEC-01)`**
+- **Required QA Test Case:** `QA-P5-02-01` (predicted-date boundary behavior after `DEC-01` is approved)
 - **Current Source Evidence (`v6.10.2`):**
   `src/expenseLogic.js:180` คำนวณ `predictedNextDate` จาก `addMonthsClamped(latest.date, 1)` เพียง 1 เดือนจากรายการล่าสุด โดยไม่เปรียบเทียบกับวันที่อ้างอิง (`today`)
 - **ตัวเลือกที่รอการตัดสินใจ (`DEC-01` — Pending Owner Decision):**
@@ -36,6 +38,7 @@
 
 - **Linked Audit IDs:** `G3-UX-01`, `G3-UX-02`, `G3-UX-03`, `R-07`, `R-10`
 - **Classification:** Confirmed Documentation & CSS Spec Drift / **`Pending DEC-02A`, `DEC-02B`, `DEC-03`**
+- **Required QA Test Case:** `QA-P5-03-01` (navigation documentation, input sizing and touch-target checks after owner decisions)
 - **Current Source Evidence (`v6.10.2`):**
   1. **Bottom Navigation Doc (`DEC-03`):** `index.html` มีช่อง 4 คือ `"การเงิน"` แต่ `docs/DESIGN_SYSTEM.md` ยังระบุเป็น `"ออกกำลัง"` (`G3-UX-01`)
   2. **Mobile Input Font Size (`DEC-02A`):** `src/style.css:1415` ใช้ `html { font-size: 14px; }` ทำให้อินพุต/select บนมือถือบางส่วนเป็น `14px` ขัดกับ `docs/DESIGN_SYSTEM.md` (`16px`, `G3-UX-02`) และไม่ตั้ง `maximum-scale=1`
@@ -55,6 +58,7 @@
 - **Linked Audit IDs:** `M-05`..`M-12`, `B-03`, `B-04`, `B-07`, `T-01`..`T-05`, `G3-UX-15`..`G3-UX-18`, `RT-19`
 - **Coverage boundary:** `T-01`..`T-05` and `M-05`..`M-12` are the hypotheses enumerated in this task. `T-06`..`T-12` remain linked to the relevant data/account/device tasks and are tracked through `RT-19` plus QA-P6 rows; this task alone does not cover them.
 - **Classification:** **`NOT EXECUTED — Hypothesis Verification Only (ห้ามแก้โค้ดก่อนทดสอบจริง)`**
+- **Required QA Test Case:** `QA-P5-04-01` (verify-first mobile UX hypotheses; no code change before evidence)
 - **รายการทดสอบตรวจสอบข้อเท็จจริง:**
   1. `T-01` / `M-07`: Mobile Settings navigation จาก fresh Preview
   2. `T-02` / `M-06` / `M-11` / `B-03`: Submenu strip ของ Supplies & More ที่ `360px` (swipe, keyboard focus, overflow cue)
