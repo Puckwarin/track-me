@@ -68,7 +68,7 @@
   - ไม่มี `writeBatch` ใดเกิน 400 operations
   - การสร้าง ID รองรับ source identity + normalized content + identical-row disambiguation และมี safeguard ป้องกันการเขียนทับเอกสารเดิมโดยไม่ได้รับยืนยัน
   - ผ่าน boundary & retry scenarios ทั้งหมดโดยไม่เกิด duplicate หรือ silent data overwrite
-- **Required QA Test Cases (`QA-P1-02-01` .. `QA-P1-02-10`):**
+- **Required QA Test Cases (`QA-P1-02-01` .. `QA-P1-02-11`):**
   1. Chunk boundary ที่ `400` records (1 batch)
   2. Chunk boundary ที่ `401` records (2 batches)
   3. Chunk boundary ที่ `805` records (3 batches, ไม่มี batch เกิน 400)
@@ -79,6 +79,7 @@
   8. Existing documents with legacy IDs (ตรวจความเข้ากันได้และห้ามทับเงียบ)
   9. Failure in a later chunk after earlier chunks have committed
   10. Compatibility check with existing user data shapes
+  11. Deterministic ID / retry decision logic with mocked persistence, including identical-row occurrence disambiguation and row reordering
 
 ---
 
