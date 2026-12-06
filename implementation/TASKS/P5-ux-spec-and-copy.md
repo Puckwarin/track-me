@@ -22,34 +22,28 @@
 ## T-P5-02: Finance `predictedNextDate` Semantics & Boundary Handling
 
 - **Linked Audit IDs:** `D-08`, `M-10`, `B-02`, `T-06`, `AR-10`
-- **Classification:** Confirmed Code Cause (`v6.10.2`) / **`Pending Owner Decision (DEC-01)`**
+- **Classification:** Confirmed Code Cause (`v6.10.2`) / **`DEC-01 ACCEPTED (Option B) — implementation pending Phase 5 Authorization`**
 - **Required QA Test Case:** `QA-P5-02-01` (predicted-date boundary behavior after `DEC-01` is approved)
 - **Current Source Evidence (`v6.10.2`):**
   `src/expenseLogic.js:180` คำนวณ `predictedNextDate` จาก `addMonthsClamped(latest.date, 1)` เพียง 1 เดือนจากรายการล่าสุด โดยไม่เปรียบเทียบกับวันที่อ้างอิง (`today`)
-- **ตัวเลือกที่รอการตัดสินใจ (`DEC-01` — Pending Owner Decision):**
-  - **Option A:** เลื่อนวันที่คาดการณ์ไปข้างหน้าโดยอัตโนมัติ (Automatically roll the predicted date forward) ให้ `>= referenceDate`
-  - **Option B:** คงวันที่คาดการณ์เดิมไว้และแสดงตัวบ่งชี้ว่าเลยกำหนดหรือคาดการณ์คลาดเคลื่อน (Retain the original predicted date and show an overdue or forecast-mismatch indicator)
-- **Implementation Scope:** รอคำตอบ `DEC-01` แล้วจึงปรับ `src/expenseLogic.js` / `src/expense.js` (ทั้ง Desktop และ Mobile) พร้อม unit tests ขอบเขตวันที่ (`< today`, `= today`, `> today`)
-- **Dependencies:** **`Pending DEC-01`** และ Phase 5 authorization
+- **Owner Decision (`DEC-01 B — ACCEPTED`):** คงวันที่คาดการณ์เดิม ไม่เลื่อนอัตโนมัติ; แสดงตัวบ่งชี้เลยกำหนด/คาดการณ์คลาดเคลื่อนอย่างเป็นกลาง โดยไม่สื่อเป็นการวินิจฉัยสุขภาพ
+- **Implementation Scope:** ปรับ `src/expenseLogic.js` / `src/expense.js` (ทั้ง Desktop และ Mobile) ตามมติ พร้อม unit tests ขอบเขตวันที่ (`< today`, `= today`, `> today`)
+- **Dependencies:** `DEC-01 ACCEPTED`; implementation ยังต้องรอ Phase 5 authorization
 
 ---
 
 ## T-P5-03: Design System Navigation Doc & Mobile Input / Touch Target Alignment
 
 - **Linked Audit IDs:** `G3-UX-01`, `G3-UX-02`, `G3-UX-03`, `R-07`, `R-10`
-- **Classification:** Confirmed Documentation & CSS Spec Drift / **`Pending DEC-02A`, `DEC-02B`, `DEC-03`**
+- **Classification:** Confirmed Documentation & CSS Spec Drift / **`DEC-02A`, `DEC-02B`, `DEC-03 ACCEPTED` — implementation pending Phase 5 Authorization
 - **Required QA Test Case:** `QA-P5-03-01` (navigation documentation, input sizing and touch-target checks after owner decisions)
 - **Current Source Evidence (`v6.10.2`):**
   1. **Bottom Navigation Doc (`DEC-03`):** `index.html` มีช่อง 4 คือ `"การเงิน"` แต่ `docs/DESIGN_SYSTEM.md` ยังระบุเป็น `"ออกกำลัง"` (`G3-UX-01`)
   2. **Mobile Input Font Size (`DEC-02A`):** `src/style.css:1415` กำหนด root `font-size: 14px` (และมี breakpoint ที่ `src/style.css:1456` ลด root เป็น `13.5px`); กฎ mobile input/select/textarea ที่ `src/style.css:3090, 3144–3176` ใช้ `font-size: 0.875rem` จึงคำนวณได้ `12.25px` เมื่อ root = `14px` และ `11.8125px` (ประมาณ `11.81px`) เมื่อ root = `13.5px` ไม่ใช่ `14px` ตามข้อความเดิม. `docs/DESIGN_SYSTEM.md:33` ระบุ `16px` ขณะที่ L449 ระบุ `0.875rem` จึงขัดแย้งกันเอง; ต้อง reconcile เอกสารตามผล DEC-02A โดยไม่ตัดสินใจแทน Owner. Viewport ยังไม่ตั้ง `maximum-scale=1`
   3. **Minimum Touch Target (`DEC-02B`):** `.ov-cat-btn`, `.wa-mini-btn`, `.wa-sec-tab` และคอนโทรลบางตัวใน `src/style.css:939, 1034, 2263` มีความสูง `36–40px` และ select ย่อย ~`32.8px` ขณะที่ `docs/DESIGN_SYSTEM.md` ระบุ `44px` (`G3-UX-03`)
-- **การแยกตัดสินใจอิสระ (Independent Owner Decisions):**
-  - **`DEC-02A`:** เลือก Mobile input font size (`14px` vs `16px`)
-  - **`DEC-02B`:** เลือก Minimum touch target (`existing behavior` vs `>= 44px`)
-  - **`DEC-03`:** ยืนยันอัปเดต `docs/DESIGN_SYSTEM.md` ช่อง 4 เป็น `"การเงิน"` พร้อมหมายเหตุประวัติสั้น ๆ (โดย**ไม่แก้แอป `index.html`**)
-  - *หมายเหตุสำคัญ:* การเลือกตัวเลือกใน `DEC-02A` ไม่ถือเป็นการอนุมัติ `DEC-02B` โดยอัตโนมัติ (และกลับกัน) และยังคงข้อกำหนดทดสอบ `DQ-01` เอาไว้
+- **Owner Decisions (ACCEPTED 2026-12-06):** `DEC-02A B` = mobile input/select/textarea 16px; `DEC-02B B` = interactive touch target อย่างน้อย 44×44 CSS px; `DEC-03 A` = แก้ `docs/DESIGN_SYSTEM.md` ให้ช่อง 4 เป็น `การเงิน` โดยไม่แก้ `index.html`. ทั้งสามมติแยกขอบเขตกัน; คง `DQ-01` สำหรับตรวจ iOS input focus behavior
 - **Acceptance Criteria:** ตรงตามมติ `DEC-02A`, `DEC-02B`, `DEC-03` ที่เจ้าของโปรเจกต์อนุมัติ; ไม่มี layout overflow ที่ `360px` และไม่ใส่ `maximum-scale=1`
-- **Dependencies:** **`Pending DEC-02A, DEC-02B, DEC-03`** และ Phase 5 authorization
+- **Dependencies:** `DEC-02A/02B/03 ACCEPTED`; implementation ยังต้องรอ Phase 5 authorization
 
 ---
 
