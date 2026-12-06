@@ -66,7 +66,7 @@ Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architectur
 - **Phase 2 กับ Phase 3 สามารถวางแผนขนานหลังจบ Phase 1 แต่ห้ามข้าม Gate:** งาน Rules boundary/parity ที่ต้องใช้ Emulator ถูก **BLOCKED** จนกว่าจะมี Java 21 / Firebase Emulator; การตรวจ Production และ Deploy ต้องมีหลักฐาน/คำสั่งอนุมัติแยกต่างหาก
 - **Phase 4 พึ่งพา `T-P1-03` และ `T-P3-01`:** ต้องมี Account Reset Contract และ Unified Preview Store ก่อนจึงปิดปัญหา Reports Preview ว่าง (`G3-UX-13`) และ header ชื่อบัญชีค้าง (`G3-UX-14`) ได้สมบูรณ์
 - **Phase 1 Owner Decision Scope:** มติ `DEC-06 B` คือ Inventory First, Migrate Only Confirmed Keys. `T-P1-04` ทำ Complete Inventory และจำแนกตามหลักฐานได้; เปลี่ยน/migrate ได้เฉพาะ keys ที่ยืนยันประเภทแล้ว ส่วน Uncertain keys ต้องคงเดิมจนมีมติเฉพาะเพิ่มเติม. ทุก Task ยังคงอยู่ภายใต้ Phase Authorization และ acceptance criteria ของตน
-- **Phase 4/5 Owner Decisions:** `T-P4-02` รอ `DEC-04`; `T-P5-02` และ `T-P5-03` รอ `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`; ส่วน `T-P5-04` ต้องทำ Verification ก่อนแก้โค้ด
+- **Phase 4/5 Owner Decisions:** `DEC-04` และ `DEC-01/02A/02B/03` ได้รับ `ACCEPTED` แล้ว; `T-P4-02` และ `T-P5-02/03` ยังรอ Phase 4/5 Authorization ตามลำดับ. `T-P5-04` ยังคงต้องทำ Verification ก่อนแก้โค้ด
 
 ---
 
