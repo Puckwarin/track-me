@@ -1,6 +1,6 @@
 # IMPLEMENTATION ROADMAP — Track Me (Baseline `v6.10.2`)
 
-**Current Gate:** `Revision 5 merged; Revision 6 in progress — Phase 0 Handoff Pending Owner Acceptance`  
+**Current Gate:** `Revision 6 merged via PR #30; Revision 7 final metadata sync in progress — Phase 0 Handoff Pending Owner Acceptance`  
 **Phase 1 Authorization:** `NOT AUTHORIZED` (เริ่มได้เมื่อ Phase 0 Handoff ได้รับการตรวจรับ และเจ้าของโปรเจกต์อนุมัติ Phase 1 แยกต่างหาก; DEC แต่ละข้อเป็น Gate เฉพาะ Task/Phase ไม่ใช่เงื่อนไขรวมของ Phase 1)  
 
 แผนการปรับปรุงนี้ออกแบบตามลำดับ **Risk -> Severity -> Dependencies -> Data Safety** โดยคง `v6.10.2` เป็นฐานอ้างอิง และแยกหลักฐาน Audit เดิม ข้อมูลจากเจ้าของโปรเจกต์ และสถานะโค้ด `v6.10.2` ออกจากกันอย่างชัดเจน
@@ -24,7 +24,7 @@
 > **กฎการข้าม Phase:** การที่ Phase ก่อนหน้าเสร็จสิ้น **ไม่ถือเป็นการอนุญาตให้เริ่ม Phase ถัดไปโดยอัตโนมัติ** ทุก Phase มี Approval Gate แยกกัน
 
 ```
-Phase 0: Implementation Package Preparation [Gate: Revision 6 documentation review in progress — Handoff Pending Owner Acceptance]
+Phase 0: Implementation Package Preparation [Gate: Revision 6 merged; Revision 7 final metadata sync in progress — Handoff Pending Owner Acceptance]
    │  Exit: เอกสารครบ + Cross-Document Check ผ่าน + Owner ยอมรับ Phase 0 Handoff
    ▼
    Phase 1 จะเริ่มได้ต่อเมื่อได้รับ Phase 1 Authorization แยกต่างหาก
