@@ -37,7 +37,7 @@ Phase 1: Critical Data Integrity & Account Isolation [P1 — NOT AUTHORIZED]
    ▼                                          ▼
 Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architecture [P2]
    ├── T-P2-01 CRUD vs SANITIZERS Parity       ├── T-P3-01 Unify Preview Store (0 Firestore Calls)
-   ├── T-P2-02 30/31 Boundary [BLOCKED]        ├── T-P3-02 State Bus Unsubscribe & Settings Teardown
+   ├── T-P2-02 Static key-count audit [NOT EXECUTED] / 30-31 Emulator boundary [BLOCKED]        ├── T-P3-02 State Bus Unsubscribe & Settings Teardown
    └── T-P2-03 Rules Parity [BLOCKED/GATE]     └── T-P3-03 Cross-Module Refresh Contract
    │  Exit: Emulator ผ่าน (0 skipped)             │  Exit: Preview/Unsubscribe/Refresh tests ผ่าน
    │        + แยกขออนุมัติ Deploy Rules              ▼
@@ -70,7 +70,7 @@ Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architectur
 
 ## 3. Blockers ภายนอกที่ยังมีอยู่ ณ ปัจจุบัน
 
-1. **Java Runtime / Firestore Emulator (`T-P2-02`, `T-P2-03`, Emulator-dependent portions of `RT-02..13`, `RT-18`):** เครื่อง Workspace ปัจจุบันไม่มี Java ทำให้ `npm run test:rules` รันไม่ได้และ `npm test` ข้าม 5 เคสใน `src/firestoreRules.test.js`; แยกสถานะ unit/manual `NOT EXECUTED` ออกจากส่วน Emulator ที่ `BLOCKED`
+1. **Java Runtime / Firestore Emulator (`T-P2-02` Emulator boundary, `T-P2-03`, Emulator-dependent portions of `RT-02..13`, `RT-18`):** เครื่อง Workspace ปัจจุบันไม่มี Java ทำให้ `npm run test:rules` รันไม่ได้และ `npm test` ข้าม 5 เคสใน `src/firestoreRules.test.js`; สำหรับ `T-P2-02` ให้คง Static key-count audit เป็น `NOT EXECUTED` (QA-P2-02-01) และเฉพาะ 30/31 create/update Emulator boundary เป็น `BLOCKED` (QA-P2-02-02); แยกสถานะ unit/manual `NOT EXECUTED` ออกจากส่วน Emulator ที่ `BLOCKED`
 2. **External Firebase Rules Verification & Separate Deployment Authorization (`T-P2-03`, `AR-09`, `DEC-05`):** AI Agent ไม่สามารถเข้าถึง Firebase Console ได้โดยตรง และการ Deploy Production Rules ต้องมี Emulator verification + คำสั่งอนุมัติแยกเฉพาะ
 3. **Real Devices & Dual Isolated Test Accounts (`T-P5-04`, `T-P6-01..04`, `DQ-01..12`):** iOS Safari / Android Chrome / iOS PWA 16.4+ / บัญชีทดสอบ 2 บัญชี / Lighthouse 3G/4G ยังไม่ได้ทดสอบจริง
 
