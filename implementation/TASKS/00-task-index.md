@@ -9,8 +9,8 @@
 | Task ID | Phase | ไฟล์สเปก | ประเภทงาน (Classification) | Priority | Audit IDs ที่เกี่ยวข้อง | สถานะปัจจุบัน |
 | --- | --- | --- | --- | --- | --- | --- |
 | **T-P1-01** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `RT-12` | `AUTHORIZED — Phase 1 in progress` |
-| **T-P1-02** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `DF-06`, `DF-10`, `DF-11`, `RT-12` | `Pending Phase 0 Handoff Acceptance & Phase 1 Authorization` |
-| **T-P1-03** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect + Verification | P1 (High) | `AR-05`, `AR-04`, `R-02`, `G3-UX-05`, `G3-UX-14`, `RT-01` | `Pending Phase 0 Handoff Acceptance & Phase 1 Authorization` |
+| **T-P1-02** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `DF-06`, `DF-10`, `DF-11`, `RT-12` | `AUTHORIZED — Phase 1 in progress` |
+| **T-P1-03** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect + Verification | P1 (High) | `AR-05`, `AR-04`, `R-02`, `G3-UX-05`, `G3-UX-14`, `RT-01` | `AUTHORIZED — Phase 1 in progress` |
 | **T-P1-04** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (High) | `AR-05`, `G3-UX-08`, `DF-15`, `RT-01` | `Inventory/classification permitted; Uncertain-key changes blocked pending DEC-06` |
 | **T-P2-01** | Phase 2 | `P2-validation-and-rules.md` | Confirmed Implementation Gap | P1 (High) | `AR-01`, `B-06`, `F-03`, `DV-01..18`, `RT-02..13` | `Pending Phase 1 Completion & Phase 2 Authorization` |
 | **T-P2-02** | Phase 2 | `P2-validation-and-rules.md` | Static audit NOT EXECUTED; Emulator boundary portion BLOCKED | P2 (Medium) | `AR-03`, `F-06`, `DV-14`, `DV-17`, `RT-09`, `RT-13` | **`BLOCKED (Emulator boundary portion only)`** |
