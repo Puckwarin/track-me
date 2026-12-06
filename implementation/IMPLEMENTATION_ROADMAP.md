@@ -1,6 +1,6 @@
 # IMPLEMENTATION ROADMAP — Track Me (Baseline `v6.10.2`)
 
-**Current Gate:** `Phase 0 Handoff ACCEPTED — Phase 1 AUTHORIZED / IN PROGRESS`  
+**Current Gate:** `Phase 0 Handoff ACCEPTED — Phase 1 AUTHORIZED / READY TO START`  
 **Phase 1 Authorization:** `AUTHORIZED` (Owner approval: 2026-12-06; DEC แต่ละข้อยังเป็น Gate เฉพาะ Task/Phase; `DEC-06` ห้ามเปลี่ยน Uncertain storage keys ใน `T-P1-04` จนกว่าจะได้รับมติ)  
 
 แผนการปรับปรุงนี้ออกแบบตามลำดับ **Risk -> Severity -> Dependencies -> Data Safety** โดยคง `v6.10.2` เป็นฐานอ้างอิง และแยกหลักฐาน Audit เดิม ข้อมูลจากเจ้าของโปรเจกต์ และสถานะโค้ด `v6.10.2` ออกจากกันอย่างชัดเจน
@@ -27,7 +27,7 @@
 Phase 0: Implementation Package Preparation [Gate: ACCEPTED — 2026-12-06]
    │  Exit: เอกสารครบ + Cross-Document Check PASS + Owner Acceptance recorded
    ▼
-Phase 1: Critical Data Integrity & Account Isolation [AUTHORIZED — IN PROGRESS]
+Phase 1: Critical Data Integrity & Account Isolation [AUTHORIZED — READY TO START]
    │  Scope: T-P1-01..T-P1-04; T-P1-04 inventory/classification only until DEC-06 is decided
    ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling
    ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard
