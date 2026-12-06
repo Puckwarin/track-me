@@ -6,14 +6,14 @@
 
 ## T-P6-01: Offline Write, Reconnect & Multi-Tab Account Switch Verification
 
-- **Linked Audit IDs:** `AR-08`, `AR-05`, `A-06`, `F-08`, `T-12`, `RT-15`, `RT-16`, `DQ-08`, `DQ-09`, `QA-16`
+- **Linked Audit IDs:** `AR-08`, `AR-05`, `A-06`, `F-08`, `T-12`, `RT-01`, `RT-15`, `RT-16`, `DQ-08`, `DQ-09`, `QA-16`
 - **Classification:** **`BLOCKED (Requires Emulator, 2 Test Accounts & Multi-Tab/Device Execution)`**
 - **Current Source Evidence (`v6.10.2`):**
   `src/firestore.js` ตั้งค่า `persistentLocalCache` + `persistentMultipleTabManager()`; `src/sync.js` ติดตาม `hasPendingWrites`/`fromCache`; ยังไม่มี app-level `storage` event sync ข้ามแท็บเมื่อ logout/switch; `getDocs`-only views (`reports.js`, `foodHistory.js`, `backup.js`) พึ่งพา network/cache behavior ที่ยังไม่ได้รันทดสอบจริง
 - **Verification Scope (`DQ-08`, `DQ-09`, `RT-15`, `RT-16`):**
-  1. ทดสอบ Offline write/edit -> reload -> pending writes (`hasPendingWrites`) -> reconnect -> server ack -> ตรวจการซ้ำซ้อนและข้อมูลบนอุปกรณ์/แท็บที่ 2
-  2. ทดสอบ Multi-Tab (Tab 1 & Tab 2) สลับบัญชี A → B ทั้งตอน Online และตอนมี Offline Pending Writes ตรวจว่า Tab 2 ไม่แสดง UI/cache/listeners ของ A
-- **Acceptance Criteria:** ผ่าน `RT-01`, `RT-15`, `RT-16`, `DQ-08`, `DQ-09` พร้อมบันทึกหลักฐาน Browser/OS และ state จริง; แยกผล unit (`NOT EXECUTED`/`PASS`/`FAIL`) จากผล Emulator/device ที่อาจ `BLOCKED`
+  1. **Offline/reconnect subtest (`QA-P6-01-01`):** ทดสอบ Offline write/edit -> reload -> pending writes (`hasPendingWrites`) -> reconnect -> server ack; ตรวจการสูญหาย/ซ้ำซ้อนและบันทึก state/sync evidence
+  2. **Multi-tab account-switch subtest (`QA-P6-01-02`):** ทดสอบ Tab 1 & Tab 2 สลับบัญชี A → B ทั้งตอน Online และตอนมี Offline Pending Writes; ตรวจว่า Tab 2 ไม่แสดง UI/cache/listeners ของ A
+- **Acceptance Criteria:** ผ่านแต่ละ subtest แยกกัน: `QA-P6-01-01` / `RT-15` / `DQ-08` สำหรับ offline-reconnect และ `QA-P6-01-02` / `RT-01` / `RT-16` / `DQ-09` สำหรับ multi-tab A→B; บันทึก Browser/OS และ state จริง โดยห้ามรวมผล PASS/FAIL ของสอง subtest เป็นสถานะเดียว
 
 ---
 
@@ -22,9 +22,9 @@
 - **Linked Audit IDs:** `G3-UX-15`, `QA-14`, `T-05`, `DQ-05`, `DQ-10`, `QA-16`, `RT-20`
 - **Classification:** **`BLOCKED (Requires Physical Print/PDF Export & Synthetic Real OCR Images)`**
 - **Verification Scope (`DQ-05`, `DQ-10`):**
-  1. ทดสอบ Save as PDF (A4 portrait) บน Desktop Chrome, iOS Safari และ Android Chrome โดยเน้นตาราง Workout และบัญชีหัวกระดาษ (`#r-name`)
-  2. ทดสอบ OCR ด้วยรูปสลิป/ซองอาหาร/ผลแล็บจำลอง (ห้ามใช้ข้อมูลการเงินจริง) ทดสอบ error/retry ตาม `T-P1-01`/`T-P1-02`
-- **Acceptance Criteria:** บันทึกผลจริง (`PASS`/`FAIL`) พร้อมหลักฐาน; หากเกิด clipping จึงสร้าง Sub-Task แก้ `@media print`
+  1. **Print/PDF subtest (`QA-P6-02-01`):** ทดสอบ Save as PDF (A4 portrait) บน Desktop Chrome, iOS Safari และ Android Chrome โดยเน้น page breaks, clipping, ตาราง Workout และบัญชีหัวกระดาษ (`#r-name`)
+  2. **OCR subtest (`QA-P6-02-02`):** ทดสอบ OCR ด้วยรูปสลิป/ซองอาหาร/ผลแล็บจำลอง (ห้ามใช้ข้อมูลการเงินจริง) รวม extraction, validation, error และ retry ตาม `T-P1-01`/`T-P1-02`
+- **Acceptance Criteria:** บันทึกผลจริง (`PASS`/`FAIL`) แยก Print/PDF กับ OCR พร้อมหลักฐาน; หากเกิด clipping จึงสร้าง Sub-Task แก้ `@media print`; ผล OCR ต้องบันทึก extraction และ retry แยกจาก Print/PDF
 
 ---
 
@@ -33,9 +33,9 @@
 - **Linked Audit IDs:** `D-12`, `T-10`, `T-11`, `G3-UX-09`, `G3-UX-19`, `DQ-06`, `DQ-07`, `QA-16`
 - **Classification:** **`BLOCKED (Requires Physical iOS PWA 16.4+ & Android Chrome)`**
 - **Verification Scope (`DQ-06`, `DQ-07`, `T-10`):**
-  1. ทดสอบ Rest timer audio/vibration บน iOS PWA Standalone ทั้งหน้าจอเปิด/ล็อก/background (`workoutActive.js:311`)
-  2. ทดสอบ Web Push schedule `12:15` (Asia/Bangkok) และ permission states (`granted`/`denied`/`unsupported`)
-- **Acceptance Criteria:** เอกสารข้อจำกัดบน iOS/Android ตรงกับผลทดสอบจริงครบถ้วน; scheduled push, timer audio and device checks remain `NOT EXECUTED` until actually run, with blockers recorded separately
+  1. **Timer subtest (`QA-P6-03-01`):** ทดสอบ Rest timer audio/vibration บน iOS PWA Standalone ทั้ง foreground/background/lock-screen (`workoutActive.js:311`)
+  2. **Push subtest (`QA-P6-03-02`):** ทดสอบ Web Push schedule `12:15` (Asia/Bangkok), permission states (`granted`/`denied`/`unsupported`) และหลักฐาน delivery จริง
+- **Acceptance Criteria:** บันทึกผล `QA-P6-03-01` (timer audio/vibration) และ `QA-P6-03-02` (scheduled push) แยกกัน; เอกสารข้อจำกัดบน iOS/Android ต้องตรงกับผลทดสอบจริง และคงแต่ละสถานะเป็น `NOT EXECUTED` จนกว่าจะรันทดสอบพร้อมหลักฐาน
 
 ---
 
