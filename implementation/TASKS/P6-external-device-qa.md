@@ -1,6 +1,6 @@
 # Phase 6 Tasks — External, Offline, Device & Performance Release QA
 
-> **สถานะทั้ง Phase 6:** **`BLOCKED (Requires External Verification, Emulator, Separate Test Accounts & Physical Devices)`** (`Phase 6: NOT AUTHORIZED`)
+> **สถานะทั้ง Phase 6:** **`BLOCKED (Requires External Verification, Emulator, Separate Test Accounts & Physical Devices)`** (`Phase 6: NOT AUTHORIZED`; Phase-level blocker does not automatically mean every QA subcase has the same execution status)
 
 ---
 
@@ -12,8 +12,8 @@
   `src/firestore.js` ตั้งค่า `persistentLocalCache` + `persistentMultipleTabManager()`; `src/sync.js` ติดตาม `hasPendingWrites`/`fromCache`; ยังไม่มี app-level `storage` event sync ข้ามแท็บเมื่อ logout/switch; `getDocs`-only views (`reports.js`, `foodHistory.js`, `backup.js`) พึ่งพา network/cache behavior ที่ยังไม่ได้รันทดสอบจริง
 - **Verification Scope (`DQ-08`, `DQ-09`, `RT-15`, `RT-16`):**
   1. **Offline/reconnect subtest (`QA-P6-01-01`):** ทดสอบ Offline write/edit -> reload -> pending writes (`hasPendingWrites`) -> reconnect -> server ack; ตรวจการสูญหาย/ซ้ำซ้อนและบันทึก state/sync evidence
-  2. **Multi-tab account-switch subtest (`QA-P6-01-02`):** ทดสอบ Tab 1 & Tab 2 สลับบัญชี A → B ทั้งตอน Online และตอนมี Offline Pending Writes; ตรวจว่า Tab 2 ไม่แสดง UI/cache/listeners ของ A
-- **Acceptance Criteria:** ผ่านแต่ละ subtest แยกกัน: `QA-P6-01-01` / `RT-15` / `DQ-08` สำหรับ offline-reconnect และ `QA-P6-01-02` / `RT-01` / `RT-16` / `DQ-09` สำหรับ multi-tab A→B; บันทึก Browser/OS และ state จริง โดยห้ามรวมผล PASS/FAIL ของสอง subtest เป็นสถานะเดียว
+  2. **Multi-tab account-switch subtest (`QA-P6-01-02`):** ทดสอบ Tab 1 & Tab 2 สลับบัญชี A → B ทั้งตอน Online และใน stress case ที่มี Offline Pending Writes; ตรวจว่า Tab 2 ไม่แสดง UI/cache/listeners ของ A โดยการตรวจ Offline write/reconnect/server ack เป็นขอบเขตของ `RT-15` ไม่ใช่ผลทดสอบหลักของ `RT-16`
+- **Acceptance Criteria:** ผ่านแต่ละ subtest แยกกัน: `QA-P6-01-01` / `RT-15` / `DQ-08` สำหรับ offline-reconnect และ `QA-P6-01-02` / `RT-01` / `RT-16` / `DQ-09` สำหรับ multi-tab A→B; บันทึก Browser/OS และ state จริง โดยห้ามรวมผล PASS/FAIL ของสอง subtest เป็นสถานะเดียว. สถานะ `BLOCKED` ของ Phase 6/Task P6-01 ไม่ได้บังคับให้ QA-P6-01-02 เป็น `BLOCKED` หากยังไม่มีหลักฐานยืนยันว่า 2 test accounts ใช้งานไม่ได้; ให้ใช้ `NOT EXECUTED` จนกว่าจะยืนยัน blocker หรือรันทดสอบ
 
 ---
 
