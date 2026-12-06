@@ -11,7 +11,7 @@
 - **Classification:** Confirmed Defect (Critical Data Safety)
 - **Current Source Evidence (`v6.10.2`):**
   ตรวจ `writeBatch` และ `.commit()` ทั่ว `src/` พบ 7 โมดูล (15+ จุดเรียกใช้) ที่ไม่ได้ `await batch.commit()` / `Promise.all(commits)` หรือไม่ป้องกันการกดซ้ำระหว่างรอผล:
-  1. `src/expense.js`: `saveBatchExpenseRecords` (`L184-190`, `L1196-1205`), budget batch (`L1268`), recurring rules batch (`L1377`)
+  1. `src/expense.js`: `saveBatchExpenseRecords` (`L184-190`); its Statement-import caller awaits it at `L1196-1205` (not an unawaited commit callsite); budget batch (`L1268`), recurring rules batch (`L1377`)
   2. `src/inventory.js`: stock import batch (`L295-308`)
   3. `src/care.js`: pet food scan import (`L375-387`)
   4. `src/remindLog.js`: bulk category / dependency / action batches (`L440`, `L462`, `L485`)
