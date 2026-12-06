@@ -28,7 +28,7 @@ Phase 0: Implementation Package Preparation [Gate: ACCEPTED — 2026-12-06]
    │  Exit: เอกสารครบ + Cross-Document Check PASS + Owner Acceptance recorded
    ▼
 Phase 1: Critical Data Integrity & Account Isolation [AUTHORIZED — READY TO START]
-   │  Scope: T-P1-01..T-P1-04; T-P1-04 inventory/classification only until DEC-06 is decided
+   │  Scope: T-P1-01..T-P1-04; T-P1-04 inventory first; change/migrate confirmed keys only; leave Uncertain keys untouched pending further key-specific Owner decisions
    ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling
    ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard
    ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard
