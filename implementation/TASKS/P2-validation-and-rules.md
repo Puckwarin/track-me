@@ -1,7 +1,7 @@
 # Phase 2 Tasks — Data Contracts, Repository Rules Key Limit & Rules Parity
 
 > **สถานะ:** `Prepared — Pending Owner Review` (`Phase 2: NOT AUTHORIZED`)  
-> งาน `T-P2-02` และ `T-P2-03` มีสถานะ **`BLOCKED`** ใน Workspace นี้เนื่องจากไม่มี Java 21 / Firestore Emulator และการ Deploy Rules ต้องขออนุมัติแยกต่างหาก
+> สำหรับ `T-P2-02` เฉพาะ 30/31-key Emulator boundary (`QA-P2-02-02`) เป็น **`BLOCKED`**; ส่วน static key-count audit (`QA-P2-02-01`) เป็น **`NOT EXECUTED`** และทำได้โดยไม่ใช้ Emulator. `T-P2-03` ยังคง **`BLOCKED`** เนื่องจากต้องใช้ Java 21 / Firestore Emulator; การ Deploy Production Rules ต้องขออนุมัติแยกต่างหาก
 
 ---
 
@@ -31,6 +31,7 @@
 - **Implementation Scope:**
   1. **(ทำได้ใน Vitest):** นับจำนวน maximum top-level keys ของทุก payload builder และ `SANITIZERS` (แจ้งเตือนหากใกล้เพดาน เช่น >= 26 keys)
   2. **(Blocked — Emulator Required):** เพิ่มและรันเคสใน `src/firestoreRules.test.js` สำหรับเอกสารที่มี **30 top-level keys (Allow)** และ **31 top-level keys (Deny)** ตาม policy ใน `firestore.rules` ทั้ง `create` และ `update`
+- **Required QA Test Cases:** `QA-P2-02-01` (static payload/sanitizer key-count audit; `NOT EXECUTED`) and `QA-P2-02-02` (30-key Allow / 31-key Deny create/update Rules boundary; `BLOCKED` until Java 21 / Firestore Emulator is available).
 - **Acceptance Criteria:**
   - Static top-level key-count audit ครบทุก collection
   - `npm run test:rules` รันผ่านจริงบน Firestore Emulator สำหรับกรณี 30 vs 31 top-level keys
@@ -53,6 +54,7 @@
   2. รันทดสอบใน Local หรือ CI Firebase Emulator เมื่อสภาพแวดล้อมพร้อมและได้รับอนุญาตแยกต่างหาก (`npm run test:rules`)
   3. รีวิวผลการทดสอบและความเข้ากันได้กับข้อมูลเก่าของ Production
   4. **ขอคำสั่งอนุมัติแยกต่างหากจากเจ้าของโปรเจกต์ก่อน Deploy Production Rules ใด ๆ** *(การอนุมัติ Phase 0–2 ไม่ถือเป็นคำสั่งอนุญาตให้ Deploy Rules หรือแก้ไขระบบระยะไกล)*
+- **Required QA Test Case:** `QA-P2-03-01` (Rules parity, `runtime_error_logs`, `validCommonFieldTypes`, cross-uid denial and legacy compatibility; currently `BLOCKED`).
 - **Acceptance Criteria:**
   - `npm run test:rules` ผ่าน 100% (`0 skipped`) ในสภาพแวดล้อมที่มี Emulator
   - มีรายงาน Compatibility Impact กับ legacy documents ก่อนขออนุมัติ Deploy (`DEC-05`)

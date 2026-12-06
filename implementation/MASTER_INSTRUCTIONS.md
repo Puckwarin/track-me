@@ -1,10 +1,11 @@
 # MASTER INSTRUCTIONS — Track Me Remediation Program
 
-**สถานะเอกสาร:** `Prepared — Pending Owner Review`  
-**สถานะการอนุมัติ Phase 1:** `NOT AUTHORIZED` (Phase 0 Documentation Preparation เสร็จสิ้นแล้ว แต่ยังไม่ได้รับการอนุมัติชุดเอกสาร, ยังไม่มีการตัดสินใจ `DEC-*` ที่ปิดผล และยังไม่ได้รับอนุญาตให้เริ่ม Phase 1)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Revision 3; Initial Phase 0 package: 2026-12-04)  
+**สถานะเอกสาร:** `Revision 3 merged into main — Revision 4 pending owner review`  
+**สถานะ Phase 0 Handoff:** `Pending Owner Acceptance` (เอกสาร Revision 3 อยู่บน `main`; Revision 4 เป็นการเก็บ cross-document consistency ก่อนขอปิด Handoff อย่างเป็นทางการ)  
+**สถานะการอนุมัติ Phase 1:** `NOT AUTHORIZED` (การ Merge เอกสารไม่ถือเป็นการอนุมัติ Phase 1; DEC-01 ถึง DEC-06 ยังคง Pending Owner Decision)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Revision 4; Initial Phase 0 package: 2026-12-04)  
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
-**Pinned Source Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (parent ของ documentation package commit `897ec472db364d27cc9feb003394fc55c47d90ce` ณ ก่อน Revision 2)
+**Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
 
 ---
@@ -14,6 +15,8 @@
 ห้ามนำหลักฐานจากต่างช่วงเวลา ต่างแหล่งที่มา หรือสมมติฐานมาปนกัน ทุก Task และ Log ต้องแยกหัวข้อต่อไปนี้อย่างชัดเจน:
 
 1. **Audit Evidence (Historical Snapshot):** หลักฐานเดิมใน `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` ซึ่งอ้างอิง snapshot เดิม (`c37a1075...` / `v6.7.0` / `6.10.0` / `v6.10.1` และผลตรวจสอบวันที่ 3–4 Dec 2026) — **ห้ามแก้ไขไฟล์ต้นฉบับใน `AUDIT_REFERENCE/` หรือ Workbook ต้นฉบับโดยเด็ดขาด**
+**Verified Documentation Merge (Revision 3):** Revision 3 was merged into the default branch `main` by GitHub PR #27 (`Docs/phase 0 revision 3`), merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1`. The PR source branch was `docs/phase-0-revision-3`, whose reviewed head was `be0fe56550c70a271aaa596e74b112dad6087c15`. This merge metadata does not change the pinned source baseline above and does not authorize implementation.
+
 2. **Owner-Supplied External Evidence vs Direct Verification:** ข้อมูลภายนอกที่ตรวจสอบโดยตรงไม่ได้ (เช่น Production Firestore Rules) ต้องระบุว่าเป็นข้อมูลที่เจ้าของโปรเจกต์รายงาน/จัดส่ง ห้ามอ้างว่า AI Agent เข้าถึง Firebase Console โดยตรง หากไม่มี artifact ที่มีวันที่/รุ่นและตรวจทานซ้ำได้ ให้จัดเป็น **Owner-reported, not independently verified** ไม่ใช่ Confirmed Mismatch
 3. **Current Source Evidence (`v6.10.2`):** พฤติกรรมจริง เส้นทางไฟล์ ชื่อฟังก์ชัน และเลขบรรทัดที่ตรวจสอบจากโค้ดฐาน `v6.10.2` ณ ปัจจุบัน หากพบความต่างจาก Audit เดิม ให้บันทึกไว้ในส่วน Diff และประเมินใหม่เสมอ ห้ามถือว่า Finding เก่ายังเป็น Bug โดยอัตโนมัติ
 4. **Implementation Decisions (`DEC-*`):** ประเด็นที่ต้องอาศัยการตัดสินใจจากเจ้าของโปรเจกต์ ทุกข้อมีสถานะ **`Pending Owner Decision`** จนกว่าเจ้าของโปรเจกต์จะยืนยันเป็นลายลักษณ์อักษร

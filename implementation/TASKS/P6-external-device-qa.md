@@ -45,5 +45,6 @@
 - **Classification:** **`BLOCKED (Requires Real Mobile Devices & Lighthouse Profiling)`**
 - **Baseline Build Figures (`v6.10.2`, 2026-12-04):**
   Initial JS Entry `540.49 kB` (`148.24 kB` gz), Async Firestore chunk `698.58 kB` (`182.43 kB` gz), CSS `175.74 kB` (`32.97 kB` gz), PWA Precache `68 entries / 3,036.80 KiB`
+- **Required QA Test Case:** `QA-P6-04-01` (real-device FCP/LCP/CLS/long-task/scroll-FPS/PWA-precache performance; `NOT EXECUTED` until measured with device and Lighthouse evidence).
 - **Verification Scope (`DQ-11`, `QA-17`):** วัด FCP, LCP, CLS, Long Tasks, Scroll FPS และ PWA precache duration บนอุปกรณ์ระดับกลาง/ล่างทั้งเครือข่ายปกติและ 3G/4G ก่อนพิจารณาแยก Bundle
 - **Acceptance Criteria:** อัปเดต `docs/PERFORMANCE.md` และ `implementation/QA_CHECKLIST.md` ด้วยตัวเลขวัดจริงจากอุปกรณ์; build-size baseline is not a substitute for device results

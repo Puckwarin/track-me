@@ -32,13 +32,10 @@
   - ทุกจุด `writeBatch` ในทั้ง 7 โมดูล `await` commit เสร็จจริงก่อนเปลี่ยนสถานะสำเร็จ/ปิด Modal
   - การกด Submit ซ้ำระหว่างที่ commit แรกยัง pending อยู่ถูกสกัดและไม่สร้าง batch ซ้ำ
   - เมื่อ commit reject หรือ offline/network failure: error state แสดงชัดเจน, modal ยังเปิด (ถ้ามี modal), draft/selection ครบ, ปุ่มพร้อมให้ retry อย่างปลอดภัยโดยไม่เกิด duplicate records
-- **Required QA Test Cases (`QA-P1-01-01` .. `QA-P1-01-06`):**
-  1. Normal successful commit (ครบทั้ง 7 โมดูล)
-  2. Commit rejection (permission / server error)
-  3. Offline or network failure during commit
-  4. Repeated submit attempts while the first commit is still pending
-  5. Retry after a failed commit (ต้องไม่เกิดรายการซ้ำ)
-  6. Draft and selection preservation after failure
+- **Required QA Test Cases:** `QA-P1-01-01` through `QA-P1-01-04`, `QA-P1-01-05-UNIT`, `QA-P1-01-05-EMU`, and `QA-P1-01-06`.
+  - `QA-P1-01-05-UNIT` covers the independently runnable Vitest/mock-based retry UI and state behavior; status is `NOT EXECUTED` until actually run.
+  - `QA-P1-01-05-EMU` covers persisted duplicate prevention across retry/partial persistence and cross-references `QA-P1-02-05`, `QA-P1-02-06`, and `QA-P1-02-09`; status is `BLOCKED` until Firestore Emulator is available.
+  - Do not combine these two statuses or infer a pass from the other test.
 - **Dependencies:** ต้องทำควบคู่กับ `T-P1-02` เพื่อให้การ Retry ปลอดภัยจากข้อมูลซ้ำอย่างแท้จริง
 
 ---
