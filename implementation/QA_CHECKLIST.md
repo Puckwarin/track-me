@@ -34,12 +34,12 @@
 | **QA-P1-02-01** | `T-P1-02` | Automated (Unit) | Chunk boundary `400` records -> สูงสุด 400 ops (1 batch) | Vitest | `NOT EXECUTED` |
 | **QA-P1-02-02** | `T-P1-02` | Automated (Unit) | Chunk boundary `401` records -> แบ่ง 2 batches (ไม่เกิน 400 ops/batch) | Vitest | `NOT EXECUTED` |
 | **QA-P1-02-03** | `T-P1-02` | Automated (Unit) | Chunk boundary `805` records -> แบ่ง 3 batches (ไม่มี batch เกิน 400) | Vitest | `NOT EXECUTED` |
-| **QA-P1-02-04** | `T-P1-02` | Automated (Unit) | Reordering imported rows (สลับลำดับแถวในแหล่งเดียวกัน) | Vitest | `NOT EXECUTED` |
-| **QA-P1-02-05** | `T-P1-02` | Automated + Emulator | Re-importing the same source (idempotent / no silent duplicate) | Vitest / Emulator | `NOT EXECUTED` |
-| **QA-P1-02-06** | `T-P1-02` | Automated + Emulator | Retrying after partial success (chunk 1 ผ่าน, chunk 2 ล้มแล้ว retry) | Vitest / Emulator | `NOT EXECUTED` |
-| **QA-P1-02-07** | `T-P1-02` | Automated (Unit) | Identical rows appearing multiple times in one import (occurrence disambiguation) | Vitest | `NOT EXECUTED` |
-| **QA-P1-02-08** | `T-P1-02` | Automated + Emulator | Existing documents with legacy IDs (collision safeguard — no silent overwrite/delete) | Vitest / Emulator | `NOT EXECUTED` |
-| **QA-P1-02-09** | `T-P1-02` | Automated + Emulator | Failure in a later chunk after earlier chunks have committed | Vitest / Emulator | `NOT EXECUTED` |
+| **QA-P1-02-04** | `T-P1-02` | Automated (Unit) | Reordering imported rows; stable deterministic identities must not duplicate or change identity when source row order changes | Vitest | `NOT EXECUTED` |
+| **QA-P1-02-05** | `T-P1-02` | Emulator Integration | Re-importing the same source against persisted documents (idempotent / no silent duplicate) | Firestore Emulator + synthetic test data | `BLOCKED` |
+| **QA-P1-02-06** | `T-P1-02` | Emulator Integration | Retrying after persisted partial success (chunk 1 ผ่าน, chunk 2 ล้มแล้ว retry) | Firestore Emulator + synthetic test data | `BLOCKED` |
+| **QA-P1-02-07** | `T-P1-02` | Automated (Unit) | Identical rows appearing multiple times in one import; deterministic occurrence disambiguation preserves each genuine occurrence | Vitest | `NOT EXECUTED` |
+| **QA-P1-02-08** | `T-P1-02` | Emulator Integration | Existing persisted documents with legacy IDs (collision safeguard — no silent overwrite/delete) | Firestore Emulator + synthetic legacy documents | `BLOCKED` |
+| **QA-P1-02-09** | `T-P1-02` | Emulator Integration | Failure in a later chunk after earlier chunks have committed; verify persisted state before retry | Firestore Emulator + synthetic test data | `BLOCKED` |
 | **QA-P1-02-10** | `T-P1-02` | Automated (Unit) | Compatibility with existing user data shapes in `expense`, `inventory`, `care`, `lab`, `food` | Vitest | `NOT EXECUTED` |
 | **QA-P1-02-11** | `T-P1-02` | Automated (Unit) | Deterministic ID / retry decision logic with mocked persistence: same source and normalized records remain stable; identical occurrences remain distinct; row reordering does not duplicate or reassign identities | Vitest with mocked persistence (no Emulator required for pure ID logic) | `NOT EXECUTED` |
 | **QA-P1-03-01** | `T-P1-03` | Automated + Manual | `Account A → Logout → Account B` (state, DOM `#r-name`/`#st-*`, drafts, subscriptions cleared) | Vitest + 2 Test Accounts | `NOT EXECUTED` |
@@ -55,6 +55,7 @@
 | **QA-P1-04-06** | `T-P1-04` | Automated (Unit) | Migration rollback or recovery behavior | Vitest | `NOT EXECUTED` |
 | **QA-P2-01-01** | `T-P2-01` | Automated (Unit) | 18-collection CRUD vs `SANITIZERS` Round-Trip Parity + `skincare_products` / `replacement_records` audit | Vitest (รอ Phase 2 Authorization) | `NOT EXECUTED` |
 | **QA-P2-01-02** | `T-P2-01` | Automated (Unit) | Period CRUD input/validation behavior: missing fields, invalid dates/values, and end-before-start boundaries; isolate validation from Firestore Rules authorization | Vitest (no Emulator required for pure validation) | `NOT EXECUTED` |
+| **QA-P2-01-03** | `T-P2-01` | Emulator Rules | Period Rules authorization boundaries for missing/invalid fields and end-before-start values (create/update) | Java 21 + Firestore Emulator | `BLOCKED` |
 | **QA-P2-02-01** | `T-P2-02` | Automated (Unit) | Payload builder / sanitizer top-level key-count audit; count actual write operations separately | Vitest | `NOT EXECUTED` |
 | **QA-P2-02-02** | `T-P2-02` | Emulator Rules | 30 top-level keys (Allow) vs 31 (Deny), create and update, against repository Rules policy | **Blocker:** No Java / Emulator | `BLOCKED` |
 | **QA-P2-03-01** | `T-P2-03` | Emulator Rules | `runtime_error_logs`, `validCommonFieldTypes`, cross-uid denial & legacy compatibility | **Blocker:** No Java / Emulator + Deploy Auth (`DEC-05`) | `BLOCKED` |
@@ -87,7 +88,7 @@
 | RT ID | สถานการณ์ทดสอบ | Task เชื่อมโยง | ประเภท / สภาพแวดล้อมที่ต้องการ | Test Status | บันทึก / Blocker |
 | --- | --- | --- | --- | --- | --- |
 | **RT-01** | Auth A → B → Logout listener, storage & state teardown | `T-P1-03`, `T-P1-04`, `T-P6-01` | Vitest + 2 Isolated Test Users / Emulator | `NOT EXECUTED` | แยกผล unit จากการทดสอบผู้ใช้/Emulator; ส่วนที่ต้องใช้ Emulator ให้ `BLOCKED` จนกว่าสภาพแวดล้อมพร้อม |
-| **RT-02** | Period CRUD validation & Rules boundary (missing/invalid/end<start) | `T-P2-01`, `T-P2-03` | Vitest validation (`QA-P2-01-02`) + Emulator Rules | `BLOCKED` | Unit validation: `NOT EXECUTED` (Vitest can run independently); Rules authorization: `BLOCKED` (no Java / Firestore Emulator). Keep these outcomes separate. |
+| **RT-02** | Period CRUD validation & Rules boundary (missing/invalid/end<start) | `T-P2-01`, `T-P2-03` | Vitest validation (`QA-P2-01-02`) + Emulator Rules (`QA-P2-01-03`) | `BLOCKED` | Unit validation: `NOT EXECUTED` (Vitest can run independently); Rules authorization: `BLOCKED` (no Java / Firestore Emulator). Keep these outcomes separate. |
 | **RT-03** | Body & Zepp same-date merge | `T-P2-01` | Emulator + sample CSV | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-04** | Food & Custom Food CRUD + nested nutrition | `T-P1-01`, `T-P2-01` | Emulator + isolated account | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-05** | Pet profile delete/orphan behavior | `T-P2-01`, `T-P5-01` | Emulator + synthetic pets | `BLOCKED` | ไม่มี Java / Firestore Emulator |
@@ -115,8 +116,8 @@
 | Parent RT | Independent sub-scenario | QA reference | Status | Evidence / blocker |
 | --- | --- | --- | --- | --- |
 | `RT-02` | Period CRUD validation (missing/invalid/end-before-start) | `QA-P2-01-02` | `NOT EXECUTED` | Vitest can run without Emulator; not yet run. |
-| `RT-02` | Firestore Rules authorization / parity | `QA-P2-03-01` | `BLOCKED` | Requires Java 21 / Firestore Emulator. |
-| `RT-12` | Deterministic ID, occurrence disambiguation and retry decision logic | `QA-P1-02-11` | `NOT EXECUTED` | Mocked-persistence unit tests can run without Emulator; not yet run. |
+| `RT-02` | Period Rules authorization boundary | `QA-P2-01-03` | `BLOCKED` | Requires Java 21 / Firestore Emulator. |
+| `RT-12` | Deterministic ID, row-order stability and occurrence disambiguation | `QA-P1-02-04`, `QA-P1-02-07`, `QA-P1-02-11` | `NOT EXECUTED` | Vitest/mock-based unit tests can run without Emulator; not yet run. |
 | `RT-12` | Persisted retry, partial chunk success and legacy-ID collision behavior | `QA-P1-02-05`, `QA-P1-02-06`, `QA-P1-02-08`, `QA-P1-02-09` | `BLOCKED` | Requires Firestore Emulator / synthetic legacy documents. |
 | `RT-20` | A4 print/PDF layout | `QA-P6-02-01`, `DQ-05` | `NOT EXECUTED` | Browser print/PDF verification pending. |
 | `RT-20` | CSV export serialization and spreadsheet compatibility | `QA-P4-02-03`, `DQ-12` | `NOT EXECUTED` | Spreadsheet application/device verification pending. |
