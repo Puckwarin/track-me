@@ -15,9 +15,19 @@
 - **Phase 0 Documentation Revision 6:** Merged into `main` via GitHub PR #30 (source branch `docs/phase-0-revision-6`; merge commit `c06e299e6062bda9ef206af731aa7cbcb8ca3c98`).
 - **Phase 0 Documentation Revision 7:** Merged into `main` via GitHub PR #31 (merge commit `8353a28df2cd0e467d161f85223f67accf3b2ce3`); final post-merge metadata synchronization completed.
 - **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
-- **Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05`, `DEC-06`):** All Pending Owner Decision; each is scoped to its linked Task/Phase and is not a blanket prerequisite for Phase 1 (only `DEC-06` gates the uncertain-key decisions in `T-P1-04`)
+- **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; implementation remains gated by the relevant Phase authorization. `DEC-06` permits inventory-first handling and changes only for confirmed keys; Uncertain keys remain untouched pending any further key-specific Owner decision.
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
 - **Gate Label:** **`PHASE 0 ACCEPTED — PHASE 1 AUTHORIZED / READY TO START`**
+
+---
+
+## [2026-12-06] Owner Decision Register — DEC-01..DEC-06 (7 decisions)
+
+- Owner confirmed: `DEC-01=B`, `DEC-02A=B`, `DEC-02B=B`, `DEC-03=A`, `DEC-04=B`, `DEC-05=A2`, `DEC-06=B`.
+- Decision rationale, behavioral requirements, and linked Task scope are recorded in `IMPLEMENTATION_ROADMAP.md` §4.
+- `DEC-05 A2`: one integrated workflow covers Rules specification, Repository Emulator testing, read-only Production parity, review, and Deployment Package preparation. No separate DEC-05 approval is required to run Emulator tests; Phase authorization and environment readiness still apply. Explicit Owner approval is mandatory before any Production Rules change/deployment.
+- `DEC-06 B`: complete inventory/classification first; only confirmed keys may be changed/migrated. Uncertain keys must remain unchanged until a further explicit Owner decision.
+- Governance/documentation update only; no source implementation, QA execution, Firebase Rules, Production data, or deployment is claimed.
 
 ---
 
@@ -27,7 +37,7 @@
 - **Phase 1 Authorization:** Explicit Owner instruction received to begin Phase 1; status `AUTHORIZED` as of 2026-12-06.
 - **Authorized workstream:** `T-P1-01` through `T-P1-04` within the approved Phase 1 scope: batch commit lifecycle, chunking/idempotency, account-transition reset, and browser-storage isolation.
 - **DEC-06 restriction:** `T-P1-04` may begin read-only complete storage inventory, classification, and backup/rollback planning. Do not change, migrate, delete, or reclassify any `Uncertain` key until DEC-06 receives an explicit Owner Decision.
-- **Owner Decisions:** `DEC-01` through `DEC-06` remain `Pending Owner Decision`; no decision was inferred from Phase 1 authorization.
+- **Owner Decisions:** The seven decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 A2`, `DEC-06`) were explicitly confirmed by the Owner on 2026-12-06 and are recorded in the Roadmap Owner Decision Register. Their acceptance does not authorize Phase 2–6 or Production changes.
 - **Separate gates preserved:** Phase 2–6 remain unauthorized; Firebase Production Rules changes/deployment, Production data changes, and deployment remain outside this authorization.
 - **This record update:** Documentation-only governance update. No source code, QA result, Firebase Rules, Production data, or deployment was changed or verified by this record update.
 
