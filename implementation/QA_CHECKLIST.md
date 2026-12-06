@@ -52,7 +52,7 @@
 | **QA-P1-04-02** | `T-P1-04` | Automated + Manual | Logout และ login อีกบัญชีในเบราว์เซอร์เดียวกัน (ตรวจ `localStorage`/`sessionStorage`) | Vitest + Browser | `NOT EXECUTED` |
 | **QA-P1-04-03** | `T-P1-04` | Automated (Unit) | Legacy storage migration (ห้าม auto-assign shared/global ให้บัญชีแรก, ห้ามทิ้งค่าเดิมเงียบ) | Vitest (`DEC-06 B accepted: verify inventory-first and Uncertain-key preservation`) | `NOT EXECUTED` |
 | **QA-P1-04-04** | `T-P1-04` | Automated (Unit) | Preview mode storage isolation | Vitest | `NOT EXECUTED` |
-| **QA-P1-04-05** | `T-P1-04` | Automated + Manual | Shared / Device-level preferences behavior across accounts | Vitest (`Pending DEC-06`) | `NOT EXECUTED` |
+| **QA-P1-04-05** | `T-P1-04` | Automated + Manual | Shared / Device-level preferences behavior across accounts | Vitest (`DEC-06 B accepted: verify inventory-first and Uncertain-key preservation`) | `NOT EXECUTED` |
 | **QA-P1-04-06** | `T-P1-04` | Automated (Unit) | Migration rollback or recovery behavior | Vitest | `NOT EXECUTED` |
 | **QA-P2-01-01** | `T-P2-01` | Automated (Unit) | 18-collection CRUD vs `SANITIZERS` Round-Trip Parity + `skincare_products` / `replacement_records` audit | Vitest (รอ Phase 2 Authorization) | `NOT EXECUTED` |
 | **QA-P2-01-02** | `T-P2-01` | Automated (Unit) | Period CRUD input/validation behavior: missing fields, invalid dates/values, and end-before-start boundaries; isolate validation from Firestore Rules authorization | Vitest (no Emulator required for pure validation) | `NOT EXECUTED` |
@@ -70,10 +70,10 @@
 | **QA-P4-01-03** | `T-P4-01` | Automated + Manual | Preview Food report and CSV contain fixture records from Preview Store (cross-reference `T-P3-01`) | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P4-02-01** | `T-P4-02` | Automated (Unit) | Type-aware CSV: numeric `-150` serialized without formula-neutralizing prefix; spreadsheet interpretation checked separately (`DEC-04 ACCEPTED`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-02** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `=` is neutralized before CSV quote-wrapping (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-03** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `+` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-04** | `T-P4-02` | Automated (Unit) | String value beginning with `-` is neutralized while numeric negative values remain unchanged (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-05** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `@` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-06** | `T-P4-02` | Automated (Unit) | Leading tab / carriage return and policy cases for leading whitespace / line-feed (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-03** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `+` is neutralized before CSV quote-wrapping (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-04** | `T-P4-02` | Automated (Unit) | String value beginning with `-` is neutralized while numeric negative values remain unchanged (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-05** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `@` is neutralized before CSV quote-wrapping (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-06** | `T-P4-02` | Automated (Unit) | Leading tab / carriage return and leading whitespace / line-feed formula-prefix coverage (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-07** | `T-P4-02` | Automated (Unit) | Thai text, embedded quotes and commas remain correctly serialized | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-08** | `T-P4-02` | Automated + Manual | UTF-8 BOM + CRLF plus spreadsheet interpretation in Excel / LibreOffice / Apple Numbers (`DQ-12`) | Vitest + Spreadsheet Apps | `NOT EXECUTED` |
 | **QA-P5-01-01** | `T-P5-01` | Automated + Manual | Pet species copy (`cat`, `dog`, empty profile) ใน Care & Local Assistant | Vitest + Preview | `NOT EXECUTED` |
