@@ -24,7 +24,7 @@
 | **T-P5-02** | Phase 5 | `P5-ux-spec-and-copy.md` | Confirmed Logic Cause / Pending Decision | P2 | `D-08`, `M-10`, `B-02`, `T-06`, `AR-10` | **`Pending DEC-01 & Phase 5 Authorization`** |
 | **T-P5-03** | Phase 5 | `P5-ux-spec-and-copy.md` | Confirmed Doc/CSS Spec Drift | P1/P2 | `G3-UX-01`, `G3-UX-02`, `G3-UX-03`, `R-07`, `R-10` | **`Pending DEC-02A, DEC-02B, DEC-03 & Phase 5 Auth`** |
 | **T-P5-04** | Phase 5 | `P5-ux-spec-and-copy.md` | **Hypothesis Verification Only** | P2 / Needs testing | `M-05..12`, `B-03`, `B-04`, `B-07`, `T-01..05`, `G3-UX-15..18`, `RT-19` | **`NOT EXECUTED — Verify-First (ห้ามแก้โค้ดก่อนทดสอบ)`** |
-| **T-P6-01** | Phase 6 | `P6-external-device-qa.md` | Blocked External (Emulator/Devices) | P1/P2 | `AR-08`, `AR-05`, `A-06`, `F-08`, `T-12`, `RT-15`, `RT-16`, `DQ-08`, `DQ-09`, `QA-16` | **`BLOCKED (Requires External Accounts/Devices)`** |
+| **T-P6-01** | Phase 6 | `P6-external-device-qa.md` | Blocked External (Emulator/Devices) | P1/P2 | `AR-08`, `AR-05`, `A-06`, `F-08`, `T-12`, `RT-01`, `RT-15`, `RT-16`, `DQ-08`, `DQ-09`, `QA-16` | **`BLOCKED (Requires External Accounts/Devices)`** |
 | **T-P6-02** | Phase 6 | `P6-external-device-qa.md` | Blocked External (Browser/OCR) | P2 | `G3-UX-15`, `QA-14`, `T-05`, `DQ-05`, `DQ-10`, `QA-16`, `RT-20` | **`BLOCKED (Requires Real Device/Print/OCR)`** |
 | **T-P6-03** | Phase 6 | `P6-external-device-qa.md` | Blocked External (iOS/Android PWA) | P2 | `D-12`, `T-10`, `T-11`, `G3-UX-09`, `G3-UX-19`, `DQ-06`, `DQ-07`, `QA-16` | **`BLOCKED (Requires Physical iOS/Android PWA)`** |
 | **T-P6-04** | Phase 6 | `P6-external-device-qa.md` | Blocked External (Lighthouse/Device Perf) | P2 | `A-09`, `B-08`, `QA-05..09`, `QA-17`, `DQ-11`, `RT-20` | **`BLOCKED (Requires Real Device Profiling)`** |
