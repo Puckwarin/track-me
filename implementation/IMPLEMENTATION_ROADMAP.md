@@ -1,7 +1,7 @@
 # IMPLEMENTATION ROADMAP — Track Me (Baseline `v6.10.2`)
 
-**Current Gate:** `Phase 0 Complete — Pending Owner Review`  
-**Phase 1 Authorization:** `NOT AUTHORIZED` (รอการอนุมัติชุดเอกสารและ Owner Decisions จากเจ้าของโปรเจกต์)  
+**Current Gate:** `Phase 0 Documentation Package Merged — Pending Owner Acceptance`  
+**Phase 1 Authorization:** `NOT AUTHORIZED` (เริ่มได้เมื่อ Phase 0 Handoff ได้รับการตรวจรับ และเจ้าของโปรเจกต์อนุมัติ Phase 1 แยกต่างหาก; DEC แต่ละข้อเป็น Gate เฉพาะ Task/Phase ไม่ใช่เงื่อนไขรวมของ Phase 1)  
 
 แผนการปรับปรุงนี้ออกแบบตามลำดับ **Risk -> Severity -> Dependencies -> Data Safety** โดยคง `v6.10.2` เป็นฐานอ้างอิง และแยกหลักฐาน Audit เดิม ข้อมูลจากเจ้าของโปรเจกต์ และสถานะโค้ด `v6.10.2` ออกจากกันอย่างชัดเจน
 
@@ -24,9 +24,10 @@
 > **กฎการข้าม Phase:** การที่ Phase ก่อนหน้าเสร็จสิ้น **ไม่ถือเป็นการอนุญาตให้เริ่ม Phase ถัดไปโดยอัตโนมัติ** ทุก Phase มี Approval Gate แยกกัน
 
 ```
-Phase 0: Implementation Package Preparation [Gate: Phase 0 Complete — Pending Owner Review]
-   │  Exit: เอกสารครบ + Cross-Document Check ผ่าน + Owner อนุมัติ Phase 1
+Phase 0: Implementation Package Preparation [Gate: Documentation Package Merged — Pending Owner Acceptance]
+   │  Exit: เอกสารครบ + Cross-Document Check ผ่าน + Owner ยอมรับ Phase 0 Handoff
    ▼
+   Phase 1 จะเริ่มได้ต่อเมื่อได้รับ Phase 1 Authorization แยกต่างหาก
 Phase 1: Critical Data Integrity & Account Isolation [P1 — NOT AUTHORIZED]
    ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling
    ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard
@@ -64,14 +65,15 @@ Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architectur
 - **Phase 1 ต้องทำก่อนทั้งหมด:** เพื่ออุดความเสี่ยงข้อมูลหาย/ซ้ำ (`AR-07`) และการรั่วไหลข้ามบัญชี (`AR-05`) และต้องมี Account Transition Contract (`T-P1-03`) ก่อนออกแบบ `T-P3-02`, `T-P3-03` และ `T-P4-01`
 - **Phase 2 กับ Phase 3 สามารถวางแผนขนานหลังจบ Phase 1 แต่ห้ามข้าม Gate:** งาน Rules boundary/parity ที่ต้องใช้ Emulator ถูก **BLOCKED** จนกว่าจะมี Java 21 / Firebase Emulator; การตรวจ Production และ Deploy ต้องมีหลักฐาน/คำสั่งอนุมัติแยกต่างหาก
 - **Phase 4 พึ่งพา `T-P1-03` และ `T-P3-01`:** ต้องมี Account Reset Contract และ Unified Preview Store ก่อนจึงปิดปัญหา Reports Preview ว่าง (`G3-UX-13`) และ header ชื่อบัญชีค้าง (`G3-UX-14`) ได้สมบูรณ์
-- **Phase 5 (`T-P5-02`, `T-P5-03`) รอ Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`):** ส่วน `T-P5-04` ต้องทำ Verification ก่อนแก้โค้ด
+- **Phase 1 Owner Decision Scope:** `T-P1-01` ถึง `T-P1-03` ไม่ได้รอ `DEC-01` ถึง `DEC-05`; เฉพาะ `T-P1-04` ต้องรอ `DEC-06` สำหรับการจำแนก Uncertain storage keys ก่อนตัดสินใจเปลี่ยนคีย์ ส่วนทุก Task ยังต้องรอ Phase 0 Handoff Acceptance และ Phase Authorization ที่เกี่ยวข้อง
+- **Phase 4/5 Owner Decisions:** `T-P4-02` รอ `DEC-04`; `T-P5-02` และ `T-P5-03` รอ `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`; ส่วน `T-P5-04` ต้องทำ Verification ก่อนแก้โค้ด
 
 ---
 
 ## 3. Blockers ภายนอกที่ยังมีอยู่ ณ ปัจจุบัน
 
 1. **Java Runtime / Firestore Emulator (`T-P2-02` Emulator boundary, `T-P2-03`, Emulator-dependent portions of `RT-02..13`, `RT-18`):** เครื่อง Workspace ปัจจุบันไม่มี Java ทำให้ `npm run test:rules` รันไม่ได้และ `npm test` ข้าม 5 เคสใน `src/firestoreRules.test.js`; สำหรับ `T-P2-02` ให้คง Static key-count audit เป็น `NOT EXECUTED` (QA-P2-02-01) และเฉพาะ 30/31 create/update Emulator boundary เป็น `BLOCKED` (QA-P2-02-02); แยกสถานะ unit/manual `NOT EXECUTED` ออกจากส่วน Emulator ที่ `BLOCKED`
-2. **External Firebase Rules Verification & Separate Deployment Authorization (`T-P2-03`, `AR-09`, `DEC-05`):** AI Agent ไม่สามารถเข้าถึง Firebase Console ได้โดยตรง และการ Deploy Production Rules ต้องมี Emulator verification + คำสั่งอนุมัติแยกเฉพาะ
+2. **External Firebase Rules Verification & Separate Deployment Authorization (`T-P2-03`, `AR-09`, `DEC-05`):** ต้องแยก (ก) Emulator tests ของ repository Rules ซึ่งรอ Java 21/Emulator และ DEC-05 approval สำหรับการทดสอบ (ข) การเทียบ Production Rules แบบ Read-only ซึ่งต้องมี snapshot ที่ลงวันที่/ระบุ hash หรือสิทธิ์อ่าน Console ที่ได้รับอนุญาต และ (ค) การ Deploy Production Rules ซึ่งต้องขออนุมัติแยกอีกครั้ง; AI Agent ไม่ได้เข้าถึง Firebase Console โดยตรง
 3. **Real Devices & Dual Isolated Test Accounts (`T-P5-04`, `T-P6-01..04`, `DQ-01..12`):** iOS Safari / Android Chrome / iOS PWA 16.4+ / บัญชีทดสอบ 2 บัญชี / Lighthouse 3G/4G ยังไม่ได้ทดสอบจริง
 
 ---
