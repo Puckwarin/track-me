@@ -62,10 +62,17 @@
 | **QA-P3-01-01** | `T-P3-01` | Automated (Unit) | Preview Store parity + 0 unintended Firestore calls (`addDoc`/`setDoc`/`updateDoc`/`deleteDoc`/`writeBatch`/`getDocs`) | Vitest (รอ Phase 3 Authorization) | `NOT EXECUTED` |
 | **QA-P3-02-01** | `T-P3-02` | Automated (Unit) | `state.on` unsubscribe & `settings.js` teardown / no stale subscriptions post-switch | Vitest | `NOT EXECUTED` |
 | **QA-P3-03-01** | `T-P3-03` | Automated (Unit) | Cross-module refresh (Food/Expense/Workout -> Summary/Reports) without stale callbacks | Vitest | `NOT EXECUTED` |
-| **QA-P4-01-01** | `T-P4-01` | Automated + Manual | Reports HTML/PDF/CSV `merchant` vs legacy `title` + Preview Food + `#r-name` account switch | Vitest + Browser Print Preview | `NOT EXECUTED` |
+| **QA-P4-01-01** | `T-P4-01` | Automated + Manual | Reports HTML/PDF and CSV `merchant` detail with legacy `title` fallback | Vitest + Browser Print Preview | `NOT EXECUTED` |
+| **QA-P4-01-02** | `T-P4-01` | Automated + Manual | Account A → B: Reports `#r-name` refresh and stale preview DOM cleared | Vitest + Browser | `NOT EXECUTED` |
+| **QA-P4-01-03** | `T-P4-01` | Automated + Manual | Preview Food report and CSV contain fixture records from Preview Store (cross-reference `T-P3-01`) | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P4-02-01** | `T-P4-02` | Automated (Unit) | Type-aware CSV: numeric `-150` serialized without formula-neutralizing prefix; spreadsheet interpretation checked separately (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-02** | `T-P4-02` | Automated (Unit) | Text beginning with `=`, `+`, `-`, `@`, `\t`, `\r` formula-escaped (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-03** | `T-P4-02` | Automated + Manual | Thai text, embedded quotes, UTF-8 BOM + CRLF + Excel / LibreOffice / Apple Numbers (`DQ-12`) | Vitest + Spreadsheet Apps | `NOT EXECUTED` |
+| **QA-P4-02-02** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `=` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-03** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `+` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-04** | `T-P4-02` | Automated (Unit) | String value beginning with `-` is neutralized while numeric negative values remain unchanged (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-05** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `@` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-06** | `T-P4-02` | Automated (Unit) | Leading tab / carriage return and policy cases for leading whitespace / line-feed (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-07** | `T-P4-02` | Automated (Unit) | Thai text, embedded quotes and commas remain correctly serialized | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-08** | `T-P4-02` | Automated + Manual | UTF-8 BOM + CRLF plus spreadsheet interpretation in Excel / LibreOffice / Apple Numbers (`DQ-12`) | Vitest + Spreadsheet Apps | `NOT EXECUTED` |
 | **QA-P5-01-01** | `T-P5-01` | Automated + Manual | Pet species copy (`cat`, `dog`, empty profile) ใน Care & Local Assistant | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P5-02-01** | `T-P5-02` | Automated + Manual | `predictedNextDate` boundary dates (`Pending DEC-01`) | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P5-03-01** | `T-P5-03` | Manual + CSS Check | `DESIGN_SYSTEM.md` Nav slot 4 (`DEC-03`) + Input `14px/16px` (`DEC-02A`) + Target `>=44px` (`DEC-02B`) at `360px` | Browser + Pending `DEC-02A/02B/03` | `NOT EXECUTED` |
@@ -101,7 +108,7 @@
 | **RT-10** | Lab rows & Care renderer | `T-P1-01`, `T-P2-01` | Emulator | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-11** | Workout template nested array parity | `T-P2-01` | Emulator | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-12** | Expense import/migration retry & idempotency | `T-P1-01`, `T-P1-02` | Vitest deterministic-ID/retry logic (`QA-P1-02-11`) + Emulator persistence/legacy collision integration | `BLOCKED` | Unit logic: `NOT EXECUTED` (mocked persistence; no Emulator required); Emulator persistence, partial-commit and legacy-collision verification: `BLOCKED` (no Java / Firestore Emulator). |
-| **RT-13** | Settings kinds + exact 30/31-field boundary | `T-P2-02` | Emulator (`test:rules`) | `BLOCKED` | ไม่มี Java / Firestore Emulator |
+| **RT-13** | Settings kinds + exact 30/31-field boundary | `T-P2-02` | Vitest payload key-count audit (`QA-P2-02-01`) + Emulator Rules (`QA-P2-02-02`) | `BLOCKED` | Static key-count unit portion: `NOT EXECUTED`; 30/31 create/update Rules boundary: `BLOCKED` (no Java / Firestore Emulator).
 | **RT-14** | State bus unsubscribe & settings teardown | `T-P3-02` | Vitest (Automated Unit) | `NOT EXECUTED` | รอ Phase 3 |
 | **RT-15** | Offline write, pending snapshot, server ack & sync log | `T-P6-01` | Emulator + Controlled Network | `BLOCKED` | ไม่มี Java / Emulator + External Test Env |
 | **RT-16** | Offline/reconnect + 2 Tabs + Account switch | `T-P6-01` | 2 Browser Tabs + 2 Test Users | `BLOCKED` | ต้องใช้ 2 Test Accounts + Browser Matrix |
@@ -122,7 +129,7 @@
 | `RT-12` | Deterministic ID, row-order stability and occurrence disambiguation | `QA-P1-02-04`, `QA-P1-02-07`, `QA-P1-02-11` | `NOT EXECUTED` | Vitest/mock-based unit tests can run without Emulator; not yet run. |
 | `RT-12` | Persisted retry, partial chunk success and legacy-ID collision behavior | `QA-P1-02-05`, `QA-P1-02-06`, `QA-P1-02-08`, `QA-P1-02-09` | `BLOCKED` | Requires Firestore Emulator / synthetic legacy documents. |
 | `RT-20` | A4 print/PDF layout | `QA-P6-02-01`, `DQ-05` | `NOT EXECUTED` | Browser print/PDF verification pending. |
-| `RT-20` | CSV export serialization and spreadsheet compatibility | `QA-P4-02-03`, `DQ-12` | `NOT EXECUTED` | Spreadsheet application/device verification pending. |
+| `RT-20` | CSV export serialization and spreadsheet compatibility | `QA-P4-02-08`, `DQ-12` | `NOT EXECUTED` | Spreadsheet application/device verification pending. |
 | `RT-20` | Real-device performance baseline | `QA-P6-04-01`, `DQ-11` | `NOT EXECUTED` | Physical device and Lighthouse profile pending. |
 
 ### 3.2 Original Audit Unverified-Test Coverage (T-01–T-12)
@@ -156,4 +163,4 @@
 | **DQ-09** | Desktop + Mobile | 2-Tab Account A→B switching | `T-P6-01` | Manual Multi-Tab | `NOT EXECUTED` | ต้องใช้ 2 Test Accounts |
 | **DQ-10** | Desktop + Mobile | OCR real receipt/label synthetic image | `T-P6-02` | Manual / Real Image | `NOT EXECUTED` | ต้องใช้ภาพตัวอย่างจำลอง |
 | **DQ-11** | Mobile | Lighthouse & Real-Device FCP/LCP/Scroll FPS | `T-P6-04` | Real Device Perf | `NOT EXECUTED` | ต้องใช้อุปกรณ์ระดับกลาง/ล่างจริง |
-| **DQ-12** | Desktop + Mobile | CSV Thai/BOM/CRLF/Formula safety (numeric `-150` unprefixed; dangerous text; `merchant`) | `T-P4-01`, `T-P4-02` | Manual (Excel / LibreOffice / Apple Numbers) | `NOT EXECUTED` | รอ Phase 4; บันทึกการ parse/แสดงผลแยกตาม spreadsheet app จริง |
+| **DQ-12** | Desktop + Mobile | CSV Thai/BOM/CRLF/Formula safety (numeric `-150` unprefixed; dangerous text; `merchant`) | `T-P4-01`, `T-P4-02`, `QA-P4-02-08` | Manual (Excel / LibreOffice / Apple Numbers) | `NOT EXECUTED` | รอ Phase 4; บันทึกการ parse/แสดงผลแยกตาม spreadsheet app จริง |
