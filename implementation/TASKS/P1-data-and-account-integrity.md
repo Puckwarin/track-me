@@ -60,7 +60,7 @@
     4. **Stable behavior when row order changes:** ลำดับแถวที่เปลี่ยนต้องไม่ทำให้รายการที่มีอยู่แล้วกลายเป็นการเขียนซ้ำหรือสลับอัตลักษณ์มั่ว
     5. **Retry after partial failure & Duplicate imports:** การ import ซ้ำหรือ retry หลัง chunk ก่อนหน้าสำเร็จบางส่วนต้องไม่สร้างแถวซ้ำซ้อน
     6. **Collision & Overwrite Safeguard (บังคับ):** **ห้ามเขียนทับหรือลบเอกสารเดิมที่มีอยู่แล้วของผู้ใช้โดยเงียบ (No silent overwrite or deletion)** ต้องตรวจการชนของ ID / legacy IDs และรักษาความเข้ากันได้กับเอกสารเดิมใน Firestore
-- **Target Files / Symbols:** `src/expense.js`, `src/inventory.js`, `src/care.js`, `src/lab.js`, `src/food.js`, `src/reminders.js`, `src/remindLog.js` (รวมถึงจุด batch write/bulk update อื่นทั้งหมด; โดยเฉพาะ callsites ที่แบ่ง batch ละ 450 operations ใน `reminders.js` และ `remindLog.js` ซึ่งต้องประเมินเทียบข้อกำหนดเพดาน 400 operations)
+- **Target Files / Symbols:** `src/expense.js`, `src/inventory.js`, `src/care.js`, `src/lab.js`, `src/food.js` สำหรับ batch import/chunking และ deterministic-ID remediation; ให้ตรวจ `src/reminders.js` และ `src/remindLog.js` เพิ่มในฐานะ existing bulk-update batch callsites (ปัจจุบันแบ่ง batch ละ 450 operations) เพื่อประเมินเพดาน 400 operations แยกต่างหาก โดยไม่ขยายข้อกำหนด deterministic import IDs ไปใช้กับ bulk updates ที่ไม่ใช่ import โดยอัตโนมัติ
 - **Acceptance Criteria:**
   - ไม่มี `writeBatch` ใดเกิน 400 operations
   - การสร้าง ID รองรับ source identity + normalized content + identical-row disambiguation และมี safeguard ป้องกันการเขียนทับเอกสารเดิมโดยไม่ได้รับยืนยัน
