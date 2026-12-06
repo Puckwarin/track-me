@@ -29,7 +29,8 @@
 | **QA-P1-01-02** | `T-P1-01` | Automated (Unit) | `batch.commit()` rejection (error state แสดงชัดเจน, ไม่ toast สำเร็จปลอม) | Vitest | `NOT EXECUTED` |
 | **QA-P1-01-03** | `T-P1-01` | Automated + Manual | Offline / network failure ระหว่าง batch commit | Vitest + Controlled Network | `NOT EXECUTED` |
 | **QA-P1-01-04** | `T-P1-01` | Automated (Unit) | Repeated submit attempts ขณะ commit แรกยัง pending อยู่ (prevent duplicate submissions) | Vitest | `NOT EXECUTED` |
-| **QA-P1-01-05** | `T-P1-01` | Automated + Manual | Safe retry หลัง commit ล้มเหลว โดยไม่เกิด duplicate records (ร่วมกับ `T-P1-02`) | Vitest + Emulator | `NOT EXECUTED` |
+| **QA-P1-01-05-UNIT** | `T-P1-01` | Automated (Unit) | Safe-retry UI/state behavior after a mocked commit failure: unlock/re-enable retry, preserve drafts/selections, and do not report false success; persisted duplicate prevention is excluded from this unit-only case | Vitest (no Emulator required) | `NOT EXECUTED` |
+| **QA-P1-01-05-EMU** | `T-P1-01` + `T-P1-02` | Emulator Integration | Retry after a failed/partially persisted import; verify stable identities and no duplicate persisted records (cross-reference `QA-P1-02-05`, `QA-P1-02-06`, `QA-P1-02-09`) | Firestore Emulator + synthetic test data | `BLOCKED` |
 | **QA-P1-01-06** | `T-P1-01` | Automated (Unit) | Draft & selection preservation (`pendingStatement`, modal inputs, `selectedKeys`, `selectedFoodIds`) หลัง fail ครบทั้ง 7 โมดูล | Vitest | `NOT EXECUTED` |
 | **QA-P1-02-01** | `T-P1-02` | Automated (Unit) | Chunk boundary `400` records -> สูงสุด 400 ops (1 batch) | Vitest | `NOT EXECUTED` |
 | **QA-P1-02-02** | `T-P1-02` | Automated (Unit) | Chunk boundary `401` records -> แบ่ง 2 batches (ไม่เกิน 400 ops/batch) | Vitest | `NOT EXECUTED` |
