@@ -69,7 +69,9 @@
 | **QA-P5-01-01** | `T-P5-01` | Automated + Manual | Pet species copy (`cat`, `dog`, empty profile) ใน Care & Local Assistant | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P5-02-01** | `T-P5-02` | Automated + Manual | `predictedNextDate` boundary dates (`Pending DEC-01`) | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P5-03-01** | `T-P5-03` | Manual + CSS Check | `DESIGN_SYSTEM.md` Nav slot 4 (`DEC-03`) + Input `14px/16px` (`DEC-02A`) + Target `>=44px` (`DEC-02B`) at `360px` | Browser + Pending `DEC-02A/02B/03` | `NOT EXECUTED` |
-| **QA-P5-04-01** | `T-P5-04` | Manual / Real Device | Verify-first hypotheses enumerated in `T-P5-04` (`T-01`..`T-05`, `M-05`..`M-12`, `B-03`, `B-04`, `B-07`, `G3-UX-15`..`18`) | Physical Devices / Mobile Viewports | `NOT EXECUTED` |
+| **QA-P5-04-01** | `T-P5-04` | Manual / Real Device | Verify-first mobile hypotheses (`T-01`..`T-05`, `M-05`..`M-12`, `B-03`, `B-04`, `B-07`, `G3-UX-15`..`18`); excludes AI Assistant and broad data-mutation checks | Physical Devices / Mobile Viewports | `NOT EXECUTED` |
+| **QA-AUDIT-T-08-01** | Audit-only (no remediation task assigned) | Manual / Security & UX Review | AI Assistant entry, disclosure, provider/key handling, error states and non-sensitive prompt flow (`T-08`, `D-15`, `A-05`) | Read-only source review first; if runtime test is approved, use non-sensitive prompt and test key only | `NOT EXECUTED` |
+| **QA-AUDIT-T-09-01** | Audit-only (cross-feature scope) | Manual / Data Mutation Matrix | Representative create/update/delete/complete/import paths from original Audit `T-09`; enumerate feature, operation, expected persistence, reload result and Preview-vs-production boundary before execution | Resettable Preview or isolated test account only; never production data | `NOT EXECUTED` |
 
 | **QA-P6-01-01** | `T-P6-01` | Emulator + Manual | Offline write/edit → reload → pending writes → reconnect → server ack; verify no duplicate/lost data (`RT-15`, `DQ-08`) | Emulator + controlled network + isolated test account; physical device where applicable | `NOT EXECUTED` |
 | **QA-P6-01-02** | `T-P6-01` | Manual / Multi-Tab | Tab 1 & Tab 2: Account A → Logout → Account B, including switch while offline writes are pending; verify no A data/listeners in B (`RT-01`, `RT-16`, `DQ-09`) | 2 browser tabs + 2 isolated test accounts; online and pending-write states | `NOT EXECUTED` |
@@ -105,7 +107,7 @@
 | **RT-16** | Offline/reconnect + 2 Tabs + Account switch | `T-P6-01` | 2 Browser Tabs + 2 Test Users | `BLOCKED` | ต้องใช้ 2 Test Accounts + Browser Matrix |
 | **RT-17** | Preview all visible CRUD/Import = 0 Firestore calls | `T-P3-01` | Preview + Spy/Network Log | `NOT EXECUTED` | รอ Phase 3 |
 | **RT-18** | Production Deployed Rules vs `firestore.rules` parity | `T-P2-03` | Owner-provided snapshot + Authorized Firebase Console (if later approved) + Emulator | `BLOCKED` | มีเพียง owner-reported mismatch; ไม่มี snapshot/artifact ใน branch และยังไม่ตรวจ Console; ห้ามสรุปเป็น Confirmed จนมีหลักฐานตรวจทานได้ |
-| **RT-19** | Mobile UX verification (`T-01`..`T-12`, `B-01`..`B-07`) | `T-P5-01`..`T-P5-04`, `T-P6-01`, `T-P6-03` | Real iOS Safari & Android Chrome | `NOT EXECUTED` | Crosswalk อยู่ใน T-P5-04 / T-P6-01 / T-P6-03; บันทึกผลแยกตาม scenario และอุปกรณ์จริง |
+| **RT-19** | Mobile UX verification (`T-01`..`T-05`, `B-03`, `B-04`, `B-07`, `M-05`..`M-12`) | `T-P5-04` | Real iOS Safari & Android Chrome / narrow mobile viewports | `NOT EXECUTED` | จำกัดเฉพาะ Mobile UX hypotheses; `T-06`/`T-07` อยู่กับ P5-01/02, `T-10`/`T-11`/`T-12` อยู่กับ P6 device scenarios, `T-08`/`T-09` อยู่ใน QA-only ledger แยกต่างหาก |
 | **RT-20** | Mobile Perf baseline + PDF/CSV export layout | `T-P4-01`, `T-P6-02`, `T-P6-04` | Real Devices + Lighthouse | `BLOCKED` | ต้องใช้อุปกรณ์จริง + Lighthouse |
 
 
@@ -122,6 +124,20 @@
 | `RT-20` | A4 print/PDF layout | `QA-P6-02-01`, `DQ-05` | `NOT EXECUTED` | Browser print/PDF verification pending. |
 | `RT-20` | CSV export serialization and spreadsheet compatibility | `QA-P4-02-03`, `DQ-12` | `NOT EXECUTED` | Spreadsheet application/device verification pending. |
 | `RT-20` | Real-device performance baseline | `QA-P6-04-01`, `DQ-11` | `NOT EXECUTED` | Physical device and Lighthouse profile pending. |
+
+### 3.2 Original Audit Unverified-Test Coverage (T-01–T-12)
+
+> ตารางนี้คงความหมายและขอบเขตจาก Audit Reference เดิม ไม่ถือว่าการมี QA row หมายถึงได้ทดสอบแล้ว และไม่แปลง QA-only item ให้กลายเป็นงานแก้โค้ดโดยอัตโนมัติ
+
+| Original Audit ID | Current owner / coverage | QA reference | Status | Scope note |
+| --- | --- | --- | --- | --- |
+| `T-01`–`T-05` | `T-P5-04` | `QA-P5-04-01`, `RT-19` | `NOT EXECUTED` | Mobile UX verification hypotheses. |
+| `T-06` | `T-P5-02` | `QA-P5-02-01` | `NOT EXECUTED` | Finance date semantics and boundary behavior; pending `DEC-01`. |
+| `T-07` | `T-P5-01` | `QA-P5-01-01` | `NOT EXECUTED` | Species-specific copy coverage. |
+| `T-08` | QA-only; no remediation task assigned | `QA-AUDIT-T-08-01` | `NOT EXECUTED` | AI Assistant review; source/security review first, runtime prompt only with non-sensitive test data and explicit approval. |
+| `T-09` | QA-only; scope inventory required before execution | `QA-AUDIT-T-09-01` | `NOT EXECUTED` | Broad data mutation coverage; enumerate concrete operations and safe environment before execution. |
+| `T-10`–`T-11` | `T-P6-03` | `QA-P6-03-01`, `QA-P6-03-02`, `DQ-06`, `DQ-07` | `NOT EXECUTED` | Timer and push delivery scenarios; test separately. |
+| `T-12` | `T-P6-01` | `QA-P6-01-01`, `QA-P6-01-02`, `DQ-08`, `DQ-09` | `NOT EXECUTED` | Offline/multitab and account-isolation coverage; split offline from multi-tab. |
 
 ---
 
