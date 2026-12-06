@@ -1,6 +1,6 @@
 # TASK INDEX — Phase 0 Registry (`v6.10.2`)
 
-**สถานะชุดสเปก:** `Prepared on main — Pending Phase 0 Handoff Acceptance` (ทุก Phase ยังคง NOT AUTHORIZED จนกว่าจะได้รับอนุมัติแยกตาม Gate)
+**สถานะชุดสเปก:** `Prepared — Pending Phase 0 Handoff Acceptance` (ทุก Phase ยังคง NOT AUTHORIZED จนกว่าจะได้รับอนุมัติแยกตาม Gate)
 
 ---
 
