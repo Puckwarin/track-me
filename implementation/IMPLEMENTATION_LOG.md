@@ -11,6 +11,7 @@
 - **Phase 0 Documentation Revision 2:** Completed (`2026-12-05`)
 - **Phase 0 Documentation Revision 3:** Merged into `main` via GitHub PR #27 (merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1`; source branch `docs/phase-0-revision-3`, head `be0fe56550c70a271aaa596e74b112dad6087c15`)
 - **Phase 0 Documentation Revision 4:** Merged into `main` via GitHub PR #28 (source branch `docs/phase-0-revision-4`, reviewed head `7f1de039170f73c0cce6de9ee9e0f16691083fba`, merge commit `9f22ecd2f9970d0c9a7d85faf090b944ddb646c3`)
+- **Phase 0 Documentation Revision 5:** In progress on `docs/phase-0-revision-5`; documentation-only gate/status/QA traceability corrections pending review
 - **Phase 0 Handoff Acceptance:** Pending Owner Acceptance
 - **Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05`, `DEC-06`):** All Pending Owner Decision; each is scoped to its linked Task/Phase and is not a blanket prerequisite for Phase 1 (only `DEC-06` gates the uncertain-key decisions in `T-P1-04`)
 - **Phase 1 Implementation Authorization:** `NOT AUTHORIZED`
