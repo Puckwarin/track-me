@@ -25,11 +25,13 @@
 - **Working branch:** `docs/phase-0-revision-5`.
 - **Scope:** align current Revision/Merge metadata; separate Phase 0 Handoff acceptance from Phase 1 authorization; scope Owner Decisions to their linked Tasks/Phases; repair QA Checklist table structure; split and cross-reference mixed Regression scenarios (RT-01, RT-09, RT-13, RT-18, RT-16); distinguish RT-15 offline/reconnect from RT-16 multi-tab; separate Repository Rules Emulator testing, read-only Production Rules parity, and Production deployment authorization; add explicit QA cases for Workout/Planner persistence and Production Rules read-only parity.
 - **Authorization:** documentation-only changes under `implementation/`; no source code, Firebase Rules, Firebase Console changes, production data, deployment, or Phase 1–6 implementation work is authorized.
+- **Files revised:** `MASTER_INSTRUCTIONS.md`, `IMPLEMENTATION_LOG.md`, `IMPLEMENTATION_ROADMAP.md`, `QA_CHECKLIST.md`, `TASKS/00-task-index.md`, and `TASKS/P1-data-and-account-integrity.md` through `TASKS/P6-external-device-qa.md` (11 files total; no `AUDIT_REFERENCE/` files).
 - **Source baseline:** remains `v6.10.2`, pinned to `0fde16c05d58bd8f018c58ff441f35229c528086`.
 - **Audit Reference:** used the Markdown conversion `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` for text cross-reference; the binary XLSX was not modified and its workbook formatting/formulas were not independently audited.
 - **No tests/build/lint were run:** this revision changes documentation only. QA statuses were adjusted only where the current Workspace has a confirmed blocker (for example, Emulator-dependent `QA-P6-01-01`); unexecuted tests with no confirmed blocker remain `NOT EXECUTED`.
 
 ---
+
 ## [2026-12-06] Phase 0 Documentation Revision 4 (Documentation-Only — Merged)
 
 - **Starting point:** default branch `main` at verified merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1` (Revision 3 PR #27).
