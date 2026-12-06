@@ -17,7 +17,7 @@
 - **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
 - **Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05`, `DEC-06`):** All Pending Owner Decision; each is scoped to its linked Task/Phase and is not a blanket prerequisite for Phase 1 (only `DEC-06` gates the uncertain-key decisions in `T-P1-04`)
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
-- **Gate Label:** **`PHASE 0 ACCEPTED — PHASE 1 AUTHORIZED / IN PROGRESS`**
+- **Gate Label:** **`PHASE 0 ACCEPTED — PHASE 1 AUTHORIZED / READY TO START`**
 
 ---
 
