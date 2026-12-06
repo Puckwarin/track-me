@@ -1,7 +1,7 @@
 # Phase 5 Tasks — UX Spec Alignment, Copy Fixes & Hypothesis Verification
 
 > **สถานะ:** `Prepared — Pending Phase 0 Handoff Acceptance` (`Phase 5: NOT AUTHORIZED`)  
-> **กติกาสำคัญ:** แยก Defect ที่ยืนยันแล้วออกจาก Hypothesis อย่างเด็ดขาด และคงทุก `DEC-*` เป็น `Pending Owner Decision` จนกว่าเจ้าของโปรเจกต์จะตัดสินใจ
+> **กติกาสำคัญ:** แยก Defect ที่ยืนยันแล้วออกจาก Hypothesis อย่างเด็ดขาด; ใช้สถานะ DEC ตาม Owner Decision Register ใน `IMPLEMENTATION_ROADMAP.md` และห้ามตีความ DEC acceptance เป็น Phase Authorization
 
 ---
 
