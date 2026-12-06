@@ -1,6 +1,6 @@
 # Phase 1 Tasks — Critical Data Integrity & Account Isolation
 
- > **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 AUTHORIZED` (`2026-12-06`)  
+> **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 AUTHORIZED` (`2026-12-06`)  
 > เริ่มดำเนินการได้เฉพาะขอบเขต Phase 1 ตาม Task Specs; `T-P1-04` อนุญาตเฉพาะ read-only inventory/classification และ backup/rollback planning จนกว่า DEC-06 จะได้รับมติ
 
 ---
