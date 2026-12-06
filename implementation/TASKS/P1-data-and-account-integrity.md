@@ -1,6 +1,6 @@
 # Phase 1 Tasks — Critical Data Integrity & Account Isolation
 
-> **สถานะ:** `Prepared — Pending Owner Review` (`Phase 1: NOT AUTHORIZED`)  
+> **สถานะ:** `Prepared — Pending Phase 0 Handoff Acceptance` (`Phase 1: NOT AUTHORIZED`)  
 > ห้ามแก้ไขซอร์สโค้ดจนกว่าชุดเอกสาร Phase 0 จะได้รับการตรวจรับและอนุมัติ Phase 1 แล้ว
 
 ---
