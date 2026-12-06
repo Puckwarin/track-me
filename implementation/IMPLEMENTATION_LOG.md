@@ -11,7 +11,8 @@
 - **Phase 0 Documentation Revision 2:** Completed (`2026-12-05`)
 - **Phase 0 Documentation Revision 3:** Merged into `main` via GitHub PR #27 (merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1`; source branch `docs/phase-0-revision-3`, head `be0fe56550c70a271aaa596e74b112dad6087c15`)
 - **Phase 0 Documentation Revision 4:** Merged into `main` via GitHub PR #28 (source branch `docs/phase-0-revision-4`, reviewed head `7f1de039170f73c0cce6de9ee9e0f16691083fba`, merge commit `9f22ecd2f9970d0c9a7d85faf090b944ddb646c3`)
-- **Phase 0 Documentation Revision 5:** In progress on `docs/phase-0-revision-5`; GitHub PR #29 is open against `main` for owner review (documentation-only gate/status/QA traceability corrections)
+- **Phase 0 Documentation Revision 5:** Merged into `main` via GitHub PR #29 (source branch `docs/phase-0-revision-5`, reviewed head `3353374898f2a5b40a5e9aaa23b60092da4ce812`, merge commit `1908e77e2d917522a3402fff87c42280e7cb4231`).
+- **Phase 0 Documentation Revision 6:** In progress on `docs/phase-0-revision-6` (focused documentation cleanup from independent read-only review; PR pending)
 - **Phase 0 Handoff Acceptance:** Pending Owner Acceptance
 - **Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05`, `DEC-06`):** All Pending Owner Decision; each is scoped to its linked Task/Phase and is not a blanket prerequisite for Phase 1 (only `DEC-06` gates the uncertain-key decisions in `T-P1-04`)
 - **Phase 1 Implementation Authorization:** `NOT AUTHORIZED`
@@ -19,11 +20,23 @@
 
 ---
 
-## [2026-12-06] Phase 0 Documentation Revision 5 (Documentation-Only — In Progress)
+## [2026-12-06] Phase 0 Documentation Revision 6 (Documentation-Only — In Progress)
+
+- **Starting point:** verified Revision 5 merge into `main` via GitHub PR #29; merge commit `1908e77e2d917522a3402fff87c42280e7cb4231`.
+- **Working branch:** `docs/phase-0-revision-6`.
+- **Pull Request:** pending creation after documentation validation.
+- **Scope:** correct Revision 5 merge metadata; update mobile input evidence to reflect the actual `0.875rem` CSS rules and the conflicting `docs/DESIGN_SYSTEM.md` statements; correct the `stableLegacyExpenseId` source line reference and explicitly list the additional 450-operation reminder batch callsites for T-P1-02 review. Preserve all QA execution statuses and Owner Decisions unless source evidence requires a correction.
+- **Authorization:** documentation-only changes under `implementation/`; no source code, Firebase Rules, Firebase Console changes, production data, deployment, or Phase 1–6 implementation work is authorized.
+- **Source baseline:** remains `v6.10.2`, pinned to `0fde16c05d58bd8f018c58ff441f35229c528086`.
+- **No tests/build/lint were run:** this revision changes documentation only. Runtime, Emulator, binary workbook, and live Production Rules verification remain outside this revision's scope.
+
+---
+
+## [2026-12-06] Phase 0 Documentation Revision 5 (Documentation-Only — Merged)
 
 - **Starting point:** verified `main` at Revision 4 merge commit `9f22ecd2f9970d0c9a7d85faf090b944ddb646c3` (GitHub PR #28).
 - **Working branch:** `docs/phase-0-revision-5`.
-- **Pull Request:** [#29 — Docs: Phase 0 Revision 5 — Gate and QA consistency](https://github.com/Puckwarin/track-me/pull/29) (open; not merged).
+- **Pull Request:** [#29 — Docs: Phase 0 Revision 5 — Gate and QA consistency](https://github.com/Puckwarin/track-me/pull/29) (merged into `main`; merge commit `1908e77e2d917522a3402fff87c42280e7cb4231`).
 - **Scope:** align current Revision/Merge metadata; separate Phase 0 Handoff acceptance from Phase 1 authorization; scope Owner Decisions to their linked Tasks/Phases; repair QA Checklist table structure; split and cross-reference mixed Regression scenarios (RT-01, RT-09, RT-13, RT-18, RT-16); distinguish RT-15 offline/reconnect from RT-16 multi-tab; separate Repository Rules Emulator testing, read-only Production Rules parity, and Production deployment authorization; add explicit QA cases for Workout/Planner persistence and Production Rules read-only parity.
 - **Authorization:** documentation-only changes under `implementation/`; no source code, Firebase Rules, Firebase Console changes, production data, deployment, or Phase 1–6 implementation work is authorized.
 - **Files revised:** `MASTER_INSTRUCTIONS.md`, `IMPLEMENTATION_LOG.md`, `IMPLEMENTATION_ROADMAP.md`, `QA_CHECKLIST.md`, `TASKS/00-task-index.md`, and `TASKS/P1-data-and-account-integrity.md` through `TASKS/P6-external-device-qa.md` (11 files total; no `AUDIT_REFERENCE/` files).
