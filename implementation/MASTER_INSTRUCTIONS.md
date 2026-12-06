@@ -2,14 +2,14 @@
 
 **สถานะเอกสาร:** `Prepared — Pending Owner Review`  
 **สถานะการอนุมัติ Phase 1:** `NOT AUTHORIZED` (Phase 0 Documentation Preparation เสร็จสิ้นแล้ว แต่ยังไม่ได้รับการอนุมัติชุดเอกสาร, ยังไม่มีการตัดสินใจ `DEC-*` ที่ปิดผล และยังไม่ได้รับอนุญาตให้เริ่ม Phase 1)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-05 (Revision 2; Initial Phase 0 package: 2026-12-04)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Revision 3; Initial Phase 0 package: 2026-12-04)  
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
 **Pinned Source Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (parent ของ documentation package commit `897ec472db364d27cc9feb003394fc55c47d90ce` ณ ก่อน Revision 2)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
 
 ---
 
-## 1. หลักการแยกชั้นความจริง 3 ชั้น (Three-Layer Evidence Separation)
+## 1. หลักการแยกชั้นความจริง 4 ชั้น (Four-Layer Evidence Separation)
 
 ห้ามนำหลักฐานจากต่างช่วงเวลา ต่างแหล่งที่มา หรือสมมติฐานมาปนกัน ทุก Task และ Log ต้องแยกหัวข้อต่อไปนี้อย่างชัดเจน:
 
@@ -45,7 +45,7 @@
 | **Phase 1** | Critical Data Integrity & Account Isolation | แก้เฉพาะ Commit Lifecycle, Chunking/Idempotency, Account Reset & UID-scoped Storage หลังได้รับอนุมัติ Phase 1 แล้วเท่านั้น ห้ามปน UI Redesign |
 | **Phase 2** | Data Contracts & Rules Parity | ตรวจ Schema Parity, 30/31-field tests และ `firestore.rules` vs Production Parity — **การ Deploy Rules Production เป็นการดำเนินการแยกต่างหากที่ต้องขออนุมัติซ้ำอีกครั้ง** |
 | **Phase 3** | Preview & State Architecture | รวม Preview Store, เพิ่ม unsubscribe/teardown และ refresh contract |
-| **Phase 4** | Reports & CSV Export Security | แก้ `merchant`, identity, preview food และป้องกัน CSV Formula Injection แบบแยกชนิดข้อมูล (รักษาลบเชิงตัวเลข) |
+| **Phase 4** | Reports & CSV Export Security | แก้ `merchant`, identity, preview food และป้องกัน CSV Formula Injection แบบแยกชนิดข้อมูล (รักษาค่าติดลบเชิงตัวเลข) |
 | **Phase 5** | Verified Copy, Spec Alignment & UX Hypotheses | แก้เฉพาะ Defect ที่ยืนยันแล้ว + เอกสารตาม `DEC-*` ที่อนุมัติ ส่วน Hypotheses ต้องรัน `VERIFY` ก่อนแก้ |
 | **Phase 6** | External, Offline, Device & Performance QA | รัน External/Real-Device Matrix และเก็บตัวเลข FCP/LCP/Offline/Push จริงก่อนตัดสินใจ Optimize Bundle |
 
