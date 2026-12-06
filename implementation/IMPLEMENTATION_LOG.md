@@ -14,10 +14,22 @@
 - **Phase 0 Documentation Revision 5:** Merged into `main` via GitHub PR #29 (source branch `docs/phase-0-revision-5`, reviewed head `3353374898f2a5b40a5e9aaa23b60092da4ce812`, merge commit `1908e77e2d917522a3402fff87c42280e7cb4231`).
 - **Phase 0 Documentation Revision 6:** Merged into `main` via GitHub PR #30 (source branch `docs/phase-0-revision-6`; merge commit `c06e299e6062bda9ef206af731aa7cbcb8ca3c98`).
 - **Phase 0 Documentation Revision 7:** Merged into `main` via GitHub PR #31 (merge commit `8353a28df2cd0e467d161f85223f67accf3b2ce3`); final post-merge metadata synchronization completed.
-- **Phase 0 Handoff Acceptance:** Pending Owner Acceptance
+- **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
 - **Owner Decisions (`DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05`, `DEC-06`):** All Pending Owner Decision; each is scoped to its linked Task/Phase and is not a blanket prerequisite for Phase 1 (only `DEC-06` gates the uncertain-key decisions in `T-P1-04`)
-- **Phase 1 Implementation Authorization:** `NOT AUTHORIZED`
-- **Gate Label:** **`STOPPED — PENDING PHASE 0 HANDOFF ACCEPTANCE; PHASE 1 NOT AUTHORIZED`**
+- **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
+- **Gate Label:** **`PHASE 0 ACCEPTED — PHASE 1 AUTHORIZED / IN PROGRESS`**
+
+---
+
+## [2026-12-06] Phase 0 Handoff Acceptance & Phase 1 Authorization
+
+- **Phase 0 Handoff:** Owner Acceptance received; status `ACCEPTED` following Final Cross-Document Review `PASS` with `0 Blocking Findings` and four non-blocking observations accepted for routine maintenance.
+- **Phase 1 Authorization:** Explicit Owner instruction received to begin Phase 1; status `AUTHORIZED` as of 2026-12-06.
+- **Authorized workstream:** `T-P1-01` through `T-P1-04` within the approved Phase 1 scope: batch commit lifecycle, chunking/idempotency, account-transition reset, and browser-storage isolation.
+- **DEC-06 restriction:** `T-P1-04` may begin read-only complete storage inventory, classification, and backup/rollback planning. Do not change, migrate, delete, or reclassify any `Uncertain` key until DEC-06 receives an explicit Owner Decision.
+- **Owner Decisions:** `DEC-01` through `DEC-06` remain `Pending Owner Decision`; no decision was inferred from Phase 1 authorization.
+- **Separate gates preserved:** Phase 2–6 remain unauthorized; Firebase Production Rules changes/deployment, Production data changes, and deployment remain outside this authorization.
+- **This record update:** Documentation-only governance update. No source code, QA result, Firebase Rules, Production data, or deployment was changed or verified by this record update.
 
 ---
 
