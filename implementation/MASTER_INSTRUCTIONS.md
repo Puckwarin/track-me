@@ -1,9 +1,9 @@
 # MASTER INSTRUCTIONS — Track Me Remediation Program
 
-**สถานะเอกสาร:** `Revision 6 merged into main via PR #30 — Revision 7 final post-merge metadata sync in progress`  
-**สถานะ Phase 0 Handoff:** `Pending Owner Acceptance` (Revision 6 merged ผ่าน PR #30; เอกสารอยู่ระหว่าง Final Cross-Document Review และยังไม่ถือว่า Owner ยอมรับ Handoff)  
+**สถานะเอกสาร:** `Revision 7 merged into main via PR #31`  
+**สถานะ Phase 0 Handoff:** `Pending Owner Acceptance` (Revision 7 merged ผ่าน PR #31; รอ Final Cross-Document Review และ Owner Acceptance)  
 **สถานะการอนุมัติ Phase 1:** `NOT AUTHORIZED` (ต้องได้รับ Phase 0 Handoff Acceptance และคำสั่งอนุมัติ Phase 1 แยกต่างหาก; Owner Decisions เป็นเงื่อนไขเฉพาะ Task/Phase โดย DEC-06 กระทบ T-P1-04 ส่วน DEC-01 ถึง DEC-05 กระทบงานใน Phase อื่น)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Revision 7; Revision 6 merged into main; Initial Phase 0 package: 2026-12-04)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Revision 7 merged into main via PR #31; Initial Phase 0 package: 2026-12-04)  
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
 **Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
@@ -14,7 +14,7 @@
 - **Revision 4:** GitHub PR #28 merged into `main`; source branch `docs/phase-0-revision-4`, reviewed head `7f1de039170f73c0cce6de9ee9e0f16691083fba`, merge commit `9f22ecd2f9970d0c9a7d85faf090b944ddb646c3`.
 - **Revision 5:** GitHub PR #29 merged into `main`; source branch `docs/phase-0-revision-5`, reviewed head `3353374898f2a5b40a5e9aaa23b60092da4ce812`, merge commit `1908e77e2d917522a3402fff87c42280e7cb4231`.
 - **Revision 6:** GitHub PR #30 merged into `main`; source branch `docs/phase-0-revision-6`, merge commit `c06e299e6062bda9ef206af731aa7cbcb8ca3c98`.
-- **Revision 7:** Final post-merge metadata synchronization is being prepared on `docs/phase-0-revision-7`; it does not change the pinned source baseline or authorize implementation.
+- **Revision 7:** GitHub PR #31 merged into `main`; source branch `docs/phase-0-revision-7`, reviewed head `6ff54849757d726bf9f07541f559bf67f1f938d9`, merge commit `8353a28df2cd0e467d161f85223f67accf3b2ce3`. Scope: final post-merge metadata synchronization only.
 - These documentation merge commits do not change the pinned source baseline and do not authorize implementation.
 
 ---
