@@ -1,9 +1,9 @@
 # MASTER INSTRUCTIONS — Track Me Remediation Program
 
-**สถานะเอกสาร:** `Revision 4 merged into main — Revision 5 in progress on docs/phase-0-revision-5`  
-**สถานะ Phase 0 Handoff:** `Pending Owner Acceptance` (Revision 4 merged ผ่าน PR #28; Revision 5 เป็นการเก็บ cross-document consistency และ gate/status alignment ก่อนขอปิด Handoff อย่างเป็นทางการ)  
+**สถานะเอกสาร:** `Revision 5 merged into main — Revision 6 in progress on docs/phase-0-revision-6`  
+**สถานะ Phase 0 Handoff:** `Pending Owner Acceptance` (Revision 5 merged ผ่าน PR #29; Revision 6 เป็น focused documentation cleanup ตามผล Independent Review ก่อนขอปิด Handoff อย่างเป็นทางการ)  
 **สถานะการอนุมัติ Phase 1:** `NOT AUTHORIZED` (ต้องได้รับ Phase 0 Handoff Acceptance และคำสั่งอนุมัติ Phase 1 แยกต่างหาก; Owner Decisions เป็นเงื่อนไขเฉพาะ Task/Phase โดย DEC-06 กระทบ T-P1-04 ส่วน DEC-01 ถึง DEC-05 กระทบงานใน Phase อื่น)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Revision 5; Initial Phase 0 package: 2026-12-04)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Revision 6; Revision 5 merged into main; Initial Phase 0 package: 2026-12-04)  
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
 **Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
@@ -12,6 +12,7 @@
 
 - **Revision 3:** GitHub PR #27 merged into `main`; source branch `docs/phase-0-revision-3`, reviewed head `be0fe56550c70a271aaa596e74b112dad6087c15`, merge commit `46023ca9ac88155184584deb8ef77d1a87465eb1`.
 - **Revision 4:** GitHub PR #28 merged into `main`; source branch `docs/phase-0-revision-4`, reviewed head `7f1de039170f73c0cce6de9ee9e0f16691083fba`, merge commit `9f22ecd2f9970d0c9a7d85faf090b944ddb646c3`.
+- **Revision 5:** GitHub PR #29 merged into `main`; source branch `docs/phase-0-revision-5`, reviewed head `3353374898f2a5b40a5e9aaa23b60092da4ce812`, merge commit `1908e77e2d917522a3402fff87c42280e7cb4231`.
 - These documentation merge commits do not change the pinned source baseline and do not authorize implementation.
 
 ---
