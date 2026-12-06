@@ -50,7 +50,7 @@
 | **QA-P1-03-05** | `T-P1-03` | Automated + Manual | `Login → Preview` transition (where supported — ห้ามเข้าถึง/แก้ข้อมูลบัญชีเดิม) | Vitest + Browser | `NOT EXECUTED` |
 | **QA-P1-04-01** | `T-P1-04` | Automated (Unit) | Complete storage inventory + Two accounts with separate Account-level data | Vitest | `NOT EXECUTED` |
 | **QA-P1-04-02** | `T-P1-04` | Automated + Manual | Logout และ login อีกบัญชีในเบราว์เซอร์เดียวกัน (ตรวจ `localStorage`/`sessionStorage`) | Vitest + Browser | `NOT EXECUTED` |
-| **QA-P1-04-03** | `T-P1-04` | Automated (Unit) | Legacy storage migration (ห้าม auto-assign shared/global ให้บัญชีแรก, ห้ามทิ้งค่าเดิมเงียบ) | Vitest (`Pending DEC-06`) | `NOT EXECUTED` |
+| **QA-P1-04-03** | `T-P1-04` | Automated (Unit) | Legacy storage migration (ห้าม auto-assign shared/global ให้บัญชีแรก, ห้ามทิ้งค่าเดิมเงียบ) | Vitest (`DEC-06 B accepted: verify inventory-first and Uncertain-key preservation`) | `NOT EXECUTED` |
 | **QA-P1-04-04** | `T-P1-04` | Automated (Unit) | Preview mode storage isolation | Vitest | `NOT EXECUTED` |
 | **QA-P1-04-05** | `T-P1-04` | Automated + Manual | Shared / Device-level preferences behavior across accounts | Vitest (`Pending DEC-06`) | `NOT EXECUTED` |
 | **QA-P1-04-06** | `T-P1-04` | Automated (Unit) | Migration rollback or recovery behavior | Vitest | `NOT EXECUTED` |
@@ -69,7 +69,7 @@
 | **QA-P4-01-02** | `T-P4-01` | Automated + Manual | Account A → B: Reports `#r-name` refresh and stale preview DOM cleared | Vitest + Browser | `NOT EXECUTED` |
 | **QA-P4-01-03** | `T-P4-01` | Automated + Manual | Preview Food report and CSV contain fixture records from Preview Store (cross-reference `T-P3-01`) | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P4-02-01** | `T-P4-02` | Automated (Unit) | Type-aware CSV: numeric `-150` serialized without formula-neutralizing prefix; spreadsheet interpretation checked separately (`DEC-04 ACCEPTED`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-02** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `=` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-02** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `=` is neutralized before CSV quote-wrapping (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-03** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `+` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-04** | `T-P4-02` | Automated (Unit) | String value beginning with `-` is neutralized while numeric negative values remain unchanged (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-05** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `@` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
