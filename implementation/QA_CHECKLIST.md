@@ -48,11 +48,11 @@
 | **QA-P1-03-03** | `T-P1-03` | Automated (Unit) | Stale async callback จาก A resolve หลัง B active แล้ว (ห้าม repopulate ข้อมูล A) | Vitest | `NOT EXECUTED` |
 | **QA-P1-03-04** | `T-P1-03` | Automated + Manual | `Preview → Login` transition (Preview store ไม่ปนกับข้อมูลบัญชีจริง) | Vitest + Browser | `NOT EXECUTED` |
 | **QA-P1-03-05** | `T-P1-03` | Automated + Manual | `Login → Preview` transition (where supported — ห้ามเข้าถึง/แก้ข้อมูลบัญชีเดิม) | Vitest + Browser | `NOT EXECUTED` |
-| **QA-P1-04-01** | `T-P1-04` | Automated (Unit) | Complete storage inventory + Two accounts with separate Account-level data | Vitest (`Pending DEC-06`) | `NOT EXECUTED` |
+| **QA-P1-04-01** | `T-P1-04` | Automated (Unit) | Complete storage inventory + Two accounts with separate Account-level data | Vitest | `NOT EXECUTED` |
 | **QA-P1-04-02** | `T-P1-04` | Automated + Manual | Logout และ login อีกบัญชีในเบราว์เซอร์เดียวกัน (ตรวจ `localStorage`/`sessionStorage`) | Vitest + Browser | `NOT EXECUTED` |
-| **QA-P1-04-03** | `T-P1-04` | Automated (Unit) | Legacy storage migration (ห้าม auto-assign shared/global ให้บัญชีแรก, ห้ามทิ้งค่าเดิมเงียบ) | Vitest (`Pending DEC-06`) | `NOT EXECUTED` |
+| **QA-P1-04-03** | `T-P1-04` | Automated (Unit) | Legacy storage migration (ห้าม auto-assign shared/global ให้บัญชีแรก, ห้ามทิ้งค่าเดิมเงียบ) | Vitest (`DEC-06 B accepted: verify inventory-first and Uncertain-key preservation`) | `NOT EXECUTED` |
 | **QA-P1-04-04** | `T-P1-04` | Automated (Unit) | Preview mode storage isolation | Vitest | `NOT EXECUTED` |
-| **QA-P1-04-05** | `T-P1-04` | Automated + Manual | Shared / Device-level preferences behavior across accounts | Vitest (`Pending DEC-06`) | `NOT EXECUTED` |
+| **QA-P1-04-05** | `T-P1-04` | Automated + Manual | Shared / Device-level preferences behavior across accounts | Vitest (`DEC-06 B accepted: verify inventory-first and Uncertain-key preservation`) | `NOT EXECUTED` |
 | **QA-P1-04-06** | `T-P1-04` | Automated (Unit) | Migration rollback or recovery behavior | Vitest | `NOT EXECUTED` |
 | **QA-P2-01-01** | `T-P2-01` | Automated (Unit) | 18-collection CRUD vs `SANITIZERS` Round-Trip Parity + `skincare_products` / `replacement_records` audit | Vitest (รอ Phase 2 Authorization) | `NOT EXECUTED` |
 | **QA-P2-01-02** | `T-P2-01` | Automated (Unit) | Period CRUD input/validation behavior: missing fields, invalid dates/values, and end-before-start boundaries; isolate validation from Firestore Rules authorization | Vitest (no Emulator required for pure validation) | `NOT EXECUTED` |
@@ -60,7 +60,7 @@
 | **QA-P2-01-04** | `T-P2-01` | Emulator Integration | Workout + Planner create/update/status/recovery persistence and nested-payload round-trip; verify persisted state and dependent views (`RT-09`) | Java 21 + Firestore Emulator + synthetic records | `BLOCKED` |
 | **QA-P2-02-01** | `T-P2-02` | Automated (Unit) | Payload builder / sanitizer top-level key-count audit; count actual write operations separately | Vitest | `NOT EXECUTED` |
 | **QA-P2-02-02** | `T-P2-02` | Emulator Rules | 30 top-level keys (Allow) vs 31 (Deny), create and update, against repository Rules policy | **Blocker:** No Java / Emulator | `BLOCKED` |
-| **QA-P2-03-01** | `T-P2-03` | Emulator Rules | Repository Rules: `runtime_error_logs`, `validCommonFieldTypes`, cross-uid denial & legacy compatibility | **Blocker:** No Java 21 / Firestore Emulator + pending DEC-05 approval for test execution; no Production deploy is performed | `BLOCKED` |
+| **QA-P2-03-01** | `T-P2-03` | Emulator Rules | Repository Rules: `runtime_error_logs`, `validCommonFieldTypes`, cross-uid denial & legacy compatibility | **Blocker:** No Java 21 / Firestore Emulator and Phase 2 authorization; DEC-05 A2 requires no separate test approval; no Production deploy is performed | `BLOCKED` |
 | **QA-P2-03-02** | `T-P2-03` | Manual / Read-only Production Parity | Compare active Production Rules with repository `firestore.rules` using a dated owner-provided snapshot/hash or authorized read-only Console evidence; no Rules writes/deploy | **Blocker:** No dated Production Rules artifact or authorized read-only Console evidence is included | `BLOCKED` |
 | **QA-P3-01-01** | `T-P3-01` | Automated (Unit) | Preview Store parity + 0 unintended Firestore calls (`addDoc`/`setDoc`/`updateDoc`/`deleteDoc`/`writeBatch`/`getDocs`) | Vitest (รอ Phase 3 Authorization) | `NOT EXECUTED` |
 | **QA-P3-02-01** | `T-P3-02` | Automated (Unit) | `state.on` unsubscribe & `settings.js` teardown / no stale subscriptions post-switch | Vitest | `NOT EXECUTED` |
@@ -68,16 +68,16 @@
 | **QA-P4-01-01** | `T-P4-01` | Automated + Manual | Reports HTML/PDF and CSV `merchant` detail with legacy `title` fallback | Vitest + Browser Print Preview | `NOT EXECUTED` |
 | **QA-P4-01-02** | `T-P4-01` | Automated + Manual | Account A → B: Reports `#r-name` refresh and stale preview DOM cleared | Vitest + Browser | `NOT EXECUTED` |
 | **QA-P4-01-03** | `T-P4-01` | Automated + Manual | Preview Food report and CSV contain fixture records from Preview Store (cross-reference `T-P3-01`) | Vitest + Preview | `NOT EXECUTED` |
-| **QA-P4-02-01** | `T-P4-02` | Automated (Unit) | Type-aware CSV: numeric `-150` serialized without formula-neutralizing prefix; spreadsheet interpretation checked separately (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-02** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `=` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-03** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `+` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-04** | `T-P4-02` | Automated (Unit) | String value beginning with `-` is neutralized while numeric negative values remain unchanged (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-05** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `@` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
-| **QA-P4-02-06** | `T-P4-02` | Automated (Unit) | Leading tab / carriage return and policy cases for leading whitespace / line-feed (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-01** | `T-P4-02` | Automated (Unit) | Type-aware CSV: numeric `-150` serialized without formula-neutralizing prefix; spreadsheet interpretation checked separately (`DEC-04 ACCEPTED`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-02** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `=` is neutralized before CSV quote-wrapping (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-03** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `+` is neutralized before CSV quote-wrapping (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-04** | `T-P4-02` | Automated (Unit) | String value beginning with `-` is neutralized while numeric negative values remain unchanged (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-05** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `@` is neutralized before CSV quote-wrapping (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-06** | `T-P4-02` | Automated (Unit) | Leading tab / carriage return and leading whitespace / line-feed formula-prefix coverage (`DEC-04 B accepted`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-07** | `T-P4-02` | Automated (Unit) | Thai text, embedded quotes and commas remain correctly serialized | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-08** | `T-P4-02` | Automated + Manual | UTF-8 BOM + CRLF plus spreadsheet interpretation in Excel / LibreOffice / Apple Numbers (`DQ-12`) | Vitest + Spreadsheet Apps | `NOT EXECUTED` |
 | **QA-P5-01-01** | `T-P5-01` | Automated + Manual | Pet species copy (`cat`, `dog`, empty profile) ใน Care & Local Assistant | Vitest + Preview | `NOT EXECUTED` |
-| **QA-P5-02-01** | `T-P5-02` | Automated + Manual | `predictedNextDate` boundary dates (`Pending DEC-01`) | Vitest + Preview | `NOT EXECUTED` |
+| **QA-P5-02-01** | `T-P5-02` | Automated + Manual | `predictedNextDate` boundary dates (`DEC-01 ACCEPTED`) | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P5-03-01** | `T-P5-03` | Manual + CSS Check | `DESIGN_SYSTEM.md` Nav slot 4 (`DEC-03`) + Input `14px/16px` (`DEC-02A`) + Target `>=44px` (`DEC-02B`) at `360px` | Browser + Pending `DEC-02A/02B/03` | `NOT EXECUTED` |
 | **QA-P5-04-01** | `T-P5-04` | Manual / Real Device | Verify-first mobile hypotheses (`T-01`..`T-05`, `M-05`..`M-12`, `B-03`, `B-04`, `B-07`, `G3-UX-15`..`18`); excludes AI Assistant and broad data-mutation checks | Physical Devices / Mobile Viewports | `NOT EXECUTED` |
 | **QA-AUDIT-T-08-01** | Audit-only (no remediation task assigned) | Manual / Security & UX Review | AI Assistant entry, disclosure, provider/key handling, error states and non-sensitive prompt flow (`T-08`, `D-15`, `A-05`) | Read-only source review first; if runtime test is approved, use non-sensitive prompt and test key only | `NOT EXECUTED` |
@@ -115,7 +115,7 @@
 | **RT-15** | Offline write, pending snapshot, server ack & sync log | `T-P6-01` | Emulator + Controlled Network | `BLOCKED` | Requires Java 21 / Firestore Emulator, unavailable in the current Workspace; manual device evidence is tracked separately in `DQ-08` |
 | **RT-16** | Multi-tab account switch & cross-tab cache/listener isolation | `T-P6-01` | 2 Browser Tabs + 2 isolated Test Accounts | `NOT EXECUTED` | Includes account switch while offline writes are pending as a stress context; offline write/reconnect/server-ack outcome belongs to `RT-15`; no confirmed test-account blocker is recorded yet |
 | **RT-17** | Preview all visible CRUD/Import = 0 Firestore calls | `T-P3-01` | Preview + Spy/Network Log | `NOT EXECUTED` | รอ Phase 3 |
-| **RT-18** | Production Deployed Rules vs `firestore.rules` parity | `T-P2-03` | Repository Rules Emulator tests + read-only Production Rules snapshot/authorized Console evidence | `BLOCKED` | แยก `QA-P2-03-01` (Emulator; DEC-05 test approval) กับ `QA-P2-03-02` (read-only Production parity; dated snapshot/access); Production deploy ต้องขออนุมัติแยกและไม่ใช่ส่วนของ RT-18 QA |
+| **RT-18** | Production Deployed Rules vs `firestore.rules` parity | `T-P2-03` | Repository Rules Emulator tests + read-only Production Rules snapshot/authorized Console evidence | `BLOCKED` | แยก `QA-P2-03-01` (Emulator; Phase 2 authorization + environment readiness; no separate DEC-05 approval) กับ `QA-P2-03-02` (read-only Production parity; dated snapshot/access); Production deploy ต้องขออนุมัติแยกและไม่ใช่ส่วนของ RT-18 QA |
 | **RT-19** | Mobile UX verification (`T-01`..`T-05`, `B-03`, `B-04`, `B-07`, `M-05`..`M-12`) | `T-P5-04` | Real iOS Safari & Android Chrome / narrow mobile viewports | `NOT EXECUTED` | จำกัดเฉพาะ Mobile UX hypotheses; `T-06`/`T-07` อยู่กับ P5-01/02, `T-10`/`T-11`/`T-12` อยู่กับ P6 device scenarios, `T-08`/`T-09` อยู่ใน QA-only ledger แยกต่างหาก |
 | **RT-20** | Mobile Perf baseline + PDF/CSV export layout | `T-P4-01`, `T-P6-02`, `T-P6-04` | Real Devices + Lighthouse | `BLOCKED` | ต้องใช้อุปกรณ์จริง + Lighthouse |
 
@@ -138,7 +138,7 @@
 | `RT-12` | Persisted retry, partial chunk success and legacy-ID collision behavior | `QA-P1-02-05`, `QA-P1-02-06`, `QA-P1-02-08`, `QA-P1-02-09` | `BLOCKED` | Requires Firestore Emulator / synthetic legacy documents. |
 | `RT-13` | Static key-count unit portion | `QA-P2-02-01` | `NOT EXECUTED` | Payload key-count audit can run without Emulator; not yet run. |
 | `RT-13` | 30/31 create/update Rules boundary | `QA-P2-02-02` | `BLOCKED` | Requires Java 21 / Firestore Emulator. |
-| `RT-18` | Repository Rules parity and authorization tests | `QA-P2-03-01` | `BLOCKED` | Requires Java 21 / Firestore Emulator and DEC-05 approval for test execution. |
+| `RT-18` | Repository Rules parity and authorization tests | `QA-P2-03-01` | `BLOCKED` | Requires Java 21 / Firestore Emulator and Phase 2 authorization; DEC-05 A2 does not require a separate test approval. |
 | `RT-18` | Production Rules read-only parity | `QA-P2-03-02` | `BLOCKED` | Requires a dated owner-provided snapshot/hash or authorized read-only Console evidence; no deploy is involved. |
 | `RT-20` | A4 print/PDF layout | `QA-P6-02-01`, `DQ-05` | `NOT EXECUTED` | Browser print/PDF verification pending. |
 | `RT-20` | CSV export serialization and spreadsheet compatibility | `QA-P4-02-08`, `DQ-12` | `NOT EXECUTED` | Spreadsheet application/device verification pending. |
@@ -151,7 +151,7 @@
 | Original Audit ID | Current owner / coverage | QA reference | Status | Scope note |
 | --- | --- | --- | --- | --- |
 | `T-01`–`T-05` | `T-P5-04` | `QA-P5-04-01`, `RT-19` | `NOT EXECUTED` | Mobile UX verification hypotheses. |
-| `T-06` | `T-P5-02` | `QA-P5-02-01` | `NOT EXECUTED` | Finance date semantics and boundary behavior; pending `DEC-01`. |
+| `T-06` | `T-P5-02` | `QA-P5-02-01` | `NOT EXECUTED` | Finance date semantics and boundary behavior; `DEC-01 ACCEPTED`. |
 | `T-07` | `T-P5-01` | `QA-P5-01-01` | `NOT EXECUTED` | Species-specific copy coverage. |
 | `T-08` | QA-only; no remediation task assigned | `QA-AUDIT-T-08-01` | `NOT EXECUTED` | AI Assistant review; source/security review first, runtime prompt only with non-sensitive test data and explicit approval. |
 | `T-09` | QA-only; scope inventory required before execution | `QA-AUDIT-T-09-01` | `NOT EXECUTED` | Broad data mutation coverage; enumerate concrete operations and safe environment before execution. |

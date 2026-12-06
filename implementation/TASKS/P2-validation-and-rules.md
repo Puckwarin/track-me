@@ -42,7 +42,7 @@
 ## T-P2-03: Firestore Rules Parity with Deployed Rules (`AR-09`) & Compatibility Validation
 
 - **Linked Audit IDs:** `AR-02`, `AR-09`, `F-01`, `F-02`, `F-07`, `DV-19`, `DV-20`, `RT-18`
-- **Classification:** Owner-Reported Mismatch (**not independently verified; referenced production-rules artifact is not included in this branch**) + **`BLOCKED (Emulator test gate + missing Production Rules evidence/access)`**. Production deployment is a separate later approval gate and is not part of this QA task.
+- **Classification:** Owner-Reported Mismatch (**not independently verified; referenced production-rules artifact is not included in this branch**) + **`BLOCKED (Emulator environment + missing Production Rules evidence/access)`**. Production deployment is a separate later approval gate and is not part of this QA task.
 - **Provenance Clarification (สำคัญ):**
   - ข้อมูลรายละเอียดของ Rules ที่ Deploy บน Production ในเอกสารนี้ **ได้มาจากข้อมูลที่เจ้าของโปรเจกต์นำมาแสดงและยืนยัน**
   - **AI Agent ไม่ได้เข้าถึงหรือตรวจสอบ Firebase Console โดยตรง** และไม่ได้ยืนยันการตั้งค่าของ Firebase Project แบบ live จากเครื่องมือภายนอก
@@ -51,12 +51,13 @@
   - *Repository `firestore.rules` (76 lines):* มี `validCommonFieldTypes`, `runtime_error_logs` (`create` only + `validRuntimeError`), และ `collection != 'runtime_error_logs'`
 - **Mandatory Sequence (`DEC-05` — ห้ามข้ามขั้น):**
   1. เตรียม Rules test specification (`src/firestoreRules.test.js` ครอบคลุม 18 collections, cross-uid denial, `validCommonFieldTypes`, `runtime_error_logs`, และ legacy compatibility)
-  2. รันทดสอบ Repository Rules ใน Local/CI Firebase Emulator เมื่อมี Java 21/Emulator และได้รับอนุมัติการทดสอบตาม `DEC-05` (`npm run test:rules`)
+  2. รันทดสอบ Repository Rules ใน Local/CI Firebase Emulator เมื่อมี Java 21/Emulator และ Phase 2 ได้รับอนุมัติ (`npm run test:rules`); ไม่ต้องขอ DEC-05 approval แยกสำหรับการทดสอบ
   3. ขอ snapshot Production Rules ที่ลงวันที่/ระบุ hash จากเจ้าของโปรเจกต์ หรือสิทธิ์อ่าน Firebase Console ที่ได้รับอนุญาต เพื่อเทียบ Production กับ Repository Rules แบบ Read-only (`QA-P2-03-02`); ขั้นตอนนี้ห้ามเปลี่ยน Rules
   4. รีวิวผล Emulator และ Production parity รวมถึง compatibility กับ legacy documents
   5. **ขอคำสั่งอนุมัติแยกต่างหากจากเจ้าของโปรเจกต์ก่อน Deploy Production Rules ใด ๆ** *(การอนุมัติ Phase 0–2 หรือการอนุมัติทดสอบ Emulator ไม่ถือเป็นคำสั่งอนุญาตให้ Deploy Rules หรือแก้ไขระบบระยะไกล)*
-- **Required QA Test Cases:** `QA-P2-03-01` (Repository Rules Emulator tests: `runtime_error_logs`, `validCommonFieldTypes`, cross-uid denial and legacy compatibility; `BLOCKED` pending Java 21/Emulator and DEC-05 test approval) and `QA-P2-03-02` (read-only Production Rules parity against a dated owner-provided snapshot or authorized Console evidence; `BLOCKED` until evidence/access is available).
+- **Required QA Test Cases:** `QA-P2-03-01` (Repository Rules Emulator tests: `runtime_error_logs`, `validCommonFieldTypes`, cross-uid denial and legacy compatibility; `BLOCKED` pending Java 21/Emulator and Phase 2 authorization) and `QA-P2-03-02` (read-only Production Rules parity against a dated owner-provided snapshot or authorized Console evidence; `BLOCKED` until evidence/access is available).
 - **Acceptance Criteria:**
   - `npm run test:rules` ผ่าน 100% (`0 skipped`) ในสภาพแวดล้อมที่มี Emulator
   - มีรายงาน Compatibility Impact กับ legacy documents ก่อนขออนุมัติ Deploy (`DEC-05`)
-- **Blockers:** (1) Java 21 / Firestore Emulator + DEC-05 approval for repository Rules test execution; (2) dated Production Rules snapshot or authorized read-only Console access. Production deployment requires a separate explicit approval after review.
+- **DEC-05 A2 workflow:** Rules test specification → Repository Emulator tests → read-only Production Rules parity → consolidated review → Deployment Package preparation. The workflow is integrated; no separate DEC-05 approval is required before Emulator testing. Phase 2 authorization and environment readiness remain mandatory. **Any Production Rules change/deployment requires a separate explicit Owner approval after review.**
+- **Blockers:** (1) Java 21 / Firestore Emulator and Phase 2 authorization; (2) dated Production Rules snapshot or authorized read-only Console access. Production deployment remains prohibited until explicit Owner approval.
