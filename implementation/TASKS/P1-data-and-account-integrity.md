@@ -1,7 +1,7 @@
 # Phase 1 Tasks — Critical Data Integrity & Account Isolation
 
 > **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 AUTHORIZED` (`2026-12-06`)  
-> เริ่มดำเนินการได้เฉพาะขอบเขต Phase 1 ตาม Task Specs; `T-P1-04` อนุญาตเฉพาะ read-only inventory/classification และ backup/rollback planning จนกว่า DEC-06 จะได้รับมติ
+> เริ่มดำเนินการได้เฉพาะขอบเขต Phase 1 ตาม Task Specs; ตาม `DEC-06 B` ให้ทำ Complete Storage Inventory/Classification ก่อน และเปลี่ยนหรือ migrate ได้เฉพาะ keys ที่ยืนยันประเภทจากหลักฐานแล้วเท่านั้น. `Uncertain` keys ต้องคงเดิมโดยไม่ย้าย ไม่ลบ และไม่ reclassify จนกว่าจะมี Owner Decision เฉพาะเพิ่มเติม
 
 ---
 
@@ -127,9 +127,9 @@
   2. **ห้าม** ลบหรือทิ้งค่า legacy เดิมโดยเงียบ (No silent discard)
   3. **ห้าม** ทำ destructive migration หากยังไม่มีเอกสาร Backup & Rollback Strategy ชัดเจน
   4. ระบุให้ชัดว่าเมื่อสลับบัญชี คีย์ **Account-level** แต่ละตัวจัดการอย่างไร และคีย์ **Device-level** ทำงานข้ามบัญชีอย่างไร
-  5. คีย์ที่ไม่ชัดเจน (**Uncertain**) ต้องรอ Owner Decision (`DEC-06`) ก่อนตัดสินใจย้ายหรือแยก
+  5. คีย์ที่ไม่ชัดเจน (**Uncertain**) ต้องคงเดิมโดยไม่ย้าย ไม่ลบ และไม่ reclassify; ต้องมี Owner Decision เฉพาะเพิ่มเติมก่อนเปลี่ยน
 - **Acceptance Criteria:**
-  - มีเอกสาร Complete Inventory ครบทุก key ใน `localStorage`/`sessionStorage` พร้อมการจำแนกทั้ง 4 ประเภท และ `DEC-06` ที่อนุมัติแล้วสำหรับกลุ่ม Uncertain
+  - มีเอกสาร Complete Inventory ครบทุก key ใน `localStorage`/`sessionStorage` พร้อมการจำแนกทั้ง 4 ประเภท; keys ที่ยืนยันประเภทได้จึงเข้าสู่แผนเปลี่ยน/migrate ส่วน Uncertain keys ต้องถูกระบุและคงเดิมจนกว่าจะมีมติเฉพาะเพิ่มเติม
   - บัญชี A และ B แยกข้อมูล Account-level ออกจากกันสมบูรณ์, Preview ไม่เขียนทับข้อมูลบัญชีจริง, Legacy migration รองรับ rollback/recovery โดยไม่สูญเสียค่าเดิม
 - **Required QA Test Cases (`QA-P1-04-01` .. `QA-P1-04-06`):**
   1. Two accounts with separate data
