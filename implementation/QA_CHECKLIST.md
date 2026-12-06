@@ -48,7 +48,7 @@
 | **QA-P1-03-03** | `T-P1-03` | Automated (Unit) | Stale async callback จาก A resolve หลัง B active แล้ว (ห้าม repopulate ข้อมูล A) | Vitest | `NOT EXECUTED` |
 | **QA-P1-03-04** | `T-P1-03` | Automated + Manual | `Preview → Login` transition (Preview store ไม่ปนกับข้อมูลบัญชีจริง) | Vitest + Browser | `NOT EXECUTED` |
 | **QA-P1-03-05** | `T-P1-03` | Automated + Manual | `Login → Preview` transition (where supported — ห้ามเข้าถึง/แก้ข้อมูลบัญชีเดิม) | Vitest + Browser | `NOT EXECUTED` |
-| **QA-P1-04-01** | `T-P1-04` | Automated (Unit) | Complete storage inventory + Two accounts with separate Account-level data | Vitest (`Pending DEC-06`) | `NOT EXECUTED` |
+| **QA-P1-04-01** | `T-P1-04` | Automated (Unit) | Complete storage inventory + Two accounts with separate Account-level data | Vitest | `NOT EXECUTED` |
 | **QA-P1-04-02** | `T-P1-04` | Automated + Manual | Logout และ login อีกบัญชีในเบราว์เซอร์เดียวกัน (ตรวจ `localStorage`/`sessionStorage`) | Vitest + Browser | `NOT EXECUTED` |
 | **QA-P1-04-03** | `T-P1-04` | Automated (Unit) | Legacy storage migration (ห้าม auto-assign shared/global ให้บัญชีแรก, ห้ามทิ้งค่าเดิมเงียบ) | Vitest (`Pending DEC-06`) | `NOT EXECUTED` |
 | **QA-P1-04-04** | `T-P1-04` | Automated (Unit) | Preview mode storage isolation | Vitest | `NOT EXECUTED` |
@@ -68,7 +68,7 @@
 | **QA-P4-01-01** | `T-P4-01` | Automated + Manual | Reports HTML/PDF and CSV `merchant` detail with legacy `title` fallback | Vitest + Browser Print Preview | `NOT EXECUTED` |
 | **QA-P4-01-02** | `T-P4-01` | Automated + Manual | Account A → B: Reports `#r-name` refresh and stale preview DOM cleared | Vitest + Browser | `NOT EXECUTED` |
 | **QA-P4-01-03** | `T-P4-01` | Automated + Manual | Preview Food report and CSV contain fixture records from Preview Store (cross-reference `T-P3-01`) | Vitest + Preview | `NOT EXECUTED` |
-| **QA-P4-02-01** | `T-P4-02` | Automated (Unit) | Type-aware CSV: numeric `-150` serialized without formula-neutralizing prefix; spreadsheet interpretation checked separately (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
+| **QA-P4-02-01** | `T-P4-02` | Automated (Unit) | Type-aware CSV: numeric `-150` serialized without formula-neutralizing prefix; spreadsheet interpretation checked separately (`DEC-04 ACCEPTED`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-02** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `=` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-03** | `T-P4-02` | Automated (Unit) | Dangerous text beginning with `+` is neutralized before CSV quote-wrapping (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-04** | `T-P4-02` | Automated (Unit) | String value beginning with `-` is neutralized while numeric negative values remain unchanged (`Pending DEC-04`) | Vitest | `NOT EXECUTED` |
@@ -77,7 +77,7 @@
 | **QA-P4-02-07** | `T-P4-02` | Automated (Unit) | Thai text, embedded quotes and commas remain correctly serialized | Vitest | `NOT EXECUTED` |
 | **QA-P4-02-08** | `T-P4-02` | Automated + Manual | UTF-8 BOM + CRLF plus spreadsheet interpretation in Excel / LibreOffice / Apple Numbers (`DQ-12`) | Vitest + Spreadsheet Apps | `NOT EXECUTED` |
 | **QA-P5-01-01** | `T-P5-01` | Automated + Manual | Pet species copy (`cat`, `dog`, empty profile) ใน Care & Local Assistant | Vitest + Preview | `NOT EXECUTED` |
-| **QA-P5-02-01** | `T-P5-02` | Automated + Manual | `predictedNextDate` boundary dates (`Pending DEC-01`) | Vitest + Preview | `NOT EXECUTED` |
+| **QA-P5-02-01** | `T-P5-02` | Automated + Manual | `predictedNextDate` boundary dates (`DEC-01 ACCEPTED`) | Vitest + Preview | `NOT EXECUTED` |
 | **QA-P5-03-01** | `T-P5-03` | Manual + CSS Check | `DESIGN_SYSTEM.md` Nav slot 4 (`DEC-03`) + Input `14px/16px` (`DEC-02A`) + Target `>=44px` (`DEC-02B`) at `360px` | Browser + Pending `DEC-02A/02B/03` | `NOT EXECUTED` |
 | **QA-P5-04-01** | `T-P5-04` | Manual / Real Device | Verify-first mobile hypotheses (`T-01`..`T-05`, `M-05`..`M-12`, `B-03`, `B-04`, `B-07`, `G3-UX-15`..`18`); excludes AI Assistant and broad data-mutation checks | Physical Devices / Mobile Viewports | `NOT EXECUTED` |
 | **QA-AUDIT-T-08-01** | Audit-only (no remediation task assigned) | Manual / Security & UX Review | AI Assistant entry, disclosure, provider/key handling, error states and non-sensitive prompt flow (`T-08`, `D-15`, `A-05`) | Read-only source review first; if runtime test is approved, use non-sensitive prompt and test key only | `NOT EXECUTED` |
