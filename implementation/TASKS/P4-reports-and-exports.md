@@ -31,13 +31,13 @@
 ## T-P4-02: Type-Aware CSV Formula Injection Defense (`csvCell`)
 
 - **Linked Audit IDs:** `QA-10`, `QA-11`, `R-08`, `DQ-12`
-- **Classification:** Confirmed Security Gap / **`Pending Owner Decision (DEC-04)`**
+- **Classification:** Confirmed Security Gap / **`DEC-04 ACCEPTED (Option B) — implementation pending Phase 4 Authorization`**
 - **Current Source Evidence (`v6.10.2`):**
   `src/util.js:71-74` (`csvCell`) ทำ quote-escaping (`"` -> `""`) และ `toCsv()` ใส่ UTF-8 BOM + `\r\n` (`QA-10`) แต่ยังไม่ป้องกันข้อความที่ขึ้นต้นด้วยอักขระสูตร (`=`, `+`, `-`, `@`, `\t`, `\r`) (`QA-11`)
 - **ข้อกำหนด Type-Aware Handling (บังคับ — ห้ามแปลงเลขติดลบจริงเป็นข้อความมั่ว):**
   1. **ตรวจสอบชนิดข้อมูลต้นฉบับ (original value type) ก่อนแปลงเป็น string เสมอ**
   2. **Preserve legitimate numeric values:** ค่าตัวเลขจริง (เช่น JavaScript `number` `-150`, `-12.5` ในคอลัมน์จำนวนเงิน/แคลอรี/น้ำหนัก) **ต้อง serialize เป็น `-150` โดยไม่เติม prefix สำหรับ neutralize สูตร** (CSV เก็บข้อมูลเป็นข้อความ; การตีความเป็น numeric cell ต้องตรวจใน spreadsheet application)
-  3. **Protect dangerous text values:** ค่าที่เป็น `string` (ข้อมูลข้อความจากผู้ใช้ เช่น `merchant`, `note`, `name`, `title`) และขึ้นต้นด้วย `=`, `+`, `-`, `@`, `\t`, หรือ `\r` ต้องผ่านการ neutralize ตามนโยบายความปลอดภัย CSV ที่ตกลงใน `DEC-04`; `DEC-04` ต้องระบุด้วยว่าจะจัดการ leading whitespace/line-feed ก่อนอักขระสูตรหรือไม่
+  3. **Protect dangerous text values:** ค่าที่เป็น `string` (ข้อมูลข้อความจากผู้ใช้ เช่น `merchant`, `note`, `name`, `title`) และขึ้นต้นด้วย `=`, `+`, `-`, `@`, `\t`, หรือ `\r` ต้องผ่านการ neutralize; ต้องตรวจ leading whitespace/space-like controls/line-feed/carriage-return ที่อยู่ก่อนอักขระสูตรด้วย โดยตรวจหลังข้าม prefix ดังกล่าวแล้ว
   4. **Preserve normal text values:** ข้อความปกติและข้อความภาษาไทยยังคงสภาพอ่านได้สมบูรณ์ภายใต้ UTF-8 BOM + `\r\n`
 - **Target Files / Symbols:** `src/util.js` (`csvCell`, `toCsv`), `src/expense.js`, `src/reports.js`, `src/foodHistory.js` (ตรวจทุกจุดที่ส่งออก CSV)
 - **Acceptance Criteria:**
@@ -53,4 +53,4 @@
   6. Text containing leading `\t` or `\r`, plus policy-decision coverage for leading whitespace/line-feed
   7. Thai text & embedded quotes/commas
   8. UTF-8 BOM (`\uFEFF`) and CRLF (`\r\n`) line endings + external verification in **Excel, LibreOffice, and Apple Numbers (`DQ-12` — `NOT EXECUTED`)**
-- **Dependencies:** **`Pending DEC-04`** และ Phase 4 authorization
+- **Dependencies:** `DEC-04 ACCEPTED`; implementation ยังต้องรอ Phase 4 authorization
