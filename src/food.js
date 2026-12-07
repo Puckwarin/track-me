@@ -358,6 +358,9 @@ export function mountFood(el) {
     if (edit) return editFoodQuantity(edit.dataset.editLog);
     const b = e.target.closest('[data-del]');
     if (b) {
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       const delId = b.dataset.del;
       const ok = await confirmDialog({
         title: 'ลบรายการอาหาร?',
@@ -366,9 +369,9 @@ export function mountFood(el) {
         cancelText: 'ยกเลิก',
         danger: true
       });
-      if (!ok) return;
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
       selectedFoodIds.delete(delId);
-      deleteFoodRecord(state.uid, delId).catch(err => toast('ลบไม่สำเร็จ: ' + err.message, 'err'));
+      deleteFoodRecord(uid, delId).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err'); });
     }
   });
   $('#f-body', root).addEventListener('keydown', e => {
