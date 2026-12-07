@@ -289,7 +289,7 @@ async function deleteTransactionRecord(id, dateStr, { uid = state.uid, epoch = g
       month: m,
       items: remaining,
       updatedAt: new Date()
-    }, { merge: true }).catch(err => toast(explainExpenseWriteError(err), 'err'));
+    }, { merge: true }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
   }
   return true;
 }
@@ -535,6 +535,9 @@ export function mountExpense(el) {
     if (recurringRecord) {
       const plan = recurringExpenses.find(item => item.planId === recurringRecord.dataset.recurringRecord);
       if (plan) {
+        const uid = state.uid;
+        const epoch = getAuthEpoch();
+        if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
         const ok = await confirmDialog({
           title: 'ยืนยันบันทึกรายจ่ายประจำ?',
           message: `ยืนยันบันทึกรายจ่าย “${plan.merchant}” จำนวน ${fmtMoney(plan.amount)} ฿ สำหรับวันที่ ${fmtDate(plan.nextDate)} หรือไม่?`,
@@ -542,7 +545,7 @@ export function mountExpense(el) {
           cancelText: 'ยกเลิก',
           danger: false
         });
-        if (ok) recordRecurringExpense(plan);
+        if (ok && isAuthEpochCurrent(epoch, uid)) recordRecurringExpense(plan, { uid, epoch });
       }
       return;
     }
@@ -587,7 +590,7 @@ export function mountExpense(el) {
       if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
       try {
         const deleted = await deleteTransactionRecord(hit.id, hit.date, { uid, epoch });
-        if (!deleted) return;
+        if (!deleted || !isAuthEpochCurrent(epoch, uid)) return;
         if (editing?.id === hit.id) resetForm();
         toast('ลบรายการแล้ว');
       } catch (err) {
@@ -1532,10 +1535,10 @@ function deleteRecurringPlan(plan, { uid = state.uid, epoch = getAuthEpoch() } =
   toast('ลบรายการประจำแล้ว');
 }
 
-function recordRecurringExpense(plan) {
+function recordRecurringExpense(plan, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
   return expenseSubmitLock.run(`recurring:${plan?.planId || ''}`, async () => {
-    if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
     if (guardPreviewWrite('การบันทึกรายจ่ายประจำ')) return;
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
     const today = localDateStr();
     if (plan.nextDate > today) return toast('รายการนี้ยังไม่ถึงกำหนด', 'err');
     let nextDate = advanceRecurringDate(plan.nextDate, plan.frequency, plan.dayOfMonth);
@@ -1545,8 +1548,6 @@ function recordRecurringExpense(plan) {
       advances++;
     }
     if (!nextDate || nextDate <= today) return toast('วันที่หรือรอบของรายการประจำไม่ถูกต้อง', 'err');
-    const uid = state.uid;
-    const epoch = getAuthEpoch();
     const settingId = expenseSettingDocId('expense_recurring', plan.planId);
     const recordId = expenseSettingDocId('expense_recurring', `${plan.planId}_${plan.nextDate}`).replace('expense_recurring_', 'exr_');
     const record = {
@@ -1576,7 +1577,7 @@ function recordRecurringExpense(plan) {
       renderExpense();
       toast(`ยืนยันและบันทึกรายจ่าย ${plan.merchant} แล้ว`);
     } catch (err) {
-      if (!isSessionTransitionError(err)) {
+      if (!isSessionTransitionError(err) && isAuthEpochCurrent(epoch, uid)) {
         toast(`บันทึกรายจ่ายประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
       }
     }
