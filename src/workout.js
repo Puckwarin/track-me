@@ -1111,6 +1111,9 @@ export function mountWorkout(el) {
     if (editBtn) startTemplateEdit(editBtn.dataset.tedit);
     if (delBtn) {
       if (guardPreviewWrite('การลบเทมเพลตออกกำลังกาย')) return;
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       const tpl = state.templates.find(x => x.id === delBtn.dataset.tdel);
       const tplName = String(tpl?.name || '').trim();
       const usedCount = tplName
@@ -1126,9 +1129,9 @@ export function mountWorkout(el) {
         cancelText: 'ยกเลิก',
         danger: true
       });
-      if (!ok) return;
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
       if (editingTemplateId === delBtn.dataset.tdel) exitTemplateEdit();
-      deleteDoc(userDoc(state.uid, 'workout_templates', delBtn.dataset.tdel))
+      deleteDoc(userDoc(uid, 'workout_templates', delBtn.dataset.tdel))
         .then(() => toast('ลบเทมเพลตแล้ว'))
         .catch(err => toast('ลบไม่สำเร็จ: ' + err.message, 'err'));
     }
@@ -1261,9 +1264,12 @@ async function handleRecordAction(e) {
   }
   if (doneBtn) {
     if (guardPreviewWrite('การเปลี่ยนสถานะออกกำลังกาย')) return;
-    updateDoc(userDoc(state.uid, 'workout_records', doneBtn.dataset.doneWorkout), { status: 'done', updatedAt: new Date() })
-      .then(() => toast('อัปเดตเป็นทำเสร็จแล้ว 💪'))
-      .catch(err => toast(err.message, 'err'));
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+    updateDoc(userDoc(uid, 'workout_records', doneBtn.dataset.doneWorkout), { status: 'done', updatedAt: new Date() })
+      .then(() => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตเป็นทำเสร็จแล้ว 💪'); })
+      .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
     return;
   }
   if (editBtn) startRecordEdit(editBtn.dataset.editWorkout);
@@ -1285,6 +1291,9 @@ async function handleRecordAction(e) {
   }
   if (delBtn) {
     if (guardPreviewWrite('การลบบันทึกออกกำลังกาย')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const item = state.workouts.find(x => x.id === delBtn.dataset.del);
     const isPlan = item?.status === 'planned';
     const itemLabel = item?.title || TYPES[item?.type] || 'รายการนี้';
@@ -1296,11 +1305,11 @@ async function handleRecordAction(e) {
       cancelText: 'ยกเลิก',
       danger: true
     });
-    if (!ok) return;
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
     if (editingId === delBtn.dataset.del) clearForm();
-    deleteDoc(userDoc(state.uid, 'workout_records', delBtn.dataset.del))
-      .then(() => toast(isPlan ? 'ลบแผนที่วางไว้แล้ว' : 'ลบบันทึกแล้ว'))
-      .catch(err => toast('ลบไม่สำเร็จ: ' + err.message, 'err'));
+    deleteDoc(userDoc(uid, 'workout_records', delBtn.dataset.del))
+      .then(() => { if (isAuthEpochCurrent(epoch, uid)) toast(isPlan ? 'ลบแผนที่วางไว้แล้ว' : 'ลบบันทึกแล้ว'); })
+      .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err'); });
   }
 }
 
@@ -1418,6 +1427,9 @@ function exitTemplateEdit() {
 }
 
 async function saveEditedTemplate() {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   if (guardPreviewWrite('การแก้ไขเทมเพลตออกกำลังกาย')) return;
   if (!editingTemplateId) return;
   const name = $('#w-tpl-edit-name', root).value.trim().slice(0, 60);
@@ -1430,14 +1442,14 @@ async function saveEditedTemplate() {
     if (durationMin !== null && (durationMin < 0 || durationMin > 1440)) return toast('ระยะเวลาต้องอยู่ระหว่าง 0–1,440 นาที', 'err');
     const badRow = findInvalidDraftRow(draft);
     if (badRow) return toast(badRow, 'err');
-    updateDoc(userDoc(state.uid, 'workout_templates', editingTemplateId), {
+    updateDoc(userDoc(uid, 'workout_templates', editingTemplateId), {
       name,
       ...(muscleGroup && { muscleGroup }),
       ...(durationMin != null && { durationMin }),
       type: $('#w-type', root).value,
       sections,
       updatedAt: new Date()
-    }).catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
+    }).catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
     toast('บันทึกการแก้ไขเทมเพลตแล้ว');
     clearForm();
   } catch (e) {
@@ -1911,6 +1923,9 @@ function applyImportToForm({ keepPanel = false } = {}) {
 }
 
 function saveImportAsWorkout() {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   if (!lastParsedImport?.totalExercises) return;
   if (guardPreviewWrite('การบันทึกแผนออกกำลังกายที่นำเข้า')) return;
   const p = lastParsedImport;
@@ -1923,7 +1938,7 @@ function saveImportAsWorkout() {
   const durationMin = p.durationMin ?? null;
   const title = (p.programName || '').trim().slice(0, 100);
   const muscleGroup = (p.muscleGroup || '').trim().slice(0, 100);
-  addDoc(userCol(state.uid, 'workout_records'), {
+  addDoc(userCol(uid, 'workout_records'), {
     date,
     type,
     typeLabel: TYPES[type],
@@ -1936,7 +1951,7 @@ function saveImportAsWorkout() {
     sections,
     note: '',
     createdAt: new Date()
-  }).catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
+  }).catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
   toast(status === 'planned' ? `บันทึกแผนวันที่ ${fmtDate(date)} แล้ว 📅` : `บันทึกผลการฝึกวันที่ ${fmtDate(date)} แล้ว 💪`);
   clearImportBox({ keepOpen: false });
 }
