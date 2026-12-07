@@ -527,8 +527,8 @@ function openHiwpintoCalculator(saved = null) {
       favorite:saved?.favorite === true,
       hiwpinto:{ shopCalories:toNum($m('#hp-shop-calories').value), shopProtein:toNum($m('#hp-shop-protein').value), shopCarbs:toNum($m('#hp-shop-carbs').value), shopFat:toNum($m('#hp-shop-fat').value), sideCarbs:includedRice ? toNum($m('#hp-side-carb').value) : null, includedRice, riceProfile:$m('#hp-rice-type').value, riceGrams, kcalWarn:values.kcalWarn }
     };
-    if (saved?.id) updateDoc(userDoc(m.uid,'custom_foods',saved.id),{...rec,updatedAt:new Date()}).then(()=>{if(m.isSessionCurrent())toast('ปรับปรุงเมนูไว้ใช้ซ้ำแล้ว');}).catch(e=>{if(m.isSessionCurrent())toast('บันทึกไม่สำเร็จ: '+e.message,'err');});
-    else addDoc(userCol(m.uid,'custom_foods'),{...rec,createdAt:new Date()}).then(()=>{if(m.isSessionCurrent())toast('บันทึกเมนู Hiwpinto ไว้ใช้ซ้ำแล้ว');}).catch(e=>{if(m.isSessionCurrent())toast('บันทึกไม่สำเร็จ: '+e.message,'err');});
+    if (saved?.id) updateDoc(userDoc(m.uid,'custom_foods',saved.id),{...rec,updatedAt:new Date()}).then(()=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('ปรับปรุงเมนูไว้ใช้ซ้ำแล้ว');}).catch(e=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('บันทึกไม่สำเร็จ: '+e.message,'err');});
+    else addDoc(userCol(m.uid,'custom_foods'),{...rec,createdAt:new Date()}).then(()=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('บันทึกเมนู Hiwpinto ไว้ใช้ซ้ำแล้ว');}).catch(e=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('บันทึกไม่สำเร็จ: '+e.message,'err');});
     m.close();
   });
   calculate();
@@ -2333,6 +2333,9 @@ export function openLibrary(onPick) {
     else if (b.dataset.edit) openFoodEditor({ id: b.dataset.edit, prefill: state.customFoods.find(f => f.id === b.dataset.edit) });
     else if (b.dataset.fav) { const f = state.customFoods.find(x => x.id === b.dataset.fav); updateCustomFood(state.uid, f.id, { favorite: !f.favorite }); }
     else if (b.dataset.rm) {
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       const rmId = b.dataset.rm;
       const targetFood = state.customFoods.find(f => f.id === rmId);
       const impact = buildCustomFoodDeleteImpact(targetFood ? [targetFood] : [], items);
@@ -2344,11 +2347,11 @@ export function openLibrary(onPick) {
         cancelText: 'ยกเลิก',
         danger: true
       });
-      if (!ok) return;
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
       selected.delete(rmId);
-      deleteCustomFood(state.uid, rmId)
-        .then(render)
-        .catch(err => toast('ลบเมนูไม่สำเร็จ: ' + err.message, 'err'));
+      deleteCustomFood(uid, rmId)
+        .then(() => { if (isAuthEpochCurrent(epoch, uid)) render(); })
+        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบเมนูไม่สำเร็จ: ' + err.message, 'err'); });
     }
   });
   on('customFoods', () => {
