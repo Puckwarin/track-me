@@ -566,6 +566,7 @@ vi.mock('./util.js', async importOriginal => {
 });
 
 import { state, bumpAuthEpoch, getAuthEpoch, isAuthEpochCurrent, resetCoreState, runAccountResetHooks } from './state.js';
+import { confirmDialog } from './util.js';
 import { enterPreviewMode, exitPreviewMode } from './auth.js';
 import { mountSettings, refreshAccount } from './settings.js';
 import { mountReport } from './reports.js';
@@ -576,6 +577,7 @@ import { mountRemind } from './remindLog.js';
 import { mountReminders } from './reminders.js';
 import { mountFood, watchDay } from './food.js';
 import { mountLab } from './lab.js';
+import { mountBody } from './body.js';
 import { saveLastOverviewRange } from './overviewCharts.js';
 
 function resetBatchTracker() {
@@ -1173,4 +1175,53 @@ describe('Phase 1 UI & DOM Integration: Account Transition & All 7 Modules Batch
     expect(batchControl.commitCalls).toBe(1);
     expect(modalTracker.closeCalls).toBe(1);
   });
+
+  it('blocks an Inventory delete confirmation started by Account A after switching to Account B', async () => {
+    state.uid = 'user-A';
+    state.trackedProducts = [{ id: 'inventory-A', name: 'A item', category: 'อื่น ๆ', quantity: 1, unit: 'ชิ้น', lowAt: 0 }];
+    bumpAuthEpoch();
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    mountInventory(root);
+
+    let resolveConfirmation;
+    confirmDialog.mockImplementationOnce(() => new Promise(resolve => { resolveConfirmation = resolve; }));
+    const deleteButton = root.querySelector('[data-delete-product="inventory-A"]');
+    const pendingClick = deleteButton.click();
+    await flushAsync();
+
+    expect(resolveConfirmation).toBeTypeOf('function');
+    state.uid = 'user-B';
+    bumpAuthEpoch();
+    runAccountResetHooks();
+    resolveConfirmation(true);
+    await pendingClick;
+
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+  });
+
+  it('blocks a Lab delete confirmation started by Account A after switching to Account B', async () => {
+    state.uid = 'user-A';
+    state.labs = [{ id: 'lab-A', date: '2026-12-01', name: 'Glucose', value: 90, unit: 'mg/dL', refLow: 70, refHigh: 100, note: '' }];
+    bumpAuthEpoch();
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    mountLab(root);
+
+    let resolveConfirmation;
+    confirmDialog.mockImplementationOnce(() => new Promise(resolve => { resolveConfirmation = resolve; }));
+    const deleteButton = root.querySelector('#lb-list [data-del="lab-A"]');
+    const pendingClick = deleteButton.click();
+    await flushAsync();
+
+    expect(resolveConfirmation).toBeTypeOf('function');
+    state.uid = 'user-B';
+    bumpAuthEpoch();
+    runAccountResetHooks();
+    resolveConfirmation(true);
+    await pendingClick;
+
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+  });
+
 });
