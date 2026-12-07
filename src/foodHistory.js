@@ -130,7 +130,7 @@ export function openFoodHistorySearch() {
       toast(`คัดลอก ${records.length} รายการลงวันที่ ${fmtDate(destDate)} แล้ว`);
       m.close();
     } catch (err) {
-      if (isSessionTransitionError(err)) {
+      if (isSessionTransitionError(err) || !isAuthEpochCurrent(modalEpoch, modalUid)) {
         m.close();
         return;
       }
