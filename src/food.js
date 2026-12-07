@@ -2355,8 +2355,9 @@ export function openLibrary(onPick) {
       localStorage.setItem(BUILTIN_FAV_KEY, JSON.stringify([...favorites])); render();
     }
     else if (b.dataset.edit) openFoodEditor({ id: b.dataset.edit, prefill: state.customFoods.find(f => f.id === b.dataset.edit) });
-    else if (b.dataset.fav) { const f = state.customFoods.find(x => x.id === b.dataset.fav); if (f) updateCustomFood(m.uid, f.id, { favorite: !f.favorite }).then(() => { if (isAuthEpochCurrent(m.epoch, m.uid)) render(); }).catch(err => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('อัปเดตรายการโปรดไม่สำเร็จ: ' + err.message, 'err'); }); }
+    else if (b.dataset.fav) { if (guardPreviewWrite('การบันทึกรายการโปรด')) return; const f = state.customFoods.find(x => x.id === b.dataset.fav); if (f) updateCustomFood(m.uid, f.id, { favorite: !f.favorite }).then(() => { if (isAuthEpochCurrent(m.epoch, m.uid)) render(); }).catch(err => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('อัปเดตรายการโปรดไม่สำเร็จ: ' + err.message, 'err'); }); }
     else if (b.dataset.rm) {
+      if (guardPreviewWrite('การลบเมนูออกจากคลัง')) return;
       const uid = state.uid;
       const epoch = getAuthEpoch();
       if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
