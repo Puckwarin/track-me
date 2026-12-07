@@ -224,7 +224,7 @@ async function onInventoryClick(e){
   }
   const id=b.dataset.editProduct||b.dataset.deleteProduct;
   if(b.dataset.editProduct){const p=(state.trackedProducts||[]).find(x=>x.id===id);if(p)editProduct(p);}
-  else if(b.dataset.deleteProduct){if(guardPreviewWrite('การลบสินค้าในสต๊อก'))return;const uid=state.uid;const epoch=getAuthEpoch();if(!uid||!isAuthEpochCurrent(epoch,uid))return;const ok=await confirmDialog({title:'ลบสินค้าออกจากสต๊อก?',message:'ลบรายการนี้ออกจากสต๊อก?',confirmText:'ลบรายการ',cancelText:'ยกเลิก',danger:true});if(!ok||!isAuthEpochCurrent(epoch,uid))return;try{deleteDoc(userDoc(uid,'tracked_products',id)).catch(err=>toast(err.message,'err'));toast('ลบรายการแล้ว');}catch(err){toast(err.message,'err');}}
+  else if(b.dataset.deleteProduct){if(guardPreviewWrite('การลบสินค้าในสต๊อก'))return;const uid=state.uid;const epoch=getAuthEpoch();if(!uid||!isAuthEpochCurrent(epoch,uid))return;const ok=await confirmDialog({title:'ลบสินค้าออกจากสต๊อก?',message:'ลบรายการนี้ออกจากสต๊อก?',confirmText:'ลบรายการ',cancelText:'ยกเลิก',danger:true});if(!ok||!isAuthEpochCurrent(epoch,uid))return;try{deleteDoc(userDoc(uid,'tracked_products',id)).catch(err=>{if(isAuthEpochCurrent(epoch,uid))toast(err.message,'err')});toast('ลบรายการแล้ว');}catch(err){toast(err.message,'err');}}
 }
 
 function openBatchInventoryModal(results, errors) {
