@@ -178,6 +178,7 @@ export function mountPeriod(el) {
       const d = localDateStr();
       const uid = state.uid;
       const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       updateDoc(userDoc(uid, 'period_records', p.id), { end: d < p.start ? p.start : d })
         .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
     }
@@ -186,6 +187,7 @@ export function mountPeriod(el) {
       const delId = del.dataset.del;
       const uid = state.uid;
       const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       const ok = await confirmDialog({
         title: 'ลบบันทึกประจำเดือน?',
         message: 'ต้องการลบบันทึกประจำเดือนนี้ใช่หรือไม่?',
