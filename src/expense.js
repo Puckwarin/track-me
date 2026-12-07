@@ -1522,8 +1522,8 @@ function openRecurringEditor(plan = null, { isEdit = Boolean(plan?.planId) } = {
 }
 
 function deleteRecurringPlan(plan, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
-  if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
   if (guardPreviewWrite('การลบรายการประจำ')) return;
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
   const id = expenseSettingDocId('expense_recurring', plan.planId);
   removeExpenseSetting(id);
   deleteDoc(userDoc(uid, 'settings', id))
