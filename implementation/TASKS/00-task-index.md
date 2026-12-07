@@ -1,6 +1,6 @@
 # TASK INDEX — Remediation Program Registry (`v6.10.2`)
 
-**สถานะชุดสเปก:** `Phase 1 Implemented, Unit & DOM-Integration Verified + Persistence Integration Written (Pending CI Emulator Run & Live 2-Account Browser QA)` (`2026-12-07`; Phase 2–6 รอ Authorization แยกตาม Gate)
+**สถานะชุดสเปก:** `Phase 1 Implemented, Unit & FakeElement UI-handler Tests Verified + Persistence Integration Written (Pending post-rebase CI Emulator Run & Live 2-Account Staging Browser QA)` (`2026-12-07`; Phase 2–6 รอ Authorization แยกตาม Gate)
 
 ---
 
@@ -8,7 +8,7 @@
 
 | Task ID | Phase | ไฟล์สเปก | ประเภทงาน (Classification) | Priority | Audit IDs ที่เกี่ยวข้อง | สถานะปัจจุบัน |
 | --- | --- | --- | --- | --- | --- | --- |
-| **T-P1-01** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `RT-12` | `Implemented & Unit/DOM-Verified (src/phase1UiIntegration.test.js ผ่านครบ 7 โมดูล; live browser duplicate/offline check pending)` |
+| **T-P1-01** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `RT-12` | `Implemented & Unit/FakeElement-handler-Verified (7 modules; explicit offline flag only expense/food; live browser duplicate/offline QA pending)` |
 | **T-P1-02** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `DF-06`, `DF-10`, `DF-11`, `RT-12` | `Implemented & Unit-Verified; src/persistenceIntegration.test.js Written (Emulator execution NOT EXECUTED until CI runs npm run test:emulator)` |
 | **T-P1-03** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect + Verification | P1 (High) | `AR-05`, `AR-04`, `R-02`, `G3-UX-05`, `G3-UX-14`, `RT-01` | `Implemented & Unit/DOM-Verified (A->Logout->Preview->B->Preview DOM harness ผ่าน; live 2-account Google Auth browser QA pending)` |
 | **T-P1-04** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (High) | `AR-05`, `G3-UX-08`, `DF-15`, `RT-01` | `Implemented & Unit/DOM-Verified (DEC-06 B: 27-key inventory completed; 9 Uncertain key groups untouched; live browser 2-account QA pending)` |

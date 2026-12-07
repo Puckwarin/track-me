@@ -1,7 +1,7 @@
 # IMPLEMENTATION ROADMAP — Track Me (Baseline `v6.10.2`)
 
-**Current Gate:** `Phase 1 Implemented, Unit & DOM-Integration Verified + CI Rules Baseline Passed — Pending CI test:emulator Run, Live 2-Account Google Auth Browser QA & Phase 2 Authorization`  
-**Phase 1 Authorization:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04)` (Owner approval: 2026-12-06; `DEC-06 B` คง Uncertain keys ทั้ง 9 กลุ่มไว้โดยไม่เปลี่ยน/ย้าย/ลบ จนกว่าจะได้รับมติเฉพาะเพิ่มเติม; `npm test` ผ่าน `322 passed | 10 skipped` รวม `src/phase1UiIntegration.test.js` 8/8; เขียน `src/persistenceIntegration.test.js` และผูกเข้า CI `npm run test:emulator` แล้ว แต่ยังรอผลรันจริงใน CI และ Live 2-Account Browser QA; Phase 2–6 ยัง `NOT AUTHORIZED`)  
+**Current Gate:** `Phase 1 Implemented, Unit & FakeElement UI-handler Tests Verified — Pending post-rebase CI Rules/Persistence runs, required Live 2-Account Staging Browser QA & Phase 2 Authorization`
+**Phase 1 Authorization:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04)` (Owner approval: 2026-12-06; `DEC-06 B` คง Uncertain keys ทั้ง 9 กลุ่มไว้โดยไม่เปลี่ยน/ย้าย/ลบ; post-rebase `npm test` ผ่าน 322 tests และ skip 10 emulator tests; UI-handler harness 8/8; Emulator persistence tests ยังรอ CI run ล่าสุด; Live Browser QA ต้องใช้ staging และยังไม่ดำเนินการ; Phase 2–6 ยัง `NOT AUTHORIZED`)
 
 แผนการปรับปรุงนี้ออกแบบตามลำดับ **Risk -> Severity -> Dependencies -> Data Safety** โดยคง `v6.10.2` เป็นฐานอ้างอิง และแยกหลักฐาน Audit เดิม ข้อมูลจากเจ้าของโปรเจกต์ และสถานะโค้ด `v6.10.2` ออกจากกันอย่างชัดเจน
 
@@ -29,11 +29,11 @@ Phase 0: Implementation Package Preparation [Gate: ACCEPTED — 2026-12-06]
    ▼
 Phase 1: Critical Data Integrity & Account Isolation [IMPLEMENTED & UNIT/DOM-VERIFIED WITH LIMITATIONS]
    │  Scope: T-P1-01..T-P1-04; T-P1-04 27-entry inventory completed; confirmed keys migrated with reversible quarantine backup; 9 Uncertain groups untouched per DEC-06 B
-   ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling [Unit + 7-Module DOM Integration PASS; live browser confirmation optional/pending]
+   ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling [Unit + 7-Module FakeElement handler tests PASS; live browser QA REQUIRED/PENDING; explicit offline flag only in expense/food tests]
    ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard [Unit PASS; src/persistenceIntegration.test.js written, NOT EXECUTED until CI runs test:emulator]
    ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard [Unit + DOM Integration PASS; live 2-account Google Auth browser QA pending]
    └── T-P1-04 Complete Storage Inventory, UID-Scoping & Non-Destructive Migration [Unit + DOM Integration PASS; DEC-06 B enforced; live browser 2-account QA pending]
-   │  Exit: Local Unit/DOM/Lint/Build PASS (`322 passed | 10 skipped`), CI `npm run test:rules` PASS (`5/5` in `src/firestoreRules.test.js`); ก่อนรับรอง Phase 1 ยังต้องปิด: (1) รัน/ตรวจผล CI `npm run test:emulator` สำหรับ `src/persistenceIntegration.test.js` (NOT EXECUTED), (2) ทดสอบ Live Browser ด้วยบัญชี Google จริง 2 บัญชี (`Account A → Logout → Account B`, `Preview → Login`), และ Owner อนุมัติ Phase 2 / 3
+   │  Exit: Post-rebase local Unit/UI-harness/Lint/Build/lock checks PASS (`322 passed | 10 skipped`); earlier CI Rules result was `5/5`; after CI split/rebase both Rules and Persistence runs must be observed; before acceptance also complete Live Browser QA using two staging accounts; Phase 2/3 still require separate Owner authorization
    ├──────────────────────────────────────────┐
    ▼                                          ▼
 Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architecture [P2]

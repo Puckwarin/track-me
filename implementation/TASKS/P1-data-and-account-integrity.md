@@ -1,7 +1,7 @@
 # Phase 1 Tasks — Critical Data Integrity & Account Isolation
 
-> **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 IMPLEMENTED & UNIT/DOM-VERIFIED WITH LIMITATIONS` (`2026-12-07`)  
-> ดำเนินการเฉพาะขอบเขต `T-P1-01` ถึง `T-P1-04` แล้ว พร้อม unit tests (`src/batch.test.js`, `src/migrate.test.js`, `src/accountIsolation.test.js`, `src/storageInventory.test.js`), DOM integration (`src/phase1UiIntegration.test.js`: 8/8 ผ่านครอบคลุมบัญชีเปลี่ยน/Preview DOM และ 7 โมดูล) และ `DEC-06 B` Inventory-First; เขียน `src/persistenceIntegration.test.js` (5 Emulator integration tests) ผูกเข้า CI `npm run test:emulator` แล้ว (ยัง `NOT EXECUTED` จนกว่า CI จะรันจริง); ก่อนรับรอง Phase 1 ยังต้องปิด: (1) ผลรัน CI `npm run test:emulator`, และ (2) Live Browser QA บัญชีจริง 2 บัญชีบน Chrome/Safari; Phase 2–6 ยัง `NOT AUTHORIZED`
+> **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`)
+> ดำเนินการเฉพาะขอบเขต `T-P1-01` ถึง `T-P1-04` แล้ว พร้อม unit tests (`src/batch.test.js`, `src/migrate.test.js`, `src/accountIsolation.test.js`, `src/storageInventory.test.js`), `FakeElement` UI-handler harness (`src/phase1UiIntegration.test.js`: 8/8; ไม่ใช่ Live Browser QA) และ `DEC-06 B` Inventory-First; `src/persistenceIntegration.test.js` มี 5 Emulator tests แต่ผล CI หลังแยก Rules/Persistence steps ยัง `NOT EXECUTED`; ก่อนรับรอง Phase 1 ยังต้องปิด: (1) ผล CI ล่าสุดของ Rules และ Persistence, และ (2) Live Browser QA บน staging ด้วยบัญชีทดสอบ 2 บัญชี; Phase 2–6 ยัง `NOT AUTHORIZED`
 
 ---
 
@@ -33,7 +33,7 @@
   - การกด Submit ซ้ำระหว่างที่ commit แรกยัง pending อยู่ถูกสกัดและไม่สร้าง batch ซ้ำ
   - เมื่อ commit reject หรือ offline/network failure: error state แสดงชัดเจน, modal ยังเปิด (ถ้ามี modal), draft/selection ครบ, ปุ่มพร้อมให้ retry อย่างปลอดภัยโดยไม่เกิด duplicate records
 - **Required QA Test Cases:** `QA-P1-01-01` through `QA-P1-01-04`, `QA-P1-01-05-UNIT`, `QA-P1-01-05-EMU`, and `QA-P1-01-06`.
-  - `QA-P1-01-01`..`04`, `QA-P1-01-05-UNIT`, and `QA-P1-01-06`: status **`PASS WITH LIMITATION`** (`src/batch.test.js` และ `src/phase1UiIntegration.test.js` ยืนยัน concurrent submit lock, simulated offline/commit failure draft/modal/selection retention, toast error และ retry recovery ครบทั้ง 7 โมดูลแล้วบน DOM harness; ยังต้อง sanity-check บน Live Browser จริงก่อนรับรอง Phase 1)
+  - `QA-P1-01-01`..`04`, `QA-P1-01-05-UNIT`, and `QA-P1-01-06`: status **`PASS WITH LIMITATION`** (`src/phase1UiIntegration.test.js` uses a custom `FakeElement` harness to verify module handlers, mocked commit rejection, duplicate lock, retention and retry across seven modules; explicit `navigator.onLine = false` occurs only in expense/food; Live Browser QA remains pending)
   - `QA-P1-01-05-EMU`: status **`NOT EXECUTED`** (`src/persistenceIntegration.test.js` เขียนครบแล้วและผูกเข้า `npm run test:emulator` ใน `.github/workflows/build.yml`; ยังไม่ได้รันจริงใน CI และ Local Workspace ไม่มี Java 21)
   - Do not combine these two statuses or infer a pass from the other test.
 - **Dependencies:** ต้องทำควบคู่กับ `T-P1-02` เพื่อให้การ Retry ปลอดภัยจากข้อมูลซ้ำอย่างแท้จริง
