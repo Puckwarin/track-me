@@ -514,8 +514,8 @@ function openHiwpintoCalculator(saved = null) {
     calculate();
   });
   $m('#hp-save').addEventListener('click', () => {
-    if (!m.isSessionCurrent()) { m.close(); return; }
     if (guardPreviewWrite('การบันทึกเมนู Hiwpinto')) return;
+    if (!m.isSessionCurrent()) { m.close(); return; }
     const values = calculate(); if (!values) return;
     const includedRice = $m('#hp-has-rice').checked;
     const name = $m('#hp-name').value.trim();
@@ -1324,6 +1324,7 @@ function editFoodQuantity(id) {
   if (isGross) $('#fl-edible', m.el).addEventListener('input', updateEstimate);
   updateEstimate();
   $('#fl-save', m.el).addEventListener('click', () => {
+    if (guardPreviewWrite('การแก้ไขรายการอาหาร')) return;
     if (!m.isSessionCurrent()) { m.close(); return; }
     const amount = toNum($('#fl-amount', m.el).value);
     const percent = isGross ? toNum($('#fl-edible', m.el).value) : null;
