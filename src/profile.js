@@ -888,6 +888,7 @@ function preview() {
 
 async function syncRenamedMealsToFoodRecords(uid, renamedPairs) {
   if (!uid || !renamedPairs.length || isPreviewMode()) return 0;
+  const epoch = getAuthEpoch();
   try {
     const records = await fetchUserFoodRecords(uid, { force: true });
     const updates = [];
@@ -902,7 +903,7 @@ async function syncRenamedMealsToFoodRecords(uid, renamedPairs) {
     const dedup = new Map(updates.map(u => [u.id, u]));
     return await commitFoodRecordUpdates(uid, [...dedup.values()]);
   } catch (err) {
-    toast('อัปเดตชื่อมื้อในประวัติอาหารไม่ครบ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'err');
+    if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตชื่อมื้อในประวัติอาหารไม่ครบ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'err');
     return 0;
   }
 }
