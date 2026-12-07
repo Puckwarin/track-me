@@ -1,7 +1,7 @@
 # IMPLEMENTATION ROADMAP — Track Me (Baseline `v6.10.2`)
 
-**Current Gate:** `Phase 1 Implemented & Unit-Verified + CI Rules Baseline Passed — Pending Live-Browser QA (2-Account + 7-Modal Offline/Duplicate) & Phase 2 Authorization`  
-**Phase 1 Authorization:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04)` (Owner approval: 2026-12-06; `DEC-06 B` คง Uncertain keys ทั้ง 9 กลุ่มไว้โดยไม่เปลี่ยน/ย้าย/ลบ จนกว่าจะได้รับมติเฉพาะเพิ่มเติม; CI ผ่าน `src/firestoreRules.test.js` 5/5 แล้ว แต่ Live-Browser QA และ Phase 1 Emulator persistence integration tests ยังรอปิด; Phase 2–6 ยัง `NOT AUTHORIZED`)  
+**Current Gate:** `Phase 1 Implemented, Unit & DOM-Integration Verified + CI Rules Baseline Passed — Pending CI test:emulator Run, Live 2-Account Google Auth Browser QA & Phase 2 Authorization`  
+**Phase 1 Authorization:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04)` (Owner approval: 2026-12-06; `DEC-06 B` คง Uncertain keys ทั้ง 9 กลุ่มไว้โดยไม่เปลี่ยน/ย้าย/ลบ จนกว่าจะได้รับมติเฉพาะเพิ่มเติม; `npm test` ผ่าน `322 passed | 10 skipped` รวม `src/phase1UiIntegration.test.js` 8/8; เขียน `src/persistenceIntegration.test.js` และผูกเข้า CI `npm run test:emulator` แล้ว แต่ยังรอผลรันจริงใน CI และ Live 2-Account Browser QA; Phase 2–6 ยัง `NOT AUTHORIZED`)  
 
 แผนการปรับปรุงนี้ออกแบบตามลำดับ **Risk -> Severity -> Dependencies -> Data Safety** โดยคง `v6.10.2` เป็นฐานอ้างอิง และแยกหลักฐาน Audit เดิม ข้อมูลจากเจ้าของโปรเจกต์ และสถานะโค้ด `v6.10.2` ออกจากกันอย่างชัดเจน
 
@@ -27,13 +27,13 @@
 Phase 0: Implementation Package Preparation [Gate: ACCEPTED — 2026-12-06]
    │  Exit: เอกสารครบ + Cross-Document Check PASS + Owner Acceptance recorded
    ▼
-Phase 1: Critical Data Integrity & Account Isolation [IMPLEMENTED & UNIT-VERIFIED WITH LIMITATIONS]
+Phase 1: Critical Data Integrity & Account Isolation [IMPLEMENTED & UNIT/DOM-VERIFIED WITH LIMITATIONS]
    │  Scope: T-P1-01..T-P1-04; T-P1-04 27-entry inventory completed; confirmed keys migrated with reversible quarantine backup; 9 Uncertain groups untouched per DEC-06 B
-   ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling [Unit PASS; 7-modal browser duplicate/offline QA pending]
-   ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard [Unit PASS; Phase 1 Emulator integration NOT EXECUTED]
-   ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard [Unit PASS; Live 2-account browser QA pending]
-   └── T-P1-04 Complete Storage Inventory, UID-Scoping & Non-Destructive Migration [Unit PASS; DEC-06 B enforced; Live 2-account QA pending]
-   │  Exit: Local Unit/Lint/Build PASS (`314 passed | 5 skipped`), CI `npm run test:rules` PASS (`5/5` in `src/firestoreRules.test.js` with Java 21 Emulator); ก่อนรับรอง Phase 1 ยังต้องปิด: (1) Live Browser QA 2 บัญชีจริง, (2) Live Browser Duplicate-Submit/Offline บน 7 Modal, (3) Phase 1 Emulator persistence integration tests (NOT EXECUTED) & Owner อนุมัติ Phase 2 / 3
+   ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling [Unit + 7-Module DOM Integration PASS; live browser confirmation optional/pending]
+   ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard [Unit PASS; src/persistenceIntegration.test.js written, NOT EXECUTED until CI runs test:emulator]
+   ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard [Unit + DOM Integration PASS; live 2-account Google Auth browser QA pending]
+   └── T-P1-04 Complete Storage Inventory, UID-Scoping & Non-Destructive Migration [Unit + DOM Integration PASS; DEC-06 B enforced; live browser 2-account QA pending]
+   │  Exit: Local Unit/DOM/Lint/Build PASS (`322 passed | 10 skipped`), CI `npm run test:rules` PASS (`5/5` in `src/firestoreRules.test.js`); ก่อนรับรอง Phase 1 ยังต้องปิด: (1) รัน/ตรวจผล CI `npm run test:emulator` สำหรับ `src/persistenceIntegration.test.js` (NOT EXECUTED), (2) ทดสอบ Live Browser ด้วยบัญชี Google จริง 2 บัญชี (`Account A → Logout → Account B`, `Preview → Login`), และ Owner อนุมัติ Phase 2 / 3
    ├──────────────────────────────────────────┐
    ▼                                          ▼
 Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architecture [P2]
@@ -72,9 +72,9 @@ Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architectur
 
 ## 3. Blockers ภายนอกที่ยังมีอยู่ ณ ปัจจุบัน
 
-1. **CI vs Local Workspace Java Runtime / Firestore Emulator (`T-P1-02`, `T-P2-02`, `T-P2-03`, `RT-02..13`, `RT-18`):** CI มี Java 21 / Firestore Emulator และรัน `npm run test:rules` (`src/firestoreRules.test.js`) ผ่านครบ 5/5 เคสแล้ว (ตามผล CI ล่าสุด) แต่ใน Local Workspace ปัจจุบันยังไม่มี Java 21 จึงข้าม 5 เคสนี้เมื่อรัน `npm test` ในเครื่อง; สำหรับ Phase 1 integration tests (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/08/09`, `RT-12` persisted cases) สถานะคือ `NOT EXECUTED` (ยังไม่ได้เขียน/รันใน CI) และสำหรับ `T-P2-02` ให้คง Static key-count audit เป็น `NOT EXECUTED` (`QA-P2-02-01`) โดยแยกส่วน Emulator ที่รอ Phase 2 Authorization (`BLOCKED`) ออกจากกันชัดเจน
+1. **CI vs Local Workspace Java Runtime / Firestore Emulator (`T-P1-02`, `T-P2-02`, `T-P2-03`, `RT-02..13`, `RT-18`):** CI มี Java 21 / Firestore Emulator และรัน `npm run test:rules` (`src/firestoreRules.test.js`) ผ่านครบ 5/5 เคสแล้ว ส่วน Local Workspace ยังไม่มี Java 21 จึงข้าม `src/firestoreRules.test.js` (5) และ `src/persistenceIntegration.test.js` (5) เมื่อรัน `npm test` ในเครื่อง; สำหรับ `src/persistenceIntegration.test.js` ได้เขียนและผูกเข้า `.github/workflows/build.yml` (`npm run test:emulator`) แล้ว แต่ผลรันจริงใน CI ยังเป็น `NOT EXECUTED` (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/08/09`, `RT-12` persisted cases); สำหรับ `T-P2-02` ให้คง Static key-count audit เป็น `NOT EXECUTED` (`QA-P2-02-01`) แยกจากส่วน Emulator ที่รอ Phase 2 Authorization (`BLOCKED`)
 2. **External Firebase Rules Verification & Production Approval Gate (`T-P2-03`, `AR-09`, `DEC-05`):** ใช้ A2 workflow เดียวตั้งแต่ Rules test spec, Repository Emulator tests, Production Rules parity แบบ Read-only, review จนถึง Deployment Package preparation. Emulator tests ไม่ต้องรอ DEC-05 approval แยก (CI Java 21 Emulator พร้อมและผ่าน baseline 5/5 แล้ว) แต่ส่วน Phase 2 parity ยังต้องมี Phase 2 authorization. การเปลี่ยน/Deploy Production Rules ต้องได้รับคำอนุมัติเฉพาะจากเจ้าของโปรเจกต์ก่อนเสมอ; AI Agent ไม่ได้เข้าถึง Firebase Console โดยตรง
-3. **Real-Browser Pre-Acceptance QA & Devices (`T-P1-01/03/04`, `T-P5-04`, `T-P6-01..04`, `DQ-01..12`):** ก่อนรับรอง Phase 1 ต้องทดสอบบนเบราว์เซอร์จริงแยกจาก CI ได้แก่ (ก) บัญชีจริง 2 บัญชี (`Account A → Logout → Account B`, `Preview → Login`) และ (ข) Duplicate Submit / Offline UI & Draft Retention ครบ 7 โมดูล; ส่วน iOS Safari / Android Chrome / iOS PWA 16.4+ / Lighthouse 3G/4G ยังไม่ได้ทดสอบจริง (รอ Phase 5/6)
+3. **Real-Browser Pre-Acceptance QA & Devices (`T-P1-01/03/04`, `T-P5-04`, `T-P6-01..04`, `DQ-01..12`):** ใน Vitest ผ่าน DOM Integration (`src/phase1UiIntegration.test.js`: 8/8 tests) ครอบคลุมการเปลี่ยนบัญชี DOM (`settings.js`, `reports.js`) และ Lock/Draft-Retention ครบทั้ง 7 โมดูลแล้ว แต่ก่อนรับรอง Phase 1 ยังต้องทดสอบด้วยบัญชีจริง 2 บัญชีบนเบราว์เซอร์จริง (`Account A → Logout → Account B`, `Preview → Login`) เพราะเครื่องนี้ไม่มีบัญชีทดสอบและเบราว์เซอร์จริง; ส่วน iOS Safari / Android Chrome / iOS PWA 16.4+ / Lighthouse 3G/4G ยังไม่ได้ทดสอบจริง (รอ Phase 5/6)
 
 ---
 

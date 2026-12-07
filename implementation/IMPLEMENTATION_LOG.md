@@ -17,8 +17,23 @@
 - **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
 - **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; implementation remains gated by the relevant Phase authorization. `DEC-06` permits inventory-first handling and changes only for confirmed keys; Uncertain keys remain untouched pending any further key-specific Owner decision.
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
-- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT-VERIFIED WITH LIMITATIONS` (`2026-12-06`; CI `npm run test:rules` ผ่าน 5/5 ตามรายงาน CI ล่าสุด)
-- **Gate Label:** **`PHASE 1 IMPLEMENTED & UNIT-VERIFIED (LIVE 2-ACCOUNT & 7-MODAL BROWSER QA + PHASE 1 EMULATOR INTEGRATION PENDING ACCEPTANCE) — PHASE 2–6 NOT AUTHORIZED`**
+- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT/DOM-VERIFIED WITH LIMITATIONS` (`2026-12-07`; CI `npm run test:rules` ผ่าน 5/5 และเพิ่ม `src/phase1UiIntegration.test.js` + `src/persistenceIntegration.test.js` แล้ว)
+- **Gate Label:** **`PHASE 1 IMPLEMENTED & UNIT/DOM-VERIFIED (PENDING CI test:emulator EXECUTION & LIVE 2-ACCOUNT GOOGLE AUTH BROWSER QA) — PHASE 2–6 NOT AUTHORIZED`**
+
+---
+
+## [2026-12-07] Phase 1 DOM Integration & Emulator Persistence Integration Test Additions
+
+- **สิ่งที่ไม่ถูกดัดแปลงระหว่างงานนี้:** ไม่แก้ business logic ในโมดูลแอป (`src/*.js` ที่ไม่ใช่ test), ไม่แก้ `firestore.rules`, ไม่แก้ `firestore.rules.migration`, และไม่แตะ Phase 2–6
+- **ชุดทดสอบ UI / DOM Integration ใหม่ (`src/phase1UiIntegration.test.js` — `8/8 PASS` ใน `npm test`):**
+  1. **Account Transition & Preview DOM Isolation (`settings.js`, `reports.js`):** ขับ real DOM ผ่าน `Account A → Logout → Preview → Account B → Preview` ยืนยันการล้างและอัปเดต `#st-user`, `#st-pin`, `#st-pin-confirm`, `#st-out`, `#r-name`, `#report-preview`, `#r-print.disabled`, `#r-use-overview`, `summary_cache_*` และ `active_tab` โดยไม่หลงเหลือ DOM หรือข้อมูลบัญชีเดิมข้ามบัญชี/เข้าโหมด Preview
+  2. **All 7 Modules Duplicate-Submit Lock + Offline/Failure Draft & Selection Retention:** ขับโมดูลจริงครบทั้ง 7 โมดูล (`expense.js`, `inventory.js`, `care.js`, `remindLog.js`, `reminders.js`, `food.js`, `lab.js`) ยืนยัน: (ก) การกดซ้ำขณะ `batch.commit()` ยัง pending ถูกสกัด (`disabled = true`, `commitCalls === 1`), (ข) เมื่อ commit ล้มเหลวหรือจำลอง `navigator.onLine = false` ระบบไม่ปิด Modal และคง Draft/Selections/Typed values ครบถ้วน พร้อม `toast('err')`, และ (ค) เมื่อ reconnect/retry สำเร็จจึงปิด Modal/ล้าง Selection
+- **ชุดทดสอบ Emulator Persistence Integration ใหม่ (`src/persistenceIntegration.test.js` — `5 tests`, เขียนและ Lint ผ่านแล้ว; ยัง `NOT EXECUTED` จนกว่า CI จะรันจริง):**
+  - ครอบคลุม idempotent persisted re-import & row reordering (`expense_records`), partial chunk `405` ops (`[400, 5]`) failure on chunk 2 -> persisted 400 docs + `err.batchMeta` -> retry writes only remaining 5 docs (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/09`), legacy-ID non-overwrite & `planLegacyRoomMigration()` against persisted docs under both `firestore.rules` and `firestore.rules.migration` (`QA-P1-02-08`), และ compatibility round-trip across 5 collections (`QA-P1-02-10`)
+  - เพิ่ม scripts ใน `package.json`: `test:persistence` และ `test:emulator` (โดยคง `test:rules` ไว้เหมือนเดิมเพื่อ backward compatibility) และอัปเดต `.github/workflows/build.yml` ให้รัน `npm run test:emulator` (ทั้ง `src/firestoreRules.test.js` และ `src/persistenceIntegration.test.js`)
+- **ข้อจำกัดที่ยังต้องปิดก่อนรับรอง Phase 1 (ตรงไปตรงมาตามสภาพแวดล้อมจริง):**
+  1. **CI `npm run test:emulator` Execution (`NOT EXECUTED`):** Local Workspace ไม่มี Java 21 จึงข้าม `src/firestoreRules.test.js` (5) และ `src/persistenceIntegration.test.js` (5) เมื่อรัน `npm test` ในเครื่อง — ต้องรอผลรัน CI (`npm run test:emulator`) ยืนยัน 5 persistence tests ใหม่นี้
+  2. **Live 2-Account Real Google Auth Browser QA:** ในเครื่องนี้ไม่มี Playwright/Chromium และไม่มีบัญชี Google จริง 2 บัญชี — แม้ DOM integration harness ผ่านแล้ว 8/8 แต่ยังต้องให้เจ้าของโปรเจกต์/ผู้ทดสอบรันบน Chrome/Safari ด้วยบัญชีจริง 2 บัญชี (`Account A → Logout → Account B`, `Preview → Login`) และกดทดสอบ 7 โมดูลบน UI จริง
 
 ---
 

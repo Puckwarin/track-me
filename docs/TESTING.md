@@ -11,18 +11,27 @@ Install dependencies with `npm ci`, then run:
 |---|---|
 | `npm run lock:check` | Checks `package.json` vs `package-lock.json` sync and optional platform packages |
 | `npm run lint` | ESLint checks for application source |
-| `npm test` | Vitest unit tests; Firestore Rules tests are skipped unless the Emulator is running |
+| `npm test` | Vitest unit & DOM integration tests; Firestore Emulator suites are skipped unless the Emulator is running |
 | `npm run test:coverage` | Unit tests plus text, HTML, and LCOV coverage reports in `coverage/` |
-| `npm run test:rules` | Starts the Firestore Emulator and runs Rules integration tests |
+| `npm run test:rules` | Starts the Firestore Emulator and runs Rules integration tests (`src/firestoreRules.test.js`) |
+| `npm run test:persistence` | Starts the Firestore Emulator and runs Phase 1 persistence integration tests (`src/persistenceIntegration.test.js`) |
+| `npm run test:emulator` | Starts the Firestore Emulator and runs both `src/firestoreRules.test.js` and `src/persistenceIntegration.test.js` |
 | `npm run build` | Builds the production site |
 
 ## โหมด Demo Preview
 
 รัน `npm run dev` แล้วเลือก **ดูตัวอย่างโดยไม่เข้าสู่ระบบ** ที่หน้า Login ได้ในโหมด Development เท่านั้น โหมดนี้แสดงข้อมูลสมมติในหน่วยความจำ ไม่เชื่อม Firestore และปิดการบันทึก/แก้ไขข้อมูล; กด **ออกจากตัวอย่าง** เพื่อกลับหน้า Login
 
-Coverage thresholds are 10% statements, 8% branches, 7% functions, and 12% lines. They are regression floors, not a claim that the UI is comprehensively covered. Deterministic logic tests cover local date helpers (`localDateStr`, `localMonthStr`, `addDays` in `src/util.test.js`), parsers (food, workout, reminder, statement, slip OCR, Zepp CSV), schema sanitizers, backup/restore planning & batched commits (`src/backup.test.js`), Firestore snapshot listener lifecycle & offline/pending sync indicators (`src/sync.test.js`), expense rules/budgets/recurrence, monthly overview dashboard aggregation & `localStorage` caching (`src/overviewLogic.test.js`), TDEE calculations, cycle statistics, food validation, nutrition/USDA/OFF/exercise image persistent caches (`src/nutrition.test.js`, `src/foodsearch.test.js`, `src/exerciseMedia.test.js`), local OCR sufficiency threshold, AI per-model & provider fallback/cooldown/model routing, 0-token local assistant & fuzzy food matching (`src/services/localAssistant.test.js`), AI assistant roles/tools/notes/feedback/markdown sanitization/write rollback, runtime monitoring, and onboarding state. Tests do not call paid or live external APIs. `src/services/aiService.test.js` has 15 active tests, `src/services/aiAssistant.test.js` has 13 active tests, `src/services/localAssistant.test.js` has 7 active tests, `src/util.test.js` has 6 active tests, `src/zeppParser.test.js` has 9 active tests, `src/nutrition.test.js` has 5 active tests, `src/backup.test.js` has 5 active tests, `src/overviewLogic.test.js` has 4 active tests, `src/sync.test.js` has 2 active tests, `src/foodsearch.test.js` has 2 active tests, `src/exerciseMedia.test.js` has 1 active test, and `src/schema.test.js` has 7 active tests with no skipped tests; on a machine without the Emulator, the 5 Firestore Rules tests are skipped by the regular unit-test run.
+Coverage thresholds are 10% statements, 8% branches, 7% functions, and 12% lines. They are regression floors, not a claim that the UI is comprehensively covered. Deterministic logic tests cover local date helpers (`localDateStr`, `localMonthStr`, `addDays` in `src/util.test.js`), parsers (food, workout, reminder, statement, slip OCR, Zepp CSV), schema sanitizers, backup/restore planning & batched commits (`src/backup.test.js`), Phase 1 batch locking/chunking/deterministic IDs & legacy migration (`src/batch.test.js`, `src/migrate.test.js`), account/storage isolation (`src/accountIsolation.test.js`, `src/storageInventory.test.js`), Phase 1 DOM & UI module integration (`src/phase1UiIntegration.test.js`), Firestore snapshot listener lifecycle & offline/pending sync indicators (`src/sync.test.js`), expense rules/budgets/recurrence, monthly overview dashboard aggregation & `localStorage` caching (`src/overviewLogic.test.js`), TDEE calculations, cycle statistics, food validation, nutrition/USDA/OFF/exercise image persistent caches (`src/nutrition.test.js`, `src/foodsearch.test.js`, `src/exerciseMedia.test.js`), local OCR sufficiency threshold, AI per-model & provider fallback/cooldown/model routing, 0-token local assistant & fuzzy food matching (`src/services/localAssistant.test.js`), AI assistant roles/tools/notes/feedback/markdown sanitization/write rollback, runtime monitoring, and onboarding state. Tests do not call paid or live external APIs. On a machine without Java 21 / Firestore Emulator, `src/firestoreRules.test.js` (5 tests) and `src/persistenceIntegration.test.js` (5 tests) are skipped cleanly by `npm test`.
 
-ผลตรวจสอบล่าสุด (v6.10.2 · ซิงค์เวอร์ชันและเอกสารเป็น v6.10.2, 2026-12-04):
+ผลตรวจสอบล่าสุด (Phase 1 Integration Tests & UI Harness Sync, 2026-12-07 — Baseline `v6.10.2`):
+
+- `npm run lock:check`: ผ่าน (`1,234` entries, `0 missing optionalDependencies`)
+- `npm run lint` (`eslint src`): ผ่าน ไม่มี errors หรือ warnings
+- `npm test` (`vitest run`): ผ่าน **322 tests จาก 54 test files** (`54 passed | 2 skipped (56)` files, `322 passed | 10 skipped (332)` tests); รวมชุดทดสอบใหม่ `src/phase1UiIntegration.test.js` (8 tests) และ `src/persistenceIntegration.test.js` (5 tests ที่ข้ามในเครื่องนี้เนื่องจากไม่มี Java 21 สำหรับรัน Firestore Emulator)
+- **รายการที่ยังต้องยืนยันต่อ:** รัน `npm run test:emulator` บน CI (Java 21 + Firestore Emulator) เพื่อยืนยัน `src/persistenceIntegration.test.js` ทั้ง 5 tests จริง (ปัจจุบัน `src/firestoreRules.test.js` ผ่าน 5/5 ใน CI แล้ว แต่ `src/persistenceIntegration.test.js` ยัง `NOT EXECUTED` ใน CI), และทดสอบ Manual บนเบราว์เซอร์จริงด้วยบัญชีจริง 2 บัญชี (`Account A → Logout → Account B`, `Preview → Login`, Duplicate Submit / Offline บน 7 โมดูล) รวมถึงอุปกรณ์มือถือจริง (iOS Safari / Android Chrome) และบัญชี Firebase Production
+
+ผลตรวจสอบก่อนหน้า (v6.10.2 · ซิงค์เวอร์ชันและเอกสารเป็น v6.10.2, 2026-12-04):
 
 - `npm run lock:check`: ผ่าน (`1,234` entries, `0 missing optionalDependencies`; ซิงค์เวอร์ชัน `6.10.2` ใน `package.json` และ `package-lock.json`)
 - `npm run lint` (`eslint src`): ผ่าน ไม่มี errors หรือ warnings
@@ -185,9 +194,9 @@ The onboarding tests cover first-sign-in detection, existing-account bypass, sav
 
 ## GitHub Actions
 
-`.github/workflows/build.yml` runs lint, unit tests with coverage, Firestore Rules Emulator tests, and a production build on pull requests to `main`, pushes to `main` and `integration/**`, and manual dispatch. The Pages artifact is deployed only after all checks pass on `main`. This replaces the former second Pages build workflow to avoid duplicate builds. The daily push workflow remains separate.
+`.github/workflows/build.yml` runs lint, unit tests with coverage, Firestore Emulator tests (`npm run test:emulator`: both `src/firestoreRules.test.js` and `src/persistenceIntegration.test.js`), and a production build on pull requests to `main`, pushes to `main` and `integration/**`, and manual dispatch. The Pages artifact is deployed only after all checks pass on `main`. This replaces the former second Pages build workflow to avoid duplicate builds. The daily push workflow remains separate.
 
-CI uses Node.js 24 and Java 21, caches npm dependencies and the Firebase Emulator, and uses `npm ci` so lockfile or install failures stop the check clearly. Local `npm run test:rules` also requires a Java 21+ runtime; it uses only the `track-me-rules-test` Emulator project and never production.
+CI uses Node.js 24 and Java 21, caches npm dependencies and the Firebase Emulator, and uses `npm ci` so lockfile or install failures stop the check clearly. Local `npm run test:rules`, `npm run test:persistence`, and `npm run test:emulator` also require a Java 21+ runtime; they use only the `track-me-rules-test` Emulator project and never production.
 
 ## Runtime error reporting and privacy
 
