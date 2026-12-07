@@ -151,12 +151,12 @@ export function openHiwpintoSync() {
               isCurrent:()=>isAuthEpochCurrent(epoch, uid)
             });
           }
-          if(!isAuthEpochCurrent(epoch, uid)){m.close();return;}
+          if(!uid || !isAuthEpochCurrent(epoch, uid)){m.close();return;}
           const skipped=plan.toSkipExisting.length+plan.toSkipLegacy.length+plan.collisions.length;
           toast(skipped?`เพิ่ม ${ops.length} เมนู Hiwpinto แล้ว (ข้ามซ้ำ ${skipped})`:`เพิ่ม ${ops.length} เมนู Hiwpinto แล้ว`);
           m.close();
         }catch(err){
-          if(isSessionTransitionError(err)){m.close();return;}
+          if(isSessionTransitionError(err) || !isAuthEpochCurrent(epoch, uid)){m.close();return;}
           if(btn?.isConnected) btn.disabled=false;
           toast('บันทึกเมนู Hiwpinto ไม่สำเร็จ: '+err.message,'err');
         }
