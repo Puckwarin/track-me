@@ -1,6 +1,7 @@
 import { $, fmtDateTime } from './util.js';
 import { reportRuntimeError } from './runtimeErrorMonitor.js';
 import { isPreviewMode } from './preview.js';
+import { state, getAuthEpoch, isAuthEpochCurrent } from './state.js';
 
 const SYNC_LOG_KEY = 'trackme_sync_logs';
 const MAX_SYNC_LOGS = 60;
@@ -203,6 +204,9 @@ export function watch(key, q, cb) {
   if (unsubs.has(key)) unsubs.get(key)();   // เปลี่ยน query ของ key เดิม (เช่น เปลี่ยนวันที่) ให้เลิกฟังอันเก่าก่อน
   let active = true;
   let unsubscribe;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrent = () => active && isAuthEpochCurrent(epoch, uid);
   const cancel = () => {
     active = false;
     unsubscribe?.();
@@ -211,13 +215,19 @@ export function watch(key, q, cb) {
   unsubs.set(key, cancel);
   void loadOnSnapshot()
     .then(onSnapshot => {
-      if (!active) return;
+      if (!isCurrent()) { cancel(); return; }
       unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, snap => {
+        if (!isCurrent()) { cancel(); return; }
         cb(snap.docs.map(d => ({ id: d.id, ...d.data() })));
         reportSnapshot(key, snap);
-      }, err => onSyncError(err, key));
+      }, err => {
+        if (!isCurrent()) { cancel(); return; }
+        onSyncError(err, key);
+      });
     })
-    .catch(err => onSyncError(err, key));
+    .catch(err => {
+      if (isCurrent()) onSyncError(err, key);
+    });
   return cancel;
 }
 export function stopAll() {
