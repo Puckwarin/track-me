@@ -1351,8 +1351,8 @@ function editFoodQuantity(id) {
     }
     const saving = updateFoodRecord(m.uid, id, updates);
     m.close();
-    saving.then(() => { if (m.isSessionCurrent()) toast('บันทึกการแก้ไขอาหารแล้ว'); })
-      .catch(err => { if (m.isSessionCurrent()) toast('แก้รายการไม่สำเร็จ: ' + err.message, 'err'); });
+    saving.then(() => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('บันทึกการแก้ไขอาหารแล้ว'); })
+      .catch(err => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('แก้รายการไม่สำเร็จ: ' + err.message, 'err'); });
   });
 }
 
