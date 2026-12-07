@@ -30,7 +30,8 @@ Coverage thresholds are 10% statements, 8% branches, 7% functions, and 12% lines
 - `npm run lint` (`eslint src`): ผ่าน ไม่มี errors หรือ warnings
 - `npm test` (`vitest run`): ผ่าน **322 tests จาก 54 test files** (`54 passed | 2 skipped (56)` files, `322 passed | 10 skipped (332)` tests); รวม `src/phase1UiIntegration.test.js` (8 tests; custom FakeElement harness) ส่วน Emulator suites 10 tests ถูก skip ในเครื่องนี้เพราะไม่มี Java 21
 - `npm run lint`, `npm run build`, `npm run lock:check`: ผ่านหลัง Rebase
-- **รายการที่ยังต้องยืนยันต่อ:** ตรวจผล CI ล่าสุดของ `test:rules` และ `test:persistence` แยกกันหลัง rebase; จากนั้นทำ Manual Browser QA ด้วยบัญชีทดสอบ 2 บัญชีบน staging/non-production เท่านั้น (`Account A → Logout → Account B`, `Preview → Login`, Duplicate Submit / Offline บน 7 โมดูล); Production data/account ไม่ใช่ test target และห้ามใช้สำหรับ checklist นี้
+- GitHub Actions run `#195` at head `daecbb787694b99f726547d247d70738417af79f`: `test:coverage` ผ่าน 322 tests / 10 emulator skips; Rules Emulator ผ่าน 5/5; Persistence Emulator ผ่าน 5/5; production build ผ่าน
+- **รายการที่ยังต้องยืนยันต่อ:** ทำ Manual Browser QA ด้วยบัญชีทดสอบ 2 บัญชีบน staging/non-production เท่านั้น (`Account A → Logout → Account B`, `Preview → Login`, Duplicate Submit / Offline บน 7 โมดูล); Production data/account ไม่ใช่ test target และห้ามใช้สำหรับ checklist นี้
 
 ผลตรวจสอบก่อนหน้า (v6.10.2 · ซิงค์เวอร์ชันและเอกสารเป็น v6.10.2, 2026-12-04):
 

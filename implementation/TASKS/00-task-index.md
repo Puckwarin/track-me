@@ -1,6 +1,6 @@
 # TASK INDEX — Remediation Program Registry (`v6.10.2`)
 
-**สถานะชุดสเปก:** `Phase 1 Implemented, Unit & FakeElement UI-handler Tests Verified + Persistence Integration Written (Pending post-rebase CI Emulator Run & Live 2-Account Staging Browser QA)` (`2026-12-07`; Phase 2–6 รอ Authorization แยกตาม Gate)
+**สถานะชุดสเปก:** `Phase 1 Implemented, Unit & FakeElement UI-handler Tests Verified + CI Rules/Persistence Emulator PASS (Pending Live 2-Account Staging Browser QA)` (`2026-12-07`; Phase 2–6 รอ Authorization แยกตาม Gate)
 
 ---
 
@@ -9,9 +9,9 @@
 | Task ID | Phase | ไฟล์สเปก | ประเภทงาน (Classification) | Priority | Audit IDs ที่เกี่ยวข้อง | สถานะปัจจุบัน |
 | --- | --- | --- | --- | --- | --- | --- |
 | **T-P1-01** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `RT-12` | `Implemented & Unit/FakeElement-handler-Verified (7 modules; explicit offline flag only expense/food; live browser duplicate/offline QA pending)` |
-| **T-P1-02** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `DF-06`, `DF-10`, `DF-11`, `RT-12` | `Implemented & Unit-Verified; src/persistenceIntegration.test.js Written (Emulator execution NOT EXECUTED until CI runs npm run test:emulator)` |
-| **T-P1-03** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect + Verification | P1 (High) | `AR-05`, `AR-04`, `R-02`, `G3-UX-05`, `G3-UX-14`, `RT-01` | `Implemented & Unit/DOM-Verified (A->Logout->Preview->B->Preview DOM harness ผ่าน; live 2-account Google Auth browser QA pending)` |
-| **T-P1-04** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (High) | `AR-05`, `G3-UX-08`, `DF-15`, `RT-01` | `Implemented & Unit/DOM-Verified (DEC-06 B: 27-key inventory completed; 9 Uncertain key groups untouched; live browser 2-account QA pending)` |
+| **T-P1-02** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `DF-06`, `DF-10`, `DF-11`, `RT-12` | `Implemented & Unit-Verified; src/persistenceIntegration.test.js 5/5 PASS in GitHub Actions run #195` |
+| **T-P1-03** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect + Verification | P1 (High) | `AR-05`, `AR-04`, `R-02`, `G3-UX-05`, `G3-UX-14`, `RT-01` | `Implemented & Unit/FakeElement-handler-Verified (A->Logout->Preview->B->Preview mock-state harness passed; live 2-account staging browser QA pending)` |
+| **T-P1-04** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (High) | `AR-05`, `G3-UX-08`, `DF-15`, `RT-01` | `Implemented & Unit/FakeElement-handler-Verified (DEC-06 B: 27-key inventory completed; 9 Uncertain key groups untouched; live browser 2-account QA pending)` |
 | **T-P2-01** | Phase 2 | `P2-validation-and-rules.md` | Confirmed Implementation Gap | P1 (High) | `AR-01`, `B-06`, `F-03`, `DV-01..18`, `RT-02..13` | `Pending Phase 1 Acceptance & Phase 2 Authorization` |
 | **T-P2-02** | Phase 2 | `P2-validation-and-rules.md` | Static audit NOT EXECUTED; Emulator boundary pending Phase 2 Authorization | P2 (Medium) | `AR-03`, `F-06`, `DV-14`, `DV-17`, `RT-09`, `RT-13` | **`BLOCKED (Pending Phase 2 Authorization; CI Emulator ready, baseline >30-key create test passed)`** |
 | **T-P2-03** | Phase 2 | `P2-validation-and-rules.md` | Owner-reported mismatch (not independently verified) + External verification blocked | P1 candidate (pending verification) | `AR-02`, `AR-09`, `F-01`, `F-02`, `F-07`, `DV-19`, `DV-20`, `RT-18` | **`BLOCKED (Pending Phase 2 Authorization + Production Rules evidence/access; CI passed 5/5 baseline firestoreRules.test.js; Production change approval remains a separate later gate)`** |
