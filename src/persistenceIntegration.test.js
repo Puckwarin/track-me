@@ -1,0 +1,357 @@
+import { readFile } from 'node:fs/promises';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import {
+  MAX_BATCH_OPS,
+  commitChunkedOperations,
+  planSafeImportWrites
+} from './batch.js';
+import { planLegacyRoomMigration } from './migrate.js';
+import { SANITIZERS } from './schema.js';
+
+const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+const emuTest = describe.skipIf(!emulatorAvailable);
+
+let productionEnv;
+let migrationEnv;
+
+function normalizeExpenseForImport(rec) {
+  return {
+    type: String(rec?.type || 'expense'),
+    amount: Math.round((Number(rec?.amount) || 0) * 100) / 100,
+    date: String(rec?.date || ''),
+    time: String(rec?.time || ''),
+    merchant: String(rec?.merchant || '').trim().toLowerCase(),
+    category: String(rec?.category || '').trim()
+  };
+}
+
+emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA-P1-02-05/06/08/09/10, RT-12)', () => {
+  beforeAll(async () => {
+    productionEnv = await initializeTestEnvironment({
+      projectId: 'track-me-rules-test',
+      firestore: {
+        rules: await readFile(new URL('../firestore.rules', import.meta.url), 'utf8')
+      }
+    });
+  });
+
+  beforeEach(async () => {
+    await productionEnv.clearFirestore();
+  });
+
+  afterAll(async () => {
+    await productionEnv?.cleanup();
+  });
+
+  it('QA-P1-01-05-EMU & QA-P1-02-05: persists deterministic import records and skips re-imports & reordered rows with zero duplicates', async () => {
+    const db = productionEnv.authenticatedContext('alice').firestore();
+    const colRef = collection(db, 'users/alice/expense_records');
+
+    const rows = [
+      { type: 'expense', amount: 120.5, category: 'อาหาร', date: '2026-11-10', time: '08:30', merchant: 'ร้านข้าวแกง', note: 'มื้อเช้า', source: 'statement' },
+      { type: 'expense', amount: 45, category: 'เดินทาง', date: '2026-11-10', time: '09:00', merchant: 'BTS', note: '', source: 'statement' },
+      { type: 'expense', amount: 45, category: 'เดินทาง', date: '2026-11-10', time: '09:00', merchant: 'BTS', note: '', source: 'statement' }
+    ];
+
+    const initialPlan = planSafeImportWrites(rows, {
+      prefix: 'exs',
+      sourceIdentity: 'statement_emu',
+      normalizeRecord: normalizeExpenseForImport,
+      existingDocs: []
+    });
+    expect(initialPlan.toWrite).toHaveLength(3);
+
+    const ops = initialPlan.toWrite.map(entry => ({
+      cost: 1,
+      type: 'set',
+      ref: doc(db, 'users/alice/expense_records', entry.id),
+      data: entry.record
+    }));
+
+    const firstRes = await commitChunkedOperations(ops, { dbInstance: db });
+    expect(firstRes).toEqual({ chunks: 1, totalOps: 3, committedOps: 3 });
+
+    const snap1 = await assertSucceeds(getDocs(colRef));
+    expect(snap1.docs).toHaveLength(3);
+    const existingDocs1 = snap1.docs.map(d => ({ id: d.id, ...d.data() }));
+
+    // Re-import exact same rows in reverse order
+    const reorderedPlan = planSafeImportWrites([...rows].reverse(), {
+      prefix: 'exs',
+      sourceIdentity: 'statement_emu',
+      normalizeRecord: normalizeExpenseForImport,
+      existingDocs: existingDocs1
+    });
+
+    expect(reorderedPlan.toWrite).toHaveLength(0);
+    expect(reorderedPlan.collisions).toHaveLength(0);
+    expect(reorderedPlan.toSkipExisting).toHaveLength(3);
+
+    const snap2 = await assertSucceeds(getDocs(colRef));
+    expect(snap2.docs).toHaveLength(3);
+  });
+
+  it('QA-P1-02-06 & QA-P1-02-09: preserves chunk 1 persisted docs on chunk 2 failure and completes retry without duplicates', async () => {
+    const db = productionEnv.authenticatedContext('alice').firestore();
+    const colRef = collection(db, 'users/alice/expense_records');
+
+    const total = MAX_BATCH_OPS + 5; // 405 docs -> chunk 0 (400), chunk 1 (5)
+    const rows = Array.from({ length: total }, (_, idx) => ({
+      type: 'expense',
+      amount: 10 + idx,
+      category: 'อาหาร',
+      date: '2026-11-11',
+      time: '12:00',
+      merchant: `Merchant ${idx}`,
+      note: `row-${idx}`,
+      source: 'statement'
+    }));
+
+    const firstPlan = planSafeImportWrites(rows, {
+      prefix: 'exs',
+      sourceIdentity: 'chunk_retry_emu',
+      normalizeRecord: normalizeExpenseForImport,
+      existingDocs: []
+    });
+    expect(firstPlan.toWrite).toHaveLength(total);
+
+    // Inject a malformed document in chunk 1 (uid mismatch rejected by firestore.rules)
+    const failingOps = firstPlan.toWrite.map((entry, idx) => ({
+      cost: 1,
+      type: 'set',
+      ref: doc(db, 'users/alice/expense_records', entry.id),
+      data: idx === MAX_BATCH_OPS ? { ...entry.record, uid: 'bob' } : entry.record
+    }));
+
+    let caught = null;
+    try {
+      await commitChunkedOperations(failingOps, { dbInstance: db });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeTruthy();
+    expect(caught.batchMeta).toEqual({
+      committedOps: MAX_BATCH_OPS,
+      totalOps: total,
+      failedChunkIndex: 1,
+      totalChunks: 2
+    });
+
+    // Verify chunk 0 really persisted 400 documents and chunk 1 rolled back atomically (0 of 5)
+    const afterFailureSnap = await assertSucceeds(getDocs(colRef));
+    expect(afterFailureSnap.docs).toHaveLength(MAX_BATCH_OPS);
+
+    // Retry full import list against persisted Emulator state using planSafeImportWrites
+    const persistedDocs = afterFailureSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const retryPlan = planSafeImportWrites(rows, {
+      prefix: 'exs',
+      sourceIdentity: 'chunk_retry_emu',
+      normalizeRecord: normalizeExpenseForImport,
+      existingDocs: persistedDocs
+    });
+
+    expect(retryPlan.toSkipExisting).toHaveLength(MAX_BATCH_OPS);
+    expect(retryPlan.collisions).toHaveLength(0);
+    expect(retryPlan.toWrite).toHaveLength(5);
+
+    const retryOps = retryPlan.toWrite.map(entry => ({
+      cost: 1,
+      type: 'set',
+      ref: doc(db, 'users/alice/expense_records', entry.id),
+      data: entry.record
+    }));
+
+    const retryRes = await commitChunkedOperations(retryOps, { dbInstance: db });
+    expect(retryRes).toEqual({ chunks: 1, totalOps: 5, committedOps: 5 });
+
+    const finalSnap = await assertSucceeds(getDocs(colRef));
+    expect(finalSnap.docs).toHaveLength(total);
+  });
+
+  it('QA-P1-02-08 (production rules): skips legacy-matched docs and prevents silent overwrite on colliding deterministic ID', async () => {
+    const db = productionEnv.authenticatedContext('alice').firestore();
+    const colRef = collection(db, 'users/alice/expense_records');
+
+    const rows = [
+      { type: 'expense', amount: 250, category: 'ของใช้', date: '2026-11-12', time: '10:00', merchant: 'Boots', note: 'legacy match', source: 'statement' },
+      { type: 'expense', amount: 300, category: 'อาหาร', date: '2026-11-12', time: '11:00', merchant: 'MK', note: 'incoming row', source: 'statement' },
+      { type: 'expense', amount: 85, category: 'เดินทาง', date: '2026-11-12', time: '12:00', merchant: 'Grab', note: 'brand new', source: 'statement' }
+    ];
+
+    const previewPlan = planSafeImportWrites(rows, {
+      prefix: 'exs',
+      sourceIdentity: 'legacy_collision_emu',
+      normalizeRecord: normalizeExpenseForImport,
+      existingDocs: []
+    });
+
+    // Seed legacy-random-id matching row 0 and a colliding doc at row 1's deterministic ID with different content
+    await assertSucceeds(setDoc(doc(db, 'users/alice/expense_records', 'legacy-random-exp-1'), rows[0]));
+    await assertSucceeds(setDoc(doc(db, 'users/alice/expense_records', previewPlan.toWrite[1].id), {
+      type: 'expense',
+      amount: 999,
+      category: 'ช้อปปิ้ง',
+      date: '2026-11-12',
+      time: '11:00',
+      merchant: 'Existing Modified Value',
+      note: 'must not be overwritten',
+      source: 'manual'
+    }));
+
+    const existingDocs = (await assertSucceeds(getDocs(colRef))).docs.map(d => ({ id: d.id, ...d.data() }));
+    const safePlan = planSafeImportWrites(rows, {
+      prefix: 'exs',
+      sourceIdentity: 'legacy_collision_emu',
+      normalizeRecord: normalizeExpenseForImport,
+      existingDocs,
+      legacyMatcher: (rec, docs) => docs.find(d => d.id.startsWith('legacy-') && d.merchant === rec.merchant && d.amount === rec.amount)
+    });
+
+    expect(safePlan.toSkipLegacy).toHaveLength(1);
+    expect(safePlan.collisions).toHaveLength(1);
+    expect(safePlan.toWrite).toHaveLength(1);
+    expect(safePlan.toWrite[0].record.merchant).toBe('Grab');
+
+    const safeOps = safePlan.toWrite.map(entry => ({
+      cost: 1,
+      type: 'set',
+      ref: doc(db, 'users/alice/expense_records', entry.id),
+      data: entry.record
+    }));
+    await commitChunkedOperations(safeOps, { dbInstance: db });
+
+    // Colliding doc preserved intact; legacy doc preserved intact; new doc created
+    const collidedSnap = await assertSucceeds(getDoc(doc(db, 'users/alice/expense_records', previewPlan.toWrite[1].id)));
+    expect(collidedSnap.data().amount).toBe(999);
+    expect(collidedSnap.data().merchant).toBe('Existing Modified Value');
+
+    const finalSnap = await assertSucceeds(getDocs(colRef));
+    expect(finalSnap.docs).toHaveLength(3);
+  });
+
+  it('QA-P1-02-10: validates deterministic import records across expense, inventory, care, lab, and food collections against production rules', async () => {
+    const db = productionEnv.authenticatedContext('alice').firestore();
+    const specs = [
+      {
+        collectionName: 'expense_records',
+        prefix: 'exs',
+        record: { type: 'expense', amount: 150, category: 'อาหาร', date: '2026-11-15', time: '12:30', merchant: 'Cafe', note: '', source: 'statement' }
+      },
+      {
+        collectionName: 'tracked_products',
+        prefix: 'inv',
+        record: { name: 'วิตามินซี', category: 'อาหารเสริม', quantity: 2, unit: 'ขวด', expiryDate: '2027-01-01', remindDays: 30 }
+      },
+      {
+        collectionName: 'pet_food_records',
+        prefix: 'pfs',
+        record: { petId: 'pet-1', date: '2026-11-15', name: 'อาหารเม็ด', grams: 60, kcalPer100: 360, allergy: 'unknown', note: '' }
+      },
+      {
+        collectionName: 'lab_records',
+        prefix: 'lab',
+        record: { date: '2026-11-15', name: 'BUN', value: 18, unit: 'mg/dL', refLow: 7, refHigh: 27, note: 'Annual check' }
+      },
+      {
+        collectionName: 'food_records',
+        prefix: 'fd',
+        record: { date: '2026-11-15', meal: 'กลางวัน', name: 'สลัดอกไก่', calories: 320, protein: 30, carbs: 18, fat: 12 }
+      }
+    ];
+
+    for (const spec of specs) {
+      const plan = planSafeImportWrites([spec.record], {
+        prefix: spec.prefix,
+        sourceIdentity: `compat_${spec.collectionName}`,
+        existingDocs: []
+      });
+      expect(plan.toWrite).toHaveLength(1);
+      const entry = plan.toWrite[0];
+      await commitChunkedOperations([
+        { type: 'set', ref: doc(db, `users/alice/${spec.collectionName}`, entry.id), data: entry.record }
+      ], { dbInstance: db });
+
+      const saved = await assertSucceeds(getDoc(doc(db, `users/alice/${spec.collectionName}`, entry.id)));
+      expect(saved.exists()).toBe(true);
+      expect(saved.data().name || saved.data().merchant).toBeTruthy();
+    }
+  });
+});
+
+emuTest('Phase 1 Legacy Room Migration Collision Integration (QA-P1-02-08 migration rules)', () => {
+  beforeAll(async () => {
+    migrationEnv = await initializeTestEnvironment({
+      projectId: 'track-me-rules-migration-test',
+      firestore: {
+        rules: await readFile(new URL('../firestore.rules.migration', import.meta.url), 'utf8')
+      }
+    });
+  });
+
+  beforeEach(async () => {
+    await migrationEnv.clearFirestore();
+  });
+
+  afterAll(async () => {
+    await migrationEnv?.cleanup();
+  });
+
+  it('skips identical destination records and protects colliding destination records during persisted room migration', async () => {
+    // Seed legacy top-level food_records for room ROOM-EMU and existing user destination docs
+    await migrationEnv.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await setDoc(doc(adminDb, 'food_records/leg-same'), {
+        room: 'ROOM-EMU', date: '2026-04-01', meal: 'เช้า', name: 'โจ๊กหมู', calories: 250
+      });
+      await setDoc(doc(adminDb, 'food_records/leg-collide'), {
+        room: 'ROOM-EMU', date: '2026-04-01', meal: 'เย็น', name: 'สลัดเก่า', calories: 180
+      });
+      await setDoc(doc(adminDb, 'food_records/leg-new'), {
+        room: 'ROOM-EMU', date: '2026-04-01', meal: 'กลางวัน', name: 'ก๋วยเตี๋ยว', calories: 380
+      });
+
+      // Destination under users/alice/food_records
+      await setDoc(doc(adminDb, 'users/alice/food_records/leg-same'), {
+        date: '2026-04-01', meal: 'เช้า', name: 'โจ๊กหมู', calories: 250
+      });
+      await setDoc(doc(adminDb, 'users/alice/food_records/leg-collide'), {
+        date: '2026-04-02', meal: 'เย็น', name: 'สเต็กใหม่ในบัญชี', calories: 640
+      });
+    });
+
+    const aliceDb = migrationEnv.authenticatedContext('alice').firestore();
+    const legacySnap = await assertSucceeds(getDocs(query(collection(aliceDb, 'food_records'), where('room', '==', 'ROOM-EMU'))));
+    const destSnap = await assertSucceeds(getDocs(collection(aliceDb, 'users/alice/food_records')));
+
+    const rows = legacySnap.docs.map(d => ({
+      c: 'food_records',
+      id: d.id,
+      data: SANITIZERS.food_records(d.data())
+    }));
+    const existingByKey = new Map(destSnap.docs.map(d => [`food_records/${d.id}`, d.data()]));
+
+    const plan = planLegacyRoomMigration(rows, existingByKey);
+    expect(plan.toSkipExisting.map(r => r.id)).toEqual(['leg-same']);
+    expect(plan.collisions.map(r => r.id)).toEqual(['leg-collide']);
+    expect(plan.toWrite.map(r => r.id)).toEqual(['leg-new']);
+
+    const ops = plan.toWrite.map(r => ({
+      cost: 1,
+      type: 'set',
+      ref: doc(aliceDb, `users/alice/${r.c}`, r.id),
+      data: r.data
+    }));
+    await commitChunkedOperations(ops, { dbInstance: aliceDb });
+
+    const collidedDest = await assertSucceeds(getDoc(doc(aliceDb, 'users/alice/food_records/leg-collide')));
+    expect(collidedDest.data().name).toBe('สเต็กใหม่ในบัญชี');
+    expect(collidedDest.data().calories).toBe(640);
+
+    const newDest = await assertSucceeds(getDoc(doc(aliceDb, 'users/alice/food_records/leg-new')));
+    expect(newDest.exists()).toBe(true);
+    expect(newDest.data().name).toBe('ก๋วยเตี๋ยว');
+  });
+});

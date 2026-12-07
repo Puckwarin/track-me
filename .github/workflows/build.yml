@@ -33,7 +33,7 @@ jobs:
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('firebase.json', 'firestore.rules') }}
-      - run: npm run test:rules
+      - run: npm run test:emulator
       - name: Build production site
         env:
           VITE_VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
