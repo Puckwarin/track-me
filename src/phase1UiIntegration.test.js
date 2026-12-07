@@ -1224,4 +1224,29 @@ describe('Phase 1 UI & DOM Integration: Account Transition & All 7 Modules Batch
     expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
   });
 
+
+  it('blocks a Body delete confirmation started by Account A after switching to Account B', async () => {
+    state.uid = 'user-A';
+    state.body = [{ id: 'body-A', date: '2026-12-01', weight: 47.4, waist: 25, hip: 35.5 }];
+    bumpAuthEpoch();
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    mountBody(root);
+
+    let resolveConfirmation;
+    confirmDialog.mockImplementationOnce(() => new Promise(resolve => { resolveConfirmation = resolve; }));
+    const deleteButton = root.querySelector('#b-history-wrap [data-del="body-A"]');
+    const pendingClick = deleteButton.click();
+    await flushAsync();
+
+    expect(resolveConfirmation).toBeTypeOf('function');
+    state.uid = 'user-B';
+    bumpAuthEpoch();
+    runAccountResetHooks();
+    resolveConfirmation(true);
+    await pendingClick;
+
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+  });
+
 });
