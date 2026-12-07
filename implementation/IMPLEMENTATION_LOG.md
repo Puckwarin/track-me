@@ -26,7 +26,7 @@
 ## [2026-12-07] Phase 1 Cross-Module Account-Session Isolation Remediation
 
 - **PR / tested head:** PR #38, branch `dev/implement-phase1`, tested head `ac090ff2c068e29ea7c056f79a17cfb5ff244375`; GitHub Actions [run #230](https://github.com/Puckwarin/track-me/actions/runs/47859317056) completed successfully.
-- **Source changes:** `src/inventory.js`, `src/lab.js`, `src/expense.js`, `src/food.js`, `src/care.js`, `src/body.js`, `src/workout.js`, `src/period.js`, `src/remindLog.js`, `src/reminders.js`, `src/settings.js`, `src/backup.js`, `src/sync.js`, `src/foodHistory.js`, `src/push.js`, `src/migrate.js`, and `src/profile.js`.
+- **Source changes:** `src/inventory.js`, `src/lab.js`, `src/expense.js`, `src/food.js`, `src/care.js`, `src/body.js`, `src/workout.js`, `src/period.js`, `src/remindLog.js`, `src/reminders.js`, `src/settings.js`, `src/backup.js`, `src/sync.js`, `src/foodHistory.js`, `src/push.js`, `src/hiwpinto.js`, `src/migrate.js`, and `src/profile.js`.
   - Firestore writes and destructive actions use the UID/Auth Epoch captured for the originating action; confirmation handlers revalidate after awaiting confirmation.
   - Data-bearing modal writes use the modal's originating UID/session; asynchronous completion feedback is suppressed when the session has changed.
   - Food favorites, meal moves, search-to-library callbacks, device PIN operations, and backup export now validate the originating session before continuing.
