@@ -2,8 +2,8 @@
 
 **สถานะเอกสาร:** `Revision 7 merged into main via PR #31`  
 **สถานะ Phase 0 Handoff:** `ACCEPTED` (Owner Acceptance ประกาศเมื่อ 2026-12-06 หลัง Final Cross-Document Review: PASS, 0 Blocking Findings)  
-**สถานะการอนุมัติและดำเนินการ Phase 1:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04 — Unit-Verified; CI Rules 5/5 + Persistence 5/5; Live-Browser QA Pending Acceptance)` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; ดำเนินการครบ `T-P1-01`..`T-P1-04` พร้อม `DEC-06 B` Inventory 27 รายการ และคง Uncertain keys ทั้ง 9 กลุ่มไว้เดิมทั้งหมด; Actions run `#195` ที่ head `daecbb7` รัน Rules 5/5 และ Persistence 5/5 ผ่าน; ก่อนรับรอง Phase 1 ยังรอ Browser QA บน staging ด้วยบัญชีทดสอบ 2 บัญชี และ Duplicate Submit / Offline UI บน 7 โมดูล; Phase 2–6 ยัง `NOT AUTHORIZED`)
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-07 (บันทึกผล CI run `#195`; Local Workspace ไม่มี Java 21 จึงข้าม Emulator suites ใน `npm test`; Live-Browser QA ยัง pending acceptance)
+**สถานะการอนุมัติและดำเนินการ Phase 1:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04 — Unit-Verified; CI Rules 5/5 + Persistence 5/5; Live-Browser QA Pending Acceptance)` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; ดำเนินการครบ `T-P1-01`..`T-P1-04` พร้อม `DEC-06 B` Inventory 27 รายการ และคง Uncertain keys ทั้ง 9 กลุ่มไว้เดิมทั้งหมด; Actions run `#196` ที่ tested PR head `272d3faf65bc146f9849623520f90c4479e0c66c` รัน Rules 5/5, Persistence 5/5, Coverage และ Build ผ่าน; ก่อนรับรอง Phase 1 ยังรอ Live Browser QA บน staging ด้วยบัญชีทดสอบ 2 บัญชี และ Duplicate Submit / Offline UI บน 7 โมดูล; Phase 2–6 ยัง `NOT AUTHORIZED`)
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-07 (บันทึกผล CI run `#196` ที่ tested PR head `272d3faf65bc146f9849623520f90c4479e0c66c`; Local Workspace ไม่มี Java 21 จึงข้าม Emulator suites ใน `npm test`; Live-Browser QA ยัง pending acceptance)
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
 **Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
@@ -80,7 +80,7 @@
 2. `npm run lint` — ESLint ผ่าน (`0 errors`, `0 warnings`)
 3. `npm test` — Vitest ผ่านทั้งหมด (ระบุจำนวน `passed` / `skipped` ตามจริง)
 4. `npm run build` — Vite build ผ่านไม่มี error
-5. `npm run test:rules` (External/CI Gate) — ต้องมีผลรันในสภาพแวดล้อมที่มี Java 21 + Firestore Emulator ก่อนปิดงาน Rules-parity (ผล CI ล่าสุดผ่าน `src/firestoreRules.test.js` 5/5 แล้ว; การรันใน Local Workspace ที่ไม่มี Java 21 ไม่ใช่หลักฐานว่า CI ใช้งานไม่ได้); ผล Rules tests 5/5 ไม่ทดแทน Phase 1 persistence integration tests ซึ่งยัง `NOT EXECUTED`; การ Deploy Rules ยังต้องได้รับอนุมัติแยกต่างหาก
+5. `npm run test:rules` (External/CI Gate) — CI run `#196` ที่ tested PR head `272d3faf65bc146f9849623520f90c4479e0c66c` ผ่าน Firestore Rules 5/5 และ Phase 1 Persistence Emulator 5/5 แยกกัน; ผล Emulator tests ไม่ทดแทน Live Browser QA หรือ real account-isolation QA ซึ่งยัง `PENDING / NOT EXECUTED`; การ Deploy Rules ยังต้องได้รับอนุมัติแยกต่างหาก
 6. อัปเดต `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md` และเอกสาร `docs/` ที่เกี่ยวข้องเป็นภาษาไทยให้ตรงกับพฤติกรรมที่ Implement จริง
 
 ---

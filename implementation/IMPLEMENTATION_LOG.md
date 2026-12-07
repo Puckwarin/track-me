@@ -17,7 +17,7 @@
 - **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
 - **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; implementation remains gated by the relevant Phase authorization. `DEC-06` permits inventory-first handling and changes only for confirmed keys; Uncertain keys remain untouched pending any further key-specific Owner decision.
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
-- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`; CI run `#195` ผ่าน Rules 5/5 และ Persistence 5/5; Live Browser QA ยัง pending)
+- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`; CI run `#196` ผ่าน Rules 5/5 และ Persistence 5/5; Live Browser QA ยัง pending)
 - **Gate Label:** **`PHASE 1 IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED; CI EMULATOR SUITES PASS (PENDING LIVE 2-ACCOUNT STAGING BROWSER QA) — PHASE 2–6 NOT AUTHORIZED`**
 
 ---
@@ -25,12 +25,12 @@
 ## [2026-12-07] Phase 1 DOM Integration & Emulator Persistence Integration Test Additions
 
 - **Post-rebase local verification:** `npm test` — 322 passed / 10 skipped; `npm run lint`, `npm run build`, and `npm run lock:check` passed. The 10 skipped tests are the 5 Rules and 5 Persistence Emulator cases; local Java/Emulator execution remains unavailable and is not counted as passed.
-- **Post-push CI verification:** GitHub Actions run `#195` at head `daecbb787694b99f726547d247d70738417af79f` completed successfully: `test:coverage` 322 passed / 10 skipped, Rules Emulator 5/5, Persistence Emulator 5/5, and production build passed. The two skips in coverage are the emulator suites, which then ran separately and passed.
+- **Post-push CI verification:** GitHub Actions run `#196` at tested PR head `272d3faf65bc146f9849623520f90c4479e0c66c` completed successfully: `test:coverage` 322 passed / 10 skipped, Rules Emulator 5/5, Phase 1 Persistence Emulator 5/5, and build passed. The two skips in coverage are the emulator suites, which then ran separately and passed.
 - **สิ่งที่ไม่ถูกดัดแปลงระหว่างงานนี้:** ไม่แก้ business logic ในโมดูลแอป (`src/*.js` ที่ไม่ใช่ test), ไม่แก้ `firestore.rules`, ไม่แก้ `firestore.rules.migration`, และไม่แตะ Phase 2–6
 - **ชุดทดสอบ UI-handler integration (`src/phase1UiIntegration.test.js` — `8/8 PASS` ในผล `npm test` ก่อนหน้า):** ใช้ custom `FakeElement` harness ไม่ใช่ real browser DOM หรือ Live Browser QA
   1. **Account Transition & Preview state/element isolation (`settings.js`, `reports.js`):** ขับ handlers ผ่าน `Account A → Logout → Preview → Account B → Preview` ตรวจ `#st-user`, `#st-pin`, `#st-pin-confirm`, `#st-out`, `#r-name`, `#report-preview`, `#r-print.disabled`, `#r-use-overview`, `summary_cache_*` และ `active_tab`
   2. **All 7 Modules Duplicate-Submit Lock + Failure Draft & Selection Retention:** ขับ module handlers ครบ (`expense.js`, `inventory.js`, `care.js`, `remindLog.js`, `reminders.js`, `food.js`, `lab.js`) ตรวจ duplicate guard (`disabled = true`, `commitCalls === 1`), mocked commit rejection, draft/selection retention, error toast และ retry; explicit `navigator.onLine = false` อยู่เฉพาะ expense และ food
-- **ชุดทดสอบ Emulator Persistence Integration (`src/persistenceIntegration.test.js` — CI run `#195`: `5/5 PASS`):**
+- **ชุดทดสอบ Emulator Persistence Integration (`src/persistenceIntegration.test.js` — CI run `#196`: `5/5 PASS`):**
   - ครอบคลุม idempotent persisted re-import & row reordering (`expense_records`), partial chunk `405` ops (`[400, 5]`) failure on chunk 2 -> persisted 400 docs + `err.batchMeta` -> retry writes only remaining 5 docs (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/09`), legacy-ID non-overwrite & `planLegacyRoomMigration()` against persisted docs under both `firestore.rules` and `firestore.rules.migration` (`QA-P1-02-08`), และ compatibility round-trip across 5 collections (`QA-P1-02-10`)
   - เพิ่ม required-emulator guard ผ่าน `REQUIRE_FIRESTORE_EMULATOR=1` ใน scripts `test:rules`, `test:persistence`, `test:emulator`; แยก `.github/workflows/build.yml` เป็น Rules และ Persistence steps เพื่อให้เห็นผลแยกกันและ fail หาก Emulator host หาย
 - **ข้อจำกัดที่ยังต้องปิดก่อนรับรอง Phase 1:** **Live 2-Account Staging Browser QA (`NOT EXECUTED`)** — ต้องให้ Owner/ผู้ทดสอบใช้ Chrome/Safari กับ staging Firebase project และบัญชีทดสอบสองบัญชีที่ไม่ใช่ Production; `FakeElement` tests 8/8 และ CI Emulator tests ไม่ทดแทนการทดสอบ Auth/Firestore และ UI จริง
