@@ -9,14 +9,14 @@
 
 ---
 
-## 1. Automated & Build Quality Gates (Baseline `v6.10.2` Snapshot — Recorded 2026-12-04)
+## 1. Automated & Build Quality Gates (Post-Phase 1 Snapshot — Recorded `2026-12-06`; Baseline `v6.10.2` Prior Snapshot `2026-12-04`)
 
-| Gate ID | คำสั่ง | ประเภท | ผลที่สังเกตได้จริง (Baseline `v6.10.2`) | Test Status | ข้อจำกัด / หมายเหตุ |
+| Gate ID | คำสั่ง | ประเภท | ผลที่สังเกตได้จริง (Post-Phase 1 Run `2026-12-06`) | Test Status | ข้อจำกัด / หมายเหตุ |
 | --- | --- | --- | --- | --- | --- |
-| **G-01** | `npm run lock:check` | Automated | `0` errors | `PASS` | ตรวจ lockfile เท่านั้น; ไม่ได้รันซ้ำหลังสร้างเอกสาร Phase 0 (ไม่มีการแก้ dependencies) |
-| **G-02** | `npm run lint` | Automated | `0 errors, 0 warnings` | `PASS` | Static ESLint เท่านั้น |
-| **G-03** | `npm test` | Automated (Unit) | `293 passed \| 5 skipped` (`49 passed \| 1 skipped (50)` files) | `PASS WITH LIMITATION` | ข้าม 5 เคสใน `src/firestoreRules.test.js` เนื่องจากเครื่อง Workspace ไม่มี Java |
-| **G-04** | `npm run build` | Automated (Build) | `260 modules`; Entry `540.49 kB` (`148.24 kB` gz); Firestore `698.58 kB` (`182.43 kB` gz); CSS `175.74 kB` (`32.97 kB` gz); PWA `68 entries / 3,036.80 KiB` | `PASS` | ไม่ใช่หลักฐาน FCP/LCP บนอุปกรณ์จริง |
+| **G-01** | `npm run lock:check` | Automated | `1234` entries; `0` missing optionalDependencies (`0` errors) | `PASS` | Lockfile ตรงกับ `package.json` ไม่มี package ใหม่เพิ่มใน Phase 1 |
+| **G-02** | `npm run lint` | Automated | `0 errors, 0 warnings` | `PASS` | Static ESLint ครอบคลุมไฟล์ Phase 1 และ test ใหม่ทั้งหมด |
+| **G-03** | `npm test` | Automated (Unit) | `307 passed \| 5 skipped` (`52 passed \| 1 skipped (53)` files) | `PASS WITH LIMITATION` | เพิ่ม 14 unit tests ใหม่ (`batch.test.js` 7, `accountIsolation.test.js` 3, `storageInventory.test.js` 4); ข้าม 5 เคสใน `src/firestoreRules.test.js` เพราะไม่มี Java 21 / Firestore Emulator |
+| **G-04** | `npm run build` | Automated (Build) | `262 modules`; Entry `558.33 kB` (`153.60 kB` gz); Async Firestore `698.58 kB` (`182.43 kB` gz); CSS `175.77 kB` (`32.98 kB` gz); PWA `68 entries / 3,068.40 KiB` | `PASS` | คงการ split `firebase/firestore` เป็น async chunk หลัง Phase 1; ไม่ใช่หลักฐาน FCP/LCP บนอุปกรณ์จริง |
 | **G-05** | `npm run test:rules` | Emulator Rules | ไม่สามารถรันใน Workspace ปัจจุบัน | `BLOCKED` | **Blocker:** ไม่มี Java 21 / Firebase Emulator ในเครื่องนี้ |
 
 ---
@@ -25,35 +25,35 @@
 
 | Test ID | Task ID | ประเภทการตรวจ | ขอบเขตสถานการณ์ทดสอบ (Test Scenario) | สภาพแวดล้อม / Blocker | Test Status |
 | --- | --- | --- | --- | --- | --- |
-| **QA-P1-01-01** | `T-P1-01` | Automated (Unit) | Normal successful `batch.commit()` ครบทั้ง 7 โมดูล (`expense`, `inventory`, `care`, `remindLog`, `reminders`, `food`, `lab`) | Vitest (รอ Phase 1 Authorization) | `NOT EXECUTED` |
-| **QA-P1-01-02** | `T-P1-01` | Automated (Unit) | `batch.commit()` rejection (error state แสดงชัดเจน, ไม่ toast สำเร็จปลอม) | Vitest | `NOT EXECUTED` |
-| **QA-P1-01-03** | `T-P1-01` | Automated + Manual | Offline / network failure ระหว่าง batch commit | Vitest + Controlled Network | `NOT EXECUTED` |
-| **QA-P1-01-04** | `T-P1-01` | Automated (Unit) | Repeated submit attempts ขณะ commit แรกยัง pending อยู่ (prevent duplicate submissions) | Vitest | `NOT EXECUTED` |
-| **QA-P1-01-05-UNIT** | `T-P1-01` | Automated (Unit) | Safe-retry UI/state behavior after a mocked commit failure: unlock/re-enable retry, preserve drafts/selections, and do not report false success; persisted duplicate prevention is excluded from this unit-only case | Vitest (no Emulator required) | `NOT EXECUTED` |
-| **QA-P1-01-05-EMU** | `T-P1-01` + `T-P1-02` | Emulator Integration | Retry after a failed/partially persisted import; verify stable identities and no duplicate persisted records (cross-reference `QA-P1-02-05`, `QA-P1-02-06`, `QA-P1-02-09`) | Firestore Emulator + synthetic test data | `BLOCKED` |
-| **QA-P1-01-06** | `T-P1-01` | Automated (Unit) | Draft & selection preservation (`pendingStatement`, modal inputs, `selectedKeys`, `selectedFoodIds`) หลัง fail ครบทั้ง 7 โมดูล | Vitest | `NOT EXECUTED` |
-| **QA-P1-02-01** | `T-P1-02` | Automated (Unit) | Chunk boundary `400` records -> สูงสุด 400 ops (1 batch) | Vitest | `NOT EXECUTED` |
-| **QA-P1-02-02** | `T-P1-02` | Automated (Unit) | Chunk boundary `401` records -> แบ่ง 2 batches (ไม่เกิน 400 ops/batch) | Vitest | `NOT EXECUTED` |
-| **QA-P1-02-03** | `T-P1-02` | Automated (Unit) | Chunk boundary `805` records -> แบ่ง 3 batches (ไม่มี batch เกิน 400) | Vitest | `NOT EXECUTED` |
-| **QA-P1-02-04** | `T-P1-02` | Automated (Unit) | Reordering imported rows; stable deterministic identities must not duplicate or change identity when source row order changes | Vitest | `NOT EXECUTED` |
-| **QA-P1-02-05** | `T-P1-02` | Emulator Integration | Re-importing the same source against persisted documents (idempotent / no silent duplicate) | Firestore Emulator + synthetic test data | `BLOCKED` |
-| **QA-P1-02-06** | `T-P1-02` | Emulator Integration | Retrying after persisted partial success (chunk 1 ผ่าน, chunk 2 ล้มแล้ว retry) | Firestore Emulator + synthetic test data | `BLOCKED` |
-| **QA-P1-02-07** | `T-P1-02` | Automated (Unit) | Identical rows appearing multiple times in one import; deterministic occurrence disambiguation preserves each genuine occurrence | Vitest | `NOT EXECUTED` |
-| **QA-P1-02-08** | `T-P1-02` | Emulator Integration | Existing persisted documents with legacy IDs (collision safeguard — no silent overwrite/delete) | Firestore Emulator + synthetic legacy documents | `BLOCKED` |
-| **QA-P1-02-09** | `T-P1-02` | Emulator Integration | Failure in a later chunk after earlier chunks have committed; verify persisted state before retry | Firestore Emulator + synthetic test data | `BLOCKED` |
-| **QA-P1-02-10** | `T-P1-02` | Automated (Unit) | Compatibility with existing user data shapes in `expense`, `inventory`, `care`, `lab`, `food` | Vitest | `NOT EXECUTED` |
-| **QA-P1-02-11** | `T-P1-02` | Automated (Unit) | Pure deterministic-ID/idempotency logic with mocked persistence: the same source identity plus normalized record content yields a stable ID across repeated attempts, without issuing Firestore writes | Vitest with mocked persistence (no Emulator required for pure ID logic) | `NOT EXECUTED` |
-| **QA-P1-03-01** | `T-P1-03` | Automated + Manual | `Account A → Logout → Account B` (state, DOM `#r-name`/`#st-*`, drafts, subscriptions cleared) | Vitest + 2 Test Accounts | `NOT EXECUTED` |
-| **QA-P1-03-02** | `T-P1-03` | Automated (Unit) | `Account A → Logout while async request is pending → Account B` | Vitest | `NOT EXECUTED` |
-| **QA-P1-03-03** | `T-P1-03` | Automated (Unit) | Stale async callback จาก A resolve หลัง B active แล้ว (ห้าม repopulate ข้อมูล A) | Vitest | `NOT EXECUTED` |
-| **QA-P1-03-04** | `T-P1-03` | Automated + Manual | `Preview → Login` transition (Preview store ไม่ปนกับข้อมูลบัญชีจริง) | Vitest + Browser | `NOT EXECUTED` |
-| **QA-P1-03-05** | `T-P1-03` | Automated + Manual | `Login → Preview` transition (where supported — ห้ามเข้าถึง/แก้ข้อมูลบัญชีเดิม) | Vitest + Browser | `NOT EXECUTED` |
-| **QA-P1-04-01** | `T-P1-04` | Automated (Unit) | Complete storage inventory + Two accounts with separate Account-level data | Vitest | `NOT EXECUTED` |
-| **QA-P1-04-02** | `T-P1-04` | Automated + Manual | Logout และ login อีกบัญชีในเบราว์เซอร์เดียวกัน (ตรวจ `localStorage`/`sessionStorage`) | Vitest + Browser | `NOT EXECUTED` |
-| **QA-P1-04-03** | `T-P1-04` | Automated (Unit) | Legacy storage migration (ห้าม auto-assign shared/global ให้บัญชีแรก, ห้ามทิ้งค่าเดิมเงียบ) | Vitest (`DEC-06 B accepted: verify inventory-first and Uncertain-key preservation`) | `NOT EXECUTED` |
-| **QA-P1-04-04** | `T-P1-04` | Automated (Unit) | Preview mode storage isolation | Vitest | `NOT EXECUTED` |
-| **QA-P1-04-05** | `T-P1-04` | Automated + Manual | Shared / Device-level preferences behavior across accounts | Vitest (`DEC-06 B accepted: verify inventory-first and Uncertain-key preservation`) | `NOT EXECUTED` |
-| **QA-P1-04-06** | `T-P1-04` | Automated (Unit) | Migration rollback or recovery behavior | Vitest | `NOT EXECUTED` |
+| **QA-P1-01-01** | `T-P1-01` | Automated (Unit) | Normal successful `batch.commit()` ครบทั้ง 7 โมดูล (`expense`, `inventory`, `care`, `remindLog`, `reminders`, `food`, `lab`) | Vitest (`src/batch.test.js` ทดสอบ sequential `commitChunkedOperations` + static check 0 un-chunked `writeBatch()` ใน `src/`; ยังไม่ได้ขับ UI Modal ทั้ง 7 โมดูลใน Browser จริง) | `PASS WITH LIMITATION` |
+| **QA-P1-01-02** | `T-P1-01` | Automated (Unit) | `batch.commit()` rejection (error state แสดงชัดเจน, ไม่ toast สำเร็จปลอม) | Vitest (`src/batch.test.js` ยืนยัน rejection + `err.batchMeta` และ `commitChunkedOperations` abort; UI error toast ต่อโมดูลตรวจจากโค้ด ยังไม่รัน DOM E2E) | `PASS WITH LIMITATION` |
+| **QA-P1-01-03** | `T-P1-01` | Automated + Manual | Offline / network failure ระหว่าง batch commit | Vitest + Controlled Network (`src/batch.test.js` ยืนยัน simulated failure + unlock; Controlled Network ใน Browser ยังไม่ได้รัน) | `PASS WITH LIMITATION` |
+| **QA-P1-01-04** | `T-P1-01` | Automated (Unit) | Repeated submit attempts ขณะ commit แรกยัง pending อยู่ (prevent duplicate submissions) | Vitest (`src/batch.test.js` ยืนยัน `createSubmitLock` สกัด concurrent key; button disable/DOM clicks ใน Browser ยังไม่ได้รัน) | `PASS WITH LIMITATION` |
+| **QA-P1-01-05-UNIT** | `T-P1-01` | Automated (Unit) | Safe-retry UI/state behavior after a mocked commit failure: unlock/re-enable retry, preserve drafts/selections, and do not report false success; persisted duplicate prevention is excluded from this unit-only case | Vitest (`src/batch.test.js` ยืนยัน `createSubmitLock` unlock on error + safe retry + `planSafeImportWrites`; DOM draft retention ในแต่ละ Modal ยังไม่ได้รันใน Browser) | `PASS WITH LIMITATION` |
+| **QA-P1-01-05-EMU** | `T-P1-01` + `T-P1-02` | Emulator Integration | Retry after a failed/partially persisted import; verify stable identities and no duplicate persisted records (cross-reference `QA-P1-02-05`, `QA-P1-02-06`, `QA-P1-02-09`) | Firestore Emulator + synthetic test data (ไม่มี Java 21 / Emulator) | `BLOCKED` |
+| **QA-P1-01-06** | `T-P1-01` | Automated (Unit) | Draft & selection preservation (`pendingStatement`, modal inputs, `selectedKeys`, `selectedFoodIds`) หลัง fail ครบทั้ง 7 โมดูล | Vitest + Code Review (ยังไม่ได้ขับ DOM form interactions ครบทั้ง 7 โมดูลใน JSDOM/Browser จริง) | `PASS WITH LIMITATION` |
+| **QA-P1-02-01** | `T-P1-02` | Automated (Unit) | Chunk boundary `400` records -> สูงสุด 400 ops (1 batch) | Vitest (`src/batch.test.js`: `chunkBatchOperations` -> `[400]`) | `PASS` |
+| **QA-P1-02-02** | `T-P1-02` | Automated (Unit) | Chunk boundary `401` records -> แบ่ง 2 batches (ไม่เกิน 400 ops/batch) | Vitest (`src/batch.test.js`: `chunkBatchOperations` -> `[400, 1]`) | `PASS` |
+| **QA-P1-02-03** | `T-P1-02` | Automated (Unit) | Chunk boundary `805` records -> แบ่ง 3 batches (ไม่มี batch เกิน 400) | Vitest (`src/batch.test.js`: `[400, 400, 5]` + sequential `commitChunkedOperations`) | `PASS` |
+| **QA-P1-02-04** | `T-P1-02` | Automated (Unit) | Reordering imported rows; stable deterministic identities must not duplicate or change identity when source row order changes | Vitest (`src/batch.test.js`: `canonicalImportValue` + `buildDeterministicImportId`) | `PASS` |
+| **QA-P1-02-05** | `T-P1-02` | Emulator Integration | Re-importing the same source against persisted documents (idempotent / no silent duplicate) | Firestore Emulator + synthetic test data (ไม่มี Java 21 / Emulator) | `BLOCKED` |
+| **QA-P1-02-06** | `T-P1-02` | Emulator Integration | Retrying after persisted partial success (chunk 1 ผ่าน, chunk 2 ล้มแล้ว retry) | Firestore Emulator + synthetic test data (ไม่มี Java 21 / Emulator) | `BLOCKED` |
+| **QA-P1-02-07** | `T-P1-02` | Automated (Unit) | Identical rows appearing multiple times in one import; deterministic occurrence disambiguation preserves each genuine occurrence | Vitest (`src/batch.test.js`: `assignDeterministicImportIds` -> occurrence `1`, `2`) | `PASS` |
+| **QA-P1-02-08** | `T-P1-02` | Emulator Integration | Existing persisted documents with legacy IDs (collision safeguard — no silent overwrite/delete) | Firestore Emulator + synthetic legacy documents (ไม่มี Java 21 / Emulator) | `BLOCKED` |
+| **QA-P1-02-09** | `T-P1-02` | Emulator Integration | Failure in a later chunk after earlier chunks have committed; verify persisted state before retry | Firestore Emulator + synthetic test data (ไม่มี Java 21 / Emulator) | `BLOCKED` |
+| **QA-P1-02-10** | `T-P1-02` | Automated (Unit) | Compatibility with existing user data shapes in `expense`, `inventory`, `care`, `lab`, `food` | Vitest (`src/batch.test.js` ทดสอบ legacy doc matcher + `planSafeImportWrites`; fixture เอกสารจริงใน Emulator ยังรอ Java 21) | `PASS WITH LIMITATION` |
+| **QA-P1-02-11** | `T-P1-02` | Automated (Unit) | Pure deterministic-ID/idempotency logic with mocked persistence: the same source identity plus normalized record content yields a stable ID across repeated attempts, without issuing Firestore writes | Vitest (`src/batch.test.js` with mocked persistence) | `PASS` |
+| **QA-P1-03-01** | `T-P1-03` | Automated + Manual | `Account A → Logout → Account B` (state, DOM `#r-name`/`#st-*`, drafts, subscriptions cleared) | Vitest + 2 Test Accounts (`src/accountIsolation.test.js` ผ่าน state/cache/hooks; 2 Test Accounts บนเบราว์เซอร์จริงยังไม่ได้รัน) | `PASS WITH LIMITATION` |
+| **QA-P1-03-02** | `T-P1-03` | Automated (Unit) | `Account A → Logout while async request is pending → Account B` | Vitest (`src/accountIsolation.test.js`: `SessionTransitionError` + epoch mismatch abort) | `PASS` |
+| **QA-P1-03-03** | `T-P1-03` | Automated (Unit) | Stale async callback จาก A resolve หลัง B active แล้ว (ห้าม repopulate ข้อมูล A) | Vitest (`src/accountIsolation.test.js`: `isAuthEpochCurrent(epochA, 'user-A') === false`) | `PASS` |
+| **QA-P1-03-04** | `T-P1-03` | Automated + Manual | `Preview → Login` transition (Preview store ไม่ปนกับข้อมูลบัญชีจริง) | Vitest + Browser (`src/accountIsolation.test.js` ทดสอบ `enterPreviewMode`/`exitPreviewMode`; เบราว์เซอร์จริงยังไม่ได้รัน) | `PASS WITH LIMITATION` |
+| **QA-P1-03-05** | `T-P1-03` | Automated + Manual | `Login → Preview` transition (where supported — ห้ามเข้าถึง/แก้ข้อมูลบัญชีเดิม) | Vitest + Browser (`src/accountIsolation.test.js` ยืนยัน state/cache separation; เบราว์เซอร์จริงยังไม่ได้รัน) | `PASS WITH LIMITATION` |
+| **QA-P1-04-01** | `T-P1-04` | Automated (Unit) | Complete storage inventory + Two accounts with separate Account-level data | Vitest (`src/storageInventory.test.js`: 27 entries across 4 categories + UID scoping & whitespace rejection) | `PASS` |
+| **QA-P1-04-02** | `T-P1-04` | Automated + Manual | Logout และ login อีกบัญชีในเบราว์เซอร์เดียวกัน (ตรวจ `localStorage`/`sessionStorage`) | Vitest + Browser (`src/storageInventory.test.js` + `src/accountIsolation.test.js` ผ่านบน memory storage; เบราว์เซอร์จริง 2 บัญชียังไม่ได้รัน) | `PASS WITH LIMITATION` |
+| **QA-P1-04-03** | `T-P1-04` | Automated (Unit) | Legacy storage migration (ห้าม auto-assign shared/global ให้บัญชีแรก, ห้ามทิ้งค่าเดิมเงียบ) | Vitest (`src/storageInventory.test.js`: `quarantineLegacyGlobalKeys()` + `DEC-06 B` `UNTOUCHED_UNCERTAIN_KEYS` intact) | `PASS` |
+| **QA-P1-04-04** | `T-P1-04` | Automated (Unit) | Preview mode storage isolation | Vitest (`src/storageInventory.test.js`: `clearPreviewScopedStorage()` รักษาข้อมูล Account A ครบถ้วน) | `PASS` |
+| **QA-P1-04-05** | `T-P1-04` | Automated + Manual | Shared / Device-level preferences behavior across accounts | Vitest + Browser (`src/storageInventory.test.js` ยืนยันคง `Uncertain` ครบทุกคีย์ตาม `DEC-06 B`; การตรวจข้ามบัญชีบนเบราว์เซอร์จริงยังไม่ได้รัน) | `PASS WITH LIMITATION` |
+| **QA-P1-04-06** | `T-P1-04` | Automated (Unit) | Migration rollback or recovery behavior | Vitest (`src/storageInventory.test.js`: `rollbackLegacyGlobalKeys()` กู้คืนค่าจาก `trackme_legacy_storage_backup_v1`) | `PASS` |
 | **QA-P2-01-01** | `T-P2-01` | Automated (Unit) | 18-collection CRUD vs `SANITIZERS` Round-Trip Parity + `skincare_products` / `replacement_records` audit | Vitest (รอ Phase 2 Authorization) | `NOT EXECUTED` |
 | **QA-P2-01-02** | `T-P2-01` | Automated (Unit) | Period CRUD input/validation behavior: missing fields, invalid dates/values, and end-before-start boundaries; isolate validation from Firestore Rules authorization | Vitest (no Emulator required for pure validation) | `NOT EXECUTED` |
 | **QA-P2-01-03** | `T-P2-01` | Emulator Rules | Period Rules authorization boundaries for missing/invalid fields and end-before-start values (create/update) | Java 21 + Firestore Emulator | `BLOCKED` |
@@ -98,7 +98,7 @@
 
 | RT ID | สถานการณ์ทดสอบ | Task เชื่อมโยง | ประเภท / สภาพแวดล้อมที่ต้องการ | Test Status | บันทึก / Blocker |
 | --- | --- | --- | --- | --- | --- |
-| **RT-01** | Auth A → B → Logout listener, storage & state teardown | `T-P1-03`, `T-P1-04`, `T-P6-01` | Vitest + 2 isolated test accounts; Emulator may be used for isolated backend execution | `NOT EXECUTED` | แยก Unit, single-browser account switch และ multi-tab subtests ใน §3.1; core auth/state flow ยังไม่มีหลักฐานว่า Emulator เป็นเงื่อนไขบังคับทุกกรณี; หากเลือก Emulator-backed variant ให้ mark เฉพาะ variant นั้นเป็น `BLOCKED` ใน Workspace ที่ไม่มี Java 21 |
+| **RT-01** | Auth A → B → Logout listener, storage & state teardown | `T-P1-03`, `T-P1-04`, `T-P6-01` | Vitest + 2 isolated test accounts; Emulator may be used for isolated backend execution | `PASS WITH LIMITATION` | Unit async/epoch guards (`QA-P1-03-02`, `03`) = `PASS`; single-browser unit model = `PASS WITH LIMITATION`; multi-tab (`QA-P6-01-02`) และ 2-account live browser QA ยัง `NOT EXECUTED` (ดู §3.1) |
 | **RT-02** | Period CRUD validation & Rules boundary (missing/invalid/end<start) | `T-P2-01`, `T-P2-03` | Vitest validation (`QA-P2-01-02`) + Emulator Rules (`QA-P2-01-03`) | `BLOCKED` | Unit validation: `NOT EXECUTED` (Vitest can run independently); Rules authorization: `BLOCKED` (no Java / Firestore Emulator). Keep these outcomes separate. |
 | **RT-03** | Body & Zepp same-date merge | `T-P2-01` | Emulator + sample CSV | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-04** | Food & Custom Food CRUD + nested nutrition | `T-P1-01`, `T-P2-01` | Emulator + isolated account | `BLOCKED` | ไม่มี Java / Firestore Emulator |
@@ -109,7 +109,7 @@
 | **RT-09** | Workout + Planner status/recovery + field cap | `T-P2-01`, `T-P2-02` | Vitest static key-count audit + Workout/Planner Emulator integration and Rules boundary (`QA-P2-01-04`, `QA-P2-02-01`, `QA-P2-02-02`) | `BLOCKED` | Static key-count audit remains `NOT EXECUTED`; Workout/Planner persistence and 30/31 Rules boundary are `BLOCKED` without Java 21 / Firestore Emulator; see §3.1 |
 | **RT-10** | Lab rows & Care renderer | `T-P1-01`, `T-P2-01` | Emulator | `BLOCKED` | ไม่มี Java / Firestore Emulator |
 | **RT-11** | Workout template nested array parity | `T-P2-01` | Emulator | `BLOCKED` | ไม่มี Java / Firestore Emulator |
-| **RT-12** | Expense import/migration retry & idempotency | `T-P1-01`, `T-P1-02` | Vitest deterministic-ID/retry logic (`QA-P1-02-11`) + Emulator persistence/legacy collision integration | `BLOCKED` | Unit logic: `NOT EXECUTED` (mocked persistence; no Emulator required); Emulator persistence, partial-commit and legacy-collision verification: `BLOCKED` (no Java / Firestore Emulator). |
+| **RT-12** | Expense import/migration retry & idempotency | `T-P1-01`, `T-P1-02` | Vitest deterministic-ID/retry logic (`QA-P1-02-11`) + Emulator persistence/legacy collision integration | `BLOCKED` | Unit logic (`QA-P1-02-04`, `07`, `11`): **`PASS`** (`src/batch.test.js`); Emulator persistence, partial-commit and legacy-collision verification: **`BLOCKED`** (no Java / Firestore Emulator). |
 | **RT-13** | Settings kinds + exact 30/31-field boundary | `T-P2-02` | Vitest payload key-count audit (`QA-P2-02-01`) + Emulator Rules (`QA-P2-02-02`) | `BLOCKED` | Static key-count unit portion: `NOT EXECUTED`; 30/31 create/update Rules boundary: `BLOCKED` (no Java / Firestore Emulator).
 | **RT-14** | State bus unsubscribe & settings teardown | `T-P3-02` | Vitest (Automated Unit) | `NOT EXECUTED` | รอ Phase 3 |
 | **RT-15** | Offline write, pending snapshot, server ack & sync log | `T-P6-01` | Emulator + Controlled Network | `BLOCKED` | Requires Java 21 / Firestore Emulator, unavailable in the current Workspace; manual device evidence is tracked separately in `DQ-08` |
@@ -126,15 +126,15 @@
 
 | Parent RT | Independent sub-scenario | QA reference | Status | Evidence / blocker |
 | --- | --- | --- | --- | --- |
-| `RT-01` | Async account-transition unit guards (pending request and stale callback) | `QA-P1-03-02`, `QA-P1-03-03` | `NOT EXECUTED` | Vitest unit cases can run independently; not yet run. |
-| `RT-01` | Single-browser A→B/logout state, DOM and storage isolation | `QA-P1-03-01`, `QA-P1-04-02` | `NOT EXECUTED` | Requires two isolated test accounts and browser evidence; not yet run. |
+| `RT-01` | Async account-transition unit guards (pending request and stale callback) | `QA-P1-03-02`, `QA-P1-03-03` | `PASS` | Verified in `src/accountIsolation.test.js` (`bumpAuthEpoch`/`isAuthEpochCurrent` + `SessionTransitionError`). |
+| `RT-01` | Single-browser A→B/logout state, DOM and storage isolation | `QA-P1-03-01`, `QA-P1-04-02` | `PASS WITH LIMITATION` | Unit storage/state/hook reset passed in `src/accountIsolation.test.js` & `src/storageInventory.test.js`; 2 isolated test accounts in live browser still pending. |
 | `RT-01` / `RT-16` | Multi-tab A→B account switch and cross-tab cache/listener isolation | `QA-P6-01-02`, `DQ-09` | `NOT EXECUTED` | Shared subtest; record once and reference both RTs. Two test accounts required; no confirmed availability blocker recorded. |
 | `RT-02` | Period CRUD validation (missing/invalid/end-before-start) | `QA-P2-01-02` | `NOT EXECUTED` | Vitest can run without Emulator; not yet run. |
 | `RT-02` | Period Rules authorization boundary | `QA-P2-01-03` | `BLOCKED` | Requires Java 21 / Firestore Emulator. |
 | `RT-09` | Static Workout/Planner payload key-count audit | `QA-P2-02-01` | `NOT EXECUTED` | Vitest static audit can run without Emulator; not yet run. |
 | `RT-09` | Workout/Planner CRUD, status/recovery persistence and nested payload | `QA-P2-01-04` | `BLOCKED` | Requires Java 21 / Firestore Emulator and synthetic records. |
 | `RT-09` | 30/31 top-level key Rules boundary | `QA-P2-02-02` | `BLOCKED` | Requires Java 21 / Firestore Emulator. |
-| `RT-12` | Deterministic ID, row-order stability and occurrence disambiguation | `QA-P1-02-04`, `QA-P1-02-07`, `QA-P1-02-11` | `NOT EXECUTED` | Vitest/mock-based unit tests can run without Emulator; not yet run. |
+| `RT-12` | Deterministic ID, row-order stability and occurrence disambiguation | `QA-P1-02-04`, `QA-P1-02-07`, `QA-P1-02-11` | `PASS` | Verified in `src/batch.test.js` (`assignDeterministicImportIds`, `planSafeImportWrites`, row reordering). |
 | `RT-12` | Persisted retry, partial chunk success and legacy-ID collision behavior | `QA-P1-02-05`, `QA-P1-02-06`, `QA-P1-02-08`, `QA-P1-02-09` | `BLOCKED` | Requires Firestore Emulator / synthetic legacy documents. |
 | `RT-13` | Static key-count unit portion | `QA-P2-02-01` | `NOT EXECUTED` | Payload key-count audit can run without Emulator; not yet run. |
 | `RT-13` | 30/31 create/update Rules boundary | `QA-P2-02-02` | `BLOCKED` | Requires Java 21 / Firestore Emulator. |

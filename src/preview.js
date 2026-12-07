@@ -1,6 +1,7 @@
 import { state, emit } from './state.js';
 import { addDays, localDateStr, round1, toast } from './util.js';
 import { expenseSettingDocId } from './expenseLogic.js';
+import { clearPreviewScopedStorage } from './storageIsolation.js';
 
 export const PREVIEW_UID = 'preview-guest';
 export const PREVIEW_USER = Object.freeze({
@@ -370,15 +371,7 @@ export function resetPreviewStore() {
 }
 
 export function clearPreviewStorage() {
-  if (typeof localStorage === 'undefined') return;
-  const keys = [
-    `trackme-navigation-v1:${PREVIEW_UID}`,
-    `trackme_home_widgets:v1:${PREVIEW_UID}`,
-    `summary_cache_${PREVIEW_UID}`
-  ];
-  keys.forEach(k => {
-    try { localStorage.removeItem(k); } catch {}
-  });
+  clearPreviewScopedStorage({ previewUid: PREVIEW_UID });
 }
 
 function ensureStore() {

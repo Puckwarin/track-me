@@ -13,9 +13,11 @@ import { registerSW } from 'virtual:pwa-register';
 import { initPwaInstall } from './pwaInstall.js';
 
 import { initRuntimeErrorMonitoring, reportRuntimeError, setRuntimeErrorSink } from './runtimeErrorMonitor.js';
-import { state, on, emit } from './state.js';
+import { state, on, emit, getAuthEpoch, isAuthEpochCurrent, resetCoreState, runAccountResetHooks } from './state.js';
 import { SANITIZERS } from './schema.js';
 import { $, esc, localDateStr, addDays, toast, trapFocus } from './util.js';
+import { commitChunkedOperations, isSessionTransitionError } from './batch.js';
+import { quarantineLegacyGlobalKeys } from './storageIsolation.js';
 import { APP_VERSION_LABEL } from './version.js';
 import { watch, stopAll, renderSyncStatus } from './sync.js';
 import { initAuth, exitPreviewMode } from './auth.js';
@@ -50,16 +52,21 @@ function loadFirestoreRuntime() {
 }
 
 setRuntimeErrorSink(async (uid, reports) => {
-  if (!uid || isPreviewMode()) return;
+  if (!uid || isPreviewMode() || !Array.isArray(reports) || !reports.length) return;
+  const epoch = getAuthEpoch();
+  if (!isAuthEpochCurrent(epoch, uid)) return;
   const runtime = await loadFirestoreRuntime();
-  const batch = runtime.writeBatch(runtime.db);
-  reports.forEach(report => {
-    batch.set(runtime.doc(runtime.userCol(uid, 'runtime_error_logs')), {
+  if (!isAuthEpochCurrent(epoch, uid)) return;
+  const ops = reports.map(report => ({
+    apply: batch => batch.set(runtime.doc(runtime.userCol(uid, 'runtime_error_logs')), {
       ...report,
       receivedAt: runtime.serverTimestamp()
-    });
+    })
+  }));
+  return commitChunkedOperations(ops, {
+    createBatch: () => runtime.writeBatch(runtime.db),
+    isCurrent: () => isAuthEpochCurrent(epoch, uid)
   });
-  return batch.commit();
 });
 initRuntimeErrorMonitoring();
 registerSW();
@@ -258,14 +265,17 @@ const onboardingStore = createOnboardingProgressStore({
 
 function maybeMountOnboarding(uid, user, profile) {
   if (!shouldShowOnboarding({ uid, metadata: user?.metadata, profile, progressStore: onboardingStore })) return;
+  const epoch = getAuthEpoch();
   if (onboardingModule) {
-    onboardingModule.mountOnboarding(user, profile);
+    if (isAuthEpochCurrent(epoch, uid) && !isPreviewMode()) {
+      onboardingModule.mountOnboarding(user, profile);
+    }
     return;
   }
   void import('./onboarding.js')
     .then(m => {
       onboardingModule = m;
-      if (state.uid === uid) m.mountOnboarding(state.user, state.profile);
+      if (isAuthEpochCurrent(epoch, uid) && !isPreviewMode()) m.mountOnboarding(state.user, state.profile);
     })
     .catch(err => reportRuntimeError(err, { category: 'chunk', source: 'onboarding-load' }));
 }
@@ -282,9 +292,13 @@ function scheduleBellSync() {
     (getPeriodRemindDays() >= 0 && state.period && state.period.length)
   );
   if (!hasPotentialReminders || bellRefreshTimer) return;
+  const epoch = getAuthEpoch();
+  const uid = state.uid;
   bellRefreshTimer = window.setTimeout(() => {
     bellRefreshTimer = 0;
-    void remindersLoader.ensure().then(() => updateBell());
+    void remindersLoader.ensure().then(() => {
+      if (isAuthEpochCurrent(epoch, uid)) updateBell();
+    });
   }, 600);
 }
 
@@ -640,6 +654,7 @@ let expenseRecordsLoaded = false;
 let migratingLegacyExpenses = false;
 let legacyMigrationBlocked = false;
 let onboardingCheckedUid = null;
+let lastAuthUid = null;
 
 function stableLegacyExpenseId(docId, index) {
   const hash = Array.from(`${docId}_${index}`).reduce(
@@ -671,11 +686,16 @@ async function migrateLegacyExpensesIfNeeded(uid) {
   const legacyDocs = (state.legacyExpenseDocs || []).filter(doc => !doc.migratedAt);
   if (!legacyDocs.length) return;
 
+  const epoch = getAuthEpoch();
+  const isCurrent = () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode();
+  if (!isCurrent()) return;
+
   migratingLegacyExpenses = true;
   try {
     const runtime = firestoreRuntime || await loadFirestoreRuntime();
-    if (state.uid !== uid || isPreviewMode()) return;
+    if (!isCurrent()) return;
     const snapshot = await runtime.getDocs(runtime.userCol(uid, 'expense_records'));
+    if (!isCurrent()) return;
     const existingIds = new Set(snapshot.docs.map(doc => doc.id));
     const toWrite = new Map();
 
@@ -690,26 +710,32 @@ async function migrateLegacyExpensesIfNeeded(uid) {
       }
     }
 
-    const entries = [...toWrite.entries()];
-    for (let i = 0; i < entries.length; i += 400) {
-      const batch = runtime.writeBatch(runtime.db);
-      entries.slice(i, i + 400).forEach(([id, data]) => {
+    const writeOps = [...toWrite.entries()].map(([id, data]) => ({
+      cost: 1,
+      apply: batch => {
         batch.set(runtime.userDoc(uid, 'expense_records', id), data);
-      });
-      await batch.commit();
-    }
+      }
+    }));
+    await commitChunkedOperations(writeOps, {
+      createBatch: () => runtime.writeBatch(runtime.db),
+      isCurrent
+    });
 
-    for (let i = 0; i < legacyDocs.length; i += 400) {
-      const batch = runtime.writeBatch(runtime.db);
-      legacyDocs.slice(i, i + 400).forEach(doc => {
+    const markOps = legacyDocs.map(doc => ({
+      cost: 1,
+      apply: batch => {
         batch.update(runtime.userDoc(uid, 'settings', doc.id), {
           migratedAt: new Date(),
           migratedCount: toWrite.size
         });
-      });
-      await batch.commit();
-    }
+      }
+    }));
+    await commitChunkedOperations(markOps, {
+      createBatch: () => runtime.writeBatch(runtime.db),
+      isCurrent
+    });
   } catch (err) {
+    if (isSessionTransitionError(err)) return;
     // ถ้าการย้ายหรือทำเครื่องหมายไม่สำเร็จ ให้รอบถัดไปทำซ้ำด้วย ID เดิม
     reportRuntimeError(err, { category: 'firebase', source: 'sync' });
     console.warn('Legacy expense migration deferred:', err?.code || err?.message);
@@ -785,6 +811,10 @@ async function startData() {
     return;
   }
   const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid) return;
+  const isCurrent = () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode();
+
   expenseRecordsLoaded = false;
   legacyMigrationBlocked = false;
   state.loaded = { period: false, body: false, todayFood: false };
@@ -792,23 +822,33 @@ async function startData() {
   try {
     runtime = await loadFirestoreRuntime();
   } catch (error) {
-    if (state.uid === uid && !isPreviewMode()) {
+    if (isCurrent()) {
       reportRuntimeError(error, { category: 'chunk', source: 'feature-load' });
       console.error('Could not load Firestore:', error);
       toast('โหลดข้อมูลไม่สำเร็จ: ' + (error?.message || 'โหลด Firebase ไม่ได้'), 'err');
     }
     return;
   }
-  if (state.uid !== uid || isPreviewMode()) return;
+  if (!isCurrent()) return;
   firestoreRuntime = runtime;
 
   const { query, where } = runtime;
   const { userCol } = runtime;
-  watch('period_records', userCol(uid, 'period_records'), list => { state.period = list; state.loaded.period = true; periodLoader.get()?.render?.(); renderSummary(); checkPeriodReminderIfNeeded(); remindersLoader.get()?.renderReminders?.(); scheduleBellSync(); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.(); });
-  watch('body_records', userCol(uid, 'body_records'), list => { state.body = list; state.loaded.body = true; bodyLoader.get()?.render?.(); remindersLoader.get()?.renderReminders?.(); renderSummary(); refreshProfile(); emit('profile'); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.(); });
-  watch('custom_foods', userCol(uid, 'custom_foods'), list => { state.customFoods = list; emit('customFoods'); });
+  watch('period_records', userCol(uid, 'period_records'), list => {
+    if (!isCurrent()) return;
+    state.period = list; state.loaded.period = true; periodLoader.get()?.render?.(); renderSummary(); checkPeriodReminderIfNeeded(); remindersLoader.get()?.renderReminders?.(); scheduleBellSync(); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.();
+  });
+  watch('body_records', userCol(uid, 'body_records'), list => {
+    if (!isCurrent()) return;
+    state.body = list; state.loaded.body = true; bodyLoader.get()?.render?.(); remindersLoader.get()?.renderReminders?.(); renderSummary(); refreshProfile(); emit('profile'); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.();
+  });
+  watch('custom_foods', userCol(uid, 'custom_foods'), list => {
+    if (!isCurrent()) return;
+    state.customFoods = list; emit('customFoods');
+  });
   for (const [key, col] of [['petProfiles', 'pet_profiles'], ['petCare', 'pet_care_records'], ['petFoods', 'pet_food_records']]) {
     watch(`care:${col}`, userCol(uid, col), records => {
+      if (!isCurrent()) return;
       state[key] = records;
       careLoader.get()?.renderCare?.();
       scheduleBellSync();
@@ -819,6 +859,7 @@ async function startData() {
   }
   for (const [key, col] of [['trackedProducts', 'tracked_products'], ['replacements', 'replacement_records'], ['skincareProducts', 'skincare_products'], ['ingredientBlacklist', 'ingredient_blacklist']]) {
     watch(`inventory:${col}`, userCol(uid, col), rows => {
+      if (!isCurrent()) return;
       state[key] = rows;
       inventoryLoader.get()?.renderInventory?.();
       scheduleBellSync();
@@ -827,12 +868,28 @@ async function startData() {
       window.dispatchEvent(new Event('trackme:data-change'));
     });
   }
-  watch('symptom_records', query(userCol(uid, 'symptom_records'), where('date', '>=', addDays(localDateStr(), -399))), list => { state.symptoms = list; symptomsLoader.get()?.renderList?.(); periodLoader.get()?.render?.(); remindersLoader.get()?.renderReminders?.(); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.(); });
-  watch('skin_records', query(userCol(uid, 'skin_records'), where('date', '>=', addDays(localDateStr(), -399))), list => { state.skinRecords = list; symptomsLoader.get()?.renderSkinList?.(); });
-  watch('workout_records', query(userCol(uid, 'workout_records'), where('date', '>=', addDays(localDateStr(), -400))), list => { state.workouts = list; workoutLoader.get()?.render?.(); weeklyLoader.get()?.renderWeekly?.(); renderHome(); renderSummary(); overviewLoader.get()?.renderDashboard?.(); });
-  watch('lab_records', userCol(uid, 'lab_records'), list => { state.labs = list; careLoader.get()?.onLabsUpdated?.(); });
-  watch('workout_templates', userCol(uid, 'workout_templates'), list => { state.templates = list; workoutLoader.get()?.render?.(); });
+  watch('symptom_records', query(userCol(uid, 'symptom_records'), where('date', '>=', addDays(localDateStr(), -399))), list => {
+    if (!isCurrent()) return;
+    state.symptoms = list; symptomsLoader.get()?.renderList?.(); periodLoader.get()?.render?.(); remindersLoader.get()?.renderReminders?.(); renderHome(); weeklyLoader.get()?.renderWeekly?.(); overviewLoader.get()?.renderDashboard?.();
+  });
+  watch('skin_records', query(userCol(uid, 'skin_records'), where('date', '>=', addDays(localDateStr(), -399))), list => {
+    if (!isCurrent()) return;
+    state.skinRecords = list; symptomsLoader.get()?.renderSkinList?.();
+  });
+  watch('workout_records', query(userCol(uid, 'workout_records'), where('date', '>=', addDays(localDateStr(), -400))), list => {
+    if (!isCurrent()) return;
+    state.workouts = list; workoutLoader.get()?.render?.(); weeklyLoader.get()?.renderWeekly?.(); renderHome(); renderSummary(); overviewLoader.get()?.renderDashboard?.();
+  });
+  watch('lab_records', userCol(uid, 'lab_records'), list => {
+    if (!isCurrent()) return;
+    state.labs = list; careLoader.get()?.onLabsUpdated?.();
+  });
+  watch('workout_templates', userCol(uid, 'workout_templates'), list => {
+    if (!isCurrent()) return;
+    state.templates = list; workoutLoader.get()?.render?.();
+  });
   watch('expense_records', userCol(uid, 'expense_records'), list => {
+    if (!isCurrent()) return;
     state.expenseRecords = list;
     expenseRecordsLoaded = true;
     mergeExpenses();
@@ -844,6 +901,7 @@ async function startData() {
     migrateLegacyExpensesIfNeeded(uid);
   });
   watch('settings', userCol(uid, 'settings'), list => {
+    if (!isCurrent()) return;
     state.expenseSettings = list;
     state.profile = list.find(x => x.id === 'profile') || null;
     state.planner = list.find(x => x.id === 'planner') || null;
@@ -854,7 +912,7 @@ async function startData() {
     state.userFeedback = list
       .filter(x => x.kind === 'user_feedback' || String(x.id || '').startsWith('feedback_'))
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-    if (state.uid === uid && onboardingCheckedUid !== uid) {
+    if (isCurrent() && onboardingCheckedUid !== uid) {
       onboardingCheckedUid = uid;
       maybeMountOnboarding(uid, state.user, state.profile);
     }
@@ -879,7 +937,9 @@ async function startData() {
 // อาหารของ "วันนี้" สำหรับหน้า Home (อ่านอย่างเดียว แยกจากวันที่ที่เลือกในหน้าอาหาร)
 let todayKey = null;
 function watchToday() {
-  if (!state.uid) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid) return;
   todayKey = localDateStr();
   state.loaded = { ...(state.loaded || {}), todayFood: false };
   if (isPreviewMode()) {
@@ -891,7 +951,8 @@ function watchToday() {
   }
   const runtime = firestoreRuntime;
   if (!runtime) return;
-  watch('food-today', runtime.query(runtime.userCol(state.uid, 'food_records'), runtime.where('date', '==', todayKey)), list => {
+  watch('food-today', runtime.query(runtime.userCol(uid, 'food_records'), runtime.where('date', '==', todayKey)), list => {
+    if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) return;
     state.todayFood = list;
     state.loaded.todayFood = true;
     renderHome();
@@ -906,13 +967,31 @@ on('auth', user => {
   stopAll();
   clearTimeout(bellRefreshTimer);
   bellRefreshTimer = 0;
+  expenseRecordsLoaded = false;
+  migratingLegacyExpenses = false;
+  legacyMigrationBlocked = false;
+  todayKey = null;
   onboardingCheckedUid = null;
+  quickExpensePresets = [];
+  quickFoodPresets = [];
+  if ($('#quick-sheet') && !$('#quick-sheet').classList.contains('hidden')) {
+    closeQuick();
+  }
+  const nextUid = user?.uid || state.uid || null;
+  if (lastAuthUid !== nextUid) {
+    Object.keys(lastSub).forEach(k => delete lastSub[k]);
+    if (!nextUid || lastAuthUid !== null) {
+      try { sessionStorage.removeItem('active_tab'); } catch {}
+    }
+  }
+  lastAuthUid = nextUid;
+  quarantineLegacyGlobalKeys();
   onboardingModule?.unmountOnboarding?.();
   overviewLoader.get()?.resetDashboardState?.();
   resetHomePlannerState();
-  state.loaded = { period: false, body: false, todayFood: false };
-  state.period = []; state.body = []; state.customFoods = []; state.demoFoodRecords = []; state.symptoms = []; state.labs = []; state.workouts = []; state.templates = []; state.profile = null; state.homeWidgets = null; state.planner = null; state.pushSettings = null; state.expenses = []; state.expenseRecords = []; state.expenseSettings = []; state.legacyExpenseDocs = []; state.todayFood = [];
-  ['skincareProducts','skinRecords','petProfiles','petCare','petFoods','ingredientBlacklist','trackedProducts','replacements','assistantNotes','userFeedback'].forEach(k => { state[k] = []; });
+  resetCoreState();
+  runAccountResetHooks({ user, uid: state.uid, isPreview: isPreviewMode(), epoch: getAuthEpoch() });
+  settingsLoader.get()?.refreshAccount?.();
   $('#preview-banner')?.classList.toggle('hidden', !isPreviewMode());
   window.dispatchEvent(new Event('trackme:auth-change'));
   if (user) {

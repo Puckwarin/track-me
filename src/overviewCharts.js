@@ -1,8 +1,9 @@
-import { state } from './state.js';
+import { state, registerAccountResetHook } from './state.js';
 import { barChartSvg, getChartPalette, lineChartSvg } from './chartPrimitives.js';
 import { iconSvg } from './icons.js';
 import { bindChartInspector, emptyState } from './ui.js';
 import { esc, round1, toast } from './util.js';
+import { getScopedOverviewRange, setScopedOverviewRange } from './storageIsolation.js';
 
 export const OVERVIEW_CATEGORIES = [
   {
@@ -73,12 +74,19 @@ export const OVERVIEW_CATEGORIES = [
 export const OVERVIEW_COMPARE_MODES = ['overlay', 'grid', 'table'];
 
 const PREFS_PREFIX = 'trackme_overview_compare_v1:';
-const RANGE_STORAGE_KEY = 'trackme_last_overview_range';
 const ALL_CAT_KEYS = OVERVIEW_CATEGORIES.map(c => c.key);
 
 let prefsUid = null;
 let cachedPrefs = defaultPrefs();
 let lastOverviewRange = null;
+
+export function resetOverviewChartsState() {
+  prefsUid = null;
+  cachedPrefs = defaultPrefs();
+  lastOverviewRange = null;
+}
+
+registerAccountResetHook(resetOverviewChartsState);
 
 function defaultPrefs() {
   return {
@@ -144,27 +152,19 @@ function saveOverviewComparePrefs(next) {
 
 export function saveLastOverviewRange({ from, to, label = '' }) {
   if (!from || !to) return;
-  lastOverviewRange = { from, to, label };
-  if (typeof sessionStorage !== 'undefined') {
-    try {
-      sessionStorage.setItem(RANGE_STORAGE_KEY, JSON.stringify(lastOverviewRange));
-    } catch {}
-  }
+  const uid = state.uid || null;
+  lastOverviewRange = { from, to, label, uid };
+  if (uid) setScopedOverviewRange(uid, { from, to, label });
 }
 
 export function getLastOverviewRange() {
-  if (lastOverviewRange) return lastOverviewRange;
-  if (typeof sessionStorage !== 'undefined') {
-    try {
-      const raw = sessionStorage.getItem(RANGE_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.from && parsed?.to) {
-          lastOverviewRange = parsed;
-          return lastOverviewRange;
-        }
-      }
-    } catch {}
+  const uid = state.uid || null;
+  if (!uid) return null;
+  if (lastOverviewRange && lastOverviewRange.uid === uid) return lastOverviewRange;
+  const scoped = getScopedOverviewRange(uid);
+  if (scoped?.from && scoped?.to) {
+    lastOverviewRange = { ...scoped, uid };
+    return lastOverviewRange;
   }
   return null;
 }

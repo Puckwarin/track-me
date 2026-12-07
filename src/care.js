@@ -1,14 +1,15 @@
-import { addDoc, setDoc, updateDoc, deleteDoc, writeBatch, doc } from 'firebase/firestore';
+import { addDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, toast, openModal, confirmDialog } from './util.js';
 import { watch } from './sync.js';
 import { readPetFoodLabel, explainGeminiError, runImageBatch, formatImageProgress } from './nutrition.js';
 import { reportRuntimeError } from './runtimeErrorMonitor.js';
 import { iconSvg } from './icons.js';
-import { guardPreviewWrite } from './preview.js';
+import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { bindChartInspector, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
 import { getChartPalette, lineChartSvg } from './chartPrimitives.js';
+import { commitChunkedOperations, createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
 
 const PET_SYMPTOMS = [
   ['appetite', 'เบื่ออาหาร / กินน้อย'],
@@ -31,9 +32,23 @@ const pendingPetCare = new Set();
 let root, petFormDirty = false, editingSxId = null, activeCareTab = 'care';
 let labFeature = null, labMountPromise = null;
 let petSxDraft = Object.fromEntries(PET_SYMPTOMS.map(([k]) => [k, 0]));
+const careSubmitLock = createSubmitLock();
 const $r = s => $(s, root);
 const d = s => s ? new Date(`${s}T00:00:00`) : null;
 const num = id => { const v = $r('#' + id).value; return v === '' ? null : Number(v); };
+
+export function resetCareState() {
+  petFormDirty = false;
+  editingSxId = null;
+  activeCareTab = 'care';
+  pendingPetCare.clear();
+  careSubmitLock.clear();
+  petSxDraft = Object.fromEntries(PET_SYMPTOMS.map(([k]) => [k, 0]));
+}
+
+registerAccountResetHook(() => {
+  resetCareState();
+});
 
 function setCareTab(tab) {
   if (!root) return;
@@ -340,51 +355,82 @@ function openPetFoodScanModal(results, errors) {
     toast('นำข้อมูลใส่ฟอร์มแล้ว — กรอกปริมาณและกดบันทึกอาหารได้เลย');
   });
 
-  $('#pfs-save', m.el).addEventListener('click', async () => {
-    if (!pet) return toast('กรุณาบันทึกโปรไฟล์น้องด้านบนก่อนบันทึกอาหารค่ะ', 'err');
-    const rows = [...m.el.querySelectorAll('[data-pfs-row]')];
-    const itemsToSave = [];
-    for (const row of rows) {
-      if (!row.querySelector('.pfs-chk')?.checked) continue;
-      const name = row.querySelector('.pfs-name').value.trim();
-      const gramsRaw = row.querySelector('.pfs-grams').value;
-      const grams = gramsRaw === '' ? null : Number(gramsRaw);
-      const kcalRaw = row.querySelector('.pfs-kcal').value;
-      const kcalPer100 = kcalRaw === '' ? null : Number(kcalRaw);
-      if (!name || grams === null || !Number.isFinite(grams) || grams < 0) {
-        return toast('กรุณากรอกชื่ออาหารและปริมาณ (g) ในรายการที่เลือกก่อนบันทึก', 'err');
+  $('#pfs-save', m.el).addEventListener('click', () => {
+    void careSubmitLock.run('pet-food-scan', async () => {
+      if (!pet) return toast('กรุณาบันทึกโปรไฟล์น้องด้านบนก่อนบันทึกอาหารค่ะ', 'err');
+      const rows = [...m.el.querySelectorAll('[data-pfs-row]')];
+      const itemsToSave = [];
+      for (const row of rows) {
+        if (!row.querySelector('.pfs-chk')?.checked) continue;
+        const name = row.querySelector('.pfs-name').value.trim();
+        const gramsRaw = row.querySelector('.pfs-grams').value;
+        const grams = gramsRaw === '' ? null : Number(gramsRaw);
+        const kcalRaw = row.querySelector('.pfs-kcal').value;
+        const kcalPer100 = kcalRaw === '' ? null : Number(kcalRaw);
+        if (!name || grams === null || !Number.isFinite(grams) || grams < 0) {
+          return toast('กรุณากรอกชื่ออาหารและปริมาณ (g) ในรายการที่เลือกก่อนบันทึก', 'err');
+        }
+        itemsToSave.push({
+          petId: pet.id,
+          date: localDateStr(),
+          name: name.slice(0, 120),
+          grams,
+          kcalPer100: Number.isFinite(kcalPer100) ? kcalPer100 : null,
+          allergy: row.querySelector('.pfs-allergy').value,
+          note: row.querySelector('.pfs-notes').value.trim().slice(0, 2000),
+          createdAt: new Date()
+        });
       }
-      itemsToSave.push({
-        petId: pet.id,
-        date: localDateStr(),
-        name: name.slice(0, 120),
-        grams,
-        kcalPer100: Number.isFinite(kcalPer100) ? kcalPer100 : null,
-        allergy: row.querySelector('.pfs-allergy').value,
-        note: row.querySelector('.pfs-notes').value.trim().slice(0, 2000),
-        createdAt: new Date()
-      });
-    }
-    if (!itemsToSave.length) return toast('เลือกอย่างน้อย 1 รายการก่อนบันทึก', 'err');
-    if (guardPreviewWrite('การบันทึกอาหารสัตว์เลี้ยงจากภาพ')) return;
+      if (!itemsToSave.length) return toast('เลือกอย่างน้อย 1 รายการก่อนบันทึก', 'err');
+      if (guardPreviewWrite('การบันทึกอาหารสัตว์เลี้ยงจากภาพ')) return;
 
-    const btn = $('#pfs-save', m.el);
-    btn.disabled = true;
-    btn.textContent = 'กำลังบันทึก…';
-    try {
-      const batch = writeBatch(db);
-      const colRef = userCol(state.uid, 'pet_food_records');
-      itemsToSave.forEach(rec => batch.set(doc(colRef), rec));
-      batch.commit().catch(err => toast('บันทึกไม่สำเร็จ: ' + err.message, 'err'));
-      const st = $r('#pet-food-scan-status');
-      renderScanProgressStatus(st, { status: 'idle' });
-      m.close();
-      toast(`บันทึกอาหารน้อง ${itemsToSave.length} รายการแล้ว 🐾`);
-    } catch (err) {
-      btn.disabled = false;
-      btn.innerHTML = `${iconSvg('check', { size: 14 })} บันทึกที่เลือก`;
-      toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
-    }
+      const plan = planSafeImportWrites(itemsToSave, {
+        prefix: 'pfs',
+        sourceIdentity: 'pet_food_scan',
+        normalizeRecord: rec => ({
+          petId: String(rec?.petId || ''),
+          date: String(rec?.date || ''),
+          name: String(rec?.name || '').trim().toLowerCase(),
+          grams: Number(rec?.grams) || 0,
+          kcalPer100: rec?.kcalPer100 != null ? Number(rec.kcalPer100) : '',
+          allergy: String(rec?.allergy || 'unknown')
+        }),
+        existingDocs: state.petFoods || []
+      });
+      if (plan.collisions.length) {
+        return toast('พบรายการที่รหัสซ้ำกับข้อมูลเดิมแต่รายละเอียดต่างกัน กรุณาตรวจสอบก่อนบันทึก', 'err');
+      }
+      if (!plan.toWrite.length) {
+        toast(`รายการอาหารสัตว์เลี้ยงทั้งหมดมีอยู่ในวันนี้แล้ว (${plan.summary.skippedExistingCount} รายการ)`, 'info');
+        return;
+      }
+
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      const ops = plan.toWrite.map(entry => ({
+        cost: 1,
+        apply: batch => batch.set(userDoc(uid, 'pet_food_records', entry.id), entry.record)
+      }));
+
+      const btn = $('#pfs-save', m.el);
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก…';
+      try {
+        await commitChunkedOperations(ops, {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        const st = $r('#pet-food-scan-status');
+        renderScanProgressStatus(st, { status: 'idle' });
+        m.close();
+        toast(`บันทึกอาหารน้อง ${plan.toWrite.length} รายการแล้ว 🐾`);
+      } catch (err) {
+        btn.disabled = false;
+        btn.innerHTML = `${iconSvg('check', { size: 14 })} บันทึกที่เลือก`;
+        if (!isSessionTransitionError(err)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      }
+    });
   });
 }
 

@@ -1,19 +1,31 @@
-import { addDoc, setDoc, updateDoc, deleteDoc, writeBatch, doc } from 'firebase/firestore';
+import { addDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, localDateStr, round1, toast, openModal, isValidCalendarDate, addMonthsLocal, daysBetween, confirmDialog } from './util.js';
 import { watch } from './sync.js';
 import { estimateStockFromPhotos, explainGeminiError, formatImageProgress } from './nutrition.js';
 import { REMIND_OPTIONS, remindLabel } from './periodStats.js';
 import { iconSvg } from './icons.js';
-import { guardPreviewWrite } from './preview.js';
+import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
+import { commitChunkedOperations, createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
 
 const categories = ['คน · อาหาร/ขนม','สัตว์เลี้ยง · อาหาร/ขนม','สกินแคร์/ของใช้คน','ของใช้สัตว์เลี้ยง','ของใช้ในบ้าน','อื่น ๆ'];
 const $r = s => $(s, root);
 let root, editingId = null, activeInvTab = 'stock';
 const pendingQuantityById = new Map();
+const invSubmitLock = createSubmitLock();
 const leftDays = s => (s ? daysBetween(localDateStr(), s) : 0);
+
+export function resetInventoryState() {
+  editingId = null;
+  activeInvTab = 'stock';
+  pendingQuantityById.clear();
+  invSubmitLock.clear();
+}
+registerAccountResetHook(() => {
+  resetInventoryState();
+});
 
 function setInvTab(tab) {
   if (!root) return;
@@ -253,64 +265,104 @@ function openBatchInventoryModal(results, errors) {
       <button type="button" id="bi-save" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึกที่เลือก</button>
     </div>`, { wide: true });
 
-  $('#bi-save', m.el).addEventListener('click', async () => {
-    if (guardPreviewWrite('การบันทึกสต๊อกจากรูปภาพ')) return;
-    const rows = [...m.el.querySelectorAll('[data-bi-row]')];
-    const items = [];
-    for (const row of rows) {
-      if (!row.querySelector('.bi-chk')?.checked) continue;
-      const name = row.querySelector('.bi-name').value.trim();
-      const qtyRaw = row.querySelector('.bi-qty').value;
-      const qty = Number(qtyRaw);
-      const unit = row.querySelector('.bi-unit').value.trim() || 'ชิ้น';
-      const category = row.querySelector('.bi-cat').value;
-      const lowRaw = row.querySelector('.bi-low').value;
-      const lowAt = lowRaw === '' ? null : Number(lowRaw);
-      const expiryDate = row.querySelector('.bi-exp').value || null;
-      const pros = row.querySelector('.bi-note').value.trim();
-      if (!name || qtyRaw === '' || !Number.isFinite(qty) || qty < 0 || qty >= 100000) return toast('ตรวจสอบชื่อและจำนวนสินค้าในรายการที่เลือกก่อนบันทึก', 'err');
-      if (lowAt !== null && (!Number.isFinite(lowAt) || lowAt < 0 || lowAt >= 100000)) return toast('ตรวจสอบเกณฑ์เตือนสต๊อกต่ำในรายการที่เลือกให้ถูกต้อง', 'err');
-      if (expiryDate && !isValidCalendarDate(expiryDate)) return toast('ตรวจสอบวันหมดอายุในรายการที่เลือกให้ถูกต้อง', 'err');
-      items.push({ name, category, quantity: qty, unit, lowAt, expiryDate, pros });
-    }
-    if (!items.length) return toast('เลือกอย่างน้อย 1 รายการก่อนบันทึก', 'err');
+  $('#bi-save', m.el).addEventListener('click', () => {
+    void invSubmitLock.run('batch-inv', async () => {
+      if (guardPreviewWrite('การบันทึกสต๊อกจากรูปภาพ')) return;
+      const rows = [...m.el.querySelectorAll('[data-bi-row]')];
+      const items = [];
+      for (const row of rows) {
+        if (!row.querySelector('.bi-chk')?.checked) continue;
+        const name = row.querySelector('.bi-name').value.trim();
+        const qtyRaw = row.querySelector('.bi-qty').value;
+        const qty = Number(qtyRaw);
+        const unit = row.querySelector('.bi-unit').value.trim() || 'ชิ้น';
+        const category = row.querySelector('.bi-cat').value;
+        const lowRaw = row.querySelector('.bi-low').value;
+        const lowAt = lowRaw === '' ? null : Number(lowRaw);
+        const expiryDate = row.querySelector('.bi-exp').value || null;
+        const pros = row.querySelector('.bi-note').value.trim();
+        if (!name || qtyRaw === '' || !Number.isFinite(qty) || qty < 0 || qty >= 100000) return toast('ตรวจสอบชื่อและจำนวนสินค้าในรายการที่เลือกก่อนบันทึก', 'err');
+        if (lowAt !== null && (!Number.isFinite(lowAt) || lowAt < 0 || lowAt >= 100000)) return toast('ตรวจสอบเกณฑ์เตือนสต๊อกต่ำในรายการที่เลือกให้ถูกต้อง', 'err');
+        if (expiryDate && !isValidCalendarDate(expiryDate)) return toast('ตรวจสอบวันหมดอายุในรายการที่เลือกให้ถูกต้อง', 'err');
+        items.push({ name, category, quantity: qty, unit, lowAt, expiryDate, pros });
+      }
+      if (!items.length) return toast('เลือกอย่างน้อย 1 รายการก่อนบันทึก', 'err');
 
-    const btn = $('#bi-save', m.el);
-    btn.disabled = true;
-    btn.textContent = 'กำลังบันทึก…';
-    try {
-      const batch = writeBatch(db);
-      const colRef = userCol(state.uid, 'tracked_products');
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
       const now = new Date();
-      let updated = 0, added = 0;
-      items.forEach(item => {
+      const ops = [];
+      const newItems = [];
+      let updated = 0;
+
+      for (const item of items) {
         const dup = (state.trackedProducts || []).find(x => x.name.trim().toLocaleLowerCase('th') === item.name.toLocaleLowerCase('th') && x.category === item.category);
         if (dup) {
-          batch.update(userDoc(state.uid, 'tracked_products', dup.id), {
-            quantity: item.quantity, unit: item.unit,
-            ...(item.expiryDate && { expiryDate: item.expiryDate }),
-            ...(item.lowAt != null && { lowAt: item.lowAt }),
-            lowDismissed: false, dismissedFor: null, updatedAt: now
+          ops.push({
+            cost: 1,
+            apply: batch => batch.update(userDoc(uid, 'tracked_products', dup.id), {
+              quantity: item.quantity, unit: item.unit,
+              ...(item.expiryDate && { expiryDate: item.expiryDate }),
+              ...(item.lowAt != null && { lowAt: item.lowAt }),
+              lowDismissed: false, dismissedFor: null, updatedAt: now
+            })
           });
           updated++;
         } else {
-          batch.set(doc(colRef), {
+          newItems.push(item);
+        }
+      }
+
+      const plan = planSafeImportWrites(newItems, {
+        prefix: 'inv',
+        sourceIdentity: 'inventory_scan',
+        normalizeRecord: rec => ({
+          name: String(rec?.name || '').trim().toLocaleLowerCase('th'),
+          category: String(rec?.category || '').trim(),
+          quantity: Number(rec?.quantity) || 0,
+          unit: String(rec?.unit || '').trim(),
+          expiryDate: rec?.expiryDate || ''
+        }),
+        existingDocs: state.trackedProducts || []
+      });
+      if (plan.collisions.length) {
+        return toast('พบรายการที่มีรหัสตรงกับสต๊อกเดิมแต่ข้อมูลต่างกัน กรุณาตรวจสอบก่อนบันทึก', 'err');
+      }
+      for (const entry of plan.toWrite) {
+        const item = entry.record;
+        ops.push({
+          cost: 1,
+          apply: batch => batch.set(userDoc(uid, 'tracked_products', entry.id), {
             ...item, openedDate: null, paoMonths: null, remindDays: 30,
             dismissedFor: null, lowDismissed: false, ingredients: '', cons: '',
             createdAt: now, updatedAt: now
-          });
-          added++;
-        }
-      });
-      batch.commit().catch(err=>toast('บันทึกไม่สำเร็จ: '+err.message,'err'));
-      renderScanProgressStatus($r('#inv-photo-status'), { status: 'idle' });
-      m.close();
-      toast(`บันทึกสต๊อกแล้ว (เพิ่มใหม่ ${added}${updated ? `, อัปเดตเดิม ${updated}` : ''})`);
-    } catch (err) {
-      btn.disabled = false;
-      btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึกที่เลือก`;
-      toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
-    }
+          })
+        });
+      }
+      const added = plan.toWrite.length;
+      if (!ops.length) {
+        toast(`รายการใหม่ทั้งหมดมีอยู่ในระบบแล้ว (${plan.summary.skippedExistingCount} รายการ)`, 'info');
+        return;
+      }
+
+      const btn = $('#bi-save', m.el);
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก…';
+      try {
+        await commitChunkedOperations(ops, {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        renderScanProgressStatus($r('#inv-photo-status'), { status: 'idle' });
+        m.close();
+        toast(`บันทึกสต๊อกแล้ว (เพิ่มใหม่ ${added}${updated ? `, อัปเดตเดิม ${updated}` : ''})`);
+      } catch (err) {
+        btn.disabled = false;
+        btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึกที่เลือก`;
+        if (!isSessionTransitionError(err)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      }
+    });
   });
 }
 
@@ -356,4 +408,21 @@ async function scanPhoto(e) {
     toast(msg, 'err');
   }
 }
-function saveBlacklist(){if(guardPreviewWrite('การบันทึก Ingredient Blacklist'))return;try{setDoc(userDoc(state.uid,'ingredient_blacklist','list'),{ingredients:$r('#inv-blacklist').value.trim(),updatedAt:new Date()}).catch(e=>toast(e.message,'err'));toast('บันทึกส่วนผสมที่ต้องการเลี่ยงแล้ว');}catch(e){toast(e.message,'err');}}
+async function saveBlacklist() {
+  if (guardPreviewWrite('การบันทึก Ingredient Blacklist')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid) return;
+  await invSubmitLock.run('save-blacklist', async () => {
+    try {
+      await setDoc(userDoc(uid, 'ingredient_blacklist', 'list'), {
+        ingredients: $r('#inv-blacklist').value.trim(),
+        updatedAt: new Date()
+      });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      toast('บันทึกส่วนผสมที่ต้องการเลี่ยงแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast(e.message, 'err');
+    }
+  });
+}

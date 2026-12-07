@@ -602,13 +602,14 @@ export function readOverviewCache(uid, monthsCount, {
   now = Date.now(),
   ttlMs = OVERVIEW_CACHE_TTL_MS
 } = {}) {
-  if (!uid) return null;
+  const cleanUid = typeof uid === 'string' ? uid.trim() : '';
+  if (!cleanUid) return null;
   const count = [3, 6, 12].includes(Number(monthsCount)) ? Number(monthsCount) : 6;
   const monthKeys = buildMonthKeys(count, today);
   const startYm = monthKeys[0];
   const endYm = monthKeys[monthKeys.length - 1];
   const store = readOverviewCacheStore();
-  const entry = store[`${uid}:${count}`];
+  const entry = store[`${cleanUid}:${count}`];
   if (!entry || entry.startYm !== startYm || entry.endYm !== endYm || !Array.isArray(entry.food)) {
     return null;
   }
@@ -630,7 +631,8 @@ export function writeOverviewCache(uid, monthsCount, {
   overviewSummary = null,
   now = Date.now()
 } = {}) {
-  if (!uid) return null;
+  const cleanUid = typeof uid === 'string' ? uid.trim() : '';
+  if (!cleanUid) return null;
   const count = [3, 6, 12].includes(Number(monthsCount)) ? Number(monthsCount) : 6;
   const monthKeys = buildMonthKeys(count, today);
   const entry = {
@@ -641,15 +643,16 @@ export function writeOverviewCache(uid, monthsCount, {
     ...(overviewSummary ? { overviewSummary } : {})
   };
   const store = readOverviewCacheStore();
-  store[`${uid}:${count}`] = entry;
+  store[`${cleanUid}:${count}`] = entry;
   writeOverviewCacheStore(store);
   return entry;
 }
 
 export function clearOverviewCacheForUid(uid) {
-  if (!uid) return;
+  const cleanUid = typeof uid === 'string' ? uid.trim() : '';
+  if (!cleanUid) return;
   const store = readOverviewCacheStore();
-  const prefix = `${uid}:`;
+  const prefix = `${cleanUid}:`;
   let changed = false;
   for (const k of Object.keys(store)) {
     if (k.startsWith(prefix)) {

@@ -1,4 +1,4 @@
-import { state } from './state.js';
+import { state, registerAccountResetHook } from './state.js';
 import { isPreviewMode } from './demo.js';
 import { $, esc, fmtDate, localDateStr, addDays, daysBetween, round1, toast, openModal, mondayOf, monthEndDate } from './util.js';
 import { periodStats } from './periodStats.js';
@@ -36,13 +36,23 @@ function syncChartModePref() {
   } catch {}
 }
 
-export function clearSummaryCache() {
+export function clearSummaryCache(uid = state.uid) {
+  current = null;
   activeChartMode = 'combo';
   prefsUid = null;
-  if (state.uid && typeof localStorage !== 'undefined') {
-    localStorage.removeItem(cacheKey());
+  if (uid && typeof localStorage !== 'undefined') {
+    localStorage.removeItem('summary_cache_' + uid);
   }
 }
+
+registerAccountResetHook(() => {
+  current = null;
+  activeChartMode = 'combo';
+  prefsUid = null;
+  if (typeof document === 'undefined') return;
+  const host = $('#health-snapshot') || $('#summary-grid');
+  if (host && !state.uid) host.innerHTML = '';
+});
 
 function compactBodyForCache(items) {
   return sortBodyDesc(items)

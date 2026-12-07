@@ -1,8 +1,9 @@
 import { getDocs, query, where } from 'firebase/firestore';
 import { userCol } from './firestore.js';
 import { auth } from './firebase.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { getPreviewRecordsInRange, isPreviewMode } from './preview.js';
+import { SessionTransitionError, isSessionTransitionError } from './batch.js';
 import { $, esc, fmtDate, fmtDateTime, localDateStr, addDays, daysBetween, round1, toCsv, downloadFile, toast } from './util.js';
 import { periodStats } from './periodStats.js';
 import { resolvedSleepHours, sortBodyDesc } from './bodyStats.js';
@@ -31,6 +32,24 @@ import { getMeals } from './profile.js';
 import { resolveRecordMealName } from './foodCalculations.js';
 
 let root, data = null;
+
+export function resetReportState() {
+  data = null;
+  if (!root) return;
+  const nameEl = $('#r-name', root);
+  if (nameEl) {
+    nameEl.value = isPreviewMode() ? 'ตัวอย่างผู้ใช้งาน (Preview)' : (auth.currentUser?.displayName || '');
+  }
+  const preview = $('#report-preview', root);
+  if (preview) {
+    preview.innerHTML = '<p class="text-sm text-slate-500">เลือกช่วงวันที่ (หรือกดปุ่มลัดด้านบน) แล้วกด "สร้างรายงาน"</p>';
+  }
+  const printBtn = $('#r-print', root);
+  if (printBtn) printBtn.disabled = true;
+  syncOverviewPresetBtn();
+}
+
+registerAccountResetHook(resetReportState);
 
 function syncOverviewPresetBtn() {
   if (!root) return;
@@ -160,12 +179,12 @@ export function resetReportToToday() {
   syncOverviewPresetBtn();
 }
 
-async function load() {
+async function load({ uid = state.uid, epoch = getAuthEpoch() } = {}) {
   const from = $('#r-from', root).value, to = $('#r-to', root).value;
   if (!from || !to || from > to) throw new Error('ช่วงวันที่ไม่ถูกต้อง');
   const range = name => isPreviewMode()
     ? Promise.resolve(getPreviewRecordsInRange(name, from, to))
-    : getDocs(query(userCol(state.uid, name), where('date', '>=', from), where('date', '<=', to)))
+    : getDocs(query(userCol(uid, name), where('date', '>=', from), where('date', '<=', to)))
         .then(s => s.docs.map(d => ({ id: d.id, ...d.data() })));
   const [food, symptoms, workouts] = isPreviewMode()
     ? [
@@ -174,6 +193,7 @@ async function load() {
       state.workouts.filter(item => item.date >= from && item.date <= to)
     ]
     : await Promise.all([range('food_records'), range('symptom_records'), range('workout_records')]);
+  if (!isAuthEpochCurrent(epoch, uid)) throw new SessionTransitionError();
   const period = state.period.filter(p => p.start <= to && (p.end || p.start) >= from).sort((a, b) => a.start.localeCompare(b.start));
   const body = state.body.filter(b => b.date >= from && b.date <= to);
   const expenses = (state.expenses || []).filter(e => (e.date || '') >= from && (e.date || '') <= to);
@@ -367,6 +387,9 @@ function renderReportPreview(d) {
 }
 
 async function generate() {
+  if (!root || (!state.uid && !isPreviewMode())) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const btn = $('#r-gen', root);
   const preview = $('#report-preview', root);
   const prevHtml = btn?.innerHTML;
@@ -378,8 +401,12 @@ async function generate() {
     preview.innerHTML = loadingState({ label: 'กำลังดึงข้อมูลและจัดเตรียมรายงาน...' });
   }
   try {
-    data = await load();
+    const loaded = await load({ uid, epoch });
+    if (!isAuthEpochCurrent(epoch, uid)) return;
+    data = loaded;
+    renderReportPreview(data);
   } catch (e) {
+    if (isSessionTransitionError(e)) return;
     if (preview) preview.innerHTML = errorState({ message: `โหลดข้อมูลไม่สำเร็จ: ${e.message}` });
     toast(e.message, 'err');
     return;
@@ -389,10 +416,12 @@ async function generate() {
       btn.innerHTML = prevHtml;
     }
   }
-  renderReportPreview(data);
 }
 
 async function csv() {
+  if (!root || (!state.uid && !isPreviewMode())) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const btn = $('#r-csv', root);
   const prevHtml = btn?.innerHTML;
   if (btn) {
@@ -401,8 +430,10 @@ async function csv() {
   }
   let d;
   try {
-    d = await load();
+    d = await load({ uid, epoch });
+    if (!isAuthEpochCurrent(epoch, uid)) return;
   } catch (e) {
+    if (isSessionTransitionError(e)) return;
     toast(e.message, 'err');
     return;
   } finally {

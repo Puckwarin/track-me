@@ -15,9 +15,9 @@ import {
 } from './nutrition.js';
 import { getUsdaKey, setUsdaKey, testUsdaConnection } from './foodsearch.js';
 import { mountProfile } from './profile.js';
-import { mountBackup } from './backup.js';
+import { mountBackup, resetBackupState } from './backup.js';
 import { signOutUser, lockCurrentApp, exitPreviewMode } from './auth.js';
-import { state } from './state.js';
+import { state, registerAccountResetHook } from './state.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { mountNavigationSettings } from './navigationSettings.js';
 import { mountHomeWidgetSettings } from './homeWidgetSettings.js';
@@ -37,7 +37,13 @@ import {
 } from './push.js';
 import { getPwaInstallState, triggerPwaInstall } from './pwaInstall.js';
 
+let root = null;
+let updatePinStateFn = null;
+let showPushStatusFn = null;
+let updateNfSummaryFn = null;
+
 export function mountSettings(el) {
+  root = el;
   el.innerHTML = `
   <div class="lg:col-span-3 grid grid-cols-1 lg:grid-cols-2 gap-6">
     <div class="card flex flex-col justify-between gap-3">
@@ -278,11 +284,18 @@ export function mountSettings(el) {
       $('#st-pin-remove', el).disabled = true;
       return;
     }
+    if (!state.uid) {
+      pinState.textContent = 'ยังไม่ได้เข้าสู่ระบบ';
+      $('#st-lock-now', el).disabled = true;
+      $('#st-pin-remove', el).disabled = true;
+      return;
+    }
     const active = hasDevicePin(state.uid);
     pinState.textContent = active ? 'เปิดใช้ PIN บนอุปกรณ์นี้แล้ว' : 'ยังไม่ได้ตั้ง PIN';
     $('#st-lock-now', el).disabled = !active;
     $('#st-pin-remove', el).disabled = !active;
   };
+  updatePinStateFn = updatePinState;
   $('#st-pin-save', el).addEventListener('click', async () => {
     if (guardPreviewWrite('การตั้งค่า PIN ')) return;
     const pin = $('#st-pin', el).value, confirmPin = $('#st-pin-confirm', el).value;
@@ -407,6 +420,8 @@ export function mountSettings(el) {
     }
   };
 
+  showPushStatusFn = showPushStatus;
+
   enableBtn.addEventListener('click', async () => {
     enableBtn.disabled = true;
     try {
@@ -455,6 +470,7 @@ export function mountSettings(el) {
     const fc = (state.userFeedback || []).length;
     nfSummary.textContent = `โน้ตที่จดไว้ ${nc} รายการ · Feedback ที่ส่งแล้ว ${fc} รายการ`;
   };
+  updateNfSummaryFn = updateNfSummary;
   const openNotesModalLazy = async initialTab => {
     try {
       const { openNotesAndFeedbackModal } = await import('./chatWidget.js');
@@ -598,9 +614,32 @@ export function mountSettings(el) {
   refreshAccount();
 }
 
+export function resetSettingsState() {
+  resetBackupState();
+  if (!root) return;
+  const pinIn = $('#st-pin', root);
+  const pinConfirm = $('#st-pin-confirm', root);
+  if (pinIn) pinIn.value = '';
+  if (pinConfirm) pinConfirm.value = '';
+  const nf = $('#st-nf-summary', root);
+  if (nf && !state.uid) nf.textContent = '';
+  updatePinStateFn?.();
+  updateNfSummaryFn?.();
+  refreshAccount();
+}
+
+registerAccountResetHook(resetSettingsState);
+
 export function refreshAccount() {
-  const el = $('#st-user');
-  const outBtn = $('#st-out');
+  const el = root ? $('#st-user', root) : $('#st-user');
+  const outBtn = root ? $('#st-out', root) : $('#st-out');
+  const pinIn = root ? $('#st-pin', root) : $('#st-pin');
+  const pinConfirm = root ? $('#st-pin-confirm', root) : $('#st-pin-confirm');
+  if (pinIn) pinIn.value = '';
+  if (pinConfirm) pinConfirm.value = '';
+  updatePinStateFn?.();
+  updateNfSummaryFn?.();
+  if (typeof showPushStatusFn === 'function') void showPushStatusFn();
   if (isPreviewMode()) {
     if (el) el.textContent = 'กำลังใช้งานโหมดดูตัวอย่าง (ไม่ได้เข้าสู่ระบบ · ข้อมูลจำลองชั่วคราว)';
     if (outBtn) outBtn.textContent = 'กลับไปหน้าเข้าสู่ระบบ Google';

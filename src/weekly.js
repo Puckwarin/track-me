@@ -1,4 +1,4 @@
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { getFoodRecordsInRange } from './foodService.js';
 import { isPreviewMode } from './preview.js';
 import { $, esc, fmtDate, localDateStr, addDays, daysBetween, round1, addMonthsLocal, mondayOf, shiftMonth, monthEndDate } from './util.js';
@@ -17,6 +17,19 @@ let selectedMonth = localDateStr().slice(0, 7);
 let summaryMode = 'weekly';
 let seq = 0;
 let lastRenderedPayload = null;
+
+export function resetWeeklyState() {
+  seq += 1;
+  lastRenderedPayload = null;
+  const today = localDateStr();
+  weekStart = mondayOf(today);
+  selectedMonth = today.slice(0, 7);
+  summaryMode = 'weekly';
+  const body = root ? $('#wk-body', root) : null;
+  if (body && !state.uid) body.innerHTML = '';
+}
+
+registerAccountResetHook(resetWeeklyState);
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v) || 0);
 const fmtMoney = n => Math.round(n || 0).toLocaleString();
@@ -404,6 +417,8 @@ export async function renderWeekly() {
   if (nextBtn) nextBtn.setAttribute('aria-label', summaryMode === 'monthly' ? 'เดือนถัดไป' : 'สัปดาห์ถัดไป');
   if (summaryMode === 'monthly') return renderMonthly();
 
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const my = ++seq;
   const end = addDays(weekStart, 6);
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
@@ -424,11 +439,11 @@ export async function renderWeekly() {
   let food = [];
   let foodError = false;
   try {
-    food = (await getFoodRecordsInRange(state.uid, weekStart, end)).docs.map(d => d.data());
+    food = (await getFoodRecordsInRange(uid, weekStart, end)).docs.map(d => d.data());
   } catch {
     foodError = true;
   }
-  if (my !== seq) return;
+  if (my !== seq || !isAuthEpochCurrent(epoch, uid)) return;
 
   const T = getTargets();
   const byDay = Object.fromEntries(days.map(d => [d, { cal: 0, p: 0, n: 0 }]));
@@ -509,6 +524,8 @@ export async function renderWeekly() {
 }
 
 async function renderMonthly() {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const my = ++seq;
   const [y, m] = selectedMonth.split('-').map(Number);
   const start = `${selectedMonth}-01`;
@@ -535,11 +552,11 @@ async function renderMonthly() {
   let food = [];
   let foodError = false;
   try {
-    food = (await getFoodRecordsInRange(state.uid, start, end)).docs.map(d => d.data());
+    food = (await getFoodRecordsInRange(uid, start, end)).docs.map(d => d.data());
   } catch {
     foodError = true;
   }
-  if (my !== seq) return;
+  if (my !== seq || !isAuthEpochCurrent(epoch, uid)) return;
 
   const T = getTargets();
   const daysInMonth = Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${selectedMonth}-${String(i + 1).padStart(2, '0')}`);

@@ -1,10 +1,19 @@
-import { addDoc, getDocs } from 'firebase/firestore';
-import { userCol } from './firestore.js';
-import { state } from './state.js';
+import { doc, getDocs } from 'firebase/firestore';
+import { db, userCol } from './firestore.js';
+import { state, getAuthEpoch, isAuthEpochCurrent } from './state.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { openModal, toast, esc } from './util.js';
 import { iconSvg } from './icons.js';
 import { calculateRiceAdjustment, riceProfileFromName } from './foodCalculations.js';
+import {
+  createSubmitLock,
+  commitChunkedOperations,
+  planSafeImportWrites,
+  canonicalImportValue,
+  isSessionTransitionError
+} from './batch.js';
+
+const hiwpintoSubmitLock = createSubmitLock();
 
 const MONTHS = { 'ม.ค.':0,'มกราคม':0,'ก.พ.':1,'กุมภาพันธ์':1,'มี.ค.':2,'มีนาคม':2,'เม.ย.':3,'เมษายน':3,'พ.ค.':4,'พฤษภาคม':4,'มิ.ย.':5,'มิถุนายน':5,'ก.ค.':6,'กรกฎาคม':6,'ส.ค.':7,'สิงหาคม':7,'ก.ย.':8,'กันยายน':8,'ต.ค.':9,'ตุลาคม':9,'พ.ย.':10,'พฤศจิกายน':10,'ธ.ค.':11,'ธันวาคม':11 };
 export const cleanHiwpintoName = name => String(name || '').replace(/\s*\((?=[^()]*)(?:[^()]*(?:ข้าว|ขาว|ไรซ์|กล้อง|rice|brown)[^()]*)\)/gi, '').replace(/\s+/g, ' ').trim();
@@ -92,17 +101,66 @@ export function openHiwpintoSync() {
   m.el.querySelector('#hp-copy-helper').onclick=async()=>{try{await navigator.clipboard.writeText(bookmarklet);toast('คัดลอก Sync Helper แล้ว');}catch{toast('คัดลอกไม่ได้ ให้เลือกและคัดลอกข้อความ helper ด้วยตัวเอง','err');}};
   m.el.querySelector('#hp-paste-helper').onclick=async()=>{try{m.el.querySelector('#hp-paste').value=await navigator.clipboard.readText();toast('วางข้อมูลแล้ว');}catch{toast('เบราว์เซอร์ไม่อนุญาต Clipboard — วางในช่องข้อความได้เลย','err');}};
   m.el.querySelector('#hp-import').onclick=async()=>{
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
     let parsed;try{parsed=parseHiwpintoExport(JSON.parse(m.el.querySelector('#hp-paste').value));}catch(e){return toast(e.message||'อ่านข้อมูลไม่สำเร็จ','err');}
     const {start,end,entries}=parsed, out=m.el.querySelector('#hp-preview');
     if(!entries.length){out.innerHTML=`<p class="text-amber-800">ไม่พบเมนูที่มีโภชนาการในสัปดาห์ถัดไป (${start}–${end}). ตรวจว่าเลือกบิลสัปดาห์ถัดไปก่อนรัน helper</p>`;return;}
-    let library=state.customFoods||[];
-    if (!isPreviewMode()) {
-      try{library=(await getDocs(userCol(state.uid,'custom_foods'))).docs.map(d=>d.data());}catch(err){return toast('อ่านคลังอาหารเพื่อตรวจชื่อซ้ำไม่ได้: '+err.message,'err');}
+    let library=(state.customFoods||[]).map(f=>({id:f.id,...f}));
+    if (!isPreviewMode() && uid) {
+      try{
+        const snap = await getDocs(userCol(uid,'custom_foods'));
+        if(!isAuthEpochCurrent(epoch, uid)) return;
+        library=snap.docs.map(d=>({id:d.id,...d.data()}));
+      }catch(err){
+        if(isAuthEpochCurrent(epoch, uid)) toast('อ่านคลังอาหารเพื่อตรวจชื่อซ้ำไม่ได้: '+err.message,'err');
+        return;
+      }
     }
     const existing=new Set(library.map(f=>cleanHiwpintoName(f.name).toLocaleLowerCase('th')));
     const unique=[],dups=[];
     for(const x of entries){const key=x.name.toLocaleLowerCase('th');if(existing.has(key)){dups.push(x.name);continue;}existing.add(key);unique.push(x);}
     out.innerHTML=`<p class="font-semibold">ช่วง ${start}–${end}: พบ ${entries.length} เมนู · ใหม่ ${unique.length} · ซ้ำข้าม ${dups.length}</p><div class="max-h-64 overflow-auto space-y-2 mt-2">${unique.map(x=>`<div class="rounded-lg bg-white border border-slate-100 p-2"><b>${esc(x.name)}</b><div>ร้าน: ${x.shopNutrition.calories} kcal · P ${x.shopNutrition.protein} · C ${x.shopNutrition.carbs} · F ${x.shopNutrition.fat}</div><div>${x.includedRice?`หลังคำนวณข้าวเป้าหมาย ${x.targetRiceGrams} g: `:'ค่าที่นำเข้า: '}${x.calories} kcal · P ${x.protein} · C ${x.carbs} · F ${x.fat}</div><div class="text-amber-700 text-xs">${esc(x.warning||'ค่าพลังงานและสารอาหารจากร้าน')}</div></div>`).join('')||'<p>ไม่มีรายการใหม่</p>'}${dups.length?`<p class="text-xs text-slate-500">ข้ามรายการชื่อซ้ำ: ${dups.map(esc).join(', ')}</p>`:''}</div><button id="hp-confirm-save" class="btn btn-primary mt-3" ${unique.length?'':'disabled'}>${iconSvg('plus', { size: 15 })} เพิ่ม ${unique.length} รายการเข้าคลังอาหาร</button>`;
-    out.querySelector('#hp-confirm-save')?.addEventListener('click',e=>{if(guardPreviewWrite('การนำเข้า Hiwpinto '))return;e.currentTarget.disabled=true;try{const writes=unique.map(x=>addDoc(userCol(state.uid,'custom_foods'),x.record));Promise.all(writes).catch(err=>toast('บันทึกเมนู Hiwpinto ไม่สำเร็จ: '+err.message,'err'));toast(`เพิ่ม ${unique.length} เมนู Hiwpinto แล้ว`);m.close();}catch(err){toast('บันทึกเมนู Hiwpinto ไม่สำเร็จ: '+err.message,'err');}});
+    out.querySelector('#hp-confirm-save')?.addEventListener('click',async e=>{
+      if(guardPreviewWrite('การนำเข้า Hiwpinto '))return;
+      if(!isAuthEpochCurrent(epoch, uid)){m.close();return;}
+      const btn=e.currentTarget;
+      await hiwpintoSubmitLock.run('hp-import', async () => {
+        btn.disabled=true;
+        try{
+          const plan=planSafeImportWrites(unique.map(x=>x.record),{
+            prefix:'hwp',
+            sourceIdentity:`${start}_${end}`,
+            normalizeRecord:rec=>canonicalImportValue({
+              name:cleanHiwpintoName(rec?.name||'').toLocaleLowerCase('th'),
+              brand:rec?.brand||'Hiwpinto',
+              calories:rec?.calories,
+              protein:rec?.protein,
+              carbs:rec?.carbs,
+              fat:rec?.fat
+            }),
+            existingDocs:library
+          });
+          const colRef=userCol(uid,'custom_foods');
+          const ops=plan.toWrite.map(entry=>({
+            apply:batch=>batch.set(doc(colRef, entry.id), entry.record)
+          }));
+          if(ops.length){
+            await commitChunkedOperations(ops,{
+              dbInstance:db,
+              isCurrent:()=>isAuthEpochCurrent(epoch, uid)
+            });
+          }
+          if(!isAuthEpochCurrent(epoch, uid)){m.close();return;}
+          const skipped=plan.toSkipExisting.length+plan.toSkipLegacy.length+plan.collisions.length;
+          toast(skipped?`เพิ่ม ${ops.length} เมนู Hiwpinto แล้ว (ข้ามซ้ำ ${skipped})`:`เพิ่ม ${ops.length} เมนู Hiwpinto แล้ว`);
+          m.close();
+        }catch(err){
+          if(isSessionTransitionError(err)){m.close();return;}
+          if(btn?.isConnected) btn.disabled=false;
+          toast('บันทึกเมนู Hiwpinto ไม่สำเร็จ: '+err.message,'err');
+        }
+      });
+    });
   };
 }

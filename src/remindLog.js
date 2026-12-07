@@ -1,6 +1,6 @@
-import { addDoc, updateDoc, deleteDoc, writeBatch, doc } from 'firebase/firestore';
+import { addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, daysBetween, toast, confirmDialog, noticeDialog } from './util.js';
 import { REMIND_OPTIONS, remindLabel } from './periodStats.js';
 import {
@@ -15,6 +15,7 @@ import { readQuickDefaults, saveQuickDefaults } from './quickCapture.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows, detailsToggleHtml } from './ui.js';
+import { commitChunkedOperations, createSubmitLock, isSessionTransitionError } from './batch.js';
 
 const KINDS = [
   ['สัตว์เลี้ยง', 'สัตว์เลี้ยง'],
@@ -47,6 +48,22 @@ let currentDraft = null;
 let manualOverrides = {};
 let statusFilter = 'all';
 const selectedKeys = new Set();
+const remindSubmitLock = createSubmitLock();
+
+export function resetRemindLogState() {
+  editing = null;
+  currentDraft = null;
+  manualOverrides = {};
+  statusFilter = 'all';
+  selectedKeys.clear();
+  remindSubmitLock.clear();
+  if (root?.isConnected) {
+    resetForm();
+    renderRemind();
+  }
+}
+
+registerAccountResetHook(resetRemindLogState);
 
 const $r = s => $(s, root);
 
@@ -366,6 +383,7 @@ function resetForm() {
 
 async function saveForm() {
   if (guardPreviewWrite('การบันทึกรายการแจ้งเตือน')) return;
+  if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
   const rawText = $r('#rm-smart').value.trim();
   if (!rawText) return toast('พิมพ์ข้อความแจ้งเตือนก่อนค่ะ', 'err');
   if (!currentDraft) updateSmartPreview(true);
@@ -404,95 +422,128 @@ async function saveForm() {
         note, done: false, dismissedFor: null
       };
 
-  try {
-    const prevEdit = editing ? { ...editing } : null;
-    const dependentsToSync = prevEdit
-      ? findDependentReminders({
-          id: prevEdit.id,
-          col: prevEdit.col,
-          uidKey: `${prevEdit.col}:${prevEdit.id}`,
-          title: prevEdit.prevTitle || title
-        }, allItems())
-      : [];
-    const targetRef = editing && editing.col === targetCol
-      ? { id: editing.id, col: targetCol }
-      : null;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const saveBtn = $r('#rm-save');
+  await remindSubmitLock.run('rm-save', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const prevEdit = editing ? { ...editing } : null;
+      const dependentsToSync = prevEdit
+        ? findDependentReminders({
+            id: prevEdit.id,
+            col: prevEdit.col,
+            uidKey: `${prevEdit.col}:${prevEdit.id}`,
+            title: prevEdit.prevTitle || title
+          }, allItems())
+        : [];
+      const targetRef = editing && editing.col === targetCol
+        ? { id: editing.id, col: targetCol }
+        : null;
 
-    if (editing && editing.col === targetCol) {
-      updateDoc(userDoc(state.uid, targetCol, editing.id), { ...payload, updatedAt: new Date() })
-        .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
-      toast('อัปเดตรายการแล้ว');
-    } else if (editing && editing.col !== targetCol) {
-      const batch = writeBatch(db);
-      const newDocRef = doc(userCol(state.uid, targetCol));
-      batch.set(newDocRef, { ...payload, createdAt: new Date() });
-      batch.delete(userDoc(state.uid, editing.col, editing.id));
-      dependentsToSync.forEach(dep => {
-        const nextRule = {
-          ...(dep.rule || {}),
-          linkedId: newDocRef.id,
-          linkedCol: targetCol,
-          linkedQuery: title,
-          ...(dep.rule?.summary && prevEdit?.prevTitle ? { summary: dep.rule.summary.replaceAll(prevEdit.prevTitle, title) } : {})
-        };
-        batch.update(userDoc(state.uid, dep.col, dep.id), { rule: nextRule, updatedAt: new Date() });
-      });
-      batch.commit().catch(e => toast('ย้ายหมวดไม่สำเร็จ: ' + e.message, 'err'));
-      toast(dependentsToSync.length
-        ? `ย้ายหมวดและอัปเดตเงื่อนไขเชื่อมโยงใน ${dependentsToSync.length} รายการแล้ว`
-        : 'ย้ายหมวดและบันทึกแล้ว');
-    } else {
-      addDoc(userCol(state.uid, targetCol), { ...payload, createdAt: new Date() })
-        .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
-      toast('บันทึกแจ้งเตือนแล้ว ✓');
-    }
+      let successMsg = 'บันทึกแจ้งเตือนแล้ว ✓';
+      let depSuccessMsg = '';
 
-    if (targetRef && dependentsToSync.length && prevEdit?.prevTitle && prevEdit.prevTitle !== title) {
-      const depBatch = writeBatch(db);
-      dependentsToSync.forEach(dep => {
-        const nextRule = {
-          ...(dep.rule || {}),
-          linkedId: targetRef.id,
-          linkedCol: targetRef.col,
-          linkedQuery: title,
-          ...(dep.rule?.summary ? { summary: dep.rule.summary.replaceAll(prevEdit.prevTitle, title) } : {})
-        };
-        depBatch.update(userDoc(state.uid, dep.col, dep.id), { rule: nextRule, updatedAt: new Date() });
-      });
-      depBatch.commit()
-        .then(() => toast(`อัปเดตเงื่อนไขเชื่อมโยงใน ${dependentsToSync.length} รายการที่ผูกไว้ด้วยแล้ว`))
-        .catch(e => toast('อัปเดตรายการที่เชื่อมโยงไม่ครบ: ' + e.message, 'err'));
+      if (editing && editing.col === targetCol) {
+        await updateDoc(userDoc(uid, targetCol, editing.id), { ...payload, updatedAt: new Date() });
+        successMsg = 'อัปเดตรายการแล้ว';
+      } else if (editing && editing.col !== targetCol) {
+        const now = new Date();
+        const newDocRef = doc(userCol(uid, targetCol));
+        const moveOps = [
+          { type: 'set', ref: newDocRef, data: { ...payload, createdAt: now } }
+        ];
+        dependentsToSync.forEach(dep => {
+          const nextRule = {
+            ...(dep.rule || {}),
+            linkedId: newDocRef.id,
+            linkedCol: targetCol,
+            linkedQuery: title,
+            ...(dep.rule?.summary && prevEdit?.prevTitle ? { summary: dep.rule.summary.replaceAll(prevEdit.prevTitle, title) } : {})
+          };
+          moveOps.push({ type: 'update', ref: userDoc(uid, dep.col, dep.id), data: { rule: nextRule, updatedAt: now } });
+        });
+        // Place delete last so if a multi-batch move fails before completion, the original doc is retained.
+        moveOps.push({ type: 'delete', ref: userDoc(uid, editing.col, editing.id) });
+        await commitChunkedOperations(moveOps, {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(epoch, uid)
+        });
+        successMsg = dependentsToSync.length
+          ? `ย้ายหมวดและอัปเดตเงื่อนไขเชื่อมโยงใน ${dependentsToSync.length} รายการแล้ว`
+          : 'ย้ายหมวดและบันทึกแล้ว';
+      } else {
+        await addDoc(userCol(uid, targetCol), { ...payload, createdAt: new Date() });
+      }
+
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+
+      if (targetRef && dependentsToSync.length && prevEdit?.prevTitle && prevEdit.prevTitle !== title) {
+        const now = new Date();
+        const depOps = dependentsToSync.map(dep => {
+          const nextRule = {
+            ...(dep.rule || {}),
+            linkedId: targetRef.id,
+            linkedCol: targetRef.col,
+            linkedQuery: title,
+            ...(dep.rule?.summary ? { summary: dep.rule.summary.replaceAll(prevEdit.prevTitle, title) } : {})
+          };
+          return { type: 'update', ref: userDoc(uid, dep.col, dep.id), data: { rule: nextRule, updatedAt: now } };
+        });
+        await commitChunkedOperations(depOps, {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(epoch, uid)
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        depSuccessMsg = `อัปเดตเงื่อนไขเชื่อมโยงใน ${dependentsToSync.length} รายการที่ผูกไว้ด้วยแล้ว`;
+      }
+
+      toast(successMsg);
+      if (depSuccessMsg) toast(depSuccessMsg);
+      saveQuickDefaults(uid, { remindKind: kind, remindDays });
+      resetForm();
+    } catch (e) {
+      if (isSessionTransitionError(e)) return;
+      toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
     }
-    saveQuickDefaults(state.uid, { remindKind: kind, remindDays });
-    resetForm();
-  } catch (e) {
-    toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
-  }
+  });
 }
 
 async function applyBulkRemind() {
   if (guardPreviewWrite('การตั้งค่าแจ้งเตือนหลายรายการ')) return;
+  if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
   const items = allItems().filter(x => selectedKeys.has(x.uidKey));
   if (!items.length) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const remindDays = Number($r('#rm-bulk-remind').value);
-  try {
-    const commits = [];
-    for (let i = 0; i < items.length; i += 450) {
-      const batch = writeBatch(db);
-      items.slice(i, i + 450).forEach(x => batch.update(userDoc(state.uid, x.col, x.id), { remindDays, dismissedFor: null, updatedAt: new Date() }));
-      commits.push(batch.commit());
-    }
-    Promise.all(commits).catch(e => {
-      items.forEach(item => selectedKeys.add(item.uidKey));
-      toast('ตั้งเตือนไม่สำเร็จ: ' + e.message, 'err');
+  const applyBtn = $r('#rm-bulk-apply');
+  await remindSubmitLock.run('rm-bulk-apply', async () => {
+    if (applyBtn) applyBtn.disabled = true;
+    try {
+      const now = new Date();
+      const ops = items.map(x => ({
+        type: 'update',
+        ref: userDoc(uid, x.col, x.id),
+        data: { remindDays, dismissedFor: null, updatedAt: now }
+      }));
+      await commitChunkedOperations(ops, {
+        dbInstance: db,
+        isCurrent: () => isAuthEpochCurrent(epoch, uid)
+      });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      selectedKeys.clear();
+      toast(`ตั้งเตือน ${items.length} รายการเป็น “${remindLabel(remindDays)}” แล้ว`);
       renderRemind();
-    });
-    selectedKeys.clear();
-    toast(`ตั้งเตือน ${items.length} รายการเป็น “${remindLabel(remindDays)}” แล้ว`);
-    renderRemind();
-  } catch (e) {
-    toast('ตั้งเตือนไม่สำเร็จ: ' + e.message, 'err');
-  }
+    } catch (e) {
+      if (isSessionTransitionError(e)) return;
+      toast('ตั้งเตือนไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (applyBtn?.isConnected) applyBtn.disabled = false;
+    }
+  });
 }
 
 async function onListChange(e) {

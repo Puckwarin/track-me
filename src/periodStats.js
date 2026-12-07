@@ -1,4 +1,6 @@
 import { addDays, daysBetween } from './util.js';
+import { state } from './state.js';
+import { clearScopedPeriodDismissed } from './storageIsolation.js';
 
 export const REMIND_OPTIONS = [
   [-1, 'ปิดแจ้งเตือน'],
@@ -30,7 +32,7 @@ export function setPeriodRemindDays(val) {
   const safe = Number.isFinite(n) ? n : -1;
   localStorage.setItem('period_remind_days', String(safe));
   localStorage.setItem('remind_days', safe > 0 ? String(safe) : '0');
-  localStorage.removeItem('reminder_dismissed');
+  clearScopedPeriodDismissed(state.uid);
   window.dispatchEvent(new Event('trackme:reminders'));
 }
 

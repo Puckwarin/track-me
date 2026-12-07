@@ -1,5 +1,5 @@
 // หน้า Home: Weekly Planner และ Daily Overview
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { isPreviewMode } from './preview.js';
 import { $, esc, localDateStr, toast } from './util.js';
 import { getTargets, getMeals } from './profile.js';
@@ -105,17 +105,32 @@ export function resetHomePlannerToToday() {
 
 export function resetHomePlannerState() {
   plannerExpanded = true;
+  const slot = typeof document !== 'undefined' ? $('#home-planner') : null;
+  if (slot) {
+    delete slot.dataset.plMounted;
+    if (!state.uid) slot.innerHTML = '';
+  }
+  const pushSlot = typeof document !== 'undefined' ? $('#home-push-slot') : null;
+  if (pushSlot && !state.uid) {
+    pushSlot.innerHTML = '';
+    pushSlot.classList.add('hidden');
+  }
 }
+
+registerAccountResetHook(resetHomePlannerState);
 
 export function ensureHomePlannerLoaded() {
   plannerExpanded = true;
   const container = $('#home-planner');
   if (!container) return Promise.resolve();
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   if (!plannerMountPromise) {
     renderPlannerLoading(container);
     plannerMountPromise = import('./planner.js')
       .then(module => {
         plannerFeature = module;
+        if (!isAuthEpochCurrent(epoch, uid)) return;
         if (plannerExpanded && container.isConnected) {
           module.mountPlanner(container, go);
           container.dataset.plMounted = '1';
@@ -125,6 +140,7 @@ export function ensureHomePlannerLoaded() {
         plannerMountPromise = null;
         plannerExpanded = false;
         reportRuntimeError(error, { category: 'chunk', source: 'feature-load' });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
         toast('เปิด Planner ไม่สำเร็จ: ' + (error?.message || 'โหลดโมดูลไม่ได้'), 'err');
         renderHome();
       });
@@ -421,8 +437,10 @@ export function renderHome() {
 async function refreshHomePushBtn() {
   const slot = $('#home-push-slot');
   if (!slot) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const st = await getPushStatus();
-  if (!slot.isConnected) return;
+  if (!slot.isConnected || !isAuthEpochCurrent(epoch, uid)) return;
   if (!st.supported && !st.needsIosInstall) {
     slot.innerHTML = '';
     slot.classList.add('hidden');

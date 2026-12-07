@@ -1,10 +1,11 @@
 import { onAuthStateChanged, signInWithPopup, reauthenticateWithPopup, signOut } from 'firebase/auth';
 import { auth, provider } from './firebase.js';
-import { state, emit } from './state.js';
+import { state, emit, bumpAuthEpoch, resetCoreState } from './state.js';
 import { $, toast, confirmDialog } from './util.js';
 import { clearSummaryCache } from './summary.js';
 import { hasDevicePin, showDeviceLock, removeDevicePin } from './local-lock.js';
 import { reportRuntimeError, setRuntimeErrorUser } from './runtimeErrorMonitor.js';
+import { quarantineLegacyGlobalKeys } from './storageIsolation.js';
 import {
   PREVIEW_UID, PREVIEW_USER, clearPreviewStorage, initPreviewStore, isPreviewMode, resetPreviewStore
 } from './preview.js';
@@ -14,6 +15,7 @@ let signedInUser = null;
 async function resetPinWithGoogle(user) {
   await reauthenticateWithPopup(user, provider);
   removeDevicePin(user.uid);
+  bumpAuthEpoch();
   $('#app-lock').classList.add('hidden');
   $('#app-shell').classList.remove('hidden');
   emit('auth', user);
@@ -22,13 +24,29 @@ async function resetPinWithGoogle(user) {
 export function lockCurrentApp() {
   if (!signedInUser || isPreviewMode() || !hasDevicePin(signedInUser.uid)) return;
   const user = signedInUser;
-  showDeviceLock(user.uid, () => { $('#app-shell').classList.remove('hidden'); emit('auth', user); }, signOutUser, () => resetPinWithGoogle(user));
+  showDeviceLock(
+    user.uid,
+    () => {
+      bumpAuthEpoch();
+      $('#app-shell').classList.remove('hidden');
+      emit('auth', user);
+    },
+    signOutUser,
+    () => resetPinWithGoogle(user)
+  );
 }
 
 export function enterPreviewMode() {
+  const previousUid = state.uid;
+  const hadSignedInUser = Boolean(signedInUser || (previousUid && previousUid !== PREVIEW_UID));
+  bumpAuthEpoch();
+  quarantineLegacyGlobalKeys();
   setRuntimeErrorUser(null);
-  clearSummaryCache();
+  clearSummaryCache(previousUid);
+  resetCoreState();
+  clearPreviewStorage();
   initPreviewStore();
+  signedInUser = null;
   state.isPreview = true;
   state.user = PREVIEW_USER;
   state.uid = PREVIEW_UID;
@@ -38,13 +56,19 @@ export function enterPreviewMode() {
   $('#login-screen')?.classList.add('hidden');
   $('#app-shell')?.classList.remove('hidden');
   emit('auth', PREVIEW_USER);
+  if (hadSignedInUser && auth?.currentUser) {
+    void signOut(auth).catch(() => {});
+  }
 }
 
 export function exitPreviewMode() {
   if (!isPreviewMode()) return;
-  clearSummaryCache();
+  const previousUid = state.uid || PREVIEW_UID;
+  bumpAuthEpoch();
+  clearSummaryCache(previousUid);
   clearPreviewStorage();
   resetPreviewStore();
+  resetCoreState();
   state.isPreview = false;
   state.user = null;
   state.uid = null;
@@ -56,6 +80,7 @@ export function exitPreviewMode() {
 }
 
 export function initAuth() {
+  quarantineLegacyGlobalKeys();
   $('#btn-preview')?.addEventListener('click', enterPreviewMode);
   $('#btn-google').addEventListener('click', async () => {
     $('#login-error').textContent = '';
@@ -78,11 +103,19 @@ export function initAuth() {
   // Firebase เก็บ session ในเครื่อง → เปิดแอปตอนออฟไลน์ก็ยังถือว่าล็อกอินอยู่
   onAuthStateChanged(auth, user => {
     if (!user && state.isPreview) return;
+    const previousUid = state.uid;
+    bumpAuthEpoch();
+    quarantineLegacyGlobalKeys();
+    if (previousUid && (!user || previousUid !== user.uid)) {
+      clearSummaryCache(previousUid);
+    }
     if (user && state.isPreview) {
+      clearSummaryCache(PREVIEW_UID);
       clearPreviewStorage();
       resetPreviewStore();
       state.isPreview = false;
     }
+    resetCoreState();
     setRuntimeErrorUser(user?.uid || null);
     signedInUser = user;
     state.user = user;
@@ -96,7 +129,11 @@ export function initAuth() {
     }
     $('#login-screen').classList.add('hidden');
     if (hasDevicePin(user.uid)) {
-      const unlock = () => { $('#app-shell').classList.remove('hidden'); emit('auth', user); };
+      const unlock = () => {
+        bumpAuthEpoch();
+        $('#app-shell').classList.remove('hidden');
+        emit('auth', user);
+      };
       $('#app-shell').classList.add('hidden');
       showDeviceLock(user.uid, unlock, signOutUser, () => resetPinWithGoogle(user));
       return;
@@ -122,7 +159,7 @@ export async function signOutUser() {
     danger: true
   });
   if (!ok) return;
-  clearSummaryCache();
+  clearSummaryCache(state.uid);
   try { await signOut(auth); } catch (e) {
     reportRuntimeError(e, { category: 'firebase', source: 'auth' });
     toast(e.message, 'err');

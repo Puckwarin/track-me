@@ -1,13 +1,30 @@
-import { addDoc, deleteDoc, writeBatch, doc } from 'firebase/firestore';
+import { addDoc, deleteDoc } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, localDateStr, isValidCalendarDate, toNum, toast, openModal, confirmDialog } from './util.js';
 import { readLabReportFromPhoto, explainGeminiError, runImageBatch, formatImageProgress } from './nutrition.js';
 import { LAB_PANEL_TEMPLATES, findLatestLabDefaults, parseBulkLabText } from './labTemplates.js';
 import { iconSvg } from './icons.js';
-import { guardPreviewWrite } from './preview.js';
+import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { bindChartInspector, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
 import { getChartPalette, sparklineSvg } from './chartPrimitives.js';
+import { commitChunkedOperations, createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
+
+const labSubmitLock = createSubmitLock();
+registerAccountResetHook(() => {
+  labSubmitLock.clear();
+});
+
+function normalizeLabImportRecord(rec) {
+  return {
+    date: String(rec?.date || '').trim(),
+    name: String(rec?.name || '').trim().toLowerCase(),
+    value: typeof rec?.value === 'number' && Number.isFinite(rec.value) ? Number(rec.value) : 0,
+    unit: String(rec?.unit || '').trim(),
+    refLow: rec?.refLow != null ? Number(rec.refLow) : '',
+    refHigh: rec?.refHigh != null ? Number(rec.refHigh) : ''
+  };
+}
 
 // ค่าอ้างอิงทั่วไปเพื่อช่วยกรอกเร็ว — ค่าจริงต่างกันตามห้องแล็บ/ชนิดสัตว์/อายุ ให้แก้ตามใบผลตรวจเสมอ
 export const LAB_PRESETS = [
@@ -230,60 +247,81 @@ async function onScanLabPhoto(e) {
         <button id="lbs-save" class="btn btn-primary min-h-[44px]">${iconSvg('check', { size: 15 })} บันทึกที่เลือก</button>
       </div>`, { wide: true });
 
-    $('#lbs-save', m.el).addEventListener('click', async () => {
-      if (guardPreviewWrite('การบันทึกผลตรวจจากรูปภาพ')) return;
-      const date = $('#lbs-date', m.el).value;
-      const globalNote = $('#lbs-note', m.el).value.trim();
-      if (!isValidCalendarDate(date)) return toast('กรุณาระบุวันที่ตรวจให้ถูกต้อง', 'err');
-      const LAB_MAX = 10000000;
-      const rowsToSave = [];
-      for (const rowEl of m.el.querySelectorAll('[data-lbs-row]')) {
-        const chk = rowEl.querySelector('.lbs-check');
-        if (!chk?.checked) continue;
-        const val = key => rowEl.querySelector(`[data-f="${key}"]`).value;
-        const name = val('name').trim();
-        const rawValue = val('value').trim();
-        const value = toNum(rawValue);
-        if (!name || rawValue === '' || value === null) continue;
-        if (value < 0 || value > LAB_MAX) return toast(`ค่าผลตรวจ "${name}" ต้องอยู่ระหว่าง 0 – 10,000,000`, 'err');
-        const refLow = toNum(val('refLow'));
-        const refHigh = toNum(val('refHigh'));
-        if ((refLow !== null && (refLow < 0 || refLow > LAB_MAX)) || (refHigh !== null && (refHigh < 0 || refHigh > LAB_MAX))) {
-          return toast(`ค่าอ้างอิงของ "${name}" ต้องอยู่ระหว่าง 0 – 10,000,000`, 'err');
+    $('#lbs-save', m.el).addEventListener('click', () => {
+      void labSubmitLock.run('lab-scan', async () => {
+        if (guardPreviewWrite('การบันทึกผลตรวจจากรูปภาพ')) return;
+        const date = $('#lbs-date', m.el).value;
+        const globalNote = $('#lbs-note', m.el).value.trim();
+        if (!isValidCalendarDate(date)) return toast('กรุณาระบุวันที่ตรวจให้ถูกต้อง', 'err');
+        const LAB_MAX = 10000000;
+        const rowsToSave = [];
+        for (const rowEl of m.el.querySelectorAll('[data-lbs-row]')) {
+          const chk = rowEl.querySelector('.lbs-check');
+          if (!chk?.checked) continue;
+          const val = k => rowEl.querySelector(`[data-f="${k}"]`).value;
+          const name = val('name').trim();
+          const rawValue = val('value').trim();
+          const value = toNum(rawValue);
+          if (!name || rawValue === '' || value === null) continue;
+          if (value < 0 || value > LAB_MAX) return toast(`ค่าผลตรวจ "${name}" ต้องอยู่ระหว่าง 0 – 10,000,000`, 'err');
+          const refLow = toNum(val('refLow'));
+          const refHigh = toNum(val('refHigh'));
+          if ((refLow !== null && (refLow < 0 || refLow > LAB_MAX)) || (refHigh !== null && (refHigh < 0 || refHigh > LAB_MAX))) {
+            return toast(`ค่าอ้างอิงของ "${name}" ต้องอยู่ระหว่าง 0 – 10,000,000`, 'err');
+          }
+          if (refLow !== null && refHigh !== null && refLow > refHigh) {
+            return toast(`ค่าอ้างอิงต่ำสุดของ "${name}" ต้องไม่มากกว่าสูงสุด`, 'err');
+          }
+          rowsToSave.push({
+            date,
+            name: name.slice(0, 80),
+            value,
+            unit: val('unit').trim().slice(0, 20),
+            refLow,
+            refHigh,
+            note: (items[+rowEl.dataset.lbsRow]?.note || globalNote || '').slice(0, 200),
+            createdAt: new Date()
+          });
         }
-        if (refLow !== null && refHigh !== null && refLow > refHigh) {
-          return toast(`ค่าอ้างอิงต่ำสุดของ "${name}" ต้องไม่มากกว่าสูงสุด`, 'err');
-        }
-        rowsToSave.push({
-          date,
-          name: name.slice(0, 80),
-          value,
-          unit: val('unit').trim().slice(0, 20),
-          refLow,
-          refHigh,
-          note: (items[+rowEl.dataset.lbsRow]?.note || globalNote || '').slice(0, 200),
-          createdAt: new Date()
+        if (!rowsToSave.length) return toast('เลือกรายการที่มีชื่อและตัวเลขอย่างน้อย 1 รายการ', 'err');
+
+        const plan = planSafeImportWrites(rowsToSave, {
+          prefix: 'lab',
+          sourceIdentity: 'lab_scan',
+          normalizeRecord: normalizeLabImportRecord,
+          existingDocs: state.labs || []
         });
-      }
-      if (!rowsToSave.length) return toast('เลือกรายการที่มีชื่อและตัวเลขอย่างน้อย 1 รายการ', 'err');
-      const btn = $('#lbs-save', m.el);
-      btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
-      try {
-        const commits = [];
-        for (let i = 0; i < rowsToSave.length; i += 450) {
-          const batch = writeBatch(db);
-          const colRef = userCol(state.uid, 'lab_records');
-          rowsToSave.slice(i, i + 450).forEach(rec => batch.set(doc(colRef), rec));
-          commits.push(batch.commit());
+        if (plan.collisions.length) {
+          return toast('พบรายการผลตรวจที่รหัสตรงกับข้อมูลเดิมแต่ค่าต่างกัน กรุณาตรวจสอบก่อนบันทึก', 'err');
         }
-        Promise.all(commits).catch(err => toast('บันทึกไม่สำเร็จ: ' + err.message, 'err'));
-        renderScanProgressStatus(st, { status: 'idle' });
-        m.close();
-        toast(`บันทึกผลตรวจ ${rowsToSave.length} รายการแล้ว`);
-      } catch (err) {
-        btn.disabled = false; btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึกที่เลือก`;
-        toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
-      }
+        if (!plan.toWrite.length) {
+          toast(`ผลตรวจที่เลือกทั้งหมดถูกบันทึกไว้แล้ว (${plan.summary.skippedExistingCount} รายการ)`, 'info');
+          return;
+        }
+
+        const uid = state.uid;
+        const epoch = getAuthEpoch();
+        const ops = plan.toWrite.map(entry => ({
+          cost: 1,
+          apply: batch => batch.set(userDoc(uid, 'lab_records', entry.id), entry.record)
+        }));
+
+        const btn = $('#lbs-save', m.el);
+        btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
+        try {
+          await commitChunkedOperations(ops, {
+            dbInstance: db,
+            isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
+          });
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          renderScanProgressStatus(st, { status: 'idle' });
+          m.close();
+          toast(`บันทึกผลตรวจ ${plan.toWrite.length} รายการแล้ว`);
+        } catch (err) {
+          btn.disabled = false; btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึกที่เลือก`;
+          if (!isSessionTransitionError(err)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+        }
+      });
     });
   } catch (err) {
     const msg = explainGeminiError(err);
@@ -323,59 +361,80 @@ function openLabBatchModal(initialRows, titleText = 'กรอกผลตรว
     </div>`, { wide: true });
 
   $('#lbb-save', m.el).addEventListener('click', () => {
-    if (guardPreviewWrite('การบันทึกผลตรวจเป็นชุด')) return;
-    const date = $('#lbb-date', m.el).value;
-    const note = $('#lbb-note', m.el).value.trim().slice(0, 200);
-    if (!isValidCalendarDate(date)) return toast('กรุณาระบุวันที่ตรวจให้ถูกต้อง', 'err');
-    const LAB_MAX = 10000000;
-    const rowsToSave = [];
-    for (const rowEl of m.el.querySelectorAll('[data-lbb-row]')) {
-      if (!rowEl.querySelector('.lbb-check')?.checked) continue;
-      const val = k => rowEl.querySelector(`[data-f="${k}"]`).value;
-      const name = val('name').trim();
-      const rawValue = val('value').trim();
-      const value = toNum(rawValue);
-      if (!name || rawValue === '' || value === null) continue;
-      if (value < 0 || value > LAB_MAX) return toast(`ค่าผลตรวจ "${name}" ต้องอยู่ระหว่าง 0 – 10,000,000`, 'err');
-      const refLow = toNum(val('refLow'));
-      const refHigh = toNum(val('refHigh'));
-      if ((refLow !== null && (refLow < 0 || refLow > LAB_MAX)) || (refHigh !== null && (refHigh < 0 || refHigh > LAB_MAX))) {
-        return toast(`ค่าอ้างอิงของ "${name}" ต้องอยู่ระหว่าง 0 – 10,000,000`, 'err');
+    void labSubmitLock.run('lab-batch', async () => {
+      if (guardPreviewWrite('การบันทึกผลตรวจเป็นชุด')) return;
+      const date = $('#lbb-date', m.el).value;
+      const note = $('#lbb-note', m.el).value.trim().slice(0, 200);
+      if (!isValidCalendarDate(date)) return toast('กรุณาระบุวันที่ตรวจให้ถูกต้อง', 'err');
+      const LAB_MAX = 10000000;
+      const rowsToSave = [];
+      for (const rowEl of m.el.querySelectorAll('[data-lbb-row]')) {
+        if (!rowEl.querySelector('.lbb-check')?.checked) continue;
+        const val = k => rowEl.querySelector(`[data-f="${k}"]`).value;
+        const name = val('name').trim();
+        const rawValue = val('value').trim();
+        const value = toNum(rawValue);
+        if (!name || rawValue === '' || value === null) continue;
+        if (value < 0 || value > LAB_MAX) return toast(`ค่าผลตรวจ "${name}" ต้องอยู่ระหว่าง 0 – 10,000,000`, 'err');
+        const refLow = toNum(val('refLow'));
+        const refHigh = toNum(val('refHigh'));
+        if ((refLow !== null && (refLow < 0 || refLow > LAB_MAX)) || (refHigh !== null && (refHigh < 0 || refHigh > LAB_MAX))) {
+          return toast(`ค่าอ้างอิงของ "${name}" ต้องอยู่ระหว่าง 0 – 10,000,000`, 'err');
+        }
+        if (refLow !== null && refHigh !== null && refLow > refHigh) {
+          return toast(`ค่าอ้างอิงต่ำสุดของ "${name}" ต้องไม่มากกว่าสูงสุด`, 'err');
+        }
+        rowsToSave.push({
+          date,
+          name: name.slice(0, 80),
+          value,
+          unit: val('unit').trim().slice(0, 20),
+          refLow,
+          refHigh,
+          note,
+          createdAt: new Date()
+        });
       }
-      if (refLow !== null && refHigh !== null && refLow > refHigh) {
-        return toast(`ค่าอ้างอิงต่ำสุดของ "${name}" ต้องไม่มากกว่าสูงสุด`, 'err');
-      }
-      rowsToSave.push({
-        date,
-        name: name.slice(0, 80),
-        value,
-        unit: val('unit').trim().slice(0, 20),
-        refLow,
-        refHigh,
-        note,
-        createdAt: new Date()
+      if (!rowsToSave.length) return toast('กรอกตัวเลขผลตรวจอย่างน้อย 1 รายการก่อนบันทึก', 'err');
+
+      const plan = planSafeImportWrites(rowsToSave, {
+        prefix: 'lab',
+        sourceIdentity: 'lab_batch',
+        normalizeRecord: normalizeLabImportRecord,
+        existingDocs: state.labs || []
       });
-    }
-    if (!rowsToSave.length) return toast('กรอกตัวเลขผลตรวจอย่างน้อย 1 รายการก่อนบันทึก', 'err');
-    const btn = $('#lbb-save', m.el);
-    btn.disabled = true;
-    btn.textContent = 'กำลังบันทึก...';
-    try {
-      const commits = [];
-      for (let i = 0; i < rowsToSave.length; i += 450) {
-        const batch = writeBatch(db);
-        const colRef = userCol(state.uid, 'lab_records');
-        rowsToSave.slice(i, i + 450).forEach(rec => batch.set(doc(colRef), rec));
-        commits.push(batch.commit());
+      if (plan.collisions.length) {
+        return toast('พบผลตรวจที่มีรหัสตรงกับข้อมูลเดิมแต่ค่าต่างกัน กรุณาตรวจสอบก่อนบันทึก', 'err');
       }
-      Promise.all(commits).catch(err => toast('บันทึกไม่สำเร็จ: ' + err.message, 'err'));
-      m.close();
-      toast(`บันทึกผลตรวจ ${rowsToSave.length} รายการแล้ว`);
-    } catch (err) {
-      btn.disabled = false;
-      btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึก`;
-      toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
-    }
+      if (!plan.toWrite.length) {
+        toast(`ผลตรวจที่กรอกมีอยู่ในระบบแล้ว (${plan.summary.skippedExistingCount} รายการ)`, 'info');
+        return;
+      }
+
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      const ops = plan.toWrite.map(entry => ({
+        cost: 1,
+        apply: batch => batch.set(userDoc(uid, 'lab_records', entry.id), entry.record)
+      }));
+
+      const btn = $('#lbb-save', m.el);
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก...';
+      try {
+        await commitChunkedOperations(ops, {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        m.close();
+        toast(`บันทึกผลตรวจ ${plan.toWrite.length} รายการแล้ว`);
+      } catch (err) {
+        btn.disabled = false;
+        btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึก`;
+        if (!isSessionTransitionError(err)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      }
+    });
   });
 }
 

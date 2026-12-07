@@ -2,8 +2,8 @@
 
 **สถานะเอกสาร:** `Revision 7 merged into main via PR #31`  
 **สถานะ Phase 0 Handoff:** `ACCEPTED` (Owner Acceptance ประกาศเมื่อ 2026-12-06 หลัง Final Cross-Document Review: PASS, 0 Blocking Findings)  
-**สถานะการอนุมัติ Phase 1:** `AUTHORIZED` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; ขอบเขตตาม T-P1-01 ถึง T-P1-04 โดย T-P1-04 ต้องทำ Complete Storage Inventory/Classification ก่อน และอนุญาตให้เปลี่ยนหรือ migrate เฉพาะ keys ที่ยืนยันประเภทจากหลักฐานแล้ว; Uncertain keys ต้องคงเดิมโดยไม่ย้าย ไม่ลบ และไม่ reclassify จนกว่าจะมี Owner Decision เฉพาะเพิ่มเติม)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Phase 0 Handoff ACCEPTED; Phase 1 AUTHORIZED; Governance authorization record only; Revision 7 remains the latest numbered documentation revision)  
+**สถานะการอนุมัติและดำเนินการ Phase 1:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04 — Unit-Verified with Emulator & Live-Browser Limitations)` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; ดำเนินการครบ `T-P1-01`..`T-P1-04` พร้อม `DEC-06 B` Inventory 27 รายการ และคง Uncertain keys ทั้ง 9 กลุ่มไว้เดิมทั้งหมด; งาน Firestore Emulator และ Multi-Account Browser QA ยังค้างอยู่ และ Phase 2–6 ยัง `NOT AUTHORIZED`)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Phase 0 Handoff ACCEPTED; Phase 1 `T-P1-01`..`T-P1-04` implemented & unit-verified with documented blockers)  
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
 **Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
