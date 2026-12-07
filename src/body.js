@@ -230,6 +230,9 @@ export function mountBody(el) {
     const b = e.target.closest('[data-del]');
     if (!b) return;
     if (guardPreviewWrite('การลบข้อมูลสัดส่วน')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const delId = b.dataset.del;
     const ok = await confirmDialog({
       title: 'ลบข้อมูลน้ำหนักและสัดส่วน?',
@@ -238,8 +241,8 @@ export function mountBody(el) {
       cancelText: 'ยกเลิก',
       danger: true
     });
-    if (!ok) return;
-    deleteDoc(userDoc(state.uid, 'body_records', delId)).catch(err => toast(err.message, 'err'));
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    deleteDoc(userDoc(uid, 'body_records', delId)).catch(err => toast(err.message, 'err'));
   });
   $('#bz-list', root).addEventListener('click', async e => {
     const editBtn = e.target.closest('[data-ss-edit]');
@@ -251,6 +254,9 @@ export function mountBody(el) {
     const b = e.target.closest('[data-ss-del]');
     if (!b) return;
     if (guardPreviewWrite('การลบข้อมูลการนอน/ก้าวเดิน')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const delId = b.dataset.ssDel;
     const ok = await confirmDialog({
       title: 'ลบข้อมูลการนอน/ก้าวเดิน?',
@@ -259,8 +265,8 @@ export function mountBody(el) {
       cancelText: 'ยกเลิก',
       danger: true
     });
-    if (!ok) return;
-    deleteDoc(userDoc(state.uid, 'body_records', delId)).catch(err => toast(err.message, 'err'));
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    deleteDoc(userDoc(uid, 'body_records', delId)).catch(err => toast(err.message, 'err'));
   });
   setBodyTab('body');
   render();
