@@ -492,11 +492,14 @@ async function onChange(e) {
       renderReminders();
       return;
     }
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const [col, id] = single.dataset.ntRemind.split(':');
     const remindDays = Number(single.value);
     try {
-      updateDoc(userDoc(state.uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() })
-        .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+      updateDoc(userDoc(uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() })
+        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
       toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
     } catch (err) {
       toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
@@ -581,6 +584,9 @@ async function onClick(e) {
       return;
     }
     if (guardPreviewWrite('การบันทึกสถานะกำหนดการ')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const today = localDateStr();
     const baseDate = item.nextDate && item.nextDate > today ? item.nextDate : today;
     const next = computeNextScheduleDate(item, baseDate);
@@ -588,7 +594,7 @@ async function onClick(e) {
     const nextCount = (Number(item.completedCount) || 0) + 1;
     try {
       if (next) {
-        updateDoc(userDoc(state.uid, item.col, item.id), {
+        updateDoc(userDoc(uid, item.col, item.id), {
           date: today,
           nextDate: next,
           done: false,
@@ -596,16 +602,16 @@ async function onClick(e) {
           lastDoneAt: nowIso,
           completedCount: nextCount,
           updatedAt: new Date()
-        }).catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
         toast(`บันทึกเรียบร้อย · รอบถัดไป ${fmtDate(next)}`);
       } else {
         const nextDone = !item.done;
-        updateDoc(userDoc(state.uid, item.col, item.id), {
+        updateDoc(userDoc(uid, item.col, item.id), {
           done: nextDone,
           dismissedFor: item.nextDate || today,
           ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
           updatedAt: new Date()
-        }).catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
         toast(nextDone ? 'ทำเครื่องหมายเสร็จสิ้นแล้ว' : 'เปิดรายการกลับมาอีกครั้งแล้ว');
       }
       renderReminders();
@@ -630,13 +636,16 @@ async function onClick(e) {
     const r = collectReminders().find(x => x.uidKey === key);
     if (!r) return;
     if (guardPreviewWrite('การปิดแจ้งเตือนรายการนี้')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     try {
       if (r.kind === 'low') {
-        updateDoc(userDoc(state.uid, r.col, r.id), { lowDismissed: true, updatedAt: new Date() })
-          .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        updateDoc(userDoc(uid, r.col, r.id), { lowDismissed: true, updatedAt: new Date() })
+          .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
       } else {
-        updateDoc(userDoc(state.uid, r.col, r.id), { dismissedFor: r.date, updatedAt: new Date() })
-          .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        updateDoc(userDoc(uid, r.col, r.id), { dismissedFor: r.date, updatedAt: new Date() })
+          .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
       }
       toast('ปิดแจ้งเตือนรายการนี้สำหรับรอบนี้แล้ว');
     } catch (err) {
