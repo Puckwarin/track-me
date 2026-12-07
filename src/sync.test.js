@@ -121,6 +121,31 @@ describe('sync watch, snapshot metadata, and offline status indicator', () => {
     expect(nodes['#sync-dot'].className).toContain('bg-rose-400');
   });
 
+
+  it('ignores a queued Firestore snapshot after the authenticated account changes', async () => {
+    installDomAndStorageMocks({ online: true });
+    const { state, bumpAuthEpoch } = await import('./state.js');
+    state.uid = 'user-A';
+    bumpAuthEpoch();
+    const { watch, syncState } = await import('./sync.js');
+    const cb = vi.fn();
+    const q = { name: 'account-A-query' };
+
+    watch('food', q, cb);
+    await vi.waitFor(() => expect(listeners.has(q)).toBe(true));
+
+    state.uid = 'user-B';
+    bumpAuthEpoch();
+    listeners.get(q).onNext({
+      metadata: { fromCache: false, hasPendingWrites: false },
+      docs: [{ id: 'private-A', data: () => ({ name: 'Account A data' }) }]
+    });
+
+    expect(cb).not.toHaveBeenCalled();
+    expect(unsubMocks[0]).toHaveBeenCalledTimes(1);
+    expect(syncState.pending.food).toBeUndefined();
+  });
+
   it('logs successful/pending-flushed/failed sync attempts to localStorage, builds diagnostic reports, and clears cleanly', async () => {
     const { store } = installDomAndStorageMocks({ online: true });
     const {
