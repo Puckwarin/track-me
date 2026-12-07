@@ -17,8 +17,8 @@
 - **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
 - **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; implementation remains gated by the relevant Phase authorization. `DEC-06` permits inventory-first handling and changes only for confirmed keys; Uncertain keys remain untouched pending any further key-specific Owner decision.
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
-- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`; remediation CI run `#198` ผ่าน Rules 5/5 และ Persistence 5/5; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`)
-- **Targeted Remediation (`P1-R1`..`P1-R3`):** แก้ไขและตรวจสอบในเครื่องแล้วใน commit `18141bbe8999f03c67e00d185f338ba0331d621d`; [CI run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) ผ่าน Coverage, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build. การแก้ไขนี้ไม่ถือเป็นการรับรอง Phase 1; Live Browser QA ยัง Blocked.
+- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`; follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` passed CI run `#200`; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`)
+- **Targeted Remediation (`P1-R1`..`P1-R3`):** แก้ไขและตรวจสอบในเครื่องแล้วใน commit `18141bbe8999f03c67e00d185f338ba0331d621d`; [CI run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) ผ่าน Coverage, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build. Follow-up account-session guards ใน commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน [CI run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227): Coverage 335/10 skipped, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build; Deploy และ Pages artifact ถูก skip. การแก้ไขนี้ไม่ถือเป็นการรับรอง Phase 1; Live Browser QA ยัง Blocked.
 - **Gate Label:** **`PHASE 1 IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED; CI EMULATOR SUITES PASS; LIVE BROWSER QA NOT EXECUTED — BLOCKED: NO STAGING TEST ACCOUNTS AVAILABLE; PHASE 1 OWNER ACCEPTANCE PENDING; PHASE 2–6 NOT AUTHORIZED`**
 
 ---
@@ -33,6 +33,16 @@
 - **ผล CI:** GitHub Actions [run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) สำเร็จบน tested commit: Coverage `331 passed / 10 skipped`, Firestore Rules Emulator `5/5`, Phase 1 Persistence Emulator `5/5` และ Build ผ่าน; Pages artifact upload และ Deploy ถูก skip สำหรับ PR
 - **Live Browser QA:** `NOT EXECUTED — BLOCKED: No staging test accounts available`. Unit/UI harness และ Emulator tests ไม่ทดแทน QA บน browser จริงหรือการตรวจแยกบัญชีจริง
 - **ขอบเขต / gate:** ไม่มีการแก้ Firestore Rules, Production data, deployment configuration, version/baseline, uncertain-key migration หรือ Phase 2–6. Phase 1 ยังรอ Independent Review และ Owner acceptance; ไม่ประกาศ Accepted หรือ Closed
+
+## [2026-12-07] Phase 1 Account-Session Follow-up
+
+- **Commit / tested source:** `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` บน `dev/implement-phase1`, PR #38; [CI run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227) สำเร็จ
+- **การเปลี่ยนแปลง:** ผูก lifecycle ของ modal/dialog กับ Auth Epoch และ UID; ปิด modal เมื่อ Account Reset และยกเลิก interaction/confirmation เก่าที่ค้าง; reset form/draft และตัวเลือกเฉพาะ session ใน body, care, expense, food, inventory, lab, period, profile, symptoms และ workout; เพิ่ม UID/Epoch guards ให้ OCR/CSV/AI/async save callbacks; ใช้ lock token เพื่อไม่ให้ `finally` เก่าปลด lock ของ session ใหม่
+- **Regression evidence:** `src/util.test.js` ตรวจ modal close, stale interaction และ cancel pending confirmation; `src/batch.test.js` ตรวจ stale `finally` กับ lock key เดิม; ชุด care และ Phase 1 UI harness เดิมครอบคลุมการเปลี่ยนบัญชี, Preview, stale scan/save completion และ retry
+- **ผลตรวจในเครื่องบนเนื้อหาของ commit:** `npm test` และ `npm run test:coverage` ผ่าน `335 passed / 10 skipped` (`54 passed | 2 skipped` จาก 56 files); `npm run lint`, `npm run build` (262 modules), `npm run lock:check` และ `git diff --check` ผ่าน. Rules/Persistence Emulator scripts รันไม่ได้เพราะไม่มี Java Runtime; 10 skipped ไม่ถือเป็น Emulator pass
+- **CI:** Run `#200` tested SHA `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน checks, Coverage `335 passed / 10 skipped`, Rules Emulator `5/5`, Persistence Emulator `5/5` และ Build; Deploy และ Pages artifact ถูก skip. Local Emulator commands ยังรันไม่ได้เพราะไม่มี Java Runtime.
+- **Live Browser QA:** `NOT EXECUTED — BLOCKED: No staging test accounts available`. Unit/UI harness และ Emulator ไม่ทดแทน real-browser/account-isolation QA
+- **สถานะ:** Phase 1 ยังรอ Independent Review และ Owner acceptance; Phase 2–6 ยัง `NOT AUTHORIZED`; ไม่มีการ merge, deploy, เปลี่ยน version/baseline หรือแก้ Production Rules/data
 
 ## [2026-12-07] Phase 1 DOM Integration & Emulator Persistence Integration Test Additions
 

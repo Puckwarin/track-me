@@ -15,9 +15,9 @@
 | --- | --- | --- | --- | --- | --- |
 | **G-01** | `npm run lock:check` | Automated | `1234` entries; `0` missing optionalDependencies (`0` errors) | `PASS` | Lockfile ตรงกับ `package.json` ไม่มี package ใหม่เพิ่มใน Phase 1 |
 | **G-02** | `npm run lint` | Automated | `0 errors, 0 warnings` | `PASS` | Static ESLint ครอบคลุมไฟล์ Phase 1 และชุดทดสอบใหม่ทั้งหมด |
-| **G-03** | `npm test` | Automated (Unit + UI-handler harness — Local Workspace) | Remediation run: `331 passed \| 10 skipped` (`54 passed \| 2 skipped (56)` files); `npm run test:coverage` ผลเดียวกัน | `PASS WITH LIMITATION` | `src/phase1UiIntegration.test.js` ใช้ custom `FakeElement` harness ไม่ใช่ Live Browser; emulator suites ถูก skip ใน Local Workspace ที่ไม่มี Java 21 |
+| **G-03** | `npm test` | Automated (Unit + UI-handler harness — Local Workspace) | Follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd`: `335 passed \| 10 skipped` (`54 passed \| 2 skipped (56)` files); `npm run test:coverage` ผลเดียวกัน | `PASS WITH LIMITATION` | `src/phase1UiIntegration.test.js` ใช้ custom `FakeElement` harness ไม่ใช่ Live Browser; Emulator suites skip ใน Local Workspace ที่ไม่มี Java Runtime |
 | **G-04** | `npm run build` | Automated (Build) | ตรวจสอบผ่าน Vite production build | `PASS` | คงการ split `firebase/firestore` เป็น async chunk หลัง Phase 1; ไม่ใช่หลักฐาน FCP/LCP บนอุปกรณ์จริง |
-| **G-05** | `npm run test:rules` และ `npm run test:persistence` | Firestore Rules & Persistence Emulator (separate CI steps) | GitHub Actions [run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434), tested commit `18141bbe8999f03c67e00d185f338ba0331d621d`: Rules `5/5` PASS; Persistence `5/5` PASS | `PASS` | Run #198 ผ่านจริงใน CI ที่ใช้ Java 21; คำสั่ง Emulator ทั้งสองรันใน Local Workspace ไม่ได้เพราะไม่มี Java Runtime; Emulator ไม่ทดแทน Live Browser QA |
+| **G-05** | `npm run test:rules` และ `npm run test:persistence` | Firestore Rules & Persistence Emulator (separate CI steps) | Historical [run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) passed Rules `5/5` + Persistence `5/5`; follow-up [run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227) tested `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` and passed Rules `5/5` + Persistence `5/5` | `PASS WITH LIMITATION` | CI Run #200 passed; local Emulator commands could not start because Java Runtime is missing. Run #198 is historical only; Emulator does not replace Live Browser QA |
 
 > **สรุปสิ่งที่ยังต้องปิดก่อนรับรอง Phase 1 (สถานะล่าสุด `2026-12-07`):**
 > 1. **Live Browser QA ด้วยบัญชี staging 2 บัญชี:** `NOT EXECUTED — BLOCKED: No staging test accounts available`; DOM harness (`src/phase1UiIntegration.test.js`) ไม่ได้ยืนยัน Firebase Auth, real browser หรือ real Firestore account isolation (`QA-P1-03-01/04/05`, `QA-P1-04-02/05`, `RT-01`)
@@ -33,6 +33,10 @@
 | **P1-R3 — Batch limit enforcement** | `src/batch.test.js`: maxOps `400/401/500`, `apply()` and `{ type, ref }` cost `401` rejection before batch creation, split `ops[]`/`_subOps`, ordering, and `400/401/805` boundaries | `PASS` (Vitest; sequential/partial-failure regression tests also pass) |
 
 **Remediation commit:** `18141bbe8999f03c67e00d185f338ba0331d621d`. **CI:** [run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) passed Coverage (`331 passed / 10 skipped`), Rules Emulator (`5/5`), Persistence Emulator (`5/5`), and Build. Deploy job and Pages artifact upload were skipped for this PR run.
+
+### Account-Session Follow-up — commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd`
+
+Local `npm test` and `npm run test:coverage` passed `335 / 10 skipped`; lint, build, lockfile check and diff whitespace check passed. The modal lifecycle, stale interaction, pending confirmation, care state isolation and lock-token regressions passed in Vitest/UI harness. CI [Run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227) for this exact SHA passed Coverage `335/10 skipped`, Rules Emulator `5/5`, Persistence Emulator `5/5`, and Build; Deploy and Pages artifact were skipped. Local Rules and Persistence Emulator commands did not execute because Java Runtime is unavailable. Runs `#198/#199` are not evidence for this commit.
 
 ### Owner-run Live Browser QA — `NOT EXECUTED — BLOCKED: No staging test accounts available`
 

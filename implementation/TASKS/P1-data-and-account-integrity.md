@@ -1,7 +1,7 @@
 # Phase 1 Tasks — Critical Data Integrity & Account Isolation
 
-> **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`); แก้ไข P1-R1..R3 และตรวจสอบในเครื่องแล้ว; CI run `#198` PASS; Phase 1 ยังรอการตรวจรับ
-> ดำเนินการเฉพาะขอบเขต `T-P1-01` ถึง `T-P1-04` แล้ว พร้อม unit tests (`src/batch.test.js`, `src/migrate.test.js`, `src/accountIsolation.test.js`, `src/storageInventory.test.js`), `FakeElement` UI-handler harness (`src/phase1UiIntegration.test.js`: 13/13; ไม่ใช่ Live Browser QA) และ `DEC-06 B` Inventory-First; CI run `#198` ที่ tested commit `18141bbe8999f03c67e00d185f338ba0331d621d` ผ่าน Coverage `331/10 skipped`, Rules `5/5` และ Persistence `5/5`; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`; Phase 2–6 ยัง `NOT AUTHORIZED`
+> **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`); follow-up session guards commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน local tests และ CI Run `#200`; Phase 1 ยังรอการตรวจรับ
+> ดำเนินการเฉพาะขอบเขต `T-P1-01` ถึง `T-P1-04` แล้ว พร้อม unit tests, `FakeElement` UI-handler harness (`src/phase1UiIntegration.test.js`; ไม่ใช่ Live Browser QA) และ `DEC-06 B` Inventory-First; Run `#198` เป็นหลักฐาน historical ของ commit `18141bbe8999f03c67e00d185f338ba0331d621d` เท่านั้น; follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน local `npm test`/coverage `335/10 skipped`, lint, build และ lock check; CI Run `#200` ผ่าน Coverage `335/10 skipped`, Rules Emulator `5/5`, Persistence Emulator `5/5` และ Build; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`; Phase 2–6 ยัง `NOT AUTHORIZED`
 
 ## การแก้ไขเฉพาะจุด — P1-R1..R3 (ข้อค้นพบจาก Independent Review)
 
@@ -12,6 +12,13 @@
 - **ผลตรวจในเครื่อง:** `npm test` และ `npm run test:coverage` ผ่าน `331 passed / 10 skipped`; `npm run lint`, `npm run build`, `npm run lock:check` ผ่าน. `npm run test:rules` และ `npm run test:persistence` เริ่มไม่ได้ (`NOT EXECUTED — BLOCKED`) เพราะไม่มี Java Runtime; ไม่นับเป็นผล Emulator pass
 - **ผล CI:** [GitHub Actions run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434), tested commit `18141bbe8999f03c67e00d185f338ba0331d621d`, สำเร็จ: Coverage `331 passed / 10 skipped`, Firestore Rules Emulator `5/5`, Phase 1 Persistence Emulator `5/5`, Build PASS; Pages artifact upload และ Deploy ถูก skip
 - **Live Browser QA:** `NOT EXECUTED — BLOCKED: No staging test accounts available`. Unit/UI harness และ Emulator tests ไม่ทดแทน QA บน browser จริงหรือการตรวจแยกบัญชีจริง; Phase 1 ยังไม่ `Accepted` หรือ `Closed` และต้องรอ Independent Review กับ Project Owner
+
+## Follow-up — Session-bound UI and async callbacks
+
+- **Commit:** `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd`; CI [Run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227) passed for this exact SHA: Coverage `335/10 skipped`, Rules `5/5`, Persistence `5/5`, Build PASS; Deploy/Pages artifact skipped.
+- **Changes:** Shared modal/dialog lifecycle now binds to UID/Auth Epoch and closes on account reset; module resets clear session-specific drafts/selections; asynchronous scans, imports, and writes recheck the original session before updating state or UI; stale lock cleanup cannot release a newer operation's lock.
+- **Local verification:** `npm test` and `npm run test:coverage` pass `335 passed / 10 skipped`; `npm run lint`, `npm run build`, `npm run lock:check` pass. Local Rules/Persistence Emulator runs are `NOT EXECUTED — BLOCKED` because Java Runtime is unavailable; Run `#200` is the Emulator evidence for this follow-up.
+- **Live Browser QA:** `NOT EXECUTED — BLOCKED: No staging test accounts available`; harness and emulator results cannot substitute for real-browser/account-isolation testing. Phase 1 acceptance/closure remains pending Owner and Independent Review.
 
 ---
 
