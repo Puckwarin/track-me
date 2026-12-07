@@ -448,7 +448,7 @@ async function confirmRecurringBill(plan, triggerBtn = null) {
       toast(`ยืนยันรายจ่าย ${plan.merchant} และเลื่อนรอบถัดไปเป็น ${fmtDate(nextDate)} แล้ว`);
       renderReminders();
     } catch (err) {
-      if (isSessionTransitionError(err)) return;
+      if (isSessionTransitionError(err) || !isAuthEpochCurrent(epoch, uid)) return;
       toast('บันทึกรายจ่ายประจำไม่สำเร็จ: ' + err.message, 'err');
     } finally {
       if (triggerBtn?.isConnected) triggerBtn.disabled = false;
@@ -565,7 +565,7 @@ async function onClick(e) {
         toast(`ตั้งเตือน ${targets.length} รายการเป็น “${remindLabel(remindDays)}” แล้ว`);
         renderReminders();
       } catch (err) {
-        if (isSessionTransitionError(err)) return;
+        if (isSessionTransitionError(err) || !isAuthEpochCurrent(epoch, uid)) return;
         toast('ตั้งเตือนไม่สำเร็จ: ' + err.message, 'err');
       } finally {
         if (bulkApplyBtn?.isConnected) bulkApplyBtn.disabled = false;
