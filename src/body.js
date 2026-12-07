@@ -13,7 +13,22 @@ import { createSubmitLock, commitChunkedOperations, isSessionTransitionError } f
 export { bodyLatest, sortBodyDesc };
 
 const bodySubmitLock = createSubmitLock();
-registerAccountResetHook(() => bodySubmitLock.clear());
+registerAccountResetHook(() => {
+  bodySubmitLock.clear();
+  activeBodyTab = 'body';
+  activeMetric = 'weight';
+  activeSleepStepsMetric = 'sleepHours';
+  if (!root?.isConnected) return;
+  ['b-weight', 'b-bust', 'b-waist', 'b-hip', 'b-arm', 'b-thigh', 'b-note',
+    'bz-steps', 'bz-sleep', 'bz-bed', 'bz-wake', 'bz-note', 'bz-sleep-slider']
+    .forEach(id => { const input = $('#' + id, root); if (input) input.value = ''; });
+  ['b-date', 'bz-date'].forEach(id => { const input = $('#' + id, root); if (input) input.value = localDateStr(); });
+  const sleepBadge = $('#bz-sleep-badge', root);
+  if (sleepBadge) sleepBadge.textContent = 'ยังไม่ระบุ';
+  const scanInput = $('#bz-csv', root);
+  if (scanInput) scanInput.value = '';
+  setBodyTab('body');
+});
 
 const CHART_METRICS = [
   { key: 'weight', label: 'น้ำหนัก', unit: 'กก.', paletteKey: 'brandDark' },
@@ -739,12 +754,12 @@ function openZeppImportPreviewModal(records, defaultSource = 'zepp_csv') {
     });
   });
 
-  const modalUid = state.uid;
-  const modalEpoch = getAuthEpoch();
+  const modalUid = modalRes?.uid;
+  const modalEpoch = modalRes?.epoch;
 
   $('#zp-confirm', box)?.addEventListener('click', async () => {
     if (guardPreviewWrite('การนำเข้าข้อมูลจาก Zepp')) return;
-    if (!isAuthEpochCurrent(modalEpoch, modalUid)) {
+    if (!modalRes?.isSessionCurrent?.() || !isAuthEpochCurrent(modalEpoch, modalUid)) {
       box.querySelector('[data-close]')?.click();
       return;
     }
@@ -790,6 +805,10 @@ function openZeppImportPreviewModal(records, defaultSource = 'zepp_csv') {
 }
 
 async function handleCsvImport(e) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const files = [...(e.target.files || [])];
   e.target.value = '';
   if (!files.length) return;
@@ -798,6 +817,7 @@ async function handleCsvImport(e) {
     let skipped = 0;
     for (const f of files) {
       const text = await f.text();
+      if (!isCurrentSession()) return;
       const parsed = parseZeppCsv(text, f.name);
       parsedLists.push(parsed.records);
       skipped += parsed.skipped || 0;
@@ -809,8 +829,10 @@ async function handleCsvImport(e) {
     if (skipped > 0) {
       toast(`อ่านได้ ${merged.length} วัน (ข้ามแถวว่าง ${skipped} แถว)`);
     }
+    if (!isCurrentSession()) return;
     openZeppImportPreviewModal(merged, 'zepp_csv');
   } catch (err) {
+    if (!isCurrentSession()) return;
     toast('อ่านไฟล์ CSV ไม่สำเร็จ: ' + err.message, 'err');
   }
 }
@@ -897,7 +919,13 @@ function openSleepStepsModal(prefill = null) {
   if (!box) return;
   bindSleepSliderPair(box, 'bzm');
   $('#bzm-date', box)?.addEventListener('change', e => fillSleepFormFromDate(box, 'bzm', e.target.value));
-  $('#bzm-save', box)?.addEventListener('click', () => saveSleepSteps(box, 'bzm', () => modal?.close?.()));
+  $('#bzm-save', box)?.addEventListener('click', () => {
+    if (!modal?.isSessionCurrent?.()) {
+      modal?.close?.();
+      return;
+    }
+    saveSleepSteps(box, 'bzm', () => modal?.close?.());
+  });
 }
 
 async function saveSleepSteps(container = root, prefix = 'bz', onDone = null) {

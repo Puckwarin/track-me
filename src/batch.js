@@ -16,7 +16,7 @@ export function isSessionTransitionError(err) {
 }
 
 export function createSubmitLock() {
-  const active = new Set();
+  const active = new Map();
   return {
     isLocked: key => active.has(String(key)),
     run: (key, fn) => runWithSubmitLock(active, key, fn),
@@ -24,17 +24,18 @@ export function createSubmitLock() {
   };
 }
 
-export async function runWithSubmitLock(lockSet, key, fn) {
+export async function runWithSubmitLock(lockMap, key, fn) {
   const lockKey = String(key);
-  if (lockSet.has(lockKey)) {
+  if (lockMap.has(lockKey)) {
     return { locked: true, skipped: true, value: undefined };
   }
-  lockSet.add(lockKey);
+  const token = {};
+  lockMap.set(lockKey, token);
   try {
     const value = await fn();
     return { locked: false, skipped: false, value };
   } finally {
-    lockSet.delete(lockKey);
+    if (lockMap.get(lockKey) === token) lockMap.delete(lockKey);
   }
 }
 

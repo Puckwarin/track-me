@@ -75,6 +75,14 @@ export function resetFoodState() {
   collapsedMeals.clear();
   foodSubmitLock.clear();
   if (root?.isConnected) {
+    ['#f-name', '#f-qty', '#f-edible', '#f-gross'].forEach(sel => {
+      const input = $(sel, root);
+      if (input) input.value = '';
+    });
+    const date = $('#f-date', root);
+    if (date) date.value = localDateStr();
+    manualMealTouched = false;
+    fillMealSelect({ preferAutoDefault: true });
     closeFoodCombobox();
     renderDay();
   }
@@ -1826,6 +1834,10 @@ function openBatchFoodScanModal(results, errors, onCleanup = null) {
     </div>`, { size: 'xl', onClose: onCleanup });
 
   $('#bfs-save', m.el).addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (guardPreviewWrite('การบันทึกอาหารจากรูปภาพ')) return;
     const date = $('#bfs-date', m.el).value;
     const mealSel = $('#bfs-meal', m.el);
@@ -1978,6 +1990,10 @@ function openBatchFoodScanModal(results, errors, onCleanup = null) {
 }
 
 async function onScanFiles(e, mode) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const files = [...(e.target.files || [])];
   e.target.value = '';
   if (!files.length) return;
@@ -2001,6 +2017,7 @@ async function onScanFiles(e, mode) {
       files,
       (file, _idx, opts) => (mode === 'barcode' ? scanBarcodeFile(file, opts) : scanLabelFile(file, opts)),
       info => {
+        if (!isCurrentSession()) return;
         const cleanStage = String(info.stageText || '').replace(/[.…]+$/, '').trim();
         const msg = cleanStage
           ? `อัปโหลด ${info.total} รูป · ${cleanStage} ${info.activeIndex}/${info.total} (${info.percent}%)…`
@@ -2013,6 +2030,10 @@ async function onScanFiles(e, mode) {
       },
       { concurrency: mode === 'barcode' ? 2 : 1 }
     );
+    if (!isCurrentSession()) {
+      revokeAllPreviews();
+      return;
+    }
     if (!results.length && errors.length) {
       revokeAllPreviews();
       setFoodScanStatus(errors[0].message, 'err');
@@ -2027,6 +2048,7 @@ async function onScanFiles(e, mode) {
     openBatchFoodScanModal(results, errors, revokeAllPreviews);
   } catch (err) {
     revokeAllPreviews();
+    if (!isCurrentSession()) return;
     const msg = explainGeminiError(err);
     setFoodScanStatus(msg, 'err');
     toast(msg, 'err');
@@ -2120,6 +2142,10 @@ export function openLibrary(onPick) {
     render();
   });
   $('#lib-add-to-meal', m.el).addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (guardPreviewWrite('การเพิ่มหลายเมนูจากคลัง')) return;
     const picked = getPresets().filter(p => selected.has(p.id));
     if (!picked.length || !state.uid) return;
@@ -2183,6 +2209,10 @@ export function openLibrary(onPick) {
   });
   $('#lib-bulk-category', m.el).addEventListener('change', render);
   $('#lib-change-category', m.el).addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (guardPreviewWrite('การเปลี่ยนหมวดหมู่หลายรายการ')) return;
     if (!state.uid) return;
     const category = $('#lib-bulk-category', m.el).value, foods = state.customFoods.filter(f => selected.has(f.id));
@@ -2194,7 +2224,7 @@ export function openLibrary(onPick) {
       cancelText: 'ยกเลิก',
       danger: false
     });
-    if (!ok || !state.uid) return;
+    if (!ok || !m.isSessionCurrent() || !state.uid) return;
     const uid = state.uid;
     const epoch = getAuthEpoch();
     const catBtn = $('#lib-change-category', m.el);
@@ -2224,6 +2254,10 @@ export function openLibrary(onPick) {
     });
   });
   $('#lib-delete-selected', m.el).addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (guardPreviewWrite('การลบเมนูหลายรายการ')) return;
     if (!state.uid) return;
     const foods = state.customFoods.filter(f => selected.has(f.id));
@@ -2239,7 +2273,7 @@ export function openLibrary(onPick) {
       cancelText: 'ยกเลิก',
       danger: true
     });
-    if (!ok || !state.uid) return;
+    if (!ok || !m.isSessionCurrent() || !state.uid) return;
     const uid = state.uid;
     const epoch = getAuthEpoch();
     const delBtn = $('#lib-delete-selected', m.el);
@@ -2274,6 +2308,10 @@ export function openLibrary(onPick) {
     render();
   });
   m.el.addEventListener('click', async e => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     const b = e.target.closest('button'); if (!b) return;
     const list = visibleItems();
     if (b.dataset.pick !== undefined) { onPick(list[+b.dataset.pick]); m.close(); }
@@ -2400,6 +2438,10 @@ function openQuickBulkFoodLog() {
   updatePreview();
 
   $('#qb-save', m.el).addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (guardPreviewWrite('การเพิ่มอาหารหลายเมนู')) return;
     const date = $('#qb-date', m.el).value;
     const mealSel = $('#qb-meal', m.el);

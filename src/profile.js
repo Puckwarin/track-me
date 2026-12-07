@@ -418,6 +418,8 @@ export function resetProfileState() {
   activeRenameToast?.dismiss?.();
   activeRenameToast = null;
   notifiedRenameKeys.clear();
+  profileSubmitLock.clear();
+  if (root?.isConnected) fill();
 }
 
 registerAccountResetHook(resetProfileState);
@@ -518,8 +520,11 @@ export async function autoMigrateMealRenameConflicts(uid = state.uid) {
 export async function openMealOrganizerModal() {
   if (guardPreviewWrite('การจัดระเบียบและย้ายมื้อในประวัติอาหาร')) return;
   const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid) return;
   const currentMeals = getMeals().map(m => ({ id: m.id, name: String(m.name || '').trim() })).filter(m => m.name);
   const records = await fetchUserFoodRecords(uid, { force: true });
+  if (!isAuthEpochCurrent(epoch, uid)) return;
   const report = detectMealRenameConflicts(currentMeals, records);
   const allOrphans = findOrphanedMealGroups(currentMeals, records);
 
@@ -565,7 +570,7 @@ export async function openMealOrganizerModal() {
     </div>`, { wide: true });
 
   const modalUid = uid;
-  const modalEpoch = getAuthEpoch();
+  const modalEpoch = epoch;
 
   $('#org-apply', el)?.addEventListener('click', async e => {
     const btn = e.currentTarget;
@@ -692,9 +697,13 @@ export function mountProfile(el) {
     const idx = +b.dataset.rm;
     const target = meals[idx];
     if (!target) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid) return;
 
     const prev = originalMeals.find(o => o.id === target.id);
-    const records = await fetchUserFoodRecords(state.uid);
+    const records = await fetchUserFoodRecords(uid);
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     const matchCount = records.filter(r =>
       (r?.mealId && r.mealId === target.id) ||
       normMealName(rawMealOf(r)) === normMealName(target.name) ||
@@ -709,6 +718,7 @@ export function mountProfile(el) {
         okText: 'เข้าใจแล้ว',
         tone: 'warn'
       });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       if (choice === 'action') void openMealOrganizerModal();
       return;
     }
@@ -719,7 +729,7 @@ export function mountProfile(el) {
       confirmText: 'ลบมื้อนี้',
       danger: true
     });
-    if (!ok) return;
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
 
     meals.splice(idx, 1);
     dirty = true;

@@ -1,6 +1,6 @@
 import { addDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { userCol, userDoc } from './firestore.js';
-import { state, registerAccountResetHook } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, daysBetween, addDays, toast, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
@@ -27,7 +27,15 @@ registerAccountResetHook(() => {
   }
   if (root?.isConnected) {
     if (!state.uid) root.innerHTML = '';
-    else render();
+    else {
+      ['p-start', 'p-end', 'p-note'].forEach(id => {
+        const input = $('#' + id, root);
+        if (input) input.value = '';
+      });
+      const flow = $('#p-flow', root);
+      if (flow) flow.value = '';
+      render();
+    }
   }
 });
 
@@ -168,11 +176,16 @@ export function mountPeriod(el) {
       if (guardPreviewWrite('การอัปเดตวันสิ้นสุดรอบเดือน')) return;
       const p = state.period.find(i => i.id === end.dataset.end); if (!p) return;
       const d = localDateStr();
-      updateDoc(userDoc(state.uid, 'period_records', p.id), { end: d < p.start ? p.start : d }).catch(err => toast(err.message, 'err'));
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      updateDoc(userDoc(uid, 'period_records', p.id), { end: d < p.start ? p.start : d })
+        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
     }
     if (del) {
       if (guardPreviewWrite('การลบบันทึกรอบเดือน')) return;
       const delId = del.dataset.del;
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
       const ok = await confirmDialog({
         title: 'ลบบันทึกประจำเดือน?',
         message: 'ต้องการลบบันทึกประจำเดือนนี้ใช่หรือไม่?',
@@ -180,8 +193,9 @@ export function mountPeriod(el) {
         cancelText: 'ยกเลิก',
         danger: true
       });
-      if (!ok) return;
-      deleteDoc(userDoc(state.uid, 'period_records', delId)).catch(err => toast(err.message, 'err'));
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+      deleteDoc(userDoc(uid, 'period_records', delId))
+        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
     }
   });
   setPeriodTab('main');
@@ -333,6 +347,9 @@ export function render() {
 
 async function save() {
   if (guardPreviewWrite('การบันทึกรอบเดือน')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid) return;
   const start = $('#p-start', root).value, end = $('#p-end', root).value;
   const flow = $('#p-flow', root).value, note = $('#p-note', root).value.trim();
   if (!isValidCalendarDate(start)) return toast('กรุณาเลือกวันแรกที่ประจำเดือนมาให้ถูกต้อง', 'err');
@@ -346,10 +363,10 @@ async function save() {
       cancelText: 'ยกเลิก',
       danger: false
     });
-    if (!ok) return;
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
   }
-  addDoc(userCol(state.uid, 'period_records'), { start, end: end || null, flow, note, createdAt: new Date() })
-    .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
+  addDoc(userCol(uid, 'period_records'), { start, end: end || null, flow, note, createdAt: new Date() })
+    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
   ['p-end', 'p-note'].forEach(id => { $('#' + id, root).value = ''; });
   $('#p-flow', root).value = '';
   $('#p-start', root).value = localDateStr();

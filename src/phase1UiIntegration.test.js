@@ -544,8 +544,13 @@ vi.mock('./util.js', async importOriginal => {
       globalThis.document.body.appendChild(el);
       modalTracker.closeCalls = 0;
       let closed = false;
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
       const modalObj = {
         el,
+        uid,
+        epoch,
+        isSessionCurrent: () => !closed && isAuthEpochCurrent(epoch, uid),
         close: vi.fn(() => {
           if (closed) return;
           closed = true;
@@ -560,7 +565,7 @@ vi.mock('./util.js', async importOriginal => {
   };
 });
 
-import { state, bumpAuthEpoch, resetCoreState, runAccountResetHooks } from './state.js';
+import { state, bumpAuthEpoch, getAuthEpoch, isAuthEpochCurrent, resetCoreState, runAccountResetHooks } from './state.js';
 import { enterPreviewMode, exitPreviewMode } from './auth.js';
 import { mountSettings, refreshAccount } from './settings.js';
 import { mountReport } from './reports.js';

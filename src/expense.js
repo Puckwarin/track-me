@@ -86,6 +86,9 @@ export function resetExpenseState() {
   shareHandlingStarted = false;
   expenseSubmitLock.clear();
   if (root?.isConnected) {
+    resetForm();
+    setExpenseTab('log');
+    updateTypeUi();
     const stmtInput = $r('#ex-statement-text');
     if (stmtInput) stmtInput.value = '';
     const stmtStatus = $r('#ex-statement-status');
@@ -220,13 +223,14 @@ function explainExpenseWriteError(err) {
   return err?.message || 'ไม่สามารถบันทึกข้อมูลได้';
 }
 
-function saveTransactionRecord(record, prevEdit = null) {
-  if (!state.uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
+function saveTransactionRecord(record, prevEdit = null, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
+  if (!uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การบันทึกรายรับ-รายจ่าย')) return false;
+  if (!isAuthEpochCurrent(epoch, uid)) return false;
   const targetMonth = record.date.slice(0, 7);
   const docId = prevEdit?.id || record.id;
-  setDoc(userDoc(state.uid, 'expense_records', docId), buildExpensePayload(record))
-    .catch(err => toast(explainExpenseWriteError(err), 'err'));
+  setDoc(userDoc(uid, 'expense_records', docId), buildExpensePayload(record))
+    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
   selectedMonth = targetMonth;
   return true;
 }
@@ -835,6 +839,10 @@ function collectLearnedRulesFromRecord(record) {
 }
 
 async function runSlipScan(file) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const statusEl = root ? $r('#ex-ocr-status') : null;
   if (statusEl) {
     renderScanProgressStatus(statusEl, {
@@ -847,8 +855,9 @@ async function runSlipScan(file) {
   }
   try {
     const { ocrSlipInBrowser } = await import('./slipOcr.js');
+    if (!isCurrentSession()) return;
     const { parsed } = await ocrSlipInBrowser(file, (msg, meta) => {
-      if (statusEl && statusEl.isConnected) {
+      if (isCurrentSession() && statusEl && statusEl.isConnected) {
         renderScanProgressStatus(statusEl, {
           status: meta?.status || 'busy',
           text: msg,
@@ -858,6 +867,7 @@ async function runSlipScan(file) {
         });
       }
     });
+    if (!isCurrentSession()) return;
     parsed.category = resolveSlipCategory(parsed);
     if (statusEl && statusEl.isConnected) {
       renderScanProgressStatus(statusEl, {
@@ -870,6 +880,7 @@ async function runSlipScan(file) {
     }
     openSlipConfirmModal(parsed);
   } catch (err) {
+    if (!isCurrentSession()) return;
     const msg = 'อ่านสลิปไม่สำเร็จ: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง');
     if (statusEl && statusEl.isConnected) {
       renderScanProgressStatus(statusEl, { status: 'err', text: msg });
@@ -879,6 +890,10 @@ async function runSlipScan(file) {
 }
 
 async function runMultiSlipScan(files) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const statusEl = root ? $r('#ex-ocr-status') : null;
   if (statusEl) {
     renderScanProgressStatus(statusEl, {
@@ -891,8 +906,9 @@ async function runMultiSlipScan(files) {
   }
   try {
     const { ocrMultipleSlipsInBrowser } = await import('./slipOcr.js');
+    if (!isCurrentSession()) return;
     const results = await ocrMultipleSlipsInBrowser(files, (msg, meta) => {
-      if (statusEl && statusEl.isConnected) {
+      if (isCurrentSession() && statusEl && statusEl.isConnected) {
         renderScanProgressStatus(statusEl, {
           status: meta?.status || 'busy',
           text: msg,
@@ -902,6 +918,7 @@ async function runMultiSlipScan(files) {
         });
       }
     });
+    if (!isCurrentSession()) return;
     results.forEach(item => {
       if (item?.parsed) item.parsed.category = resolveSlipCategory(item.parsed);
     });
@@ -920,6 +937,7 @@ async function runMultiSlipScan(files) {
     if (okCount) openBatchSlipsConfirmModal(results);
     else toast('อ่านสลิปไม่สำเร็จ กรุณาลองภาพที่ชัดขึ้น', 'err');
   } catch (err) {
+    if (!isCurrentSession()) return;
     const msg = 'อ่านสลิปไม่สำเร็จ: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง');
     if (statusEl && statusEl.isConnected) {
       renderScanProgressStatus(statusEl, { status: 'err', text: msg });
@@ -988,6 +1006,10 @@ function openBatchSlipsConfirmModal(results) {
 
   $('#ms-confirm', m.el).addEventListener('click', () => {
     void expenseSubmitLock.run('slip-batch', async () => {
+      if (!m.isSessionCurrent()) {
+        m.close();
+        return;
+      }
       const rows = [...m.el.querySelectorAll('[data-ms-row]')];
       const rawRecords = [];
       for (const row of rows) {
@@ -1127,6 +1149,12 @@ export function openSlipConfirmModal(rawParsed) {
   noteInp?.addEventListener('input', resuggestSingle);
 
   $('#sl-confirm', m.el).addEventListener('click', async () => {
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     const amount = Number($('#sl-amount', m.el).value);
     const date = $('#sl-date', m.el).value;
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('กรุณากรอกยอดเงินที่ถูกต้อง (ไม่เกิน 100,000,000 บาท)', 'err');
@@ -1149,20 +1177,21 @@ export function openSlipConfirmModal(rawParsed) {
     const btn = $('#sl-confirm', m.el);
     btn.disabled = true;
     try {
-      const saved = await saveTransactionRecord(record);
-      if (!saved) return;
+      const saved = await saveTransactionRecord(record, null, { uid, epoch });
+      if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
       const learnedRules = collectLearnedRulesFromRecord(record);
-      if (learnedRules.length && state.uid) {
-        rememberExpenseRules(learnedRules);
+      if (learnedRules.length) {
+        await rememberExpenseRules(learnedRules, { uid, epoch });
       }
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
       toast(`บันทึกรายจ่าย ${fmtMoney(record.amount)} บาท แล้ว 💸`);
       clearOcrStatus();
       m.close();
     } catch (err) {
-      toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
     } finally {
-      btn.disabled = false;
+      if (btn?.isConnected) btn.disabled = false;
     }
   });
 }
@@ -1170,6 +1199,10 @@ export function openSlipConfirmModal(rawParsed) {
 let shareHandlingStarted = false;
 export async function handleSharedSlipLaunch(showTabFn) {
   if (shareHandlingStarted) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const params = new URLSearchParams(window.location.search);
   if (!params.has('shared-slip')) return;
   shareHandlingStarted = true;
@@ -1181,7 +1214,9 @@ export async function handleSharedSlipLaunch(showTabFn) {
   } catch (e) {}
 
   const { consumePendingSharedSlip } = await import('./slipOcr.js');
+  if (!isCurrentSession()) return;
   const file = await consumePendingSharedSlip();
+  if (!isCurrentSession()) return;
   if (!file) return;
   if (typeof showTabFn === 'function') showTabFn('expense');
   toast('กำลังอ่านสลิปที่แชร์เข้ามาในเครื่อง…');
@@ -1362,6 +1397,10 @@ function openExpenseBudgetEditor() {
 
   $('#ex-budget-save', modal.el).addEventListener('click', () => {
     void expenseSubmitLock.run('budget-save', async () => {
+      if (!modal.isSessionCurrent()) {
+        modal.close();
+        return;
+      }
       if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
       if (guardPreviewWrite('การบันทึกงบประมาณรายเดือน')) return;
       const next = {};
@@ -1441,6 +1480,10 @@ function openRecurringEditor(plan = null, { isEdit = Boolean(plan?.planId) } = {
     <div class="flex justify-end gap-2 mt-4"><button data-close type="button" class="btn btn-ghost">${iconSvg('close', { size: 15 })} ยกเลิก</button><button id="ex-recurring-save" type="button" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกรายการ</button></div>`);
 
   $('#ex-recurring-save', modal.el).addEventListener('click', () => {
+    if (!modal.isSessionCurrent()) {
+      modal.close();
+      return;
+    }
     if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
     if (guardPreviewWrite('การบันทึกรายการประจำ')) return;
     const merchant = $('#ex-recurring-merchant', modal.el).value.trim();

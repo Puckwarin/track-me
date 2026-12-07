@@ -22,6 +22,7 @@ export function resetInventoryState() {
   activeInvTab = 'stock';
   pendingQuantityById.clear();
   invSubmitLock.clear();
+  if (root?.isConnected) resetForm();
 }
 registerAccountResetHook(() => {
   resetInventoryState();
@@ -196,20 +197,23 @@ async function onInventoryClick(e){
     if(guardPreviewWrite('การปรับจำนวนสต๊อก'))return;
     const p=(state.trackedProducts||[]).find(x=>x.id===b.dataset.stepProduct);if(!p)return;
     const delta=Number(b.dataset.delta)||0;
-    const pendingKey=`${state.uid}:${p.id}`;
-    const cur=pendingQuantityById.get(pendingKey)??(Number(p.quantity)||0);
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    const pendingKey=`${uid}:${p.id}`;
+    const cur=pendingQuantityById.get(pendingKey)?.quantity??(Number(p.quantity)||0);
     const nextQty=Math.max(0,round1(cur+delta));
     if(nextQty===cur)return;
-    pendingQuantityById.set(pendingKey,nextQty);
+    const pendingToken = {};
+    pendingQuantityById.set(pendingKey,{quantity:nextQty,token:pendingToken});
     try{
       const lowDismissed=(p.lowAt!=null&&nextQty>p.lowAt)?false:(p.lowDismissed??false);
-      updateDoc(userDoc(state.uid,'tracked_products',p.id),{quantity:nextQty,lowDismissed,updatedAt:new Date()})
+      updateDoc(userDoc(uid,'tracked_products',p.id),{quantity:nextQty,lowDismissed,updatedAt:new Date()})
         .then(()=>{
-          if(pendingQuantityById.get(pendingKey)===nextQty)pendingQuantityById.delete(pendingKey);
+          if(pendingQuantityById.get(pendingKey)?.token===pendingToken)pendingQuantityById.delete(pendingKey);
         })
         .catch(err=>{
-          if(pendingQuantityById.get(pendingKey)===nextQty)pendingQuantityById.delete(pendingKey);
-          toast('อัปเดตไม่สำเร็จ: '+err.message,'err');
+          if(pendingQuantityById.get(pendingKey)?.token===pendingToken)pendingQuantityById.delete(pendingKey);
+          if(isAuthEpochCurrent(epoch, uid))toast('อัปเดตไม่สำเร็จ: '+err.message,'err');
         });
       toast(`${p.name}: ${nextQty} ${p.unit||'หน่วย'}`);
     }catch(err){
@@ -267,6 +271,10 @@ function openBatchInventoryModal(results, errors) {
 
   $('#bi-save', m.el).addEventListener('click', () => {
     void invSubmitLock.run('batch-inv', async () => {
+      if (!m.isSessionCurrent()) {
+        m.close();
+        return;
+      }
       if (guardPreviewWrite('การบันทึกสต๊อกจากรูปภาพ')) return;
       const rows = [...m.el.querySelectorAll('[data-bi-row]')];
       const items = [];
@@ -367,6 +375,10 @@ function openBatchInventoryModal(results, errors) {
 }
 
 async function scanPhoto(e) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const input = e.target;
   const files = [...(input.files || [])];
   input.value = '';
@@ -377,7 +389,7 @@ async function scanPhoto(e) {
 
   try {
     const { results, errors } = await estimateStockFromPhotos(files, (_done, _total, info) => {
-      if (!st?.isConnected) return;
+      if (!st?.isConnected || !isCurrentSession()) return;
       const msg = info.stageText
         ? `อัปโหลด ${info.total} รูป · ${info.stageText} ${info.activeIndex}/${info.total} (${info.percent}%)…`
         : formatImageProgress('กำลังประมวลผล', info);
@@ -389,6 +401,7 @@ async function scanPhoto(e) {
         percent: info.percent
       });
     });
+    if (!isCurrentSession()) return;
     if (!results.length && errors.length) {
       renderScanProgressStatus(st, { status: 'err', text: errors[0].message });
       toast(errors[0].message, 'err');
@@ -403,6 +416,7 @@ async function scanPhoto(e) {
     });
     openBatchInventoryModal(results, errors);
   } catch (err) {
+    if (!isCurrentSession()) return;
     const msg = explainGeminiError(err);
     renderScanProgressStatus(st, { status: 'err', text: msg });
     toast(msg, 'err');

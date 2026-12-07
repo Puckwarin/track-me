@@ -13,6 +13,15 @@ import { commitChunkedOperations, createSubmitLock, isSessionTransitionError, pl
 const labSubmitLock = createSubmitLock();
 registerAccountResetHook(() => {
   labSubmitLock.clear();
+  if (root?.isConnected) {
+    ['lb-name', 'lb-value', 'lb-unit', 'lb-low', 'lb-high', 'lb-note', 'lb-search', 'lb-from', 'lb-to']
+      .forEach(id => { const input = $('#' + id, root); if (input) input.value = ''; });
+    const filter = $('#lb-filter', root);
+    if (filter) filter.value = 'all';
+    const date = $('#lb-date', root);
+    if (date) date.value = localDateStr();
+    render();
+  }
 });
 
 function normalizeLabImportRecord(rec) {
@@ -161,6 +170,10 @@ export function mountLab(el) {
 }
 
 async function onScanLabPhoto(e) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const files = [...(e.target.files || [])];
   e.target.value = '';
   if (!files.length) return;
@@ -173,7 +186,7 @@ async function onScanLabPhoto(e) {
       files,
       (file, _idx, opts) => readLabReportFromPhoto(file, opts),
       info => {
-        if (!st?.isConnected) return;
+        if (!st?.isConnected || !isCurrentSession()) return;
         const msg = info.stageText
           ? `อัปโหลด ${info.total} รูป · ${info.stageText} ${info.activeIndex}/${info.total} (${info.percent}%)…`
           : formatImageProgress('กำลังอ่านใบผลตรวจ', info);
@@ -187,6 +200,7 @@ async function onScanLabPhoto(e) {
       },
       { concurrency: 2 }
     );
+    if (!isCurrentSession()) return;
 
     const items = [];
     let detectedDate = '';
@@ -249,6 +263,10 @@ async function onScanLabPhoto(e) {
 
     $('#lbs-save', m.el).addEventListener('click', () => {
       void labSubmitLock.run('lab-scan', async () => {
+        if (!m.isSessionCurrent()) {
+          m.close();
+          return;
+        }
         if (guardPreviewWrite('การบันทึกผลตรวจจากรูปภาพ')) return;
         const date = $('#lbs-date', m.el).value;
         const globalNote = $('#lbs-note', m.el).value.trim();
@@ -324,6 +342,7 @@ async function onScanLabPhoto(e) {
       });
     });
   } catch (err) {
+    if (!isCurrentSession()) return;
     const msg = explainGeminiError(err);
     renderScanProgressStatus(st, { status: 'err', text: msg });
     toast(msg, 'err');
@@ -362,6 +381,10 @@ function openLabBatchModal(initialRows, titleText = 'กรอกผลตรว
 
   $('#lbb-save', m.el).addEventListener('click', () => {
     void labSubmitLock.run('lab-batch', async () => {
+      if (!m.isSessionCurrent()) {
+        m.close();
+        return;
+      }
       if (guardPreviewWrite('การบันทึกผลตรวจเป็นชุด')) return;
       const date = $('#lbb-date', m.el).value;
       const note = $('#lbb-note', m.el).value.trim().slice(0, 200);
@@ -483,6 +506,10 @@ function openLabPasteModal() {
   $('#lbp-text', m.el).addEventListener('input', update);
   $('#lbp-sample', m.el).addEventListener('click', () => { $('#lbp-text', m.el).value = sample; update(); });
   $('#lbp-next', m.el).addEventListener('click', () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (!parsed.items.length) return;
     const rows = parsed.items;
     m.close();

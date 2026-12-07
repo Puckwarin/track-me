@@ -67,6 +67,25 @@ describe('T-P1-01 submit locks and serialization', () => {
     const retryRes = await lock.run('failing-op', async () => 'recovered');
     expect(retryRes).toEqual({ locked: false, skipped: false, value: 'recovered' });
   });
+
+  it('does not let a stale finally release a new session lock for the same key', async () => {
+    const lock = createSubmitLock();
+    let releaseFirst;
+    let releaseSecond;
+    const first = lock.run('save-form', () => new Promise(resolve => { releaseFirst = resolve; }));
+
+    lock.clear();
+    const second = lock.run('save-form', () => new Promise(resolve => { releaseSecond = resolve; }));
+    expect(lock.isLocked('save-form')).toBe(true);
+
+    releaseFirst('account-A');
+    await first;
+    expect(lock.isLocked('save-form')).toBe(true);
+
+    releaseSecond('account-B');
+    await second;
+    expect(lock.isLocked('save-form')).toBe(false);
+  });
 });
 
 describe('T-P1-02 batch chunking (<= 400 ops), sequential commits, and deterministic import IDs', () => {

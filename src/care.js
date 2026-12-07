@@ -49,6 +49,15 @@ export function resetCareState() {
   pendingPetCare.clear();
   careSubmitLock.clear();
   petSxDraft = Object.fromEntries(PET_SYMPTOMS.map(([k]) => [k, 0]));
+  if (root?.isConnected) {
+    petFormDirty = false;
+    resetPetSymptomForm();
+    renderAll();
+    ['#pet-food-name', '#pet-food-grams', '#pet-food-kcal', '#pet-food-notes']
+      .forEach(sel => { const input = $r(sel); if (input) input.value = ''; });
+    if ($r('#pet-food-allergy')) $r('#pet-food-allergy').value = 'unknown';
+    renderPetFoodPresets();
+  }
 }
 
 registerAccountResetHook(() => {
