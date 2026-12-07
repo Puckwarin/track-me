@@ -533,6 +533,7 @@ export function mountExpense(el) {
     }
     const recurringRecord = e.target.closest('[data-recurring-record]');
     if (recurringRecord) {
+      if (guardPreviewWrite('การบันทึกรายจ่ายประจำ')) return;
       const plan = recurringExpenses.find(item => item.planId === recurringRecord.dataset.recurringRecord);
       if (plan) {
         const uid = state.uid;
@@ -594,7 +595,7 @@ export function mountExpense(el) {
         if (editing?.id === hit.id) resetForm();
         toast('ลบรายการแล้ว');
       } catch (err) {
-        toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
       }
     }
   });
