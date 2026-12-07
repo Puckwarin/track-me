@@ -31,13 +31,18 @@ const pendingPetCare = new Set();
 
 let root, petFormDirty = false, editingSxId = null, activeCareTab = 'care';
 let labFeature = null, labMountPromise = null;
+let petFoodScanModal = null;
 let petSxDraft = Object.fromEntries(PET_SYMPTOMS.map(([k]) => [k, 0]));
 const careSubmitLock = createSubmitLock();
 const $r = s => $(s, root);
 const d = s => s ? new Date(`${s}T00:00:00`) : null;
 const num = id => { const v = $r('#' + id).value; return v === '' ? null : Number(v); };
+const petCarePendingKey = (uid, epoch, petId, taskKey, date) => `${uid}:${epoch}:${petId}:${taskKey}:${date}`;
 
 export function resetCareState() {
+  const modal = petFoodScanModal;
+  petFoodScanModal = null;
+  modal?.close();
   petFormDirty = false;
   editingSxId = null;
   activeCareTab = 'care';
@@ -290,6 +295,11 @@ function renderAll() {
 
 function openPetFoodScanModal(results, errors) {
   const pet = (state.petProfiles || [])[0];
+  const petId = pet?.id;
+  const modalUid = state.uid;
+  const modalEpoch = getAuthEpoch();
+  const isSessionCurrent = () => Boolean(modalUid) && isAuthEpochCurrent(modalEpoch, modalUid);
+  let m;
   const prepared = results.map(r => {
     const res = r.data || {};
     const fullName = [res.brand, res.name].filter(Boolean).join(' · ') || 'อาหารสัตว์เลี้ยง';
@@ -307,7 +317,7 @@ function openPetFoodScanModal(results, errors) {
     };
   });
 
-  const m = openModal(`
+  m = openModal(`
     <div class="flex justify-between items-center mb-2">
       <h3 class="font-bold text-lg text-slate-800 flex items-center gap-2">${iconSvg('care', { size: 18, className: 'text-brand shrink-0' })}<span>ตรวจสอบผลสแกนซองอาหาร (${prepared.length} รูป)</span></h3>
       <button type="button" data-close class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
@@ -338,9 +348,20 @@ function openPetFoodScanModal(results, errors) {
       <button type="button" data-close class="btn btn-ghost">ยกเลิก</button>
       <button type="button" id="pfs-fill" class="btn btn-soft btn-sm min-h-[44px]">ใส่ฟอร์ม</button>
       <button type="button" id="pfs-save" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('check', { size: 14 })} บันทึกที่เลือก</button>
-    </div>`, { wide: true });
+    </div>`, {
+    wide: true,
+    onClose: () => {
+      if (petFoodScanModal === m) petFoodScanModal = null;
+    }
+  });
+  petFoodScanModal = m;
+  const isModalCurrent = () => petFoodScanModal === m && Boolean(m.el?.isConnected) && isSessionCurrent();
 
   $('#pfs-fill', m.el).addEventListener('click', () => {
+    if (!isModalCurrent()) {
+      m.close();
+      return;
+    }
     const firstRow = m.el.querySelector('[data-pfs-row]');
     if (!firstRow) return;
     $r('#pet-food-name').value = firstRow.querySelector('.pfs-name').value.trim();
@@ -356,8 +377,18 @@ function openPetFoodScanModal(results, errors) {
   });
 
   $('#pfs-save', m.el).addEventListener('click', () => {
-    void careSubmitLock.run('pet-food-scan', async () => {
-      if (!pet) return toast('กรุณาบันทึกโปรไฟล์น้องด้านบนก่อนบันทึกอาหารค่ะ', 'err');
+    if (!isModalCurrent()) {
+      m.close();
+      return;
+    }
+    const lockKey = `${modalUid}:${modalEpoch}:pet-food-scan`;
+    void careSubmitLock.run(lockKey, async () => {
+      if (!isModalCurrent()) {
+        m.close();
+        return;
+      }
+      const currentPet = (state.petProfiles || []).find(profile => profile.id === petId);
+      if (!currentPet) return toast('กรุณาบันทึกโปรไฟล์น้องด้านบนก่อนบันทึกอาหารค่ะ', 'err');
       const rows = [...m.el.querySelectorAll('[data-pfs-row]')];
       const itemsToSave = [];
       for (const row of rows) {
@@ -371,7 +402,7 @@ function openPetFoodScanModal(results, errors) {
           return toast('กรุณากรอกชื่ออาหารและปริมาณ (g) ในรายการที่เลือกก่อนบันทึก', 'err');
         }
         itemsToSave.push({
-          petId: pet.id,
+          petId: currentPet.id,
           date: localDateStr(),
           name: name.slice(0, 120),
           grams,
@@ -405,11 +436,9 @@ function openPetFoodScanModal(results, errors) {
         return;
       }
 
-      const uid = state.uid;
-      const epoch = getAuthEpoch();
       const ops = plan.toWrite.map(entry => ({
         cost: 1,
-        apply: batch => batch.set(userDoc(uid, 'pet_food_records', entry.id), entry.record)
+        apply: batch => batch.set(userDoc(modalUid, 'pet_food_records', entry.id), entry.record)
       }));
 
       const btn = $('#pfs-save', m.el);
@@ -418,16 +447,25 @@ function openPetFoodScanModal(results, errors) {
       try {
         await commitChunkedOperations(ops, {
           dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
+          isCurrent: () => isSessionCurrent() && !isPreviewMode()
         });
-        if (!isAuthEpochCurrent(epoch, uid)) return;
+        if (!isSessionCurrent() || isPreviewMode()) {
+          m.close();
+          return;
+        }
         const st = $r('#pet-food-scan-status');
         renderScanProgressStatus(st, { status: 'idle' });
         m.close();
         toast(`บันทึกอาหารน้อง ${plan.toWrite.length} รายการแล้ว 🐾`);
       } catch (err) {
-        btn.disabled = false;
-        btn.innerHTML = `${iconSvg('check', { size: 14 })} บันทึกที่เลือก`;
+        if (!isSessionCurrent() || isPreviewMode()) {
+          m.close();
+          return;
+        }
+        if (btn.isConnected) {
+          btn.disabled = false;
+          btn.innerHTML = `${iconSvg('check', { size: 14 })} บันทึกที่เลือก`;
+        }
         if (!isSessionTransitionError(err)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
       }
     });
@@ -435,6 +473,9 @@ function openPetFoodScanModal(results, errors) {
 }
 
 async function onScanPetFood(e) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => isAuthEpochCurrent(epoch, uid);
   const files = [...(e.target.files || [])];
   e.target.value = '';
   if (!files.length) return;
@@ -447,7 +488,7 @@ async function onScanPetFood(e) {
       files,
       (file, _idx, opts) => readPetFoodLabel(file, opts),
       info => {
-        if (!st?.isConnected) return;
+        if (!st?.isConnected || !isCurrentSession()) return;
         const msg = info.stageText
           ? `อัปโหลด ${info.total} รูป · ${info.stageText} ${info.activeIndex}/${info.total} (${info.percent}%)…`
           : (formatImageProgress('กำลังอ่านซองอาหาร', info) || `อัปโหลด ${info.total} รูป · กำลังอ่านซองอาหาร ${info.activeIndex}/${info.total} (${info.percent}%)…`);
@@ -461,6 +502,7 @@ async function onScanPetFood(e) {
       },
       { concurrency: 2 }
     );
+    if (!isCurrentSession()) return;
     if (!results.length && errors.length) {
       renderScanProgressStatus(st, { status: 'err', text: errors[0].message });
       toast(errors[0].message, 'err');
@@ -475,6 +517,7 @@ async function onScanPetFood(e) {
     });
     openPetFoodScanModal(results, errors);
   } catch (err) {
+    if (!isCurrentSession()) return;
     const msg = explainGeminiError(err);
     renderScanProgressStatus(st, { status: 'err', text: msg });
     toast(msg, 'err');
@@ -560,10 +603,14 @@ function renderPetFoodPresets() {
 
 export async function savePetDailyCare(task) {
   if (guardPreviewWrite('การบันทึกกิจวัตรดูแลสัตว์เลี้ยง')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && !isPreviewMode() && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const pet = (state.petProfiles || [])[0];
   if (!pet) return toast('บันทึกโปรไฟล์น้องก่อนเริ่มบันทึกกิจวัตรค่ะ', 'err');
   const today = localDateStr();
-  const pendingKey = `${pet.id}:${task.key}:${today}`;
+  const pendingKey = petCarePendingKey(uid, epoch, pet.id, task.key, today);
   if (pendingPetCare.has(pendingKey)) return;
   const existing = (state.petCare || []).find(record => record.petId === pet.id && record.date === today && record.type === task.label && record.recordKind !== 'symptom');
   if (existing?.done) return toast(`บันทึก${task.label}วันนี้แล้ว`);
@@ -587,10 +634,12 @@ export async function savePetDailyCare(task) {
   toast(`บันทึก${task.label}แล้ว`);
 
   try {
+    if (!isCurrentSession()) return;
     if (existing) {
-      await updateDoc(userDoc(state.uid, 'pet_care_records', existing.id), { done: true, dismissedFor: null, updatedAt: optimisticNow });
+      await updateDoc(userDoc(uid, 'pet_care_records', existing.id), { done: true, dismissedFor: null, updatedAt: optimisticNow });
     } else {
-      const saved = await addDoc(userCol(state.uid, 'pet_care_records'), newRecord);
+      const saved = await addDoc(userCol(uid, 'pet_care_records'), newRecord);
+      if (!isCurrentSession()) return;
       const current = state.petCare || [];
       const hasSaved = current.some(record => record.id === saved.id);
       state.petCare = hasSaved
@@ -598,11 +647,15 @@ export async function savePetDailyCare(task) {
         : current.map(record => (record.id === tempId ? { ...record, id: saved.id } : record));
     }
   } catch (error) {
-    state.petCare = prevPetCare;
-    toast('บันทึกไม่สำเร็จ: ' + error.message, 'err');
+    if (isCurrentSession()) {
+      state.petCare = prevPetCare;
+      toast('บันทึกไม่สำเร็จ: ' + error.message, 'err');
+    }
   } finally {
-    pendingPetCare.delete(pendingKey);
-    renderPetDailyCare();
+    if (isCurrentSession()) {
+      pendingPetCare.delete(pendingKey);
+      renderPetDailyCare();
+    }
   }
 }
 
@@ -614,7 +667,7 @@ function renderPetDailyCare() {
   const doneCount = DAILY_PET_CARE.filter(task => (state.petCare || []).some(record => record.petId === pet?.id && record.date === today && record.type === task.label && record.done)).length;
   $r('#pet-care-done-count').textContent = `${doneCount}/${DAILY_PET_CARE.length} แล้ว`;
   actions.innerHTML = DAILY_PET_CARE.map(task => {
-    const key = `${pet?.id || ''}:${task.key}:${today}`;
+    const key = petCarePendingKey(state.uid || '', getAuthEpoch(), pet?.id || '', task.key, today);
     const done = (state.petCare || []).some(record => record.petId === pet?.id && record.date === today && record.type === task.label && record.done);
     const pending = pendingPetCare.has(key);
     return `<button type="button" data-pet-care-action="${task.key}" ${!pet || done || pending ? 'disabled' : ''} aria-label="${done ? `บันทึก${task.label}แล้ววันนี้` : `${task.label}วันนี้`}" class="min-h-16 rounded-xl border px-2.5 py-2 text-left transition ${done ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-700 hover:border-amber-300'} disabled:cursor-default">

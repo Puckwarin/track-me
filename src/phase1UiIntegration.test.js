@@ -537,17 +537,21 @@ vi.mock('./util.js', async importOriginal => {
     ...actual,
     toast: (msg, tone = 'ok') => toastCalls.push({ msg, tone }),
     confirmDialog: vi.fn(async () => true),
-    openModal: html => {
+    openModal: (html, options = {}) => {
       const el = new FakeElement('div', globalThis.document);
       el.isConnected = true;
       el.innerHTML = html;
       globalThis.document.body.appendChild(el);
       modalTracker.closeCalls = 0;
+      let closed = false;
       const modalObj = {
         el,
         close: vi.fn(() => {
+          if (closed) return;
+          closed = true;
           modalTracker.closeCalls += 1;
           el.isConnected = false;
+          options.onClose?.();
         })
       };
       modalTracker.current = modalObj;
@@ -583,6 +587,22 @@ function resetBatchTracker() {
 
 function flushAsync(ticks = 6) {
   return Array.from({ length: ticks }).reduce(p => p.then(() => Promise.resolve()), Promise.resolve());
+}
+
+async function openPetFoodScanModalForTest(root, uid = 'user-A', petId = 'pet-A') {
+  state.uid = uid;
+  state.petProfiles = [{ id: petId, name: 'Mochi', species: 'cat' }];
+  bumpAuthEpoch();
+  mountCare(root);
+  nutritionMocks.runImageBatch.mockResolvedValueOnce({
+    results: [{ fileName: 'bag.jpg', data: { brand: 'Royal', productName: 'Hairball', kcalPer100: 380 } }],
+    errors: []
+  });
+  const scanInput = root.querySelector('#pet-food-scan');
+  scanInput.files = [{ name: 'bag.jpg' }];
+  await scanInput.dispatchEvent({ type: 'change', target: scanInput });
+  await flushAsync();
+  return modalTracker.current;
 }
 
 describe('Phase 1 UI & DOM Integration: Account Transition & All 7 Modules Batch Safety', () => {
@@ -837,6 +857,139 @@ describe('Phase 1 UI & DOM Integration: Account Transition & All 7 Modules Batch
     await flushAsync();
     expect(batchControl.commitCalls).toBe(1);
     expect(modalTracker.closeCalls).toBe(1);
+  });
+
+  it('invalidates the pet-food scan modal before Account B can save or fill from Account A', async () => {
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    const modal = await openPetFoodScanModalForTest(root);
+    const saveBtn = modal.el.querySelector('#pfs-save');
+    const fillBtn = modal.el.querySelector('#pfs-fill');
+
+    state.uid = 'user-B';
+    bumpAuthEpoch();
+    resetCoreState();
+    state.petProfiles = [{ id: 'pet-B', name: 'Milo' }];
+    runAccountResetHooks();
+    mountCare(root);
+    root.querySelector('#pet-food-name').value = 'Account B draft';
+
+    await saveBtn.click();
+    await fillBtn.click();
+
+    expect(modal.el.isConnected).toBe(false);
+    expect(root.querySelector('#pet-food-name').value).toBe('Account B draft');
+    expect(batchControl.commitCalls).toBe(0);
+    expect(batchControl.setCalls).toHaveLength(0);
+  });
+
+  it('does not allow a pet-food scan modal opened by Account A to save after logout', async () => {
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    const modal = await openPetFoodScanModalForTest(root);
+    const saveBtn = modal.el.querySelector('#pfs-save');
+
+    state.uid = null;
+    bumpAuthEpoch();
+    resetCoreState();
+    runAccountResetHooks();
+    await saveBtn.click();
+
+    expect(modal.el.isConnected).toBe(false);
+    expect(batchControl.commitCalls).toBe(0);
+    expect(batchControl.setCalls).toHaveLength(0);
+  });
+
+  it('prevents a stale pet-food modal from filling Preview state after Account A transitions', async () => {
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    const modal = await openPetFoodScanModalForTest(root);
+    const fillBtn = modal.el.querySelector('#pfs-fill');
+    const saveBtn = modal.el.querySelector('#pfs-save');
+
+    enterPreviewMode();
+    runAccountResetHooks();
+    mountCare(root);
+    root.querySelector('#pet-food-name').value = 'Preview draft';
+
+    await fillBtn.click();
+    await saveBtn.click();
+
+    expect(root.querySelector('#pet-food-name').value).toBe('Preview draft');
+    expect(modal.el.isConnected).toBe(false);
+    expect(batchControl.commitCalls).toBe(0);
+    expect(batchControl.setCalls).toHaveLength(0);
+  });
+
+  it('keeps current-session pet-food scan fill behavior and ignores scan results from a stale session', async () => {
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    const modal = await openPetFoodScanModalForTest(root);
+    const firstRow = modal.el.querySelector('[data-pfs-row]');
+    firstRow.querySelector('.pfs-name').value = 'สูตรปลา';
+    firstRow.querySelector('.pfs-grams').value = '55';
+    await modal.el.querySelector('#pfs-fill').click();
+
+    expect(root.querySelector('#pet-food-name').value).toBe('สูตรปลา');
+    expect(root.querySelector('#pet-food-grams').value).toBe('55');
+    expect(modal.el.isConnected).toBe(false);
+
+    let resolveScan;
+    const pendingScan = new Promise(resolve => { resolveScan = resolve; });
+    nutritionMocks.runImageBatch.mockReturnValueOnce(pendingScan);
+    const scanInput = root.querySelector('#pet-food-scan');
+    scanInput.files = [{ name: 'late.jpg' }];
+    const scanEvent = scanInput.dispatchEvent({ type: 'change', target: scanInput });
+
+    state.uid = 'user-B';
+    bumpAuthEpoch();
+    resetCoreState();
+    state.petProfiles = [{ id: 'pet-B', name: 'Milo' }];
+    runAccountResetHooks();
+    mountCare(root);
+    resolveScan({
+      results: [{ fileName: 'late.jpg', data: { name: 'stale result' } }],
+      errors: []
+    });
+    await scanEvent;
+    await flushAsync();
+
+    expect(modalTracker.current).toBe(modal);
+    expect(modalTracker.closeCalls).toBe(1);
+  });
+
+  it('does not let an Account A pet-food save completion update Account B UI or state', async () => {
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    const modal = await openPetFoodScanModalForTest(root);
+    modal.el.querySelector('.pfs-grams').value = '50';
+    batchControl.pendingGate = new Promise(resolve => { batchControl.releaseGate = resolve; });
+    const saveBtn = modal.el.querySelector('#pfs-save');
+    const save = saveBtn.click();
+    expect(saveBtn.disabled).toBe(true);
+    await flushAsync();
+    expect(batchControl.commitCalls).toBe(1);
+
+    state.uid = 'user-B';
+    bumpAuthEpoch();
+    resetCoreState();
+    const accountBFoods = [{ id: 'food-B', petId: 'pet-B', name: 'อาหาร B', date: '2026-12-07', grams: 20 }];
+    state.petProfiles = [{ id: 'pet-B', name: 'Milo' }];
+    state.petFoods = accountBFoods;
+    runAccountResetHooks();
+    mountCare(root);
+    const status = root.querySelector('#pet-food-scan-status');
+    status.innerHTML = 'Account B status';
+    batchControl.releaseGate();
+    await save;
+    await flushAsync();
+
+    expect(state.petFoods).toBe(accountBFoods);
+    expect(status.innerHTML).toBe('Account B status');
+    expect(modal.el.isConnected).toBe(false);
+    expect(batchControl.commitCalls).toBe(1);
+    expect(String(batchControl.setCalls[0][0])).toContain('users/user-A/pet_food_records/');
+    expect(toastCalls.some(t => t.msg.includes('บันทึกอาหารน้อง'))).toBe(false);
   });
 
   it('Item 2 (4/7 remindLog.js): blocks concurrent bulk apply, retains checked items on failure, and clears after retry', async () => {

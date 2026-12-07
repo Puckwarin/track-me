@@ -78,6 +78,40 @@ describe('T-P1-02 batch chunking (<= 400 ops), sequential commits, and determini
     expect(chunkBatchOperations(makeOps(400)).map(c => c.opCount)).toEqual([400]);
     expect(chunkBatchOperations(makeOps(401)).map(c => c.opCount)).toEqual([400, 1]);
     expect(chunkBatchOperations(makeOps(805)).map(c => c.opCount)).toEqual([400, 400, 5]);
+    expect(chunkBatchOperations(makeOps(805), 401).map(c => c.opCount)).toEqual([400, 400, 5]);
+    expect(chunkBatchOperations(makeOps(805), 500).map(c => c.opCount)).toEqual([400, 400, 5]);
+  });
+
+  it('splits supported ops[] groups and rejects unsplittable oversized descriptors before creating a batch', async () => {
+    const makeOps = count => Array.from({ length: count }, (_, idx) => batch => batch.set(`doc_${idx}`, { idx }));
+    expect(chunkBatchOperations([{ ops: makeOps(805) }]).map(c => c.opCount)).toEqual([400, 400, 5]);
+    expect(chunkBatchOperations([{
+      apply: () => {},
+      cost: 805,
+      _subOps: makeOps(805)
+    }]).map(c => c.opCount)).toEqual([400, 400, 5]);
+    const executionOrder = [];
+    const orderedOps = makeOps(805).map((op, idx) => batch => {
+      executionOrder.push(idx);
+      op(batch);
+    });
+    const orderedChunks = chunkBatchOperations([{ ops: orderedOps }]);
+    orderedChunks.forEach(chunk => chunk.items.forEach(item => item.apply({ set: () => {} })));
+    expect(executionOrder).toEqual(Array.from({ length: 805 }, (_, idx) => idx));
+
+    const unsplittable = [
+      { apply: () => {}, cost: 401 },
+      { type: 'set', ref: 'col/doc', data: {}, cost: 401 }
+    ];
+    for (const operation of unsplittable) {
+      const createBatch = vi.fn();
+      await expect(commitChunkedOperations([operation], { createBatch }))
+        .rejects.toThrow('exceeds the maximum of 400 and cannot be split');
+      expect(createBatch).not.toHaveBeenCalled();
+    }
+
+    expect(() => chunkBatchOperations([{ ops: [batch => batch.set('doc/1'), null] }]))
+      .toThrow('Batch operation group must contain only op functions');
   });
 
   it('commits chunks strictly sequentially and never exceeds 400 ops per Firestore batch', async () => {

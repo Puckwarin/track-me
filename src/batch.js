@@ -46,10 +46,10 @@ function normalizeOpEntry(entry) {
     throw new TypeError('Batch operation entry must be a function or operation descriptor');
   }
   if (Array.isArray(entry.ops) && entry.ops.length > 0) {
-    const ops = entry.ops.filter(fn => typeof fn === 'function');
-    if (!ops.length) {
-      throw new TypeError('Batch operation group must contain at least one op function');
+    if (entry.ops.some(fn => typeof fn !== 'function')) {
+      throw new TypeError('Batch operation group must contain only op functions');
     }
+    const ops = entry.ops;
     return [{
       cost: ops.length,
       apply: batch => {
@@ -61,7 +61,11 @@ function normalizeOpEntry(entry) {
   if (typeof entry.apply === 'function') {
     const rawCost = Number(entry.cost);
     const cost = Number.isInteger(rawCost) && rawCost > 0 ? rawCost : 1;
-    return [{ cost, apply: entry.apply }];
+    const subOps = Array.isArray(entry._subOps) ? entry._subOps : null;
+    if (subOps && (subOps.length !== cost || subOps.some(op => typeof op !== 'function'))) {
+      throw new TypeError('Batch operation _subOps must contain one op function per operation cost');
+    }
+    return [{ cost, apply: entry.apply, ...(subOps ? { _subOps: subOps } : {}) }];
   }
   if (entry.type && entry.ref) {
     const rawCost = Number(entry.cost);
@@ -89,7 +93,7 @@ function normalizeOpEntry(entry) {
 }
 
 export function chunkBatchOperations(operations = [], maxOps = MAX_BATCH_OPS) {
-  const safeMaxOps = Math.max(1, Math.min(500, Math.floor(Number(maxOps) || MAX_BATCH_OPS)));
+  const safeMaxOps = Math.max(1, Math.min(MAX_BATCH_OPS, Math.floor(Number(maxOps) || MAX_BATCH_OPS)));
   const normalized = [];
   for (const raw of operations) {
     const entries = normalizeOpEntry(raw);
@@ -98,6 +102,8 @@ export function chunkBatchOperations(operations = [], maxOps = MAX_BATCH_OPS) {
         for (const subOp of item._subOps) {
           normalized.push({ cost: 1, apply: subOp });
         }
+      } else if (item.cost > safeMaxOps) {
+        throw new RangeError(`Batch operation cost ${item.cost} exceeds the maximum of ${safeMaxOps} and cannot be split`);
       } else {
         normalized.push({ cost: item.cost, apply: item.apply });
       }
