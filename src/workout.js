@@ -2230,6 +2230,9 @@ async function startActiveWorkout() {
 }
 
 async function save() {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   if (guardPreviewWrite('การบันทึกการออกกำลังกาย')) return;
   const dur = toNum($('#w-dur', root).value);
   if (dur !== null && (dur < 0 || dur > 1440)) return toast('ระยะเวลาต้องอยู่ระหว่าง 0–1,440 นาที', 'err');
@@ -2259,15 +2262,15 @@ async function save() {
   };
   try {
     if (editingId) {
-      updateDoc(userDoc(state.uid, 'workout_records', editingId), { ...payload, updatedAt: new Date() })
-        .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
+      updateDoc(userDoc(uid, 'workout_records', editingId), { ...payload, updatedAt: new Date() })
+        .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
       toast('อัปเดตบันทึกการออกกำลังกายแล้ว 💪');
     } else {
-      addDoc(userCol(state.uid, 'workout_records'), { ...payload, createdAt: new Date() })
+      addDoc(userCol(uid, 'workout_records'), { ...payload, createdAt: new Date() })
         .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
       toast(status === 'planned' ? 'บันทึกแผนออกกำลังกายแล้ว 📅' : 'บันทึกการออกกำลังกายแล้ว 💪');
     }
-    saveQuickDefaults(state.uid, { workoutType: type });
+    saveQuickDefaults(uid, { workoutType: type });
     clearForm();
   } catch (e) {
     toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
