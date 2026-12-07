@@ -917,6 +917,10 @@ function updateEdibleEstimate() {
 }
 
 function saveFood() {
+  if (guardPreviewWrite('การบันทึกอาหาร')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const name = $('#f-name', root).value.trim();
   if (!base || base.calories == null) {
     return toast('กรุณาเลือกเมนูจากรายการแนะนำ รายการโปรด ค้นหาโภชนาการ หรือคลังอาหารก่อนบันทึก', 'err');
@@ -962,8 +966,8 @@ function saveFood() {
     rec.edibleFractionSource = base.edibleFractionSource || null;
   }
   // ไม่ await: ตอนออฟไลน์ promise จะไม่จบจนกว่าจะซิงค์ แต่ข้อมูลถูกเก็บในเครื่องและแสดงทันที
-  addFoodRecord(state.uid, rec).catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
-  if (rec.mealId) saveQuickDefaults(state.uid, { foodMealId: rec.mealId });
+  addFoodRecord(uid, rec).catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
+  if (rec.mealId) saveQuickDefaults(uid, { foodMealId: rec.mealId });
   clearFoodForm();
 }
 
@@ -997,13 +1001,17 @@ async function toggleFoodRecordFavorite(id) {
   const match = findMatchingLibraryFood(item);
   if (match?.kind === 'custom') {
     if (guardPreviewWrite('การบันทึกรายการโปรด')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const nextFav = !match.item.favorite;
     try {
-      await updateCustomFood(state.uid, match.item.id, { favorite: nextFav });
+      await updateCustomFood(uid, match.item.id, { favorite: nextFav });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       toast(nextFav ? `บันทึก “${foodLogName(item.name)}” เป็นรายการโปรดแล้ว` : `นำ “${foodLogName(item.name)}” ออกจากรายการโปรดแล้ว`);
       renderDay();
     } catch (err) {
-      toast('อัปเดตรายการโปรดไม่สำเร็จ: ' + err.message, 'err');
+      if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตรายการโปรดไม่สำเร็จ: ' + err.message, 'err');
     }
     return;
   }
@@ -1020,10 +1028,13 @@ async function toggleFoodRecordFavorite(id) {
     return;
   }
   if (guardPreviewWrite('การบันทึกรายการโปรด')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const qty = foodLogQuantity(item);
   const u = unitNutritionFor(item, qty);
   try {
-    const saved = await addCustomFood(state.uid, {
+    const saved = await addCustomFood(uid, {
       name: foodLogName(item.name),
       brand: '',
       unit: item.portionUnit || 'หน่วย',
@@ -1039,17 +1050,22 @@ async function toggleFoodRecordFavorite(id) {
       favorite: true,
       createdAt: new Date()
     });
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     if (saved?.id && !item.customFoodId) {
-      updateFoodRecord(state.uid, item.id, { customFoodId: saved.id, updatedAt: new Date() }).catch(() => {});
+      updateFoodRecord(uid, item.id, { customFoodId: saved.id, updatedAt: new Date() }).catch(() => {});
     }
     toast(`บันทึก “${foodLogName(item.name)}” เข้าคลังและรายการโปรดแล้ว`);
     renderDay();
   } catch (err) {
-    toast('บันทึกรายการโปรดไม่สำเร็จ: ' + err.message, 'err');
+    if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกรายการโปรดไม่สำเร็จ: ' + err.message, 'err');
   }
 }
 
 function moveFoodItemToMeal(id, targetMealName) {
+  if (guardPreviewWrite('การย้ายมื้ออาหาร')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const item = items.find(row => row.id === id);
   const resolved = item ? (resolveRecordMealName(item, getMeals()) || 'ไม่ระบุมื้อ') : '';
   if (!item || !targetMealName || resolved === targetMealName) return;
@@ -1061,9 +1077,9 @@ function moveFoodItemToMeal(id, targetMealName) {
     ...(Object.hasOwn(item, 'meal_type') && { meal_type: targetMealName }),
     updatedAt: new Date()
   };
-  updateFoodRecord(state.uid, id, patch)
-    .then(() => toast(`ย้าย “${foodLogName(item.name)}” ไป${targetMealName}แล้ว`))
-    .catch(err => toast('ย้ายมื้อไม่สำเร็จ: ' + err.message, 'err'));
+  updateFoodRecord(uid, id, patch)
+    .then(() => { if (isAuthEpochCurrent(epoch, uid)) toast(`ย้าย “${foodLogName(item.name)}” ไป${targetMealName}แล้ว`); })
+    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ย้ายมื้อไม่สำเร็จ: ' + err.message, 'err'); });
 }
 
 function setupFoodBodyGestures() {
@@ -1611,10 +1627,13 @@ function renderDay() {
 }
 
 function openFoodSearchModal(initialQuery = '') {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   openFoodSearch({
     localFoods: getPresets(),
     initialQuery,
     onUse: food => {
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       applyPreset({
         name: food.name,
         unit: 'หน่วย',
@@ -1631,11 +1650,15 @@ function openFoodSearchModal(initialQuery = '') {
       if (nameInput) nameInput.value = food.name || '';
       updateFoodPreview();
     },
-    onSaveLibrary: food => addCustomFood(state.uid, {
+    onSaveLibrary: food => {
+      if (guardPreviewWrite('การบันทึกเข้าคลังอาหาร')) return Promise.resolve();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return Promise.resolve();
+      return addCustomFood(uid, {
       name: food.name, brand: food.brand || '', unit: food.unit || '100 กรัม', gramsPerUnit: food.gramsPerUnit ?? 100,
       category: guessFoodCategory(food.name), calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat,
       sugar: food.sugar, sodium: food.sodium, favorite: false, createdAt: new Date()
-    }).then(() => toast('บันทึกเข้าคลังอาหารแล้ว')).catch(e => toast('บันทึกเข้าคลังไม่สำเร็จ: ' + e.message, 'err'))
+    }).then(() => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกเข้าคลังอาหารแล้ว'); }).catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกเข้าคลังไม่สำเร็จ: ' + e.message, 'err'); });
+    }
   });
 }
 
@@ -2332,7 +2355,7 @@ export function openLibrary(onPick) {
       localStorage.setItem(BUILTIN_FAV_KEY, JSON.stringify([...favorites])); render();
     }
     else if (b.dataset.edit) openFoodEditor({ id: b.dataset.edit, prefill: state.customFoods.find(f => f.id === b.dataset.edit) });
-    else if (b.dataset.fav) { const f = state.customFoods.find(x => x.id === b.dataset.fav); updateCustomFood(state.uid, f.id, { favorite: !f.favorite }); }
+    else if (b.dataset.fav) { const f = state.customFoods.find(x => x.id === b.dataset.fav); if (f) updateCustomFood(m.uid, f.id, { favorite: !f.favorite }).then(render).catch(err => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('อัปเดตรายการโปรดไม่สำเร็จ: ' + err.message, 'err'); }); }
     else if (b.dataset.rm) {
       const uid = state.uid;
       const epoch = getAuthEpoch();
