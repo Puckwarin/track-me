@@ -503,7 +503,7 @@ async function saveForm() {
       saveQuickDefaults(uid, { remindKind: kind, remindDays });
       resetForm();
     } catch (e) {
-      if (isSessionTransitionError(e)) return;
+      if (isSessionTransitionError(e) || !isAuthEpochCurrent(epoch, uid)) return;
       toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
     } finally {
       if (saveBtn?.isConnected) saveBtn.disabled = false;
@@ -538,7 +538,7 @@ async function applyBulkRemind() {
       toast(`ตั้งเตือน ${items.length} รายการเป็น “${remindLabel(remindDays)}” แล้ว`);
       renderRemind();
     } catch (e) {
-      if (isSessionTransitionError(e)) return;
+      if (isSessionTransitionError(e) || !isAuthEpochCurrent(epoch, uid)) return;
       toast('ตั้งเตือนไม่สำเร็จ: ' + e.message, 'err');
     } finally {
       if (applyBtn?.isConnected) applyBtn.disabled = false;
