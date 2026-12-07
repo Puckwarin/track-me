@@ -142,11 +142,19 @@ export async function enablePushNotifications(customVapidKey) {
   if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
   let sub = await reg.pushManager.getSubscription();
   if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
+  let createdSubscription = false;
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(key)
     });
+    createdSubscription = true;
+  }
+  if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) {
+    if (createdSubscription) {
+      try { await sub.unsubscribe(); } catch (e) {}
+    }
+    throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
   }
   const json = sub.toJSON();
   if (!json?.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
