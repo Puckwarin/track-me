@@ -202,6 +202,26 @@ The onboarding tests cover first-sign-in detection, existing-account bypass, sav
 
 CI uses Node.js 24 and Java 21, caches npm dependencies and the Firebase Emulator, and uses `npm ci` so lockfile or install failures stop the check clearly. Local `npm run test:rules`, `npm run test:persistence`, and `npm run test:emulator` also require a Java 21+ runtime; they use only the `track-me-rules-test` Emulator project and never production.
 
+## Phase 1 account-session isolation regression coverage
+
+The Phase 1 account-session follow-up adds regression checks for asynchronous work that outlives its originating account session:
+
+- `src/phase1UiIntegration.test.js`: delayed delete confirmations from Account A must not issue Firestore deletes after switching to Account B (Inventory, Lab, Body, and Reminder Log).
+- `src/sync.test.js`: a queued Firestore snapshot from Account A must be ignored after switching to Account B; the stale listener is cancelled and does not update application state or sync status.
+- Source guards bind relevant writes, confirmations, modal callbacks, backup export, and snapshot callbacks to the UID/Auth Epoch captured by the originating action.
+
+**Verified CI evidence:** GitHub Actions [run #217](https://github.com/Puckwarin/track-me/actions/runs/47856883912), tested head `2eb45bbffaaa71483ae2c3301f0cca1890b37bca`:
+- Lint: PASS
+- Coverage: 54 test files passed, 2 skipped; 340 tests passed, 10 skipped
+- Firestore Rules Emulator: 5/5 passed
+- Phase 1 Persistence Emulator: 5/5 passed
+- Production build: PASS
+- Deploy / Pages artifact: SKIPPED for pull request
+
+These automated tests do not replace Live Browser QA with two staging accounts. That QA remains blocked until authorized staging test accounts are available; no Production account or data was used.
+
+---
+
 ## Runtime error reporting and privacy
 
 For signed-in users, the app sends a small, bounded set of runtime error reports to `users/{uid}/runtime_error_logs` when monitored errors occur. Reports contain only:
