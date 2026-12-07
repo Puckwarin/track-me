@@ -242,7 +242,7 @@ export function mountBody(el) {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'body_records', delId)).catch(err => toast(err.message, 'err'));
+    deleteDoc(userDoc(uid, 'body_records', delId)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
   });
   $('#bz-list', root).addEventListener('click', async e => {
     const editBtn = e.target.closest('[data-ss-edit]');
