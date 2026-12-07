@@ -166,13 +166,20 @@ const selected = el => [...el.querySelectorAll('#bk-cols input:checked')].map(i 
 
 async function exportData(el) {
   if (guardPreviewWrite('การสำรองข้อมูล ')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const cols = selected(el);
   if (!cols.length) return toast('เลือกอย่างน้อย 1 หมวด', 'err');
   try {
-    const data = await collectBackupData(state.uid, cols);
+    const data = await collectBackupData(uid, cols);
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     downloadFile(`trackme-backup-${localDateStr()}.json`, JSON.stringify(buildBackupPayload(data), null, 2), 'application/json');
     toast('สำรองข้อมูลแล้ว — เก็บไฟล์นี้ให้ปลอดภัย');
-  } catch (e) { toast('สำรองไม่สำเร็จ: ' + e.message, 'err'); }
+  } catch (e) {
+    if (isSessionTransitionError(e) || !isAuthEpochCurrent(epoch, uid)) return;
+    toast('สำรองไม่สำเร็จ: ' + e.message, 'err');
+  }
 }
 
 async function readFile(file, el) {
