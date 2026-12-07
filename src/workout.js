@@ -1132,8 +1132,8 @@ export function mountWorkout(el) {
       if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
       if (editingTemplateId === delBtn.dataset.tdel) exitTemplateEdit();
       deleteDoc(userDoc(uid, 'workout_templates', delBtn.dataset.tdel))
-        .then(() => toast('ลบเทมเพลตแล้ว'))
-        .catch(err => toast('ลบไม่สำเร็จ: ' + err.message, 'err'));
+        .then(() => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบเทมเพลตแล้ว'); })
+        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err'); });
     }
   });
 
