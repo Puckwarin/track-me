@@ -528,6 +528,9 @@ export function resetLabToToday() {
 }
 
 function save() {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   if (guardPreviewWrite('การบันทึกผลตรวจ')) return;
   const name = $('#lb-name', root).value.trim(), value = toNum($('#lb-value', root).value), date = $('#lb-date', root).value;
   if (!name || value === null || !isValidCalendarDate(date)) return toast('กรอกวันที่ รายการตรวจ และผลที่ได้ให้ถูกต้อง', 'err');
@@ -538,8 +541,8 @@ function save() {
     return toast('ค่าอ้างอิงต้องอยู่ระหว่าง 0 – 10,000,000', 'err');
   }
   if (low !== null && high !== null && low > high) return toast('ค่าอ้างอิงต่ำสุดต้องไม่มากกว่าสูงสุด', 'err');
-  addDoc(userCol(state.uid, 'lab_records'), { date, name: name.slice(0, 80), value, unit: $('#lb-unit', root).value.trim().slice(0, 20), refLow: low, refHigh: high, note: $('#lb-note', root).value.trim().slice(0, 200), createdAt: new Date() })
-    .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
+  addDoc(userCol(uid, 'lab_records'), { date, name: name.slice(0, 80), value, unit: $('#lb-unit', root).value.trim().slice(0, 20), refLow: low, refHigh: high, note: $('#lb-note', root).value.trim().slice(0, 200), createdAt: new Date() })
+    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
   ['lb-name', 'lb-value', 'lb-unit', 'lb-low', 'lb-high', 'lb-note'].forEach(id => { $('#' + id, root).value = ''; });
   $('#lb-date', root).value = localDateStr();
   toast('บันทึกผลตรวจแล้ว');
