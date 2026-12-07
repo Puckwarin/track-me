@@ -3,7 +3,7 @@
 **สถานะเอกสาร:** `Revision 7 merged into main via PR #31`  
 **สถานะ Phase 0 Handoff:** `ACCEPTED` (Owner Acceptance ประกาศเมื่อ 2026-12-06 หลัง Final Cross-Document Review: PASS, 0 Blocking Findings)  
 **สถานะการอนุมัติและดำเนินการ Phase 1:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04 — Unit-Verified & CI Rules Baseline Passed; Live-Browser QA Pending Acceptance)` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; ดำเนินการครบ `T-P1-01`..`T-P1-04` พร้อม `DEC-06 B` Inventory 27 รายการ และคง Uncertain keys ทั้ง 9 กลุ่มไว้เดิมทั้งหมด; CI ที่มี Java 21 / Firestore Emulator รัน `src/firestoreRules.test.js` ผ่าน 5/5 แล้ว แต่ก่อนรับรอง Phase 1 ยังรอ Browser QA บัญชีจริง 2 บัญชี, Browser Duplicate Submit / Offline UI บน 7 โมดูล และ Phase 1 Emulator persistence integration tests; Phase 2–6 ยัง `NOT AUTHORIZED`)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Phase 0 Handoff ACCEPTED; Phase 1 `T-P1-01`..`T-P1-04` implemented, unit-verified & CI rules baseline passed; live-browser QA pending acceptance)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-07 (ปรับความชัดเจนเรื่อง CI Java 21 / Firestore Emulator เทียบกับ Local Workspace; Phase 1 persistence integration และ Live-Browser QA ยัง pending acceptance)  
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
 **Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
@@ -54,7 +54,7 @@
 - `FAIL`: รันทดสอบจริงแล้วและไม่ผ่าน
 - `NOT EXECUTED`: ยังไม่ได้รันทดสอบ (ห้ามเปลี่ยนเป็น `PASS` จากการอ่านโค้ดเพียงอย่างเดียว)
 - `BLOCKED`: ยังไม่สามารถรันได้เนื่องจาก Blocker ที่ระบุชัดเจน (เช่น ไม่มี Java 21 / Firestore Emulator ในทุกสภาพแวดล้อมที่ใช้รันทดสอบได้ หรือไม่มีบัญชี/อุปกรณ์จริงที่จำเป็น); หาก Local Workspace ไม่มี Java แต่ CI มี Java 21 / Emulator และรันงานนั้นได้ ให้รายงานข้อจำกัด Local แยกต่างหาก ไม่ใช้เป็นเหตุ Blocked ของ CI
-- `PASS WITH LIMITATION`: รันผ่านจริงแต่มีข้อจำกัดที่บันทึกไว้ชัดเจน (เช่น ข้าม `test:rules` เพราะไม่มี Java)
+- `PASS WITH LIMITATION`: รันผ่านจริงแต่มีข้อจำกัดที่บันทึกไว้ชัดเจน (เช่น Local Workspace ข้าม `test:rules` เพราะไม่มี Java 21 แม้ CI จะรัน Rules tests ผ่านแล้ว)
 
 ---
 
