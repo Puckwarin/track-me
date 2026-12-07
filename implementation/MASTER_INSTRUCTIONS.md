@@ -46,7 +46,7 @@
 ### 2.1 Classification
 - **Confirmed Defect / Gap:** ยืนยันสาเหตุในซอร์สโค้ด `v6.10.2` แล้ว พร้อมหลักฐานไฟล์/บรรทัด
 - **Hypothesis (Verification-First):** ข้อสังเกตจากภาพหน้าจอหรือ static CSS ที่ยังไม่พิสูจน์ในเบราว์เซอร์/อุปกรณ์จริง — **ห้ามสร้าง Task แก้โค้ดโดยตรง** จนกว่าจะรันขั้นตอน Verify (`T-*` / `DQ-*`) แล้วยืนยันได้ว่าเกิดปัญหาจริง
-- **Blocked / Requires External Verification:** งานที่ต้องพึ่งพา Java 21 / Firestore Emulator (`npm run test:rules`), บัญชีทดสอบ 2 บัญชี, Firebase Console Authorization, หรืออุปกรณ์จริง
+- **Blocked / Requires External Verification:** ใช้เฉพาะเมื่อยังขาดเงื่อนไขที่จำเป็นจริงสำหรับงานนั้น เช่น บัญชีทดสอบ 2 บัญชี, Firebase Console Authorization หรืออุปกรณ์จริง; ห้ามเหมารวมว่า Emulator work ทั้งหมด Blocked เพียงเพราะ Local Workspace ไม่มี Java 21 หาก CI มี Java 21 / Firestore Emulator และมีผลรันที่ตรวจสอบได้
 
 ### 2.2 Evidence-Supported Test Status Policy
 ให้ใช้เฉพาะสถานะ 5 ค่าต่อไปนี้ใน `QA_CHECKLIST.md` และรายงานผล:
@@ -80,7 +80,7 @@
 2. `npm run lint` — ESLint ผ่าน (`0 errors`, `0 warnings`)
 3. `npm test` — Vitest ผ่านทั้งหมด (ระบุจำนวน `passed` / `skipped` ตามจริง)
 4. `npm run build` — Vite build ผ่านไม่มี error
-5. `npm run test:rules` (External/CI Gate) — ต้องรันในสภาพแวดล้อมที่มี Java 21 + Firestore Emulator ก่อนปิดงาน Rules-parity; การ Deploy Rules ยังต้องได้รับอนุมัติแยกต่างหาก
+5. `npm run test:rules` (External/CI Gate) — ต้องมีผลรันในสภาพแวดล้อมที่มี Java 21 + Firestore Emulator ก่อนปิดงาน Rules-parity (ผล CI ล่าสุดผ่าน `src/firestoreRules.test.js` 5/5 แล้ว; การรันใน Local Workspace ที่ไม่มี Java 21 ไม่ใช่หลักฐานว่า CI ใช้งานไม่ได้); ผล Rules tests 5/5 ไม่ทดแทน Phase 1 persistence integration tests ซึ่งยัง `NOT EXECUTED`; การ Deploy Rules ยังต้องได้รับอนุมัติแยกต่างหาก
 6. อัปเดต `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md` และเอกสาร `docs/` ที่เกี่ยวข้องเป็นภาษาไทยให้ตรงกับพฤติกรรมที่ Implement จริง
 
 ---
