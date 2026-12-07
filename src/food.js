@@ -511,6 +511,7 @@ function openHiwpintoCalculator(saved = null) {
     calculate();
   });
   $m('#hp-save').addEventListener('click', () => {
+    if (!m.isSessionCurrent()) { m.close(); return; }
     if (guardPreviewWrite('การบันทึกเมนู Hiwpinto')) return;
     const values = calculate(); if (!values) return;
     const includedRice = $m('#hp-has-rice').checked;
@@ -523,8 +524,8 @@ function openHiwpintoCalculator(saved = null) {
       favorite:saved?.favorite === true,
       hiwpinto:{ shopCalories:toNum($m('#hp-shop-calories').value), shopProtein:toNum($m('#hp-shop-protein').value), shopCarbs:toNum($m('#hp-shop-carbs').value), shopFat:toNum($m('#hp-shop-fat').value), sideCarbs:includedRice ? toNum($m('#hp-side-carb').value) : null, includedRice, riceProfile:$m('#hp-rice-type').value, riceGrams, kcalWarn:values.kcalWarn }
     };
-    if (saved?.id) updateDoc(userDoc(state.uid,'custom_foods',saved.id),{...rec,updatedAt:new Date()}).then(()=>toast('ปรับปรุงเมนูไว้ใช้ซ้ำแล้ว')).catch(e=>toast('บันทึกไม่สำเร็จ: '+e.message,'err'));
-    else addDoc(userCol(state.uid,'custom_foods'),{...rec,createdAt:new Date()}).then(()=>toast('บันทึกเมนู Hiwpinto ไว้ใช้ซ้ำแล้ว')).catch(e=>toast('บันทึกไม่สำเร็จ: '+e.message,'err'));
+    if (saved?.id) updateDoc(userDoc(m.uid,'custom_foods',saved.id),{...rec,updatedAt:new Date()}).then(()=>{if(m.isSessionCurrent())toast('ปรับปรุงเมนูไว้ใช้ซ้ำแล้ว');}).catch(e=>{if(m.isSessionCurrent())toast('บันทึกไม่สำเร็จ: '+e.message,'err');});
+    else addDoc(userCol(m.uid,'custom_foods'),{...rec,createdAt:new Date()}).then(()=>{if(m.isSessionCurrent())toast('บันทึกเมนู Hiwpinto ไว้ใช้ซ้ำแล้ว');}).catch(e=>{if(m.isSessionCurrent())toast('บันทึกไม่สำเร็จ: '+e.message,'err');});
     m.close();
   });
   calculate();
@@ -1320,6 +1321,7 @@ function editFoodQuantity(id) {
   if (isGross) $('#fl-edible', m.el).addEventListener('input', updateEstimate);
   updateEstimate();
   $('#fl-save', m.el).addEventListener('click', () => {
+    if (!m.isSessionCurrent()) { m.close(); return; }
     const amount = toNum($('#fl-amount', m.el).value);
     const percent = isGross ? toNum($('#fl-edible', m.el).value) : null;
     if (!amount || amount <= 0) return toast('จำนวนต้องมากกว่า 0', 'err');
@@ -1344,10 +1346,10 @@ function editFoodQuantity(id) {
       updates.weighedGrams = amount; updates.edibleFraction = edibleFraction;
       updates.edibleGrams = amount * edibleFraction; updates.edibleUnitGrams = item.edibleUnitGrams;
     }
-    const saving = updateFoodRecord(state.uid, id, updates);
+    const saving = updateFoodRecord(m.uid, id, updates);
     m.close();
-    saving.then(() => toast('บันทึกการแก้ไขอาหารแล้ว'))
-      .catch(err => toast('แก้รายการไม่สำเร็จ: ' + err.message, 'err'));
+    saving.then(() => { if (m.isSessionCurrent()) toast('บันทึกการแก้ไขอาหารแล้ว'); })
+      .catch(err => { if (m.isSessionCurrent()) toast('แก้รายการไม่สำเร็จ: ' + err.message, 'err'); });
   });
 }
 
