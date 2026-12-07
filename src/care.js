@@ -730,7 +730,7 @@ function renderPetFoods() {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'pet_food_records', delId)).catch(error => toast(error.message, 'err'));
+    deleteDoc(userDoc(uid, 'pet_food_records', delId)).catch(error => { if (isAuthEpochCurrent(epoch, uid)) toast(error.message, 'err'); });
   };
 }
 
@@ -842,7 +842,7 @@ async function onPetSymptomListClick(e) {
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
     deleteDoc(userDoc(uid, 'pet_care_records', delId))
-      .catch(err => toast(err.message, 'err'));
+      .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
     if (editingSxId === delId) resetPetSymptomForm();
   }
 }
