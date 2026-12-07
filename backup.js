@@ -1,0 +1,243 @@
+import { getDocs, writeBatch } from 'firebase/firestore';
+import { db, userCol, userDoc } from './firestore.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
+import { guardPreviewWrite } from './preview.js';
+import { $, esc, localDateStr, downloadFile, toast, confirmDialog } from './util.js';
+import { SANITIZERS, COLLECTION_LABELS, docIdFor, isSensitivePushSettingsDoc, isLegacyExpenseMonthDoc } from './schema.js';
+import { iconSvg } from './icons.js';
+import { SessionTransitionError, isSessionTransitionError, createSubmitLock } from './batch.js';
+
+const backupSubmitLock = createSubmitLock();
+
+export const BACKUP_APP = 'Track Me';
+export const BACKUP_VERSION = '4.8.0';
+export const MAX_BACKUP_FILE_BYTES = 20 * 1024 * 1024;
+export const RESTORE_BATCH_LIMIT = 400;
+
+export const toPlain = v => (v && typeof v.toDate === 'function' ? v.toDate().toISOString() : v);
+let parsed = null;
+let rootEl = null;
+
+export function resetBackupState() {
+  parsed = null;
+  if (rootEl) {
+    const box = $('#bk-preview', rootEl);
+    if (box) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+    }
+  }
+}
+
+registerAccountResetHook(resetBackupState);
+
+export async function collectBackupData(uid, cols, fetchCollectionDocs = c => getDocs(userCol(uid, c))) {
+  const out = {};
+  const legacyFallbackExpenses = [];
+  for (const c of cols) {
+    const snap = await fetchCollectionDocs(c);
+    if (c === 'settings') {
+      const cleanDocs = [];
+      for (const d of snap.docs) {
+        const data = d.data();
+        if (isSensitivePushSettingsDoc(data, d.id)) continue; // ไม่ส่งออก endpoint & subscription keys
+        if (isLegacyExpenseMonthDoc(data, d.id)) {
+          if (Array.isArray(data.items)) {
+            for (const item of data.items) {
+              if (item && typeof item === 'object') legacyFallbackExpenses.push(item);
+            }
+          }
+          continue;
+        }
+        cleanDocs.push({ id: d.id, ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, toPlain(v)])) });
+      }
+      out[c] = cleanDocs;
+    } else {
+      out[c] = snap.docs.map(d => ({ id: d.id, ...Object.fromEntries(Object.entries(d.data()).map(([k, v]) => [k, toPlain(v)])) }));
+    }
+  }
+  if (cols.includes('expense_records') && legacyFallbackExpenses.length) {
+    const byId = new Map((out.expense_records || []).map(r => [r.id, r]));
+    for (const item of legacyFallbackExpenses) {
+      if (item.id && !byId.has(item.id)) byId.set(item.id, item);
+    }
+    out.expense_records = [...byId.values()];
+  }
+  return out;
+}
+
+export function buildBackupPayload(data, exportDate = localDateStr()) {
+  return { app: BACKUP_APP, version: BACKUP_VERSION, exportDate, data };
+}
+
+export function buildRestorePlan(rawText, fileSize = 0) {
+  if (fileSize > MAX_BACKUP_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกินไป');
+  const json = JSON.parse(rawText);
+  if (json?.app !== BACKUP_APP || !json.data || typeof json.data !== 'object' || Array.isArray(json.data)) {
+    throw new Error('ไม่ใช่ไฟล์สำรองของ Track Me');
+  }
+  const plan = Object.fromEntries(Object.keys(SANITIZERS).map(k => [k, []]));
+  let bad = 0;
+
+  for (const c of Object.keys(SANITIZERS)) {
+    const list = Array.isArray(json.data[c]) ? json.data[c] : [];
+    for (const o of list) {
+      if (!o || typeof o !== 'object') { bad++; continue; }
+      if (c === 'settings') {
+        if (isSensitivePushSettingsDoc(o, o.id)) continue; // ข้าม settings/push เสมอ
+        if (isLegacyExpenseMonthDoc(o, o.id)) {
+          // แตกข้อมูลรายจ่ายแบบเก่าจากไฟล์สำรองเวอร์ชันก่อนหน้าเข้า expense_records อัตโนมัติ
+          const items = Array.isArray(o.items) ? o.items : [];
+          for (const item of items) {
+            const cleanExp = item && typeof item === 'object' ? SANITIZERS.expense_records(item) : null;
+            const expId = typeof item?.id === 'string' && /^[\w-]{1,80}$/.test(item.id) ? item.id : null;
+            if (!cleanExp || !expId) { bad++; continue; }
+            if (!plan.expense_records.some(r => r.id === expId)) {
+              plan.expense_records.push({ id: expId, data: cleanExp });
+            }
+          }
+          continue;
+        }
+      }
+      const clean = SANITIZERS[c](o);
+      const id = typeof o?.id === 'string' && /^[\w-]{1,80}$/.test(o.id) ? o.id : null;
+      const resolvedId = docIdFor(c, o, id);
+      if (!clean || !resolvedId) { bad++; continue; }
+      if (!plan[c].some(r => r.id === resolvedId)) {
+        plan[c].push({ id: resolvedId, data: clean });
+      }
+    }
+  }
+
+  return {
+    exportDate: json.exportDate || '-',
+    version: json.version || '?',
+    plan,
+    bad
+  };
+}
+
+export async function markExistingRestoreItems(plan, uid, fetchCollectionDocs = c => getDocs(userCol(uid, c))) {
+  for (const c of Object.keys(plan)) {
+    if (!plan[c].length) continue;
+    const have = new Set((await fetchCollectionDocs(c)).docs.map(d => d.id));
+    plan[c].forEach(r => { r.exists = have.has(r.id); });
+  }
+  return plan;
+}
+
+export function filterRestoreRows(plan, cols, mode = 'skip') {
+  return cols.flatMap(c => (plan?.[c] || []).filter(r => mode === 'overwrite' || !r.exists).map(r => ({ c, ...r })));
+}
+
+export async function commitRestoreRows(uid, rows, {
+  firestore = db,
+  createBatch = writeBatch,
+  docRef = userDoc,
+  batchSize = RESTORE_BATCH_LIMIT,
+  isCurrent = null
+} = {}) {
+  for (let i = 0; i < rows.length; i += batchSize) {
+    if (typeof isCurrent === 'function' && !isCurrent()) {
+      throw new SessionTransitionError();
+    }
+    const b = createBatch(firestore);
+    rows.slice(i, i + batchSize).forEach(r => b.set(docRef(uid, r.c, r.id), r.data));
+    await b.commit();
+  }
+}
+
+export function mountBackup(el) {
+  rootEl = el;
+  el.innerHTML = `
+    <h3 class="font-bold text-slate-800 flex items-center gap-2">${iconSvg('archive', { size: 17, className: 'text-brand shrink-0' })}<span>สำรอง & กู้คืนข้อมูล</span></h3>
+    <p class="text-xs text-slate-500">ไฟล์สำรองเป็น JSON ไม่มี API Key ไม่มีรหัสผ่าน และ <b>ไม่รวม Token Push ของเครื่อง</b> แต่<b>มีข้อมูลสุขภาพส่วนบุคคล</b> โปรดเก็บรักษาให้ปลอดภัย</p>
+    <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm" id="bk-cols">${Object.entries(COLLECTION_LABELS).map(([k, t]) => `<label class="inline-flex items-center gap-2 min-h-[44px] cursor-pointer"><input type="checkbox" class="w-4 h-4 accent-brand shrink-0" value="${k}" checked><span>${t}</span></label>`).join('')}</div>
+    <div class="flex flex-wrap gap-2">
+      <button id="bk-export" class="btn btn-primary">${iconSvg('download', { size: 15 })} สำรองข้อมูล (JSON)</button>
+      <label class="btn btn-soft cursor-pointer">${iconSvg('upload', { size: 15 })} เลือกไฟล์เพื่อกู้คืน<input id="bk-file" type="file" accept="application/json,.json" class="hidden"></label>
+    </div>
+    <div id="bk-preview" class="hidden space-y-2 text-sm bg-white border border-slate-100 rounded-xl p-3"></div>`;
+  $('#bk-export', el).addEventListener('click', () => exportData(el));
+  $('#bk-file', el).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) readFile(f, el); });
+}
+
+const selected = el => [...el.querySelectorAll('#bk-cols input:checked')].map(i => i.value);
+
+async function exportData(el) {
+  if (guardPreviewWrite('การสำรองข้อมูล ')) return;
+  const cols = selected(el);
+  if (!cols.length) return toast('เลือกอย่างน้อย 1 หมวด', 'err');
+  try {
+    const data = await collectBackupData(state.uid, cols);
+    downloadFile(`trackme-backup-${localDateStr()}.json`, JSON.stringify(buildBackupPayload(data), null, 2), 'application/json');
+    toast('สำรองข้อมูลแล้ว — เก็บไฟล์นี้ให้ปลอดภัย');
+  } catch (e) { toast('สำรองไม่สำเร็จ: ' + e.message, 'err'); }
+}
+
+async function readFile(file, el) {
+  if (guardPreviewWrite('การกู้คืนข้อมูล ')) return;
+  if (!state.uid) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const box = $('#bk-preview', el);
+  box.classList.remove('hidden');
+  try {
+    const rawText = await file.text();
+    if (!isAuthEpochCurrent(epoch, uid)) return;
+    const { exportDate, version, plan, bad } = buildRestorePlan(rawText, file.size);
+    // ตรวจว่ามีอยู่แล้วกี่รายการ (กันนำเข้าซ้ำ)
+    await markExistingRestoreItems(plan, uid);
+    if (!isAuthEpochCurrent(epoch, uid)) return;
+    parsed = plan;
+    box.innerHTML = `<p class="font-semibold">ไฟล์สำรองวันที่ ${esc(exportDate)} (v${esc(version)})</p>
+      <table class="text-xs"><tbody>${Object.entries(plan).filter(([, l]) => l.length).map(([c, l]) => `<tr><td class="pr-4">${COLLECTION_LABELS[c]}</td><td class="pr-4">ทั้งหมด ${l.length}</td><td class="pr-4 text-green-700">ใหม่ ${l.filter(r => !r.exists).length}</td><td class="text-amber-700">มีอยู่แล้ว ${l.filter(r => r.exists).length}</td></tr>`).join('') || '<tr><td>ไม่พบข้อมูลที่นำเข้าได้</td></tr>'}</tbody></table>
+      ${bad ? `<p class="text-xs text-amber-700">ข้าม ${bad} รายการที่รูปแบบไม่ถูกต้อง</p>` : ''}
+      <label class="flex items-center gap-2 min-h-[44px] text-xs cursor-pointer"><input type="radio" class="w-4 h-4 accent-brand shrink-0" name="bk-mode" value="skip" checked><span>เพิ่มเฉพาะรายการใหม่ (แนะนำ — ไม่ทับของเดิม)</span></label>
+      <label class="flex items-center gap-2 min-h-[44px] text-xs cursor-pointer"><input type="radio" class="w-4 h-4 accent-brand shrink-0" name="bk-mode" value="overwrite"><span>เขียนทับรายการที่มีอยู่ด้วยข้อมูลในไฟล์</span></label>
+      <p class="text-xs text-slate-500">จะนำเข้าเฉพาะหมวดที่ติ๊กไว้ด้านบน</p>
+      <button id="bk-go" class="btn btn-primary">${iconSvg('upload', { size: 15 })} เริ่มกู้คืน</button>`;
+    $('#bk-go', box).addEventListener('click', () => restore(el, box));
+  } catch (e) {
+    if (isSessionTransitionError(e)) return;
+    parsed = null;
+    box.innerHTML = `<p class="text-rose-600">${esc(e.message)}</p>`;
+  }
+}
+
+async function restore(el, box) {
+  if (!navigator.onLine) return toast('ต้องออนไลน์ระหว่างกู้คืน', 'err');
+  if (!state.uid) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const mode = box.querySelector('input[name="bk-mode"]:checked').value;
+  const cols = selected(el);
+  const rows = filterRestoreRows(parsed, cols, mode);
+  if (!rows.length) return toast('ไม่มีรายการที่ต้องนำเข้า');
+  const goBtn = $('#bk-go', box);
+  await backupSubmitLock.run('restore', async () => {
+    const ok = await confirmDialog({
+      title: 'ยืนยันการกู้คืนข้อมูล?',
+      message: `นำเข้า ${rows.length} รายการ${mode === 'overwrite' ? ' (รวมเขียนทับของเดิม)' : ''} ยืนยันหรือไม่?`,
+      confirmText: mode === 'overwrite' ? 'กู้คืนและเขียนทับ' : 'เริ่มกู้คืน',
+      cancelText: 'ยกเลิก',
+      danger: mode === 'overwrite'
+    });
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    if (goBtn) goBtn.disabled = true;
+    try {
+      await commitRestoreRows(uid, rows, {
+        isCurrent: () => isAuthEpochCurrent(epoch, uid)
+      });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      toast(`กู้คืนสำเร็จ ${rows.length} รายการ`);
+      box.classList.add('hidden');
+      parsed = null;
+    } catch (e) {
+      if (isSessionTransitionError(e)) return;
+      toast('กู้คืนไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (goBtn?.isConnected) goBtn.disabled = false;
+    }
+  });
+}
