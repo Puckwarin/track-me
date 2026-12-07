@@ -422,31 +422,34 @@ export function quarantineLegacyGlobalKeys({
     return { quarantined: false, keys: [] };
   }
 
+  if (!local) {
+    // Abort removal from both localStorage and sessionStorage when backup storage is unavailable.
+    return { quarantined: false, keys: [], error: 'backup-write-failed' };
+  }
+
   let existingBackup = null;
-  if (local) {
-    try {
-      const raw = local.getItem(LEGACY_QUARANTINE_KEY);
-      if (raw) existingBackup = JSON.parse(raw);
-    } catch {}
+  try {
+    const raw = local.getItem(LEGACY_QUARANTINE_KEY);
+    if (raw) existingBackup = JSON.parse(raw);
+  } catch {}
 
-    const nextBackup = {
-      version: 1,
-      quarantinedAt: existingBackup?.quarantinedAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      local: { ...(existingBackup?.local || {}), ...quarantined.local },
-      session: { ...(existingBackup?.session || {}), ...quarantined.session }
-    };
+  const nextBackup = {
+    version: 1,
+    quarantinedAt: existingBackup?.quarantinedAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    local: { ...(existingBackup?.local || {}), ...quarantined.local },
+    session: { ...(existingBackup?.session || {}), ...quarantined.session }
+  };
 
-    try {
-      local.setItem(LEGACY_QUARANTINE_KEY, JSON.stringify(nextBackup));
-    } catch {
-      // Abort removal if backup persistence fails so no data is ever discarded silently.
-      return { quarantined: false, keys: [], error: 'backup-write-failed' };
-    }
+  try {
+    local.setItem(LEGACY_QUARANTINE_KEY, JSON.stringify(nextBackup));
+  } catch {
+    // Abort removal if backup persistence fails so no local or session data is discarded silently.
+    return { quarantined: false, keys: [], error: 'backup-write-failed' };
+  }
 
-    for (const legacyKey of Object.keys(quarantined.local)) {
-      try { local.removeItem(legacyKey); } catch {}
-    }
+  for (const legacyKey of Object.keys(quarantined.local)) {
+    try { local.removeItem(legacyKey); } catch {}
   }
 
   if (session) {
