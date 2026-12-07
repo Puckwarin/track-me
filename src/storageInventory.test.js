@@ -142,7 +142,7 @@ describe('T-P1-04 browser storage inventory, UID scoping, quarantine, and DEC-06
     expect(getScopedPeriodDismissed('user-A', local)).toBe('');
   });
 
-  it('quarantines confirmed legacy global keys non-destructively with reversible rollback without assigning to users', () => {
+  it('quarantines confirmed legacy keys after backup succeeds and restores them cleanly via rollback', () => {
     local.setItem('reminder_dismissed', '2026-11-18');
     local.setItem('reminder_notified', '2026-11-17');
     session.setItem('trackme_last_overview_range', JSON.stringify({ from: '2026-10-10', to: '2026-10-16', label: 'Old' }));
@@ -151,7 +151,7 @@ describe('T-P1-04 browser storage inventory, UID scoping, quarantine, and DEC-06
     expect(res.quarantined).toBe(true);
     expect(res.keys).toEqual(['reminder_dismissed', 'reminder_notified', 'trackme_last_overview_range']);
 
-    // Legacy globals removed and NOT silently adopted by Account A or B
+    // Legacy globals removed after backup written and NOT silently adopted by Account A or B
     expect(local.getItem('reminder_dismissed')).toBeNull();
     expect(local.getItem('reminder_notified')).toBeNull();
     expect(session.getItem('trackme_last_overview_range')).toBeNull();
@@ -162,6 +162,7 @@ describe('T-P1-04 browser storage inventory, UID scoping, quarantine, and DEC-06
     const backup = JSON.parse(local.getItem(LEGACY_QUARANTINE_KEY));
     expect(backup.local.reminder_dismissed).toBe('2026-11-18');
     expect(backup.local.reminder_notified).toBe('2026-11-17');
+    expect(backup.session.trackme_last_overview_range).toContain('2026-10-10');
 
     const restored = rollbackLegacyGlobalKeys({ local, session });
     expect(restored.restored).toBe(true);
@@ -171,6 +172,40 @@ describe('T-P1-04 browser storage inventory, UID scoping, quarantine, and DEC-06
       from: '2026-10-10',
       to: '2026-10-16',
       label: 'Old'
+    });
+  });
+
+  it('does not delete sessionStorage legacy key when localStorage is unavailable', () => {
+    session.setItem('trackme_last_overview_range', JSON.stringify({ from: '2026-10-10', to: '2026-10-16', label: 'KeepMe' }));
+
+    const res = quarantineLegacyGlobalKeys({ local: null, session });
+    expect(res).toEqual({ quarantined: false, keys: [], error: 'backup-write-failed' });
+    expect(JSON.parse(session.getItem('trackme_last_overview_range'))).toEqual({
+      from: '2026-10-10',
+      to: '2026-10-16',
+      label: 'KeepMe'
+    });
+  });
+
+  it('does not delete localStorage or sessionStorage keys when localStorage.setItem fails to persist backup', () => {
+    local.setItem('reminder_dismissed', '2026-11-18');
+    local.setItem('reminder_notified', '2026-11-17');
+    session.setItem('trackme_last_overview_range', JSON.stringify({ from: '2026-10-10', to: '2026-10-16', label: 'Safe' }));
+
+    const failingLocal = {
+      getItem: k => local.getItem(k),
+      setItem: () => { throw new Error('QuotaExceededError'); },
+      removeItem: k => local.removeItem(k)
+    };
+
+    const res = quarantineLegacyGlobalKeys({ local: failingLocal, session });
+    expect(res).toEqual({ quarantined: false, keys: [], error: 'backup-write-failed' });
+    expect(local.getItem('reminder_dismissed')).toBe('2026-11-18');
+    expect(local.getItem('reminder_notified')).toBe('2026-11-17');
+    expect(JSON.parse(session.getItem('trackme_last_overview_range'))).toEqual({
+      from: '2026-10-10',
+      to: '2026-10-16',
+      label: 'Safe'
     });
   });
 
