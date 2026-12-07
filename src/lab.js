@@ -528,10 +528,10 @@ export function resetLabToToday() {
 }
 
 function save() {
+  if (guardPreviewWrite('การบันทึกผลตรวจ')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
   if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
-  if (guardPreviewWrite('การบันทึกผลตรวจ')) return;
   const name = $('#lb-name', root).value.trim(), value = toNum($('#lb-value', root).value), date = $('#lb-date', root).value;
   if (!name || value === null || !isValidCalendarDate(date)) return toast('กรอกวันที่ รายการตรวจ และผลที่ได้ให้ถูกต้อง', 'err');
   const LAB_MAX = 10000000;
