@@ -17,8 +17,20 @@
 - **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
 - **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; implementation remains gated by the relevant Phase authorization. `DEC-06` permits inventory-first handling and changes only for confirmed keys; Uncertain keys remain untouched pending any further key-specific Owner decision.
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
-- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT-VERIFIED WITH LIMITATIONS` (`2026-12-06`)
-- **Gate Label:** **`PHASE 1 IMPLEMENTED & UNIT-VERIFIED (EMULATOR / MULTI-ACCOUNT BROWSER QA PENDING) — PHASE 2–6 NOT AUTHORIZED`**
+- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT-VERIFIED WITH LIMITATIONS` (`2026-12-06`; CI `npm run test:rules` ผ่าน 5/5 ตามรายงาน CI ล่าสุด)
+- **Gate Label:** **`PHASE 1 IMPLEMENTED & UNIT-VERIFIED (LIVE 2-ACCOUNT & 7-MODAL BROWSER QA + PHASE 1 EMULATOR INTEGRATION PENDING ACCEPTANCE) — PHASE 2–6 NOT AUTHORIZED`**
+
+---
+
+## [2026-12-06] Phase 1 QA & CI Status Reconciliation (Pre-Acceptance Gate)
+
+- **การอัปเดตสถานะตามผล CI ล่าสุด (Owner/CI-Reported `PASS` on Java 21 / Firestore Emulator):**
+  - สภาพแวดล้อม CI ล่าสุดมี **Java 21 / Firestore Emulator** และรัน `npm run test:rules` (`src/firestoreRules.test.js`) ผ่านครบทั้ง **5/5 tests** (owner CRUD on `food_records`, cross-user/unauthenticated/unknown-collection denial, `uid`/field-type/>30-key create rejection, `runtime_error_logs` create-only rules, และ `firestore.rules.migration` legacy read rule)
+  - สถานะใน `implementation/QA_CHECKLIST.md`, `implementation/IMPLEMENTATION_ROADMAP.md`, `implementation/TASKS/00-task-index.md` และ `implementation/TASKS/P1-data-and-account-integrity.md` ถูกปรับให้แยกความจริงระหว่าง **CI (Java 21 พร้อมและผ่าน `G-05` 5/5)** กับ **Local Workspace (ไม่มี Java 21 จึงข้าม 5 เคสใน `src/firestoreRules.test.js`)**
+- **แยกขอบเขตสิ่งที่ไม่ครอบคลุมโดย 5 Rules Tests ใน CI และยังต้องปิดก่อนรับรอง Phase 1:**
+  1. **Browser QA ด้วยบัญชีจริง 2 บัญชี (Manual — Pending Acceptance):** ทดสอบ `Account A → Logout → Account B`, `Preview → Login` และ `Login → Preview` บนเบราว์เซอร์จริง เพื่อยืนยันว่าไม่มีข้อมูล DOM (`#r-name`, `#st-*`, lists) หรือ storage ของบัญชีเดิมหลงเหลือ (`QA-P1-03-01/04/05`, `QA-P1-04-02/05`, `RT-01`)
+  2. **Duplicate Submit / Offline บนเบราว์เซอร์จริง (Manual — Pending Acceptance):** แม้ Unit tests (`src/batch.test.js`) ผ่านแล้ว แต่ยังต้องยืนยันพฤติกรรม UI lock, ข้อความ error และ Modal draft/selection retention บน Modal ทั้ง 7 โมดูล (`expense`, `inventory`, `care`, `remindLog`, `reminders`, `food`, `lab`) ในเบราว์เซอร์จริง (`QA-P1-01-01..06`, `QA-P1-01-05-UNIT`)
+  3. **Phase 1 Emulator Persistence Integration Tests (`NOT EXECUTED`):** 5 tests ใน `src/firestoreRules.test.js` ทดสอบเฉพาะ Security Rules เท่านั้น ยังไม่ได้เขียนหรือรัน Emulator integration tests สำหรับ persisted retry, partial chunk success และ legacy-ID collision (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/08/09`, `RT-12` persisted cases) — ปรับสถานะจากเดิม `BLOCKED` (ขาด Java 21) เป็น `NOT EXECUTED` เพราะ CI Emulator พร้อมใช้งานแล้ว
 
 ---
 
@@ -41,9 +53,9 @@
   - `npm run lint` -> `PASS` (`0 errors, 0 warnings`)
   - `npm test` -> `PASS WITH LIMITATION` (`314 passed | 5 skipped` across `53 passed | 1 skipped (54)` files; ข้าม 5 เคสใน `src/firestoreRules.test.js` เนื่องจากไม่มี Java 21 / Firestore Emulator)
   - `npm run build` -> `PASS` (`262 modules`; Entry `558.38 kB` / `153.61 kB` gz; Firestore `698.58 kB` / `182.43 kB` gz; CSS `175.77 kB` / `32.98 kB` gz; PWA `68 entries / 3,068.45 KiB`)
-- **ข้อจำกัด ปัญหาที่ยังค้าง และสิ่งที่เจ้าของโปรเจกต์ต้องดำเนินการต่อ:**
-  1. **Java 21 / Firestore Emulator (`BLOCKED`):** ยังไม่สามารถรัน `npm run test:rules` และ Integration tests ส่วน Firestore Emulator (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/08/09`, `RT-12` persisted cases)
-  2. **Manual 2-Account & Browser UI Verification (`PASS WITH LIMITATION` / Pending):** ยังต้องทดสอบในเบราว์เซอร์จริงด้วยบัญชีทดสอบ 2 บัญชี (และ controlled offline/retry บน 7 Modal UI) เพื่อปิดข้อจำกัดของ `QA-P1-01-*`, `QA-P1-03-01/04/05`, และ `QA-P1-04-02/05`
+- **ข้อจำกัด ปัญหาที่ยังค้าง และสิ่งที่เจ้าของโปรเจกต์ต้องดำเนินการต่อ (สรุปอัปเดตก่อนรับรอง Phase 1):**
+  1. **CI vs Local Workspace & Phase 1 Emulator Integration:** ใน CI ล่าสุดมี Java 21 / Firestore Emulator และรัน `npm run test:rules` (`src/firestoreRules.test.js`) ผ่านครบ 5/5 เคสแล้ว (`G-05`), ส่วน Local Workspace ยังไม่มี Java 21 และชุดทดสอบ Phase 1 Emulator persistence integration (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/08/09`, `RT-12` persisted cases) ยังอยู่ในสถานะ `NOT EXECUTED`
+  2. **Manual 2-Account & Browser UI Verification (Pending Pre-Acceptance):** ยังต้องทดสอบในเบราว์เซอร์จริงด้วยบัญชีทดสอบ 2 บัญชี (`Account A → Logout → Account B`, `Preview → Login`) และทดสอบ Duplicate Submit / Offline + Modal Draft Retention บน 7 โมดูล เพื่อปิดข้อจำกัดของ `QA-P1-01-*`, `QA-P1-03-01/04/05`, และ `QA-P1-04-02/05`
   3. **DEC-06 Follow-up Owner Decisions:** คีย์กลุ่ม `Uncertain` ทั้ง 9 กลุ่ม (โดยเฉพาะ `INV-26` `trackme_ai_chat_*` และ `INV-19`/`INV-21`/`INV-25`) ถูกคงเดิมไว้ทั้งหมดตาม `DEC-06 B` — ต้องรอ Owner Decision เฉพาะรายคีย์หากต้องการแยกหรือย้ายในรอบถัดไป
   4. **Phase 2–6 Stop-Gate:** ยังไม่ได้รับอนุมัติให้เริ่ม Phase 2 หรือ Phase ถัดไป และยังไม่มีการแก้หรือ Deploy `firestore.rules`
 

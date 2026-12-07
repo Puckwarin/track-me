@@ -1,7 +1,7 @@
 # Phase 1 Tasks — Critical Data Integrity & Account Isolation
 
 > **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 IMPLEMENTED & UNIT-VERIFIED WITH LIMITATIONS` (`2026-12-06`)  
-> ดำเนินการเฉพาะขอบเขต `T-P1-01` ถึง `T-P1-04` แล้ว พร้อม unit tests (`src/batch.test.js`, `src/accountIsolation.test.js`, `src/storageInventory.test.js`) และ `DEC-06 B` Inventory-First; คง `Uncertain` keys ทั้ง 9 กลุ่มไว้โดยไม่เปลี่ยน/ย้าย/ลบ จนกว่าจะได้รับ Owner Decision เฉพาะเพิ่มเติม; งาน Emulator และ Browser 2-Account QA ยังคงรอสภาพแวดล้อมที่เกี่ยวข้อง และ Phase 2–6 ยัง `NOT AUTHORIZED`
+> ดำเนินการเฉพาะขอบเขต `T-P1-01` ถึง `T-P1-04` แล้ว พร้อม unit tests (`src/batch.test.js`, `src/migrate.test.js`, `src/accountIsolation.test.js`, `src/storageInventory.test.js`) และ `DEC-06 B` Inventory-First; คง `Uncertain` keys ทั้ง 9 กลุ่มไว้โดยไม่เปลี่ยน/ย้าย/ลบ จนกว่าจะได้รับ Owner Decision เฉพาะเพิ่มเติม; CI ที่มี Java 21 / Firestore Emulator รัน `src/firestoreRules.test.js` ผ่าน 5/5 แล้ว แต่ก่อนรับรอง Phase 1 ยังต้องปิด: (1) Browser QA บัญชีจริง 2 บัญชี, (2) Browser Duplicate Submit / Offline UI บน 7 โมดูล, และ (3) Phase 1 Emulator persistence integration tests (`NOT EXECUTED`); Phase 2–6 ยัง `NOT AUTHORIZED`
 
 ---
 
@@ -33,8 +33,8 @@
   - การกด Submit ซ้ำระหว่างที่ commit แรกยัง pending อยู่ถูกสกัดและไม่สร้าง batch ซ้ำ
   - เมื่อ commit reject หรือ offline/network failure: error state แสดงชัดเจน, modal ยังเปิด (ถ้ามี modal), draft/selection ครบ, ปุ่มพร้อมให้ retry อย่างปลอดภัยโดยไม่เกิด duplicate records
 - **Required QA Test Cases:** `QA-P1-01-01` through `QA-P1-01-04`, `QA-P1-01-05-UNIT`, `QA-P1-01-05-EMU`, and `QA-P1-01-06`.
-  - `QA-P1-01-01`..`04`, `QA-P1-01-05-UNIT`, and `QA-P1-01-06`: status **`PASS WITH LIMITATION`** (`src/batch.test.js` ยืนยัน lock concurrency/release, `batch.commit()` rejection metadata, static check ไม่เหลือ un-chunked `writeBatch()` โดยไม่ได้ผ่าน helper, และ safe-retry logic แล้ว; ยังไม่ได้รัน interactive DOM/controlled-network บน Modal UI จริงในเบราว์เซอร์)
-  - `QA-P1-01-05-EMU`: status **`BLOCKED`** จนกว่าจะมี Java 21 / Firestore Emulator
+  - `QA-P1-01-01`..`04`, `QA-P1-01-05-UNIT`, and `QA-P1-01-06`: status **`PASS WITH LIMITATION`** (`src/batch.test.js` ยืนยัน lock concurrency/release, `batch.commit()` rejection metadata, static check ไม่เหลือ un-chunked `writeBatch()` โดยไม่ได้ผ่าน helper, และ safe-retry logic แล้ว; ยังต้องทดสอบ Duplicate Submit / Offline และ Modal Draft retention บนเบราว์เซอร์จริงครบทั้ง 7 โมดูลก่อนรับรอง Phase 1)
+  - `QA-P1-01-05-EMU`: status **`NOT EXECUTED`** (CI มี Java 21 / Firestore Emulator และผ่าน `src/firestoreRules.test.js` 5/5 แล้ว, แต่ยังไม่ได้เขียน/รัน Emulator persistence retry integration test ใน CI; Local Workspace ไม่มี Java 21)
   - Do not combine these two statuses or infer a pass from the other test.
 - **Dependencies:** ต้องทำควบคู่กับ `T-P1-02` เพื่อให้การ Retry ปลอดภัยจากข้อมูลซ้ำอย่างแท้จริง
 - **Implementation Evidence (Phase 1 — Implemented `2026-12-06`):**
@@ -86,7 +86,7 @@
   - ปรับ bulk callsites ทั้งในกลุ่ม import (`expense.js`, `inventory.js`, `care.js`, `lab.js`, `food.js`, `hiwpinto.js`) และกลุ่ม bulk update (`reminders.js`, `remindLog.js` จากเดิม 450 เหลือ `<= 400` ops/batch; `app.js`, `body.js`, `foodHistory.js`, `migrate.js`, `backup.js`) — static test ใน `src/batch.test.js` ยืนยันว่าไม่มี `writeBatch()` นอก `batch.js` / `backup.js` (ยกเว้น callback `createBatch` ที่ส่งเข้า `commitChunkedOperations` ใน `app.js` / `foodHistory.js`)
   - ใน `src/migrate.js` เพิ่ม `planLegacyRoomMigration()` และตรวจเอกสารปลายทางก่อนเขียน (`getDocs` / `getDoc`): หากเอกสาร ID เดิมมีเนื้อหาที่ normalize แล้วเหมือนกันจะ Skip และหาก ID ชนกับข้อมูลเดิมที่เนื้อหาต่างกันจะแจ้ง Collision โดยไม่เขียนทับอัตโนมัติ (พร้อม `migrateSubmitLock` กันกดซ้ำ และซ่อน/ล็อกปุ่มลบข้อมูลเดิม `#mg-del` รวมถึงปฏิเสธใน `removeOld()` เมื่อพบ Collision หรือมีข้อมูลไม่สมบูรณ์ `skippedInvalid > 0` โดยอนุญาตให้ลบต้นทางเฉพาะเมื่อยืนยันว่าทุกรายการถูกย้ายสำเร็จหรือมีอยู่แล้วด้วยเนื้อหาตรงกัน; ทดสอบใน `src/migrate.test.js`)
   - สร้าง deterministic ID pipeline (`canonicalImportValue`, `stableHashPair`, `buildDeterministicImportId`, `assignDeterministicImportIds`, `planSafeImportWrites`) ที่คำนวณจาก `sourceIdentity` + เนื้อหา normalized + `occurrenceIndex` (ไม่ใช่ row index ดิบ) และตรวจชนทั้ง ID เดิมที่เนื้อหาต่างกันและ `legacyMatcher` เพื่อไม่เขียนทับหรือลบเอกสารเก่าโดยเงียบ
-  - สถานะการทดสอบ: Unit cases (`QA-P1-02-01..04`, `QA-P1-02-07`, `QA-P1-02-11`) ผ่านแล้ว (`PASS`); `QA-P1-02-10` เป็น `PASS WITH LIMITATION` (ยังรอ fixture จริงต่อ Emulator); Emulator cases (`QA-P1-02-05`, `06`, `08`, `09`) ยังคง `BLOCKED`
+  - สถานะการทดสอบ: Unit cases (`QA-P1-02-01..04`, `QA-P1-02-07`, `QA-P1-02-11` และ `src/migrate.test.js`) ผ่านแล้ว (`PASS`); `QA-P1-02-10` เป็น `PASS WITH LIMITATION` (ยังรอ fixture จริงต่อ Emulator); Emulator persistence integration cases (`QA-P1-02-05`, `06`, `08`, `09`) เป็น **`NOT EXECUTED`** (CI Emulator พร้อมและผ่าน `src/firestoreRules.test.js` 5/5 แล้ว, แต่ยังไม่ได้เขียน/รันชุด persisted retry/legacy-collision integration ใน CI; Local Workspace ไม่มี Java 21)
 
 ---
 
