@@ -167,7 +167,7 @@ export function mountLab(el) {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'lab_records', delId)).catch(err => toast(err.message, 'err'));
+    deleteDoc(userDoc(uid, 'lab_records', delId)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
   });
   render();
 }
