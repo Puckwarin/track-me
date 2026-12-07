@@ -560,11 +560,14 @@ async function onListChange(e) {
       renderRemind();
       return;
     }
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const [col, id] = rem.dataset.rmRemind.split(':');
     const remindDays = Number(rem.value);
     try {
-      updateDoc(userDoc(state.uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() })
-        .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+      updateDoc(userDoc(uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() })
+        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
       toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
     } catch (err) {
       toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
@@ -608,15 +611,21 @@ async function onListClick(e) {
 
   if (btn.dataset.pause) {
     if (guardPreviewWrite('การพักหรือเปิดรอบเตือน')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const nextPaused = !item.paused;
-    updateDoc(userDoc(state.uid, item.col, item.id), { paused: nextPaused, updatedAt: new Date() })
-      .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+    updateDoc(userDoc(uid, item.col, item.id), { paused: nextPaused, updatedAt: new Date() })
+      .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
     toast(nextPaused ? 'พักรอบแจ้งเตือนชั่วคราวแล้ว' : 'เปิดใช้งานรอบแจ้งเตือนต่อแล้ว');
     return;
   }
 
   if (btn.dataset.done) {
     if (guardPreviewWrite('การอัปเดตสถานะรายการเตือน')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const today = localDateStr();
     const baseDate = item.nextDate && item.nextDate > today ? item.nextDate : today;
     const next = computeNextForItem(item, baseDate);
@@ -624,7 +633,7 @@ async function onListClick(e) {
     const nextCount = (Number(item.completedCount) || 0) + 1;
     try {
       if (next) {
-        updateDoc(userDoc(state.uid, item.col, item.id), {
+        updateDoc(userDoc(uid, item.col, item.id), {
           date: today,
           nextDate: next,
           done: false,
@@ -632,16 +641,16 @@ async function onListClick(e) {
           lastDoneAt: nowIso,
           completedCount: nextCount,
           updatedAt: new Date()
-        }).catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
         toast(`บันทึกเรียบร้อย · เลื่อนรอบถัดไปเป็น ${fmtDate(next)}`);
       } else {
         const nextDone = !item.done;
-        updateDoc(userDoc(state.uid, item.col, item.id), {
+        updateDoc(userDoc(uid, item.col, item.id), {
           done: nextDone,
           dismissedFor: item.nextDate || today,
           ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
           updatedAt: new Date()
-        }).catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
         toast(item.done ? 'เปิดรายการกลับมาอีกครั้งแล้ว' : 'ทำเครื่องหมายเสร็จสิ้นแล้ว');
       }
     } catch (err) {
@@ -652,6 +661,9 @@ async function onListClick(e) {
 
   if (btn.dataset.del) {
     if (guardPreviewWrite('การลบรายการแจ้งเตือน')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const dependents = findDependentReminders(item, allItems());
     if (dependents.length > 0) {
       const depLines = dependents
@@ -665,6 +677,7 @@ async function onListClick(e) {
         okText: 'เข้าใจแล้ว',
         tone: 'warn'
       });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       return;
     }
     const ok = await confirmDialog({
@@ -674,10 +687,10 @@ async function onListClick(e) {
       cancelText: 'ยกเลิก',
       danger: true
     });
-    if (!ok) return;
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
     selectedKeys.delete(item.uidKey);
     try {
-      deleteDoc(userDoc(state.uid, item.col, item.id)).catch(err => toast('ลบไม่สำเร็จ: ' + err.message, 'err'));
+      deleteDoc(userDoc(uid, item.col, item.id)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err'); });
       if (editing?.id === item.id) resetForm();
       toast('ลบรายการแล้ว');
     } catch (err) {
