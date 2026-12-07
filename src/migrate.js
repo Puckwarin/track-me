@@ -18,9 +18,11 @@ const OLD = ['food_records', 'period_records', 'body_records'];
 const migrateSubmitLock = createSubmitLock();
 let found = null;
 let rootEl = null;
+let allowDeleteOld = false;
 
 export function resetMigrateState() {
   found = null;
+  allowDeleteOld = false;
   if (rootEl) {
     const out = $('#mg-out', rootEl);
     if (out) out.innerHTML = '';
@@ -86,6 +88,7 @@ async function scan(el) {
       if (!isAuthEpochCurrent(epoch, uid)) return;
     }
     found = nextFound;
+    allowDeleteOld = false;
     const total = Object.values(found).reduce((a, l) => a + l.length, 0);
     if (!total) { out.textContent = 'ไม่พบข้อมูลในห้องนี้'; return; }
     out.innerHTML = `<p>พบ: อาหาร ${found.food_records.length} · ประจำเดือน ${found.period_records.length} · น้ำหนัก ${found.body_records.length} รายการ</p>
@@ -117,6 +120,8 @@ async function run(out) {
   const goBtn = $('#mg-go', out);
   const statusEl = $('#mg-status', out);
   const delBtn = $('#mg-del', out);
+  allowDeleteOld = false;
+  delBtn?.classList.add('hidden');
 
   await migrateSubmitLock.run(`migrate:${uid}`, async () => {
     if (goBtn) goBtn.disabled = true;
@@ -152,6 +157,14 @@ async function run(out) {
         if (!isAuthEpochCurrent(epoch, uid)) return;
       }
 
+      const totalSource = rows.length + skippedInvalid;
+      const verifiedSafeCount = plan.toWrite.length + plan.toSkipExisting.length;
+      const canDeleteSource =
+        totalSource > 0 &&
+        skippedInvalid === 0 &&
+        plan.collisions.length === 0 &&
+        verifiedSafeCount === totalSource;
+
       const parts = [];
       if (plan.toWrite.length) parts.push(`ย้ายสำเร็จ ${plan.toWrite.length} รายการ`);
       if (plan.toSkipExisting.length) parts.push(`ข้ามข้อมูลที่ซ้ำ/เหมือนกันแล้ว ${plan.toSkipExisting.length} รายการ`);
@@ -160,20 +173,28 @@ async function run(out) {
 
       if (statusEl) {
         const collisionNote = plan.collisions.length
-          ? `<p class="text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">⚠️ พบ Document ID ชนกับข้อมูลที่มีอยู่แล้วแต่เนื้อหาต่างกัน ${plan.collisions.length} รายการ (${plan.collisions.slice(0, 5).map(c => esc(`${c.c}/${c.id}`)).join(', ')}${plan.collisions.length > 5 ? '…' : ''}) — ระบบไม่ได้เขียนทับข้อมูลเดิมอัตโนมัติ</p>`
+          ? `<p class="text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">⚠️ พบ Document ID ชนกับข้อมูลที่มีอยู่แล้วแต่เนื้อหาต่างกัน ${plan.collisions.length} รายการ (${plan.collisions.slice(0, 5).map(c => esc(`${c.c}/${c.id}`)).join(', ')}${plan.collisions.length > 5 ? '…' : ''}) — ระบบไม่ได้เขียนทับข้อมูลเดิมอัตโนมัติ และซ่อนปุ่มลบข้อมูลเดิมไว้</p>`
+          : '';
+        const invalidNote = skippedInvalid > 0
+          ? `<p class="text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">⚠️ มีข้อมูลต้นทางที่รูปแบบไม่สมบูรณ์และไม่ได้ย้าย ${skippedInvalid} รายการ — จึงซ่อนปุ่มลบข้อมูลเดิมไว้เพื่อป้องกันข้อมูลสูญหาย</p>`
           : '';
         const summaryNote = parts.length
-          ? `<p class="${plan.collisions.length ? 'text-slate-700' : 'text-emerald-700'}">${esc(parts.join(' · '))}</p>`
+          ? `<p class="${(plan.collisions.length || skippedInvalid) ? 'text-slate-700' : 'text-emerald-700'}">${esc(parts.join(' · '))}</p>`
           : '';
-        statusEl.innerHTML = summaryNote + collisionNote;
+        statusEl.innerHTML = summaryNote + collisionNote + invalidNote;
       }
 
+      allowDeleteOld = canDeleteSource;
       if (plan.collisions.length > 0) {
         toast(`พบข้อมูล ID ชนกัน ${plan.collisions.length} รายการ จึงไม่ได้เขียนทับอัตโนมัติ`, 'err');
         delBtn?.classList.add('hidden');
+      } else if (skippedInvalid > 0) {
+        toast(`ย้ายเฉพาะรายการที่สมบูรณ์แล้ว แต่มี ${skippedInvalid} รายการไม่สมบูรณ์ จึงยังซ่อนปุ่มลบข้อมูลเดิม`, 'err');
+        delBtn?.classList.add('hidden');
       } else {
         toast(parts.join(' · ') || 'ไม่มีรายการใหม่ที่ต้องย้าย');
-        delBtn?.classList.remove('hidden');
+        if (canDeleteSource) delBtn?.classList.remove('hidden');
+        else delBtn?.classList.add('hidden');
       }
     } catch (e) {
       if (isSessionTransitionError(e)) return;
@@ -185,7 +206,7 @@ async function run(out) {
 }
 
 async function removeOld(out) {
-  if (!state.uid || !found) return;
+  if (!state.uid || !found || !allowDeleteOld) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
   const ok = await confirmDialog({

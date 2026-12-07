@@ -33,7 +33,7 @@ Phase 1: Critical Data Integrity & Account Isolation [IMPLEMENTED & UNIT-VERIFIE
    ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard [Unit PASS; Emulator BLOCKED]
    ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard [Unit PASS; Live 2-account QA pending]
    └── T-P1-04 Complete Storage Inventory, UID-Scoping & Non-Destructive Migration [Unit PASS; DEC-06 B enforced]
-   │  Exit: Unit/Lint/Build ผ่าน (`307 passed | 5 skipped`); รอ Emulator (Java 21), Multi-Account Browser QA & Owner อนุมัติ Phase 2 / 3
+   │  Exit: Unit/Lint/Build ผ่าน (`314 passed | 5 skipped`); รอ Emulator (Java 21), Multi-Account Browser QA & Owner อนุมัติ Phase 2 / 3
    ├──────────────────────────────────────────┐
    ▼                                          ▼
 Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architecture [P2]

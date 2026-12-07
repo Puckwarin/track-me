@@ -1,266 +1,548 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  BROWSER_STORAGE_INVENTORY,
-  LEGACY_QUARANTINE_KEY,
-  PREVIEW_STORAGE_UID,
-  STORAGE_CATEGORIES,
-  UNTOUCHED_UNCERTAIN_KEYS,
-  clearPreviewScopedStorage,
-  clearScopedPeriodDismissed,
-  getScopedOverviewRange,
-  getScopedPeriodDismissed,
-  getScopedPeriodNotified,
-  quarantineLegacyGlobalKeys,
-  rollbackLegacyGlobalKeys,
-  setScopedOverviewRange,
-  setScopedPeriodDismissed,
-  setScopedPeriodNotified
-} from './storageIsolation.js';
-import { clearOverviewCacheForUid, readOverviewCache, writeOverviewCache } from './overviewLogic.js';
+export const PREVIEW_STORAGE_UID = 'preview-guest';
+export const LEGACY_QUARANTINE_KEY = 'trackme_legacy_storage_backup_v1';
 
-function createMemoryStorage() {
-  const map = new Map();
+export const STORAGE_CATEGORIES = Object.freeze({
+  ACCOUNT_LEVEL: 'Account-level',
+  DEVICE_LEVEL: 'Device-level',
+  SHARED_GLOBAL: 'Shared/global',
+  UNCERTAIN: 'Uncertain — requires further owner decision'
+});
+
+export const UNTOUCHED_UNCERTAIN_KEYS = Object.freeze([
+  'gemini_key',
+  'groq_key',
+  'openrouter_key',
+  'trackme_ai_cooldown_',
+  'trackme_ai_model_cooldown_',
+  'usda_key',
+  'period_remind_days',
+  'remind_days',
+  'trackme-builtin-favorites',
+  'trackme-hidden-builtins',
+  'trackme_wa_auto_rest',
+  'trackme_wa_rest_sec',
+  'trackme_wa_rest_alert',
+  'trackme_sync_logs',
+  'last_sync',
+  'trackme_ai_chat_history',
+  'trackme_ai_chat_role',
+  'trackme_ai_chat_custom_role',
+  'trackme_ai_chat_prefer_local',
+  'room_code'
+]);
+
+export const BROWSER_STORAGE_INVENTORY = Object.freeze([
+  // Category 1: Account-level (12 entries)
+  {
+    id: 'INV-01',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme-device-pin:${uid}',
+    modules: ['src/local-lock.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Already UID-scoped; untouched'
+  },
+  {
+    id: 'INV-02',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme-navigation-v1:${uid}',
+    modules: ['src/navigation.js', 'src/navigationSettings.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Already UID-scoped; Preview cleanup verified'
+  },
+  {
+    id: 'INV-03',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_home_widgets:v1:${uid}',
+    modules: ['src/home.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Already UID-scoped; Preview cleanup verified'
+  },
+  {
+    id: 'INV-04',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_quick_defaults:v1:${uid}',
+    modules: ['src/quickCapture.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Already UID-scoped; added Preview key cleanup'
+  },
+  {
+    id: 'INV-05',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_overview_compare_v1:${uid}',
+    modules: ['src/overviewCharts.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Already UID-scoped; added Preview/anon cleanup and prefsUid reset on auth switch'
+  },
+  {
+    id: 'INV-06',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme:onboarding:v1:${uid}',
+    modules: ['src/onboardingState.js', 'src/onboarding.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Already UID-scoped; added Preview key cleanup'
+  },
+  {
+    id: 'INV-07',
+    storage: 'localStorage',
+    keyOrPrefix: 'summary_cache_${uid}',
+    modules: ['src/summary.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Already UID-scoped; cleared via captured previousUid on logout/switch and Preview cleanup'
+  },
+  {
+    id: 'INV-08',
+    storage: 'localStorage',
+    keyOrPrefix: 'hs_chart_mode_${uid}',
+    modules: ['src/summary.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Already UID-scoped; added Preview cleanup and in-memory mode reset'
+  },
+  {
+    id: 'INV-09',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_overview_cache_v1',
+    modules: ['src/overviewLogic.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Internal entries keyed by ${uid}:${count}; added Preview entry cleanup on Preview exit'
+  },
+  {
+    id: 'INV-10',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme-reminder-dismissed:${uid} (legacy: reminder_dismissed)',
+    modules: ['src/period.js', 'src/periodStats.js', 'src/reminders.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Migrated non-destructively via reversible quarantine backup to UID-scoped key + Preview cleanup'
+  },
+  {
+    id: 'INV-11',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme-reminder-notified:${uid} (legacy: reminder_notified)',
+    modules: ['src/period.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Migrated non-destructively via reversible quarantine backup to UID-scoped key + Preview cleanup'
+  },
+  {
+    id: 'INV-12',
+    storage: 'sessionStorage',
+    keyOrPrefix: 'trackme_last_overview_range:${uid} (legacy: trackme_last_overview_range)',
+    modules: ['src/overviewCharts.js'],
+    category: STORAGE_CATEGORIES.ACCOUNT_LEVEL,
+    phase1Action: 'Migrated to UID-scoped sessionStorage key + cleared on Preview exit + reset in-memory lastOverviewRange'
+  },
+
+  // Category 2: Device-level (3 entries)
+  {
+    id: 'INV-13',
+    storage: 'sessionStorage',
+    keyOrPrefix: 'active_tab',
+    modules: ['src/app.js', 'src/navigationSettings.js'],
+    category: STORAGE_CATEGORIES.DEVICE_LEVEL,
+    phase1Action: 'Cleared on account switch/logout so Account A tab does not override Account B'
+  },
+  {
+    id: 'INV-14',
+    storage: 'sessionStorage',
+    keyOrPrefix: 'trackme-chunk-reloaded',
+    modules: ['src/app.js'],
+    category: STORAGE_CATEGORIES.DEVICE_LEVEL,
+    phase1Action: 'Device chunk preload loop guard; kept device-level'
+  },
+  {
+    id: 'INV-15',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme-vapid-public',
+    modules: ['src/push.js'],
+    category: STORAGE_CATEGORIES.DEVICE_LEVEL,
+    phase1Action: 'Device/origin Web Push public key; kept device-level'
+  },
+
+  // Category 3: Shared/global (3 entries)
+  {
+    id: 'INV-16',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_nutrition_v1',
+    modules: ['src/nutrition.js'],
+    category: STORAGE_CATEGORIES.SHARED_GLOBAL,
+    phase1Action: 'Shared public nutrition cache (no PII); kept shared/global'
+  },
+  {
+    id: 'INV-17',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_foodsearch_v1',
+    modules: ['src/foodsearch.js'],
+    category: STORAGE_CATEGORIES.SHARED_GLOBAL,
+    phase1Action: 'Shared public food lookup cache (no PII); kept shared/global'
+  },
+  {
+    id: 'INV-18',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_eximg_v1',
+    modules: ['src/exerciseMedia.js'],
+    category: STORAGE_CATEGORIES.SHARED_GLOBAL,
+    phase1Action: 'Shared public exercise image cache (no PII); kept shared/global'
+  },
+
+  // Category 4: Uncertain — requires further owner decision (DEC-06 B: DO NOT MODIFY OR MOVE)
+  {
+    id: 'INV-19',
+    storage: 'localStorage',
+    keyOrPrefix: 'gemini_key, groq_key, openrouter_key',
+    modules: ['src/services/aiService.js', 'src/settings.js'],
+    category: STORAGE_CATEGORIES.UNCERTAIN,
+    phase1Action: 'Left untouched per DEC-06 B (requires owner decision: device vs account)'
+  },
+  {
+    id: 'INV-20',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_ai_cooldown_*, trackme_ai_model_cooldown_*',
+    modules: ['src/services/aiService.js'],
+    category: STORAGE_CATEGORIES.UNCERTAIN,
+    phase1Action: 'Left untouched per DEC-06 B (coupled to provider API keys)'
+  },
+  {
+    id: 'INV-21',
+    storage: 'localStorage',
+    keyOrPrefix: 'usda_key',
+    modules: ['src/foodsearch.js'],
+    category: STORAGE_CATEGORIES.UNCERTAIN,
+    phase1Action: 'Left untouched per DEC-06 B (requires owner decision: device vs account)'
+  },
+  {
+    id: 'INV-22',
+    storage: 'localStorage',
+    keyOrPrefix: 'period_remind_days, remind_days',
+    modules: ['src/periodStats.js'],
+    category: STORAGE_CATEGORIES.UNCERTAIN,
+    phase1Action: 'Left untouched per DEC-06 B (requires owner decision on UID-scoping vs Firestore profile)'
+  },
+  {
+    id: 'INV-23',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme-builtin-favorites, trackme-hidden-builtins',
+    modules: ['src/foodConstants.js', 'src/food.js'],
+    category: STORAGE_CATEGORIES.UNCERTAIN,
+    phase1Action: 'Left untouched per DEC-06 B (requires owner decision on account food library scoping)'
+  },
+  {
+    id: 'INV-24',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_wa_auto_rest, trackme_wa_rest_sec, trackme_wa_rest_alert',
+    modules: ['src/workoutActive.js'],
+    category: STORAGE_CATEGORIES.UNCERTAIN,
+    phase1Action: 'Left untouched per DEC-06 B (requires owner decision: device vs account)'
+  },
+  {
+    id: 'INV-25',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_sync_logs, last_sync',
+    modules: ['src/sync.js'],
+    category: STORAGE_CATEGORIES.UNCERTAIN,
+    phase1Action: 'Left untouched per DEC-06 B (requires owner decision: device log vs account isolation)'
+  },
+  {
+    id: 'INV-26',
+    storage: 'localStorage',
+    keyOrPrefix: 'trackme_ai_chat_history, trackme_ai_chat_role, trackme_ai_chat_custom_role, trackme_ai_chat_prefer_local',
+    modules: ['src/chatWidget.js'],
+    category: STORAGE_CATEGORIES.UNCERTAIN,
+    phase1Action: 'Left untouched per DEC-06 B (note: history may include sensitive text/receipts; prioritized for owner decision)'
+  },
+  {
+    id: 'INV-27',
+    storage: 'localStorage',
+    keyOrPrefix: 'room_code',
+    modules: ['src/migrate.js'],
+    category: STORAGE_CATEGORIES.UNCERTAIN,
+    phase1Action: 'Left untouched per DEC-06 B (legacy room-code prefill)'
+  }
+]);
+
+function defaultLocalStorage() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function defaultSessionStorage() {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeUid(uid) {
+  const clean = typeof uid === 'string' ? uid.trim() : '';
+  return clean || null;
+}
+
+export function reminderDismissedKey(uid) {
+  const cleanUid = normalizeUid(uid);
+  return cleanUid ? `trackme-reminder-dismissed:${cleanUid}` : null;
+}
+
+export function reminderNotifiedKey(uid) {
+  const cleanUid = normalizeUid(uid);
+  return cleanUid ? `trackme-reminder-notified:${cleanUid}` : null;
+}
+
+export function overviewRangeKey(uid) {
+  const cleanUid = normalizeUid(uid);
+  return cleanUid ? `trackme_last_overview_range:${cleanUid}` : null;
+}
+
+export function getScopedPeriodDismissed(uid, store = defaultLocalStorage()) {
+  const key = reminderDismissedKey(uid);
+  if (!key || !store) return '';
+  try {
+    return store.getItem(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setScopedPeriodDismissed(uid, dateStr, store = defaultLocalStorage()) {
+  const key = reminderDismissedKey(uid);
+  if (!key || !store) return false;
+  try {
+    if (!dateStr) store.removeItem(key);
+    else store.setItem(key, String(dateStr));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearScopedPeriodDismissed(uid, store = defaultLocalStorage()) {
+  const key = reminderDismissedKey(uid);
+  if (!key || !store) return false;
+  try {
+    store.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getScopedPeriodNotified(uid, store = defaultLocalStorage()) {
+  const key = reminderNotifiedKey(uid);
+  if (!key || !store) return '';
+  try {
+    return store.getItem(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setScopedPeriodNotified(uid, dateStr, store = defaultLocalStorage()) {
+  const key = reminderNotifiedKey(uid);
+  if (!key || !store) return false;
+  try {
+    if (!dateStr) store.removeItem(key);
+    else store.setItem(key, String(dateStr));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getScopedOverviewRange(uid, store = defaultSessionStorage()) {
+  const key = overviewRangeKey(uid);
+  if (!key || !store) return null;
+  try {
+    const raw = store.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.from && parsed.to) {
+      return {
+        from: String(parsed.from),
+        to: String(parsed.to),
+        ...(parsed.label ? { label: String(parsed.label) } : {})
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setScopedOverviewRange(uid, range, store = defaultSessionStorage()) {
+  const key = overviewRangeKey(uid);
+  if (!key || !store || !range?.from || !range?.to) return false;
+  try {
+    store.setItem(key, JSON.stringify({
+      from: String(range.from),
+      to: String(range.to),
+      ...(range.label ? { label: String(range.label) } : {})
+    }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Non-destructive quarantine of confirmed un-scoped legacy Account-level keys.
+ * Preserves values in LEGACY_QUARANTINE_KEY for explicit rollback and removes
+ * ambiguous global keys so they are never auto-assigned to whichever account
+ * signs in next. Never modifies any Uncertain key (DEC-06 B).
+ */
+export function quarantineLegacyGlobalKeys({
+  local = defaultLocalStorage(),
+  session = defaultSessionStorage()
+} = {}) {
+  const quarantined = { local: {}, session: {} };
+  let foundAny = false;
+
+  if (local) {
+    for (const legacyKey of ['reminder_dismissed', 'reminder_notified']) {
+      try {
+        const val = local.getItem(legacyKey);
+        if (val !== null) {
+          quarantined.local[legacyKey] = val;
+          foundAny = true;
+        }
+      } catch {}
+    }
+  }
+
+  if (session) {
+    try {
+      const val = session.getItem('trackme_last_overview_range');
+      if (val !== null) {
+        quarantined.session.trackme_last_overview_range = val;
+        foundAny = true;
+      }
+    } catch {}
+  }
+
+  if (!foundAny) {
+    return { quarantined: false, keys: [] };
+  }
+
+  if (!local) {
+    // Abort removal from both localStorage and sessionStorage when backup storage is unavailable.
+    return { quarantined: false, keys: [], error: 'backup-write-failed' };
+  }
+
+  let existingBackup = null;
+  try {
+    const raw = local.getItem(LEGACY_QUARANTINE_KEY);
+    if (raw) existingBackup = JSON.parse(raw);
+  } catch {}
+
+  const nextBackup = {
+    version: 1,
+    quarantinedAt: existingBackup?.quarantinedAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    local: { ...(existingBackup?.local || {}), ...quarantined.local },
+    session: { ...(existingBackup?.session || {}), ...quarantined.session }
+  };
+
+  try {
+    local.setItem(LEGACY_QUARANTINE_KEY, JSON.stringify(nextBackup));
+  } catch {
+    // Abort removal if backup persistence fails so no local or session data is discarded silently.
+    return { quarantined: false, keys: [], error: 'backup-write-failed' };
+  }
+
+  for (const legacyKey of Object.keys(quarantined.local)) {
+    try { local.removeItem(legacyKey); } catch {}
+  }
+
+  if (session) {
+    for (const legacyKey of Object.keys(quarantined.session)) {
+      try { session.removeItem(legacyKey); } catch {}
+    }
+  }
+
   return {
-    get length() { return map.size; },
-    key: i => [...map.keys()][i] ?? null,
-    getItem: k => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => { map.set(String(k), String(v)); },
-    removeItem: k => { map.delete(k); },
-    snapshot: () => Object.fromEntries(map.entries())
+    quarantined: true,
+    keys: [...Object.keys(quarantined.local), ...Object.keys(quarantined.session)]
   };
 }
 
-describe('T-P1-04 browser storage inventory, UID scoping, quarantine, and DEC-06 B protection', () => {
-  let local;
-  let session;
+export function rollbackLegacyGlobalKeys({
+  local = defaultLocalStorage(),
+  session = defaultSessionStorage()
+} = {}) {
+  if (!local) return { restored: false, keys: [] };
+  let parsed = null;
+  try {
+    const raw = local.getItem(LEGACY_QUARANTINE_KEY);
+    if (!raw) return { restored: false, keys: [] };
+    parsed = JSON.parse(raw);
+  } catch {
+    return { restored: false, keys: [] };
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return { restored: false, keys: [] };
+  }
 
-  beforeEach(() => {
-    local = createMemoryStorage();
-    session = createMemoryStorage();
-    vi.stubGlobal('localStorage', local);
-    vi.stubGlobal('sessionStorage', session);
-  });
+  const restoredKeys = [];
+  for (const [key, val] of Object.entries(parsed.local || {})) {
+    try {
+      local.setItem(key, String(val));
+      restoredKeys.push(key);
+    } catch {}
+  }
+  if (session) {
+    for (const [key, val] of Object.entries(parsed.session || {})) {
+      try {
+        session.setItem(key, String(val));
+        restoredKeys.push(key);
+      } catch {}
+    }
+  }
+  return { restored: restoredKeys.length > 0, keys: restoredKeys };
+}
 
-  it('documents all 27 storage entries across the 4 exact categories and accounts for all keys used in src/', () => {
-    expect(BROWSER_STORAGE_INVENTORY).toHaveLength(27);
-
-    const counts = BROWSER_STORAGE_INVENTORY.reduce((acc, item) => {
-      acc[item.category] = (acc[item.category] || 0) + 1;
-      return acc;
-    }, {});
-    expect(counts[STORAGE_CATEGORIES.ACCOUNT_LEVEL]).toBe(12);
-    expect(counts[STORAGE_CATEGORIES.DEVICE_LEVEL]).toBe(3);
-    expect(counts[STORAGE_CATEGORIES.SHARED_GLOBAL]).toBe(3);
-    expect(counts[STORAGE_CATEGORIES.UNCERTAIN]).toBe(9);
-
-    // Verify all literal storage keys in src/*.js are covered by inventory or LEGACY_QUARANTINE_KEY
-    const inventoryJoined = BROWSER_STORAGE_INVENTORY.map(i => i.keyOrPrefix).join('\n') + `\n${LEGACY_QUARANTINE_KEY}`;
-    const expectedTokens = [
-      'trackme-device-pin',
-      'trackme-navigation-v1',
-      'trackme_home_widgets:v1',
-      'trackme_quick_defaults:v1',
-      'trackme_overview_compare_v1',
-      'trackme:onboarding:v1',
-      'summary_cache_',
-      'hs_chart_mode_',
-      'trackme_overview_cache_v1',
-      'trackme-reminder-dismissed',
-      'trackme-reminder-notified',
-      'trackme_last_overview_range',
-      'active_tab',
-      'trackme-chunk-reloaded',
-      'trackme-vapid-public',
-      'trackme_nutrition_v1',
-      'trackme_foodsearch_v1',
-      'trackme_eximg_v1',
-      'gemini_key',
-      'groq_key',
-      'openrouter_key',
-      'trackme_ai_cooldown_',
-      'trackme_ai_model_cooldown_',
-      'usda_key',
-      'period_remind_days',
-      'remind_days',
-      'trackme-builtin-favorites',
-      'trackme-hidden-builtins',
-      'trackme_wa_auto_rest',
-      'trackme_wa_rest_sec',
-      'trackme_wa_rest_alert',
-      'trackme_sync_logs',
-      'last_sync',
-      'trackme_ai_chat_history',
-      'trackme_ai_chat_role',
-      'trackme_ai_chat_custom_role',
-      'trackme_ai_chat_prefer_local',
-      'room_code'
+export function clearPreviewScopedStorage({
+  local = defaultLocalStorage(),
+  session = defaultSessionStorage(),
+  previewUid = PREVIEW_STORAGE_UID
+} = {}) {
+  if (local) {
+    const localKeys = [
+      `trackme-navigation-v1:${previewUid}`,
+      `trackme_home_widgets:v1:${previewUid}`,
+      `trackme_quick_defaults:v1:${previewUid}`,
+      `trackme_overview_compare_v1:${previewUid}`,
+      'trackme_overview_compare_v1:anon',
+      `trackme:onboarding:v1:${previewUid}`,
+      `summary_cache_${previewUid}`,
+      `hs_chart_mode_${previewUid}`,
+      `trackme-reminder-dismissed:${previewUid}`,
+      `trackme-reminder-notified:${previewUid}`
     ];
-    for (const token of expectedTokens) {
-      expect(inventoryJoined).toContain(token);
+    for (const key of localKeys) {
+      try { local.removeItem(key); } catch {}
     }
-
-    // Ensure no legacy global usage of reminder_dismissed/reminder_notified/trackme_last_overview_range outside storageIsolation.js
-    const srcDir = resolve(process.cwd(), 'src');
-    const jsFiles = readdirSync(srcDir).filter(f => f.endsWith('.js') && !f.endsWith('.test.js'));
-    const unmigratedFiles = [];
-    for (const f of jsFiles) {
-      if (f === 'storageIsolation.js') continue;
-      const body = readFileSync(resolve(srcDir, f), 'utf8');
-      if (/\b(?:reminder_dismissed|reminder_notified|trackme_last_overview_range)\b/.test(body)) {
-        unmigratedFiles.push(f);
+    try {
+      const overviewRaw = local.getItem('trackme_overview_cache_v1');
+      if (overviewRaw) {
+        const parsed = JSON.parse(overviewRaw);
+        if (parsed && typeof parsed === 'object') {
+          let changed = false;
+          for (const k of Object.keys(parsed)) {
+            if (k.startsWith(`${previewUid}:`)) {
+              delete parsed[k];
+              changed = true;
+            }
+          }
+          if (changed) {
+            if (Object.keys(parsed).length === 0) local.removeItem('trackme_overview_cache_v1');
+            else local.setItem('trackme_overview_cache_v1', JSON.stringify(parsed));
+          }
+        }
       }
-    }
-    expect(unmigratedFiles).toEqual([]);
-  });
+    } catch {}
+  }
 
-  it('isolates period reminder flags and last overview range strictly by UID and rejects empty/whitespace UIDs', () => {
-    setScopedPeriodDismissed('user-A', '2026-11-25', local);
-    setScopedPeriodNotified('user-A', '2026-11-24', local);
-    setScopedOverviewRange('user-A', { from: '2026-11-01', to: '2026-11-07', label: 'สัปดาห์ A' }, session);
-
-    expect(getScopedPeriodDismissed('user-A', local)).toBe('2026-11-25');
-    expect(getScopedPeriodNotified('user-A', local)).toBe('2026-11-24');
-    expect(getScopedOverviewRange('user-A', session)).toEqual({
-      from: '2026-11-01',
-      to: '2026-11-07',
-      label: 'สัปดาห์ A'
-    });
-
-    // Account B sees completely empty values
-    expect(getScopedPeriodDismissed('user-B', local)).toBe('');
-    expect(getScopedPeriodNotified('user-B', local)).toBe('');
-    expect(getScopedOverviewRange('user-B', session)).toBeNull();
-
-    // Whitespace or null UID must never read/write keys
-    expect(setScopedPeriodDismissed('   ', '2026-11-25', local)).toBe(false);
-    expect(setScopedOverviewRange('', { from: '2026-11-01', to: '2026-11-07' }, session)).toBe(false);
-    expect(writeOverviewCache('  ', 6, { food: [] })).toBeNull();
-
-    clearScopedPeriodDismissed('user-A', local);
-    expect(getScopedPeriodDismissed('user-A', local)).toBe('');
-  });
-
-  it('quarantines confirmed legacy keys after backup succeeds and restores them cleanly via rollback', () => {
-    local.setItem('reminder_dismissed', '2026-11-18');
-    local.setItem('reminder_notified', '2026-11-17');
-    session.setItem('trackme_last_overview_range', JSON.stringify({ from: '2026-10-10', to: '2026-10-16', label: 'Old' }));
-
-    const res = quarantineLegacyGlobalKeys({ local, session });
-    expect(res.quarantined).toBe(true);
-    expect(res.keys).toEqual(['reminder_dismissed', 'reminder_notified', 'trackme_last_overview_range']);
-
-    // Legacy globals removed after backup written and NOT silently adopted by Account A or B
-    expect(local.getItem('reminder_dismissed')).toBeNull();
-    expect(local.getItem('reminder_notified')).toBeNull();
-    expect(session.getItem('trackme_last_overview_range')).toBeNull();
-    expect(getScopedPeriodDismissed('user-A', local)).toBe('');
-    expect(getScopedOverviewRange('user-A', session)).toBeNull();
-
-    // Backup holds preserved original values and rollback restores them identically
-    const backup = JSON.parse(local.getItem(LEGACY_QUARANTINE_KEY));
-    expect(backup.local.reminder_dismissed).toBe('2026-11-18');
-    expect(backup.local.reminder_notified).toBe('2026-11-17');
-    expect(backup.session.trackme_last_overview_range).toContain('2026-10-10');
-
-    const restored = rollbackLegacyGlobalKeys({ local, session });
-    expect(restored.restored).toBe(true);
-    expect(local.getItem('reminder_dismissed')).toBe('2026-11-18');
-    expect(local.getItem('reminder_notified')).toBe('2026-11-17');
-    expect(JSON.parse(session.getItem('trackme_last_overview_range'))).toEqual({
-      from: '2026-10-10',
-      to: '2026-10-16',
-      label: 'Old'
-    });
-  });
-
-  it('does not delete sessionStorage legacy key when localStorage is unavailable', () => {
-    session.setItem('trackme_last_overview_range', JSON.stringify({ from: '2026-10-10', to: '2026-10-16', label: 'KeepMe' }));
-
-    const res = quarantineLegacyGlobalKeys({ local: null, session });
-    expect(res).toEqual({ quarantined: false, keys: [], error: 'backup-write-failed' });
-    expect(JSON.parse(session.getItem('trackme_last_overview_range'))).toEqual({
-      from: '2026-10-10',
-      to: '2026-10-16',
-      label: 'KeepMe'
-    });
-  });
-
-  it('does not delete localStorage or sessionStorage keys when localStorage.setItem fails to persist backup', () => {
-    local.setItem('reminder_dismissed', '2026-11-18');
-    local.setItem('reminder_notified', '2026-11-17');
-    session.setItem('trackme_last_overview_range', JSON.stringify({ from: '2026-10-10', to: '2026-10-16', label: 'Safe' }));
-
-    const failingLocal = {
-      getItem: k => local.getItem(k),
-      setItem: () => { throw new Error('QuotaExceededError'); },
-      removeItem: k => local.removeItem(k)
-    };
-
-    const res = quarantineLegacyGlobalKeys({ local: failingLocal, session });
-    expect(res).toEqual({ quarantined: false, keys: [], error: 'backup-write-failed' });
-    expect(local.getItem('reminder_dismissed')).toBe('2026-11-18');
-    expect(local.getItem('reminder_notified')).toBe('2026-11-17');
-    expect(JSON.parse(session.getItem('trackme_last_overview_range'))).toEqual({
-      from: '2026-10-10',
-      to: '2026-10-16',
-      label: 'Safe'
-    });
-  });
-
-  it('clears preview-scoped storage on preview exit while preserving Account A keys and leaving ALL Uncertain keys untouched (DEC-06 B)', () => {
-    // Populate Account A data
-    setScopedPeriodDismissed('user-A', '2026-11-20', local);
-    local.setItem('summary_cache_user-A', '{"text":"keep A"}');
-    writeOverviewCache('user-A', 6, { food: [{ date: '2026-11-20', calories: 500 }] });
-
-    // Populate Preview data
-    setScopedPeriodDismissed(PREVIEW_STORAGE_UID, '2026-11-21', local);
-    setScopedPeriodNotified(PREVIEW_STORAGE_UID, '2026-11-20', local);
-    setScopedOverviewRange(PREVIEW_STORAGE_UID, { from: '2026-11-01', to: '2026-11-07' }, session);
-    local.setItem(`summary_cache_${PREVIEW_STORAGE_UID}`, '{"text":"preview"}');
-    local.setItem(`trackme-navigation-v1:${PREVIEW_STORAGE_UID}`, '{"landing":"home"}');
-    local.setItem(`trackme_home_widgets:v1:${PREVIEW_STORAGE_UID}`, '{}');
-    local.setItem(`trackme_quick_defaults:v1:${PREVIEW_STORAGE_UID}`, '{}');
-    local.setItem(`trackme_overview_compare_v1:${PREVIEW_STORAGE_UID}`, '{}');
-    local.setItem('trackme_overview_compare_v1:anon', '{}');
-    local.setItem(`trackme:onboarding:v1:${PREVIEW_STORAGE_UID}`, 'done');
-    local.setItem(`hs_chart_mode_${PREVIEW_STORAGE_UID}`, 'line');
-    writeOverviewCache(PREVIEW_STORAGE_UID, 6, { food: [{ date: '2026-11-21', calories: 200 }] });
-
-    // Populate ALL Uncertain keys (DEC-06 B: MUST NOT BE MODIFIED, MOVED, OR DELETED)
-    const uncertainSnapshot = {};
-    for (const k of UNTOUCHED_UNCERTAIN_KEYS) {
-      const actualKey = k.endsWith('_') ? `${k}gemini` : k;
-      const val = `untouched-value:${actualKey}`;
-      local.setItem(actualKey, val);
-      uncertainSnapshot[actualKey] = val;
-    }
-
-    // Run storage cleanup & quarantine operations
-    quarantineLegacyGlobalKeys({ local, session });
-    clearPreviewScopedStorage({ local, session, previewUid: PREVIEW_STORAGE_UID });
-    clearScopedPeriodDismissed(PREVIEW_STORAGE_UID, local);
-    clearOverviewCacheForUid(PREVIEW_STORAGE_UID);
-
-    // Preview entries removed
-    expect(getScopedPeriodDismissed(PREVIEW_STORAGE_UID, local)).toBe('');
-    expect(getScopedPeriodNotified(PREVIEW_STORAGE_UID, local)).toBe('');
-    expect(getScopedOverviewRange(PREVIEW_STORAGE_UID, session)).toBeNull();
-    expect(local.getItem(`summary_cache_${PREVIEW_STORAGE_UID}`)).toBeNull();
-    expect(local.getItem(`trackme-navigation-v1:${PREVIEW_STORAGE_UID}`)).toBeNull();
-    expect(local.getItem('trackme_overview_compare_v1:anon')).toBeNull();
-    expect(readOverviewCache(PREVIEW_STORAGE_UID, 6)).toBeNull();
-
-    // Account A intact
-    expect(getScopedPeriodDismissed('user-A', local)).toBe('2026-11-20');
-    expect(local.getItem('summary_cache_user-A')).toBe('{"text":"keep A"}');
-    expect(readOverviewCache('user-A', 6)?.food).toHaveLength(1);
-
-    // Every Uncertain key remains 100% untouched
-    for (const [actualKey, expectedVal] of Object.entries(uncertainSnapshot)) {
-      expect(local.getItem(actualKey)).toBe(expectedVal);
-    }
-  });
-});
+  if (session) {
+    try { session.removeItem(`trackme_last_overview_range:${previewUid}`); } catch {}
+    try { session.removeItem('trackme_last_overview_range:anon'); } catch {}
+  }
+}

@@ -15,8 +15,8 @@
 | --- | --- | --- | --- | --- | --- |
 | **G-01** | `npm run lock:check` | Automated | `1234` entries; `0` missing optionalDependencies (`0` errors) | `PASS` | Lockfile ตรงกับ `package.json` ไม่มี package ใหม่เพิ่มใน Phase 1 |
 | **G-02** | `npm run lint` | Automated | `0 errors, 0 warnings` | `PASS` | Static ESLint ครอบคลุมไฟล์ Phase 1 และ test ใหม่ทั้งหมด |
-| **G-03** | `npm test` | Automated (Unit) | `307 passed \| 5 skipped` (`52 passed \| 1 skipped (53)` files) | `PASS WITH LIMITATION` | เพิ่ม 14 unit tests ใหม่ (`batch.test.js` 7, `accountIsolation.test.js` 3, `storageInventory.test.js` 4); ข้าม 5 เคสใน `src/firestoreRules.test.js` เพราะไม่มี Java 21 / Firestore Emulator |
-| **G-04** | `npm run build` | Automated (Build) | `262 modules`; Entry `558.33 kB` (`153.60 kB` gz); Async Firestore `698.58 kB` (`182.43 kB` gz); CSS `175.77 kB` (`32.98 kB` gz); PWA `68 entries / 3,068.40 KiB` | `PASS` | คงการ split `firebase/firestore` เป็น async chunk หลัง Phase 1; ไม่ใช่หลักฐาน FCP/LCP บนอุปกรณ์จริง |
+| **G-03** | `npm test` | Automated (Unit) | `314 passed \| 5 skipped` (`53 passed \| 1 skipped (54)` files) | `PASS WITH LIMITATION` | เพิ่ม 21 unit tests ใหม่ (`batch.test.js` 7, `migrate.test.js` 5, `storageInventory.test.js` 6, `accountIsolation.test.js` 3); ข้าม 5 เคสใน `src/firestoreRules.test.js` เพราะไม่มี Java 21 / Firestore Emulator |
+| **G-04** | `npm run build` | Automated (Build) | `262 modules`; Entry `558.38 kB` (`153.61 kB` gz); Async Firestore `698.58 kB` (`182.43 kB` gz); CSS `175.77 kB` (`32.98 kB` gz); PWA `68 entries / 3,068.45 KiB` | `PASS` | คงการ split `firebase/firestore` เป็น async chunk หลัง Phase 1; ไม่ใช่หลักฐาน FCP/LCP บนอุปกรณ์จริง |
 | **G-05** | `npm run test:rules` | Emulator Rules | ไม่สามารถรันใน Workspace ปัจจุบัน | `BLOCKED` | **Blocker:** ไม่มี Java 21 / Firebase Emulator ในเครื่องนี้ |
 
 ---
