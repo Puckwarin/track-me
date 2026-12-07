@@ -1,7 +1,7 @@
 # Phase 1 Tasks — Critical Data Integrity & Account Isolation
 
-> **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 AUTHORIZED` (`2026-12-06`)  
-> เริ่มดำเนินการได้เฉพาะขอบเขต Phase 1 ตาม Task Specs; ตาม `DEC-06 B` ให้ทำ Complete Storage Inventory/Classification ก่อน และเปลี่ยนหรือ migrate ได้เฉพาะ keys ที่ยืนยันประเภทจากหลักฐานแล้วเท่านั้น. `Uncertain` keys ต้องคงเดิมโดยไม่ย้าย ไม่ลบ และไม่ reclassify จนกว่าจะมี Owner Decision เฉพาะเพิ่มเติม
+> **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 IMPLEMENTED & UNIT-VERIFIED WITH LIMITATIONS` (`2026-12-06`)  
+> ดำเนินการเฉพาะขอบเขต `T-P1-01` ถึง `T-P1-04` แล้ว พร้อม unit tests (`src/batch.test.js`, `src/accountIsolation.test.js`, `src/storageInventory.test.js`) และ `DEC-06 B` Inventory-First; คง `Uncertain` keys ทั้ง 9 กลุ่มไว้โดยไม่เปลี่ยน/ย้าย/ลบ จนกว่าจะได้รับ Owner Decision เฉพาะเพิ่มเติม; งาน Emulator และ Browser 2-Account QA ยังคงรอสภาพแวดล้อมที่เกี่ยวข้อง และ Phase 2–6 ยัง `NOT AUTHORIZED`
 
 ---
 
@@ -33,10 +33,14 @@
   - การกด Submit ซ้ำระหว่างที่ commit แรกยัง pending อยู่ถูกสกัดและไม่สร้าง batch ซ้ำ
   - เมื่อ commit reject หรือ offline/network failure: error state แสดงชัดเจน, modal ยังเปิด (ถ้ามี modal), draft/selection ครบ, ปุ่มพร้อมให้ retry อย่างปลอดภัยโดยไม่เกิด duplicate records
 - **Required QA Test Cases:** `QA-P1-01-01` through `QA-P1-01-04`, `QA-P1-01-05-UNIT`, `QA-P1-01-05-EMU`, and `QA-P1-01-06`.
-  - `QA-P1-01-05-UNIT` covers the independently runnable Vitest/mock-based retry UI and state behavior; status is `NOT EXECUTED` until actually run.
-  - `QA-P1-01-05-EMU` covers persisted duplicate prevention across retry/partial persistence and cross-references `QA-P1-02-05`, `QA-P1-02-06`, and `QA-P1-02-09`; status is `BLOCKED` until Firestore Emulator is available.
+  - `QA-P1-01-01`..`04`, `QA-P1-01-05-UNIT`, and `QA-P1-01-06`: status **`PASS WITH LIMITATION`** (`src/batch.test.js` ยืนยัน lock concurrency/release, `batch.commit()` rejection metadata, static check ไม่เหลือ un-chunked `writeBatch()` โดยไม่ได้ผ่าน helper, และ safe-retry logic แล้ว; ยังไม่ได้รัน interactive DOM/controlled-network บน Modal UI จริงในเบราว์เซอร์)
+  - `QA-P1-01-05-EMU`: status **`BLOCKED`** จนกว่าจะมี Java 21 / Firestore Emulator
   - Do not combine these two statuses or infer a pass from the other test.
 - **Dependencies:** ต้องทำควบคู่กับ `T-P1-02` เพื่อให้การ Retry ปลอดภัยจากข้อมูลซ้ำอย่างแท้จริง
+- **Implementation Evidence (Phase 1 — Implemented `2026-12-06`):**
+  - สร้าง `src/batch.js` (`createSubmitLock`, `runWithSubmitLock`, `commitChunkedOperations`, `SessionTransitionError`, `isSessionTransitionError`) สำหรับป้องกันการกดส่งซ้ำ, await chunk commits ตามลำดับ, แนบ `err.batchMeta`, และยกเลิกทันทีเมื่อ auth epoch เปลี่ยนระหว่างคิว
+  - ปรับทุกจุดเรียกใช้ในทั้ง 7 โมดูลเป้าหมาย (`src/expense.js`, `src/inventory.js`, `src/care.js`, `src/remindLog.js`, `src/reminders.js`, `src/food.js`, `src/lab.js`) รวมถึงจุดบันทึก/นำเข้าเพิ่มเติมที่ตรวจพบ (`src/app.js` `setRuntimeErrorSink`, `src/body.js`, `src/foodHistory.js`, `src/hiwpinto.js`, `src/backup.js`, `src/migrate.js`, `src/profile.js`) ให้ `await` การบันทึกและคงค่า Draft/Selection/Modal ไว้เมื่อเกิดข้อผิดพลาด พร้อมคืนสถานะปุ่มให้ Retry ได้ปลอดภัย
+  - หมายเหตุพฤติกรรมจริง: `syncSelectedFoodRecords` (`src/food.js:734`) ทำงานจาก event listener `on('data')` เบื้องหลัง จึงใช้ `void commitChunkedOperations(...).then(...).catch(...)` พร้อมตรวจ `isAuthEpochCurrent(epoch, uid)` ก่อนแสดง toast แทนการ block handler ซิงค์ข้อมูล
 
 ---
 
@@ -77,6 +81,11 @@
   9. Failure in a later chunk after earlier chunks have committed
   10. Compatibility check with existing user data shapes
   11. Deterministic ID / retry decision logic with mocked persistence, including identical-row occurrence disambiguation and row reordering
+- **Implementation Evidence (Phase 1 — Implemented `2026-12-06`):**
+  - กำหนด `MAX_BATCH_OPS = 400` และ `chunkBatchOperations()` / `commitChunkedOperations()` ใน `src/batch.js` รองรับ operation-cost descriptor (`ops[]` / `cost`) และ split ที่ 400 / 401 / 805 operations ตามลำดับอย่างเคร่งครัด
+  - ปรับ bulk callsites ทั้งในกลุ่ม import (`expense.js`, `inventory.js`, `care.js`, `lab.js`, `food.js`, `hiwpinto.js`) และกลุ่ม bulk update (`reminders.js`, `remindLog.js` จากเดิม 450 เหลือ `<= 400` ops/batch; `app.js`, `body.js`, `foodHistory.js`, `migrate.js`, `backup.js`) — static test ใน `src/batch.test.js` ยืนยันว่าไม่มี `writeBatch()` นอก `batch.js` / `backup.js` (ยกเว้น callback `createBatch` ที่ส่งเข้า `commitChunkedOperations` ใน `app.js`)
+  - สร้าง deterministic ID pipeline (`canonicalImportValue`, `stableHashPair`, `buildDeterministicImportId`, `assignDeterministicImportIds`, `planSafeImportWrites`) ที่คำนวณจาก `sourceIdentity` + เนื้อหา normalized + `occurrenceIndex` (ไม่ใช่ row index ดิบ) และตรวจชนทั้ง ID เดิมที่เนื้อหาต่างกันและ `legacyMatcher` เพื่อไม่เขียนทับหรือลบเอกสารเก่าโดยเงียบ
+  - สถานะการทดสอบ: Unit cases (`QA-P1-02-01..04`, `QA-P1-02-07`, `QA-P1-02-11`) ผ่านแล้ว (`PASS`); `QA-P1-02-10` เป็น `PASS WITH LIMITATION` (ยังรอ fixture จริงต่อ Emulator); Emulator cases (`QA-P1-02-05`, `06`, `08`, `09`) ยังคง `BLOCKED`
 
 ---
 
@@ -105,6 +114,12 @@
   3. `Async callback from Account A resolving after Account B is active`
   4. `Preview → Login`
   5. `Login → Preview` (where supported)
+- **Implementation Evidence (Phase 1 — Implemented `2026-12-06`):**
+  - เพิ่ม Session Epoch & Reset Contract ใน `src/state.js`: `getAuthEpoch()`, `bumpAuthEpoch()`, `isAuthEpochCurrent(epoch, expectedUid)`, `registerAccountResetHook(fn)`, `runAccountResetHooks(ctx)`, `resetCoreState()` (ล้าง collections ใน `state` รวม `todayFood` และ reset `state.loaded`)
+  - ปรับ `src/auth.js`: เพิ่ม `bumpAuthEpoch()` ใน `onAuthStateChanged`, `enterPreviewMode`, `exitPreviewMode`, `unlock`, และ `resetPinWithGoogle`; เมื่อสลับบัญชี, ออกจากระบบ, เข้า Preview (`enterPreviewMode` สั่ง `signOut(auth)` หากเคยล็อกอินค้างไว้), หรือออกจาก Preview (`exitPreviewMode` / `onAuthStateChanged` เมื่อ login) จะล้าง `summary_cache_*`, `clearPreviewStorage()`, `resetPreviewStore()`, และ `resetCoreState()`
+  - ปรับ `src/app.js` (`on('auth')`, `startData`, `watchToday`) ให้ตรวจ `isAuthEpochCurrent` ในทุก snapshot callback และเรียก `runAccountResetHooks()`, `resetHomePlannerState()`, `resetDashboardState()`, และ `refreshAccount()`
+  - ลงทะเบียน `registerAccountResetHook` และเพิ่ม stale-async epoch guard ในโมดูลสำคัญ (`settings.js` รีเซ็ต `#st-pin-state`/`#st-nf-summary`/push/sync UI, `reports.js` ล้าง `#r-name`/`#report-preview`/cache, `summary.js`, `backup.js`, `migrate.js`, `expense.js`, `reminders.js`, `remindLog.js`, `food.js`, `lab.js`, `body.js`, `profile.js`, `dashboard.js`, `weekly.js`, `home.js`, `hiwpinto.js`)
+  - สถานะการทดสอบ: Unit cases (`QA-P1-03-02`, `03`) ผ่าน (`PASS` ใน `src/accountIsolation.test.js`); กรณีผสมเบราว์เซอร์จริง (`QA-P1-03-01`, `04`, `05`) เป็น `PASS WITH LIMITATION` จนกว่าจะได้ทดสอบสลับบัญชีจริงบนเบราว์เซอร์
 
 ---
 
@@ -138,3 +153,40 @@
   4. Preview mode storage isolation
   5. Shared / device-level preferences behavior across accounts
   6. Migration rollback or recovery behavior
+- **Implementation Evidence — Complete 27-Entry Browser Storage Inventory (`src/storageIsolation.js`, Implemented `2026-12-06`):**
+
+| ID | Storage | Key / Prefix | Modules | Category (4 ประเภท) | Phase 1 Behavior |
+| --- | --- | --- | --- | --- | --- |
+| `INV-01` | `localStorage` | `trackme-device-pin:${uid}` | `local-lock.js` | Account-level | UID-scoped อยู่แล้ว; คงพฤติกรรมเดิม |
+| `INV-02` | `localStorage` | `trackme-navigation-v1:${uid}` | `navigation.js`, `navigationSettings.js` | Account-level | UID-scoped; ล้างคีย์ `preview-guest` เมื่อออกจาก Preview |
+| `INV-03` | `localStorage` | `trackme_home_widgets:v1:${uid}` | `home.js` | Account-level | UID-scoped; ล้างคีย์ `preview-guest` เมื่อออกจาก Preview |
+| `INV-04` | `localStorage` | `trackme_quick_defaults:v1:${uid}` | `quickCapture.js` | Account-level | UID-scoped; ล้างคีย์ `preview-guest` เมื่อออกจาก Preview |
+| `INV-05` | `localStorage` | `trackme_overview_compare_v1:${uid}` | `overviewCharts.js` | Account-level | UID-scoped; ล้าง `preview-guest` / `anon` และรีเซ็ต `prefsUid` เมื่อสลับบัญชี |
+| `INV-06` | `localStorage` | `trackme:onboarding:v1:${uid}` | `onboardingState.js`, `onboarding.js` | Account-level | UID-scoped; ล้างคีย์ `preview-guest` เมื่อออกจาก Preview |
+| `INV-07` | `localStorage` | `summary_cache_${uid}` | `summary.js` | Account-level | ล้างด้วย `previousUid` ตอน logout/switch และล้างของ Preview |
+| `INV-08` | `localStorage` | `hs_chart_mode_${uid}` | `summary.js` | Account-level | ล้างของ Preview และรีเซ็ต state ในหน่วยความจำ |
+| `INV-09` | `localStorage` | `trackme_overview_cache_v1` | `overviewLogic.js` | Account-level | map ภายใน `${uid}:${count}`; trim `uid` และล้าง entry ของ Preview |
+| `INV-10` | `localStorage` | `trackme-reminder-dismissed:${uid}` (legacy: `reminder_dismissed`) | `period.js`, `periodStats.js`, `reminders.js` | Account-level | เปลี่ยนมาใช้ UID-scoped key + quarantine legacy key แบบย้อนกลับได้ |
+| `INV-11` | `localStorage` | `trackme-reminder-notified:${uid}` (legacy: `reminder_notified`) | `period.js` | Account-level | เปลี่ยนมาใช้ UID-scoped key + quarantine legacy key แบบย้อนกลับได้ |
+| `INV-12` | `sessionStorage` | `trackme_last_overview_range:${uid}` (legacy: `trackme_last_overview_range`) | `overviewCharts.js` | Account-level | เปลี่ยนเป็น UID-scoped + quarantine + ล้าง Preview + รีเซ็ต RAM |
+| `INV-13` | `sessionStorage` | `active_tab` | `app.js`, `navigationSettings.js` | Device-level | ล้างเมื่อเปลี่ยน/logout เพื่อไม่ให้แท็บเก่าของบัญชี A ทับบัญชี B |
+| `INV-14` | `sessionStorage` | `trackme-chunk-reloaded` | `app.js` | Device-level | ป้องกัน reload loop ระดับเครื่อง; คงพฤติกรรมเดิม |
+| `INV-15` | `localStorage` | `trackme-vapid-public` | `push.js` | Device-level | VAPID public key ของ origin/device; คงพฤติกรรมเดิม |
+| `INV-16` | `localStorage` | `trackme_nutrition_v1` | `nutrition.js` | Shared/global | public nutrition lookup cache (ไม่มี PII); คงเดิม |
+| `INV-17` | `localStorage` | `trackme_foodsearch_v1` | `foodsearch.js` | Shared/global | public food lookup cache (ไม่มี PII); คงเดิม |
+| `INV-18` | `localStorage` | `trackme_eximg_v1` | `exerciseMedia.js` | Shared/global | public exercise image cache (ไม่มี PII); คงเดิม |
+| `INV-19` | `localStorage` | `gemini_key`, `groq_key`, `openrouter_key` | `services/aiService.js`, `settings.js` | **Uncertain — requires further owner decision** | **คงเดิม 100% ตาม `DEC-06 B`** (รอ Owner ตัดสินใจ Device vs Account) |
+| `INV-20` | `localStorage` | `trackme_ai_cooldown_*`, `trackme_ai_model_cooldown_*` | `services/aiService.js` | **Uncertain — requires further owner decision** | **คงเดิม 100% ตาม `DEC-06 B`** (ผูกกับ AI keys) |
+| `INV-21` | `localStorage` | `usda_key` | `foodsearch.js` | **Uncertain — requires further owner decision** | **คงเดิม 100% ตาม `DEC-06 B`** (รอ Owner ตัดสินใจ Device vs Account) |
+| `INV-22` | `localStorage` | `period_remind_days`, `remind_days` | `periodStats.js` | **Uncertain — requires further owner decision** | **คงเดิม 100% ตาม `DEC-06 B`** |
+| `INV-23` | `localStorage` | `trackme-builtin-favorites`, `trackme-hidden-builtins` | `foodConstants.js`, `food.js` | **Uncertain — requires further owner decision** | **คงเดิม 100% ตาม `DEC-06 B`** |
+| `INV-24` | `localStorage` | `trackme_wa_auto_rest`, `trackme_wa_rest_sec`, `trackme_wa_rest_alert` | `workoutActive.js` | **Uncertain — requires further owner decision** | **คงเดิม 100% ตาม `DEC-06 B`** |
+| `INV-25` | `localStorage` | `trackme_sync_logs`, `last_sync` | `sync.js` | **Uncertain — requires further owner decision** | **คงเดิม 100% ตาม `DEC-06 B`** |
+| `INV-26` | `localStorage` | `trackme_ai_chat_history`, `trackme_ai_chat_role`, `trackme_ai_chat_custom_role`, `trackme_ai_chat_prefer_local` | `chatWidget.js` | **Uncertain — requires further owner decision** | **คงเดิม 100% ตาม `DEC-06 B`** (มีข้อความแชทที่อาจอ่อนไหว — ควรจัดลำดับขอ Owner Decision ก่อน) |
+| `INV-27` | `localStorage` | `room_code` | `migrate.js` | **Uncertain — requires further owner decision** | **คงเดิม 100% ตาม `DEC-06 B`** |
+
+- **Non-Destructive Backup & Rollback Strategy (`T-P1-04` Safeguards):**
+  - ฟังก์ชัน `quarantineLegacyGlobalKeys()` (`src/storageIsolation.js`) คัดลอกค่าเดิมของ 3 คีย์ยืนยันแล้ว (`reminder_dismissed`, `reminder_notified`, `trackme_last_overview_range`) ลงใน `trackme_legacy_storage_backup_v1` (`version: 1`, `quarantinedAt`, `updatedAt`, `local`, `session`) **ก่อน** ลบคีย์ global ออกจากพื้นที่หลัก — หากการเขียน backup ล้มเหลว จะยกเลิกการลบ (`error: 'backup-write-failed'`) ทันทีเพื่อไม่ให้ข้อมูลหายเงียบ และจะไม่นำค่าเก่าไปผูกกับบัญชีแรกที่ล็อกอินโดยอัตโนมัติ
+  - รองรับการกู้คืนผ่าน `rollbackLegacyGlobalKeys()` เพื่อเขียนค่าจาก `trackme_legacy_storage_backup_v1` กลับคืนไปยัง `localStorage` / `sessionStorage` เดิมได้ครบถ้วน
+  - `clearPreviewScopedStorage()` ล้างคีย์ที่ผูกกับ `preview-guest` และ `anon` ทั้งหมด (รวม internal entries ใน `trackme_overview_cache_v1`) โดยไม่กระทบคีย์ของบัญชีจริงและไม่แตะ `UNTOUCHED_UNCERTAIN_KEYS`
+  - สถานะการทดสอบ (`src/storageInventory.test.js`): `QA-P1-04-01`, `03`, `04`, `06` ผ่าน (`PASS`); `QA-P1-04-02`, `05` เป็น `PASS WITH LIMITATION` (ผ่านใน Vitest แล้ว ยังรอการตรวจบนเบราว์เซอร์จริง 2 บัญชี)

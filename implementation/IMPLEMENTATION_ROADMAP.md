@@ -1,7 +1,7 @@
 # IMPLEMENTATION ROADMAP — Track Me (Baseline `v6.10.2`)
 
-**Current Gate:** `Phase 0 Handoff ACCEPTED — Phase 1 AUTHORIZED / READY TO START`  
-**Phase 1 Authorization:** `AUTHORIZED` (Owner approval: 2026-12-06; DEC แต่ละข้อยังเป็น Gate เฉพาะ Task/Phase; `DEC-06` ห้ามเปลี่ยน Uncertain storage keys ใน `T-P1-04` จนกว่าจะได้รับมติ)  
+**Current Gate:** `Phase 1 Implemented & Unit-Verified (with Emulator/Manual QA Limitations) — Pending Owner Review & Phase 2 Authorization`  
+**Phase 1 Authorization:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04)` (Owner approval: 2026-12-06; `DEC-06 B` คง Uncertain keys ทั้ง 9 กลุ่มไว้โดยไม่เปลี่ยน/ย้าย/ลบ จนกว่าจะได้รับมติเฉพาะเพิ่มเติม; Phase 2–6 ยัง `NOT AUTHORIZED`)  
 
 แผนการปรับปรุงนี้ออกแบบตามลำดับ **Risk -> Severity -> Dependencies -> Data Safety** โดยคง `v6.10.2` เป็นฐานอ้างอิง และแยกหลักฐาน Audit เดิม ข้อมูลจากเจ้าของโปรเจกต์ และสถานะโค้ด `v6.10.2` ออกจากกันอย่างชัดเจน
 
@@ -27,13 +27,13 @@
 Phase 0: Implementation Package Preparation [Gate: ACCEPTED — 2026-12-06]
    │  Exit: เอกสารครบ + Cross-Document Check PASS + Owner Acceptance recorded
    ▼
-Phase 1: Critical Data Integrity & Account Isolation [AUTHORIZED — READY TO START]
-   │  Scope: T-P1-01..T-P1-04; T-P1-04 inventory first; change/migrate confirmed keys only; leave Uncertain keys untouched pending further key-specific Owner decisions
-   ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling
-   ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard
-   ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard
-   └── T-P1-04 Complete Storage Inventory, UID-Scoping & Non-Destructive Migration
-   │  Exit: Unit/Integration tests Phase 1 ผ่าน + Audit gates ผ่าน + Owner อนุมัติ Phase 2 / 3
+Phase 1: Critical Data Integrity & Account Isolation [IMPLEMENTED & UNIT-VERIFIED WITH LIMITATIONS]
+   │  Scope: T-P1-01..T-P1-04; T-P1-04 27-entry inventory completed; confirmed keys migrated with reversible quarantine backup; 9 Uncertain groups untouched per DEC-06 B
+   ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling [Unit-verified w/ UI limitations]
+   ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard [Unit PASS; Emulator BLOCKED]
+   ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard [Unit PASS; Live 2-account QA pending]
+   └── T-P1-04 Complete Storage Inventory, UID-Scoping & Non-Destructive Migration [Unit PASS; DEC-06 B enforced]
+   │  Exit: Unit/Lint/Build ผ่าน (`307 passed | 5 skipped`); รอ Emulator (Java 21), Multi-Account Browser QA & Owner อนุมัติ Phase 2 / 3
    ├──────────────────────────────────────────┐
    ▼                                          ▼
 Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architecture [P2]
