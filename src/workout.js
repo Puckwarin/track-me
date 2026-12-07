@@ -1427,10 +1427,10 @@ function exitTemplateEdit() {
 }
 
 async function saveEditedTemplate() {
+  if (guardPreviewWrite('การแก้ไขเทมเพลตออกกำลังกาย')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
   if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
-  if (guardPreviewWrite('การแก้ไขเทมเพลตออกกำลังกาย')) return;
   if (!editingTemplateId) return;
   const name = $('#w-tpl-edit-name', root).value.trim().slice(0, 60);
   if (!name) return toast('กรุณาตั้งชื่อเทมเพลต', 'err');
@@ -1923,11 +1923,11 @@ function applyImportToForm({ keepPanel = false } = {}) {
 }
 
 function saveImportAsWorkout() {
+  if (guardPreviewWrite('การบันทึกแผนออกกำลังกายที่นำเข้า')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
   if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   if (!lastParsedImport?.totalExercises) return;
-  if (guardPreviewWrite('การบันทึกแผนออกกำลังกายที่นำเข้า')) return;
   const p = lastParsedImport;
   const sections = cleanRowsObject(p.sections);
   const count = Object.values(sections).reduce((sum, arr) => sum + arr.length, 0);
@@ -1957,10 +1957,10 @@ function saveImportAsWorkout() {
 }
 
 function saveImportAsTemplate() {
+  if (guardPreviewWrite('การบันทึกเทมเพลตออกกำลังกาย')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
   if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
-  if (guardPreviewWrite('การบันทึกเทมเพลตออกกำลังกาย')) return;
   if (!lastParsedImport?.totalExercises) return;
   const p = lastParsedImport;
   const cleanSec = cleanRowsObject(p.sections);
@@ -2249,10 +2249,10 @@ async function startActiveWorkout() {
 }
 
 async function save() {
+  if (guardPreviewWrite('การบันทึกการออกกำลังกาย')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
   if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
-  if (guardPreviewWrite('การบันทึกการออกกำลังกาย')) return;
   const dur = toNum($('#w-dur', root).value);
   if (dur !== null && (dur < 0 || dur > 1440)) return toast('ระยะเวลาต้องอยู่ระหว่าง 0–1,440 นาที', 'err');
   const badRow = findInvalidDraftRow(draft);
@@ -2297,10 +2297,10 @@ async function save() {
 }
 
 function saveTemplatePrompt() {
+  if (guardPreviewWrite('การบันทึกเทมเพลตออกกำลังกาย')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
   if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
-  if (guardPreviewWrite('การบันทึกเทมเพลตออกกำลังกาย')) return;
   const sections = clean();
   if (!Object.values(sections).some(r => r.length)) return toast('เพิ่มท่าก่อนบันทึกเป็นเทมเพลต', 'err');
   if (editingTemplateId) {
