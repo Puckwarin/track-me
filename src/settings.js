@@ -17,7 +17,7 @@ import { getUsdaKey, setUsdaKey, testUsdaConnection } from './foodsearch.js';
 import { mountProfile } from './profile.js';
 import { mountBackup, resetBackupState } from './backup.js';
 import { signOutUser, lockCurrentApp, exitPreviewMode } from './auth.js';
-import { state, registerAccountResetHook } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { mountNavigationSettings } from './navigationSettings.js';
 import { mountHomeWidgetSettings } from './homeWidgetSettings.js';
@@ -298,15 +298,21 @@ export function mountSettings(el) {
   updatePinStateFn = updatePinState;
   $('#st-pin-save', el).addEventListener('click', async () => {
     if (guardPreviewWrite('การตั้งค่า PIN ')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const pin = $('#st-pin', el).value, confirmPin = $('#st-pin-confirm', el).value;
     if (!/^\d{4}$/.test(pin)) return toast('PIN ต้องเป็นตัวเลข 4 หลัก', 'err');
     if (pin !== confirmPin) return toast('PIN ทั้งสองช่องไม่ตรงกัน', 'err');
-    try { await saveDevicePin(state.uid, pin); $('#st-pin', el).value = ''; $('#st-pin-confirm', el).value = ''; updatePinState(); toast('ตั้ง PIN บนอุปกรณ์นี้แล้ว'); }
-    catch (error) { toast('ตั้ง PIN ไม่สำเร็จ: ' + error.message, 'err'); }
+    try { await saveDevicePin(uid, pin); if (!isAuthEpochCurrent(epoch, uid)) return; $('#st-pin', el).value = ''; $('#st-pin-confirm', el).value = ''; updatePinState(); toast('ตั้ง PIN บนอุปกรณ์นี้แล้ว'); }
+    catch (error) { if (isAuthEpochCurrent(epoch, uid)) toast('ตั้ง PIN ไม่สำเร็จ: ' + error.message, 'err'); }
   });
   $('#st-lock-now', el).addEventListener('click', lockCurrentApp);
   $('#st-pin-remove', el).addEventListener('click', async () => {
     if (guardPreviewWrite('การปิด PIN ')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const ok = await confirmDialog({
       title: 'ปิด PIN บนอุปกรณ์นี้?',
       message: 'ปิด PIN บนอุปกรณ์นี้?',
@@ -314,8 +320,8 @@ export function mountSettings(el) {
       cancelText: 'ยกเลิก',
       danger: true
     });
-    if (!ok) return;
-    removeDevicePin(state.uid);
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    removeDevicePin(uid);
     updatePinState();
     toast('ปิด PIN แล้ว');
   });
