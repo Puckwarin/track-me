@@ -275,7 +275,7 @@ async function deleteTransactionRecord(id, dateStr, { uid = state.uid, epoch = g
   if (guardPreviewWrite('การลบรายรับ-รายจ่าย')) return false;
   try {
     deleteDoc(userDoc(uid, 'expense_records', id))
-      .catch(err => toast(explainExpenseWriteError(err), 'err'));
+      .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
   } catch (err) {
     throw new Error(explainExpenseWriteError(err));
   }
@@ -1514,7 +1514,7 @@ function openRecurringEditor(plan = null, { isEdit = Boolean(plan?.planId) } = {
     const id = expenseSettingDocId('expense_recurring', planId);
     updateExpenseSetting(id, data);
     setDoc(userDoc(modal.uid, 'settings', id), data)
-      .catch(err => toast(`บันทึกประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'));
+      .catch(err => { if (isAuthEpochCurrent(modal.epoch, modal.uid)) toast(`บันทึกประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'); });
     modal.close();
     renderExpense();
     toast(isEdit ? 'อัปเดตรายการประจำแล้ว' : 'เพิ่มรายการประจำแล้ว');
@@ -1527,7 +1527,7 @@ function deleteRecurringPlan(plan, { uid = state.uid, epoch = getAuthEpoch() } =
   const id = expenseSettingDocId('expense_recurring', plan.planId);
   removeExpenseSetting(id);
   deleteDoc(userDoc(uid, 'settings', id))
-    .catch(err => toast(`ลบรายการประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'));
+    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(`ลบรายการประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'); });
   renderExpense();
   toast('ลบรายการประจำแล้ว');
 }
