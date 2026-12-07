@@ -17,10 +17,22 @@
 - **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
 - **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; implementation remains gated by the relevant Phase authorization. `DEC-06` permits inventory-first handling and changes only for confirmed keys; Uncertain keys remain untouched pending any further key-specific Owner decision.
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
-- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`; CI run `#196` ผ่าน Rules 5/5 และ Persistence 5/5; Live Browser QA ยัง pending)
-- **Gate Label:** **`PHASE 1 IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED; CI EMULATOR SUITES PASS (PENDING LIVE 2-ACCOUNT STAGING BROWSER QA) — PHASE 2–6 NOT AUTHORIZED`**
+- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`; remediation CI run `#198` ผ่าน Rules 5/5 และ Persistence 5/5; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`)
+- **Targeted Remediation (`P1-R1`..`P1-R3`):** แก้ไขและตรวจสอบในเครื่องแล้วใน commit `18141bbe8999f03c67e00d185f338ba0331d621d`; [CI run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) ผ่าน Coverage, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build. การแก้ไขนี้ไม่ถือเป็นการรับรอง Phase 1; Live Browser QA ยัง Blocked.
+- **Gate Label:** **`PHASE 1 IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED; CI EMULATOR SUITES PASS; LIVE BROWSER QA NOT EXECUTED — BLOCKED: NO STAGING TEST ACCOUNTS AVAILABLE; PHASE 1 OWNER ACCEPTANCE PENDING; PHASE 2–6 NOT AUTHORIZED`**
 
 ---
+
+## [2026-12-07] Phase 1 Targeted Remediation — P1-R1..R3
+
+- **Remediation commit / tested head:** `18141bbe8999f03c67e00d185f338ba0331d621d` บน `dev/implement-phase1`, PR #38
+- **P1-R1 (`src/care.js`):** ใช้ UID/auth epoch ที่จับไว้กับ Firestore write กิจวัตรดูแล; rollback, state reconciliation, pending cleanup และ render ถูก guard ไม่ให้ session เก่าเขียนทับ session ใหม่. Pending key รวม session identity. Regression tests ครอบคลุม A ล้มเหลว/สำเร็จหลังเปลี่ยนเป็น B, A `finally` ระหว่าง B save ค้าง และ rollback ใน session เดิม
+- **P1-R2 (`src/care.js`):** Account reset hook ปิดและ invalidate pet-food scan modal. Save/Fill ตรวจ session/modal freshness; write ใช้ UID ที่จับไว้และ pet ที่ยังอยู่ใน session ปัจจุบัน. Scan/save callback เก่าหลัง transition ไม่อัปเดต session ใหม่. Tests ครอบคลุม A→B, logout, Preview, Fill ปัจจุบัน, stale scan completion และ pending save completion
+- **P1-R3 (`src/batch.js`):** จำกัด `maxOps` ไม่เกิน 400; `apply()` และ `{ type, ref }` ที่แบ่งไม่ได้จะ fail ก่อนสร้าง batch; `ops[]`/`_subOps` ที่แบ่งได้ยังคงลำดับ. Tests ครอบคลุม max override, cost 401, boundary 400/401/805, ลำดับ และ sequential/partial-failure behavior เดิม
+- **ผลตรวจในเครื่อง:** `npm test` และ `npm run test:coverage` — `331 passed / 10 skipped`; `npm run lint`, `npm run build`, `npm run lock:check` ผ่าน. `npm run test:rules` และ `npm run test:persistence` เริ่มไม่ได้เพราะไม่มี Java Runtime; ไม่กล่าวอ้างว่า Emulator ผ่านในเครื่อง
+- **ผล CI:** GitHub Actions [run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) สำเร็จบน tested commit: Coverage `331 passed / 10 skipped`, Firestore Rules Emulator `5/5`, Phase 1 Persistence Emulator `5/5` และ Build ผ่าน; Pages artifact upload และ Deploy ถูก skip สำหรับ PR
+- **Live Browser QA:** `NOT EXECUTED — BLOCKED: No staging test accounts available`. Unit/UI harness และ Emulator tests ไม่ทดแทน QA บน browser จริงหรือการตรวจแยกบัญชีจริง
+- **ขอบเขต / gate:** ไม่มีการแก้ Firestore Rules, Production data, deployment configuration, version/baseline, uncertain-key migration หรือ Phase 2–6. Phase 1 ยังรอ Independent Review และ Owner acceptance; ไม่ประกาศ Accepted หรือ Closed
 
 ## [2026-12-07] Phase 1 DOM Integration & Emulator Persistence Integration Test Additions
 

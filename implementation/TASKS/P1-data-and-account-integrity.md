@@ -1,7 +1,17 @@
 # Phase 1 Tasks — Critical Data Integrity & Account Isolation
 
-> **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`)
-> ดำเนินการเฉพาะขอบเขต `T-P1-01` ถึง `T-P1-04` แล้ว พร้อม unit tests (`src/batch.test.js`, `src/migrate.test.js`, `src/accountIsolation.test.js`, `src/storageInventory.test.js`), `FakeElement` UI-handler harness (`src/phase1UiIntegration.test.js`: 8/8; ไม่ใช่ Live Browser QA) และ `DEC-06 B` Inventory-First; CI run `#195` ผ่าน Rules 5/5 และ Persistence 5/5; ก่อนรับรอง Phase 1 ยังต้องปิด Live Browser QA บน staging ด้วยบัญชีทดสอบ 2 บัญชี; Phase 2–6 ยัง `NOT AUTHORIZED`
+> **สถานะ:** `Phase 0 Handoff ACCEPTED` (`2026-12-06`) · `Phase 1 IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`); แก้ไข P1-R1..R3 และตรวจสอบในเครื่องแล้ว; CI run `#198` PASS; Phase 1 ยังรอการตรวจรับ
+> ดำเนินการเฉพาะขอบเขต `T-P1-01` ถึง `T-P1-04` แล้ว พร้อม unit tests (`src/batch.test.js`, `src/migrate.test.js`, `src/accountIsolation.test.js`, `src/storageInventory.test.js`), `FakeElement` UI-handler harness (`src/phase1UiIntegration.test.js`: 13/13; ไม่ใช่ Live Browser QA) และ `DEC-06 B` Inventory-First; CI run `#198` ที่ tested commit `18141bbe8999f03c67e00d185f338ba0331d621d` ผ่าน Coverage `331/10 skipped`, Rules `5/5` และ Persistence `5/5`; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`; Phase 2–6 ยัง `NOT AUTHORIZED`
+
+## การแก้ไขเฉพาะจุด — P1-R1..R3 (ข้อค้นพบจาก Independent Review)
+
+- **Remediation commit:** `18141bbe8999f03c67e00d185f338ba0331d621d` (`fix(phase1): isolate care writes and enforce batch cap`)
+- **P1-R1 — ป้องกัน daily-care save ข้ามบัญชี (`src/care.js`):** ใช้ UID และ auth epoch ที่จับไว้สร้าง Firestore path; rollback และ reconcile state ทำได้เมื่อ session เดิมยังเป็น session ปัจจุบันเท่านั้น; pending key ผูกกับ UID/epoch จึงไม่ให้ `finally` เก่าลบ lock ของบัญชีใหม่. Regression tests ครอบคลุม A ล้มเหลว/สำเร็จหลังเปลี่ยนเป็น B, stale-finally ขณะ B มี save ค้าง และ rollback ปกติใน session เดิม
+- **P1-R2 — ผูก Pet-food scan modal กับ session:** reset hook ปิดและ invalidate modal; Save/Fill ตรวจ lifecycle และ auth epoch; Save ใช้ UID ที่จับไว้และยืนยันว่า pet ID ยังอยู่ใน session ปัจจุบัน; ป้องกัน OCR/save callback เก่าอัปเดต UI หรือข้อมูลของ session ใหม่. Tests ครอบคลุม A→B, logout, Preview, Fill ใน session ปัจจุบัน, stale scan completion และ save ที่ค้างระหว่างเปลี่ยนบัญชี
+- **P1-R3 — บังคับขีดจำกัด Firestore batch:** จำกัด effective maximum ไว้ไม่เกิน `MAX_BATCH_OPS = 400`; descriptor `apply()` และ `{ type, ref }` ที่ cost เกินแต่แบ่งไม่ได้จะ reject ก่อนสร้าง batch; `ops[]`/`_subOps` ที่แบ่งได้ยังรักษาลำดับและ sequential commit. Tests ครอบคลุม max `400/401/500`, cost `401`, กลุ่มที่แบ่งได้ และ boundary `400/401/805`
+- **ผลตรวจในเครื่อง:** `npm test` และ `npm run test:coverage` ผ่าน `331 passed / 10 skipped`; `npm run lint`, `npm run build`, `npm run lock:check` ผ่าน. `npm run test:rules` และ `npm run test:persistence` เริ่มไม่ได้ (`NOT EXECUTED — BLOCKED`) เพราะไม่มี Java Runtime; ไม่นับเป็นผล Emulator pass
+- **ผล CI:** [GitHub Actions run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434), tested commit `18141bbe8999f03c67e00d185f338ba0331d621d`, สำเร็จ: Coverage `331 passed / 10 skipped`, Firestore Rules Emulator `5/5`, Phase 1 Persistence Emulator `5/5`, Build PASS; Pages artifact upload และ Deploy ถูก skip
+- **Live Browser QA:** `NOT EXECUTED — BLOCKED: No staging test accounts available`. Unit/UI harness และ Emulator tests ไม่ทดแทน QA บน browser จริงหรือการตรวจแยกบัญชีจริง; Phase 1 ยังไม่ `Accepted` หรือ `Closed` และต้องรอ Independent Review กับ Project Owner
 
 ---
 
@@ -33,8 +43,8 @@
   - การกด Submit ซ้ำระหว่างที่ commit แรกยัง pending อยู่ถูกสกัดและไม่สร้าง batch ซ้ำ
   - เมื่อ commit reject หรือ offline/network failure: error state แสดงชัดเจน, modal ยังเปิด (ถ้ามี modal), draft/selection ครบ, ปุ่มพร้อมให้ retry อย่างปลอดภัยโดยไม่เกิด duplicate records
 - **Required QA Test Cases:** `QA-P1-01-01` through `QA-P1-01-04`, `QA-P1-01-05-UNIT`, `QA-P1-01-05-EMU`, and `QA-P1-01-06`.
-  - `QA-P1-01-01`..`04`, `QA-P1-01-05-UNIT`, and `QA-P1-01-06`: status **`PASS WITH LIMITATION`** (`src/phase1UiIntegration.test.js` uses a custom `FakeElement` harness to verify module handlers, mocked commit rejection, duplicate lock, retention and retry across seven modules; explicit `navigator.onLine = false` occurs only in expense/food; Live Browser QA remains pending)
-  - `QA-P1-01-05-EMU`: status **`PASS`** (`src/persistenceIntegration.test.js` ผ่าน 5/5 ใน GitHub Actions run `#195`; Local Workspace ไม่มี Java 21 จึงไม่รัน Emulator tests ในเครื่อง)
+  - `QA-P1-01-01`..`04`, `QA-P1-01-05-UNIT`, and `QA-P1-01-06`: status **`PASS WITH LIMITATION`** (`src/phase1UiIntegration.test.js` uses a custom `FakeElement` harness to verify module handlers, mocked commit rejection, duplicate lock, retention and retry across seven modules; explicit `navigator.onLine = false` occurs only in expense/food; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`)
+  - `QA-P1-01-05-EMU`: status **`PASS`** (`src/persistenceIntegration.test.js` ผ่าน 5/5 ใน GitHub Actions run `#198` ที่ tested commit `18141bbe8999f03c67e00d185f338ba0331d621d`; Local Workspace ไม่มี Java Runtime จึงไม่รัน Emulator tests ในเครื่อง)
   - Do not combine these two statuses or infer a pass from the other test.
 - **Dependencies:** ต้องทำควบคู่กับ `T-P1-02` เพื่อให้การ Retry ปลอดภัยจากข้อมูลซ้ำอย่างแท้จริง
 - **Implementation Evidence (Phase 1 — Implemented `2026-12-06`):**
@@ -86,7 +96,7 @@
   - ปรับ bulk callsites ทั้งในกลุ่ม import (`expense.js`, `inventory.js`, `care.js`, `lab.js`, `food.js`, `hiwpinto.js`) และกลุ่ม bulk update (`reminders.js`, `remindLog.js` จากเดิม 450 เหลือ `<= 400` ops/batch; `app.js`, `body.js`, `foodHistory.js`, `migrate.js`, `backup.js`) — static test ใน `src/batch.test.js` ยืนยันว่าไม่มี `writeBatch()` นอก `batch.js` / `backup.js` (ยกเว้น callback `createBatch` ที่ส่งเข้า `commitChunkedOperations` ใน `app.js` / `foodHistory.js`)
   - ใน `src/migrate.js` เพิ่ม `planLegacyRoomMigration()` และตรวจเอกสารปลายทางก่อนเขียน (`getDocs` / `getDoc`): หากเอกสาร ID เดิมมีเนื้อหาที่ normalize แล้วเหมือนกันจะ Skip และหาก ID ชนกับข้อมูลเดิมที่เนื้อหาต่างกันจะแจ้ง Collision โดยไม่เขียนทับอัตโนมัติ (พร้อม `migrateSubmitLock` กันกดซ้ำ และซ่อน/ล็อกปุ่มลบข้อมูลเดิม `#mg-del` รวมถึงปฏิเสธใน `removeOld()` เมื่อพบ Collision หรือมีข้อมูลไม่สมบูรณ์ `skippedInvalid > 0` โดยอนุญาตให้ลบต้นทางเฉพาะเมื่อยืนยันว่าทุกรายการถูกย้ายสำเร็จหรือมีอยู่แล้วด้วยเนื้อหาตรงกัน; ทดสอบใน `src/migrate.test.js`)
   - สร้าง deterministic ID pipeline (`canonicalImportValue`, `stableHashPair`, `buildDeterministicImportId`, `assignDeterministicImportIds`, `planSafeImportWrites`) ที่คำนวณจาก `sourceIdentity` + เนื้อหา normalized + `occurrenceIndex` (ไม่ใช่ row index ดิบ) และตรวจชนทั้ง ID เดิมที่เนื้อหาต่างกันและ `legacyMatcher` เพื่อไม่เขียนทับหรือลบเอกสารเก่าโดยเงียบ
-  - สถานะการทดสอบ: Unit cases (`QA-P1-02-01..04`, `QA-P1-02-07`, `QA-P1-02-11` และ `src/migrate.test.js`) ผ่านแล้ว (`PASS`); Emulator persistence suite (`src/persistenceIntegration.test.js`) ผ่าน `5/5` ใน CI run `#195`, ครอบคลุม `QA-P1-02-05`, `06`, `08`, `09`, `10`; Local Workspace ไม่มี Java 21 จึงไม่รัน Emulator tests ในเครื่อง
+  - สถานะการทดสอบ: Unit cases (`QA-P1-02-01..04`, `QA-P1-02-07`, `QA-P1-02-11` และ `src/migrate.test.js`) ผ่านแล้ว (`PASS`); Emulator persistence suite (`src/persistenceIntegration.test.js`) ผ่าน `5/5` ใน CI run `#198` ที่ tested commit `18141bbe8999f03c67e00d185f338ba0331d621d`, ครอบคลุม `QA-P1-02-05`, `06`, `08`, `09`, `10`; Local Workspace ไม่มี Java Runtime จึงไม่รัน Emulator tests ในเครื่อง
 
 ---
 

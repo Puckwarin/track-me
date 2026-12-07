@@ -1,7 +1,8 @@
 # IMPLEMENTATION ROADMAP — Track Me (Baseline `v6.10.2`)
 
-**Current Gate:** `Phase 1 Implemented, Unit & FakeElement UI-handler Tests Verified; CI Rules/Persistence Emulator suites PASS — Pending required Live 2-Account Staging Browser QA & Phase 2 Authorization`
-**Phase 1 Authorization:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04)` (Owner approval: 2026-12-06; `DEC-06 B` คง Uncertain keys ทั้ง 9 กลุ่มไว้โดยไม่เปลี่ยน/ย้าย/ลบ; post-rebase `npm test` ผ่าน 322 tests และ skip 10 emulator tests; UI-handler harness 8/8; CI run `#196` ที่ tested PR head `272d3faf65bc146f9849623520f90c4479e0c66c` ผ่าน Rules 5/5 และ Persistence 5/5; Live Browser QA ต้องใช้ staging และยังไม่ดำเนินการ; Phase 2–6 ยัง `NOT AUTHORIZED`)
+**Current Gate:** `Phase 1 Implemented; Targeted Remediation P1-R1..R3 Verified; CI Rules/Persistence Emulator suites PASS; Live Browser QA NOT EXECUTED — BLOCKED: No staging test accounts available; Phase 1 Owner acceptance pending; Phase 2–6 NOT AUTHORIZED`
+**Targeted Remediation:** แก้ไข P1-R1..R3 ใน commit `18141bbe8999f03c67e00d185f338ba0331d621d`; [CI run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) ผ่าน Coverage `331/10 skipped`, Rules Emulator `5/5`, Persistence Emulator `5/5` และ Build. Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`; Phase 1 ยังรอ Independent Review และ Owner acceptance.
+**Phase 1 Authorization:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04)` (Owner approval: 2026-12-06; `DEC-06 B` คง Uncertain keys ทั้ง 9 กลุ่มไว้โดยไม่เปลี่ยน/ย้าย/ลบ; post-rebase baseline `npm test` ผ่าน 322 tests และ skip 10 emulator tests; UI-handler harness 8/8; baseline CI run `#196` ที่ tested PR head `272d3faf65bc146f9849623520f90c4479e0c66c` ผ่าน Rules 5/5 และ Persistence 5/5; remediation run `#198` ที่ tested commit `18141bbe8999f03c67e00d185f338ba0331d621d` ผ่าน Coverage 331/10 skipped, Rules 5/5, Persistence 5/5 และ Build; Live Browser QA ยังไม่ดำเนินการ; Phase 2–6 ยัง `NOT AUTHORIZED`)
 
 แผนการปรับปรุงนี้ออกแบบตามลำดับ **Risk -> Severity -> Dependencies -> Data Safety** โดยคง `v6.10.2` เป็นฐานอ้างอิง และแยกหลักฐาน Audit เดิม ข้อมูลจากเจ้าของโปรเจกต์ และสถานะโค้ด `v6.10.2` ออกจากกันอย่างชัดเจน
 
@@ -27,13 +28,13 @@
 Phase 0: Implementation Package Preparation [Gate: ACCEPTED — 2026-12-06]
    │  Exit: เอกสารครบ + Cross-Document Check PASS + Owner Acceptance recorded
    ▼
-Phase 1: Critical Data Integrity & Account Isolation [IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED; CI EMULATOR PASS; LIVE BROWSER QA PENDING]
+Phase 1: Critical Data Integrity & Account Isolation [IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED; CI EMULATOR PASS; LIVE BROWSER QA NOT EXECUTED — BLOCKED: NO STAGING TEST ACCOUNTS AVAILABLE]
    │  Scope: T-P1-01..T-P1-04; T-P1-04 27-entry inventory completed; confirmed keys migrated with reversible quarantine backup; 9 Uncertain groups untouched per DEC-06 B
-   ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling [Unit + 7-Module FakeElement handler tests PASS; live browser QA REQUIRED/PENDING; explicit offline flag only in expense/food tests]
+   ├── T-P1-01 Awaited Batch Commits, Duplicate-Submit Lock & Error Handling [Unit + 7-Module FakeElement handler tests PASS; Live Browser QA NOT EXECUTED — BLOCKED: No staging test accounts available; explicit offline flag only in expense/food tests]
    ├── T-P1-02 Batch <=400 Chunking, Safe Deterministic Import IDs & Collision Guard [Unit PASS; src/persistenceIntegration.test.js Emulator 5/5 PASS in CI run #196]
-   ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard [Unit + FakeElement handler tests PASS; live 2-account staging browser QA pending]
-   └── T-P1-04 Complete Storage Inventory, UID-Scoping & Non-Destructive Migration [Unit + FakeElement handler tests PASS; DEC-06 B enforced; live browser 2-account QA pending]
-   │  Exit: Post-rebase local Unit/UI-harness/Lint/Build/lock checks PASS (`322 passed | 10 skipped`); GitHub Actions run #196 at tested PR head `272d3faf65bc146f9849623520f90c4479e0c66c` passed `test:coverage`, Rules Emulator 5/5, Persistence Emulator 5/5, and build; before acceptance also complete Live Browser QA using two staging accounts; Phase 2/3 still require separate Owner authorization
+   ├── T-P1-03 Account Transition Reset Contract & Pending-Async Guard [Unit + FakeElement handler tests PASS; Live Browser QA NOT EXECUTED — BLOCKED: No staging test accounts available]
+   └── T-P1-04 Complete Storage Inventory, UID-Scoping & Non-Destructive Migration [Unit + FakeElement handler tests PASS; DEC-06 B enforced; Live Browser QA NOT EXECUTED — BLOCKED: No staging test accounts available]
+   │  Exit: Remediation local `npm test`/coverage PASS (`331 passed | 10 skipped`), lint/build/lock PASS; GitHub Actions run #198 at tested commit `18141bbe8999f03c67e00d185f338ba0331d621d` passed Coverage, Rules Emulator 5/5, Persistence Emulator 5/5, and Build; Live Browser QA still `NOT EXECUTED — BLOCKED: No staging test accounts available`; Independent Review/Owner acceptance and Phase 2/3 authorization remain separate gates
    ├──────────────────────────────────────────┐
    ▼                                          ▼
 Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architecture [P2]
@@ -72,9 +73,9 @@ Phase 2: Validation & Rules Parity [P1]     Phase 3: Preview & State Architectur
 
 ## 3. Blockers ภายนอกที่ยังมีอยู่ ณ ปัจจุบัน
 
-1. **CI vs Local Workspace Java Runtime / Firestore Emulator (`T-P1-02`, `T-P2-02`, `T-P2-03`, `RT-02..13`, `RT-18`):** CI run `#196` ที่ tested PR head `272d3faf65bc146f9849623520f90c4479e0c66c` ใช้ Java 21 / Firestore Emulator และผ่าน `test:rules` 5/5 กับ `test:persistence` 5/5; Local Workspace ไม่มี Java 21 จึง skip 10 emulator tests ใน `npm test`. Phase 1 persisted retry/legacy collision tests ผ่าน; Phase 2-only checks remain `NOT EXECUTED` / `BLOCKED` pending Phase 2 Authorization (`QA-P2-02-01`, `QA-P2-02-02`)
+1. **CI vs Local Workspace Java Runtime / Firestore Emulator (`T-P1-02`, `T-P2-02`, `T-P2-03`, `RT-02..13`, `RT-18`):** Remediation CI run `#198` ที่ tested commit `18141bbe8999f03c67e00d185f338ba0331d621d` ใช้ Java 21 / Firestore Emulator และผ่าน `test:rules` 5/5 กับ `test:persistence` 5/5; Local Workspace ไม่มี Java Runtime จึง skip 10 emulator tests ใน `npm test` และรัน scripts Emulator ไม่ได้. Phase 1 persisted retry/legacy collision tests ผ่าน; Phase 2-only checks remain `NOT EXECUTED` / `BLOCKED` pending Phase 2 Authorization (`QA-P2-02-01`, `QA-P2-02-02`)
 2. **External Firebase Rules Verification & Production Approval Gate (`T-P2-03`, `AR-09`, `DEC-05`):** ใช้ A2 workflow เดียวตั้งแต่ Rules test spec, Repository Emulator tests, Production Rules parity แบบ Read-only, review จนถึง Deployment Package preparation. Emulator tests ไม่ต้องรอ DEC-05 approval แยก (CI Java 21 Emulator พร้อมและผ่าน baseline 5/5 แล้ว) แต่ส่วน Phase 2 parity ยังต้องมี Phase 2 authorization. การเปลี่ยน/Deploy Production Rules ต้องได้รับคำอนุมัติเฉพาะจากเจ้าของโปรเจกต์ก่อนเสมอ; AI Agent ไม่ได้เข้าถึง Firebase Console โดยตรง
-3. **Real-Browser Pre-Acceptance QA & Devices (`T-P1-01/03/04`, `T-P5-04`, `T-P6-01..04`, `DQ-01..12`):** ใน Vitest ผ่าน DOM Integration (`src/phase1UiIntegration.test.js`: 8/8 tests) ครอบคลุมการเปลี่ยนบัญชี DOM (`settings.js`, `reports.js`) และ Lock/Draft-Retention ครบทั้ง 7 โมดูลแล้ว แต่ก่อนรับรอง Phase 1 ยังต้องทดสอบด้วยบัญชีจริง 2 บัญชีบนเบราว์เซอร์จริง (`Account A → Logout → Account B`, `Preview → Login`) เพราะเครื่องนี้ไม่มีบัญชีทดสอบและเบราว์เซอร์จริง; ส่วน iOS Safari / Android Chrome / iOS PWA 16.4+ / Lighthouse 3G/4G ยังไม่ได้ทดสอบจริง (รอ Phase 5/6)
+3. **Real-Browser Pre-Acceptance QA & Devices (`T-P1-01/03/04`, `T-P5-04`, `T-P6-01..04`, `DQ-01..12`):** `Live Browser QA — NOT EXECUTED — BLOCKED: No staging test accounts available`. Vitest/UI harness (รวม regression harness สำหรับ P1-R1/R2) และ Emulator tests ไม่ทดแทน real-browser/account-isolation QA; ต้องใช้ staging และบัญชีทดสอบ 2 บัญชีจาก Owner. ส่วน iOS Safari / Android Chrome / iOS PWA 16.4+ / Lighthouse 3G/4G ยังไม่ได้ทดสอบจริง (รอ Phase 5/6)
 
 ---
 
