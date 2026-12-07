@@ -630,6 +630,7 @@ describe('Phase 1 UI & DOM Integration: Account Transition & All 7 Modules Batch
       print: () => {}
     });
     vi.stubGlobal('navigator', { onLine: true });
+    vi.stubGlobal('requestAnimationFrame', callback => { callback?.(); return 0; });
     vi.stubGlobal('localStorage', createMemoryStorage());
     vi.stubGlobal('sessionStorage', createMemoryStorage());
     authState.currentUser = null;
