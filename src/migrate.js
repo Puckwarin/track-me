@@ -197,7 +197,7 @@ async function run(out) {
         else delBtn?.classList.add('hidden');
       }
     } catch (e) {
-      if (isSessionTransitionError(e)) return;
+      if (isSessionTransitionError(e) || !isAuthEpochCurrent(epoch, uid)) return;
       toast('ย้ายไม่สำเร็จ: ' + e.message, 'err');
     } finally {
       if (goBtn?.isConnected) goBtn.disabled = false;
@@ -233,7 +233,7 @@ async function removeOld(out) {
       toast('ลบข้อมูลเดิมแล้ว');
       out.innerHTML = 'ลบข้อมูลในห้องเดิมเรียบร้อย';
     } catch (e) {
-      if (isSessionTransitionError(e)) return;
+      if (isSessionTransitionError(e) || !isAuthEpochCurrent(epoch, uid)) return;
       toast('ลบไม่สำเร็จ: ' + e.message, 'err');
     } finally {
       if (delBtn?.isConnected) delBtn.disabled = false;
