@@ -210,7 +210,7 @@ The Phase 1 account-session follow-up adds regression checks for asynchronous wo
 - `src/sync.test.js`: a queued Firestore snapshot from Account A must be ignored after switching to Account B; the stale listener is cancelled and does not update application state or sync status.
 - Source guards bind relevant writes, confirmations, modal callbacks, backup export, and snapshot callbacks to the UID/Auth Epoch captured by the originating action.
 
-**Verified CI evidence:** GitHub Actions [run #217](https://github.com/Puckwarin/track-me/actions/runs/47856883912), tested head `2eb45bbffaaa71483ae2c3301f0cca1890b37bca`:
+**Verified CI evidence:** GitHub Actions [run #230](https://github.com/Puckwarin/track-me/actions/runs/47859317056), tested head `ac090ff2c068e29ea7c056f79a17cfb5ff244375`:
 - Lint: PASS
 - Coverage: 54 test files passed, 2 skipped; 340 tests passed, 10 skipped
 - Firestore Rules Emulator: 5/5 passed
