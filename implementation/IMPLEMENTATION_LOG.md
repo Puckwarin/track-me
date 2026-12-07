@@ -17,7 +17,34 @@
 - **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
 - **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; implementation remains gated by the relevant Phase authorization. `DEC-06` permits inventory-first handling and changes only for confirmed keys; Uncertain keys remain untouched pending any further key-specific Owner decision.
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
-- **Gate Label:** **`PHASE 0 ACCEPTED — PHASE 1 AUTHORIZED / READY TO START`**
+- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT-VERIFIED WITH LIMITATIONS` (`2026-12-06`)
+- **Gate Label:** **`PHASE 1 IMPLEMENTED & UNIT-VERIFIED (EMULATOR / MULTI-ACCOUNT BROWSER QA PENDING) — PHASE 2–6 NOT AUTHORIZED`**
+
+---
+
+## [2026-12-06] Phase 1 Implementation & Verification (`T-P1-01`..`T-P1-04` — Real Code & Unit Tests)
+
+- **Scope Executed:** ดำเนินการแก้ไขเฉพาะขอบเขต **Phase 1 (`T-P1-01` ถึง `T-P1-04`)** โดยไม่แตะงาน Phase 2–6, ไม่แก้ไข `firestore.rules`, ไม่แตะ Firebase Console/Production, และไม่แก้ไข `implementation/AUDIT_REFERENCE/` หรือ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
+- **โมดูลใหม่ที่สร้าง (`src/`):**
+  - `src/batch.js` (`T-P1-01`, `T-P1-02`): `MAX_BATCH_OPS = 400`, `createSubmitLock`, `runWithSubmitLock`, `chunkBatchOperations`, `commitChunkedOperations` (await chunk commits ตามลำดับ + แนบ `err.batchMeta` + ตรวจ epoch ระหว่างคิว), `SessionTransitionError`, `isSessionTransitionError`, `canonicalImportValue`, `stableHashPair`, `buildDeterministicImportId`, `assignDeterministicImportIds`, `planSafeImportWrites`
+  - `src/storageIsolation.js` (`T-P1-04`): Complete 27-Entry `BROWSER_STORAGE_INVENTORY` (12 Account-level, 3 Device-level, 3 Shared/global, 9 Uncertain), UID-scoped helpers สำหรับ `trackme-reminder-dismissed:${uid}`, `trackme-reminder-notified:${uid}`, `trackme_last_overview_range:${uid}`, non-destructive `quarantineLegacyGlobalKeys()` (`trackme_legacy_storage_backup_v1`) + `rollbackLegacyGlobalKeys()`, `clearPreviewScopedStorage()`, และรายการ `UNTOUCHED_UNCERTAIN_KEYS`
+- **โมดูลที่มีอยู่เดิมที่ปรับปรุง (`src/`):**
+  - Core Lifecycle & Storage: `src/state.js`, `src/auth.js`, `src/app.js`, `src/overviewLogic.js`, `src/overviewCharts.js`, `src/period.js`, `src/periodStats.js`, `src/summary.js`, `src/settings.js`, `src/reports.js`, `src/dashboard.js`, `src/weekly.js`, `src/home.js`
+  - Batch/Submit/Epoch Hardening: `src/expense.js`, `src/inventory.js`, `src/care.js`, `src/remindLog.js`, `src/reminders.js`, `src/food.js`, `src/lab.js`, `src/body.js`, `src/foodHistory.js`, `src/hiwpinto.js`, `src/backup.js`, `src/migrate.js`, `src/profile.js`
+- **ชุดทดสอบใหม่ที่เพิ่ม (`src/`):**
+  - `src/batch.test.js` (`7` tests): submit lock concurrency/error-unlock, chunk boundary `400`/`401`/`805`, sequential commit + middle-chunk `batchMeta` + epoch abort, declarative `set`/`update`/`delete` descriptors, deterministic ID / row-reordering / identical-row occurrence disambiguation / collision & legacy safeguard (`planSafeImportWrites`), และ static scan ยืนยันว่าไม่มี un-chunked `writeBatch()` ใน non-test `src/`
+  - `src/accountIsolation.test.js` (`3` tests): epoch invalidation สำหรับ stale Account A callback หลังเปลี่ยนเป็น B, `Account A -> Logout -> Preview -> Account B` (`auth.js` `enterPreviewMode`/`exitPreviewMode`, `clearSummaryCache`, `resetCoreState`, `runAccountResetHooks`), และ hook registration/teardown
+  - `src/storageInventory.test.js` (`4` tests): ตรวจสอบครบ 27 entries ใน inventory และคีย์ทั้งหมดใน `src/*.js`, UID scoping + whitespace rejection, reversible `quarantineLegacyGlobalKeys()` + `rollbackLegacyGlobalKeys()`, `clearPreviewScopedStorage()`, และยืนยันว่า `UNTOUCHED_UNCERTAIN_KEYS` ทุกคีย์คงเดิม 100% ตาม `DEC-06 B`
+- **ผลการรันตรวจสอบจริงล่าสุด (`2026-12-06`, Exit Code `0`):**
+  - `npm run lock:check` -> `PASS` (`1234` entries, `0` missing optionalDependencies)
+  - `npm run lint` -> `PASS` (`0 errors, 0 warnings`)
+  - `npm test` -> `PASS WITH LIMITATION` (`307 passed | 5 skipped` across `52 passed | 1 skipped (53)` files; ข้าม 5 เคสใน `src/firestoreRules.test.js` เนื่องจากไม่มี Java 21 / Firestore Emulator)
+  - `npm run build` -> `PASS` (`262 modules`; Entry `558.33 kB` / `153.60 kB` gz; Firestore `698.58 kB` / `182.43 kB` gz; CSS `175.77 kB` / `32.98 kB` gz; PWA `68 entries / 3,068.40 KiB`)
+- **ข้อจำกัด ปัญหาที่ยังค้าง และสิ่งที่เจ้าของโปรเจกต์ต้องดำเนินการต่อ:**
+  1. **Java 21 / Firestore Emulator (`BLOCKED`):** ยังไม่สามารถรัน `npm run test:rules` และ Integration tests ส่วน Firestore Emulator (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/08/09`, `RT-12` persisted cases)
+  2. **Manual 2-Account & Browser UI Verification (`PASS WITH LIMITATION` / Pending):** ยังต้องทดสอบในเบราว์เซอร์จริงด้วยบัญชีทดสอบ 2 บัญชี (และ controlled offline/retry บน 7 Modal UI) เพื่อปิดข้อจำกัดของ `QA-P1-01-*`, `QA-P1-03-01/04/05`, และ `QA-P1-04-02/05`
+  3. **DEC-06 Follow-up Owner Decisions:** คีย์กลุ่ม `Uncertain` ทั้ง 9 กลุ่ม (โดยเฉพาะ `INV-26` `trackme_ai_chat_*` และ `INV-19`/`INV-21`/`INV-25`) ถูกคงเดิมไว้ทั้งหมดตาม `DEC-06 B` — ต้องรอ Owner Decision เฉพาะรายคีย์หากต้องการแยกหรือย้ายในรอบถัดไป
+  4. **Phase 2–6 Stop-Gate:** ยังไม่ได้รับอนุมัติให้เริ่ม Phase 2 หรือ Phase ถัดไป และยังไม่มีการแก้หรือ Deploy `firestore.rules`
 
 ---
 
