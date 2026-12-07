@@ -1250,4 +1250,29 @@ describe('Phase 1 UI & DOM Integration: Account Transition & All 7 Modules Batch
     expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
   });
 
+
+  it('blocks a Reminder Log delete confirmation started by Account A after switching to Account B', async () => {
+    state.uid = 'user-A';
+    state.replacements = [{ id: 'replacement-A', name: 'Air filter', category: 'เปลี่ยนของ', date: '2026-12-01', nextDate: '2026-12-08', remindDays: 7, done: false }];
+    bumpAuthEpoch();
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    mountRemind(root);
+
+    let resolveConfirmation;
+    confirmDialog.mockImplementationOnce(() => new Promise(resolve => { resolveConfirmation = resolve; }));
+    const deleteButton = root.querySelector('#rm-list [data-del="replacement_records:replacement-A"]');
+    const pendingClick = deleteButton.click();
+    await flushAsync();
+
+    expect(resolveConfirmation).toBeTypeOf('function');
+    state.uid = 'user-B';
+    bumpAuthEpoch();
+    runAccountResetHooks();
+    resolveConfirmation(true);
+    await pendingClick;
+
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+  });
+
 });
