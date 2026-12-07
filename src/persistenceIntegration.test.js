@@ -11,6 +11,9 @@ import { planLegacyRoomMigration } from './migrate.js';
 import { SANITIZERS } from './schema.js';
 
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+if (process.env.REQUIRE_FIRESTORE_EMULATOR === '1' && !emulatorAvailable) {
+  throw new Error('Firestore Emulator is required, but FIRESTORE_EMULATOR_HOST is not set.');
+}
 const emuTest = describe.skipIf(!emulatorAvailable);
 
 let productionEnv;

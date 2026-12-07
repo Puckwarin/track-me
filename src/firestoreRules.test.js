@@ -4,6 +4,9 @@ import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebas
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+if (process.env.REQUIRE_FIRESTORE_EMULATOR === '1' && !emulatorAvailable) {
+  throw new Error('Firestore Emulator is required, but FIRESTORE_EMULATOR_HOST is not set.');
+}
 const rulesTest = describe.skipIf(!emulatorAvailable);
 let productionEnv;
 let migrationEnv;
