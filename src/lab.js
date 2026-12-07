@@ -155,6 +155,9 @@ export function mountLab(el) {
     const d = e.target.closest('[data-del]');
     if (!d) return;
     if (guardPreviewWrite('การลบผลตรวจ')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const delId = d.dataset.del;
     const ok = await confirmDialog({
       title: 'ลบผลตรวจ?',
@@ -163,8 +166,8 @@ export function mountLab(el) {
       cancelText: 'ยกเลิก',
       danger: true
     });
-    if (!ok) return;
-    deleteDoc(userDoc(state.uid, 'lab_records', delId)).catch(err => toast(err.message, 'err'));
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    deleteDoc(userDoc(uid, 'lab_records', delId)).catch(err => toast(err.message, 'err'));
   });
   render();
 }
