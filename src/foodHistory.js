@@ -263,13 +263,15 @@ export function openFoodHistorySearch() {
 
   let searchTimer = null;
   const search = async () => {
+    if (!isAuthEpochCurrent(modalEpoch, modalUid)) { m.close(); return; }
     const q = $('#fh-q', m.el).value.trim().toLowerCase();
     const to = activeDate;
     const from = rangeDays === 0 ? activeDate : addDays(activeDate, -rangeDays);
     const out = $('#fh-res', m.el);
     out.textContent = 'กำลังค้นหา...';
     try {
-      const snap = await getFoodRecordsInRange(state.uid, from, to);
+      const snap = await getFoodRecordsInRange(modalUid, from, to);
+      if (!isAuthEpochCurrent(modalEpoch, modalUid)) { m.close(); return; }
       const activeMeals = getMeals();
       const rows = snap.docs
         .map(d => d.data())
@@ -283,6 +285,7 @@ export function openFoodHistorySearch() {
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
       renderGroups(rows);
     } catch (err) {
+      if (!isAuthEpochCurrent(modalEpoch, modalUid)) { m.close(); return; }
       out.textContent = 'ค้นหาไม่สำเร็จ: ' + err.message;
     }
   };
