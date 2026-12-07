@@ -17,9 +17,23 @@
 - **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
 - **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; implementation remains gated by the relevant Phase authorization. `DEC-06` permits inventory-first handling and changes only for confirmed keys; Uncertain keys remain untouched pending any further key-specific Owner decision.
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
-- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED WITH LIMITATIONS` (`2026-12-07`; follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` passed CI run `#200`; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`)
+- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & AUTOMATED-CI-VERIFIED WITH LIMITATIONS` (`2026-12-07`; latest account-session remediation head `2eb45bbffaaa71483ae2c3301f0cca1890b37bca` passed CI run `#217`: Coverage 340 passed / 10 skipped, Rules Emulator 5/5, Persistence Emulator 5/5, Build passed; Deploy skipped. Live Browser QA remains `NOT EXECUTED — BLOCKED: No staging test accounts available`.)
 - **Targeted Remediation (`P1-R1`..`P1-R3`):** แก้ไขและตรวจสอบในเครื่องแล้วใน commit `18141bbe8999f03c67e00d185f338ba0331d621d`; [CI run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) ผ่าน Coverage, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build. Follow-up account-session guards ใน commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน [CI run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227): Coverage 335/10 skipped, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build; Deploy และ Pages artifact ถูก skip. การแก้ไขนี้ไม่ถือเป็นการรับรอง Phase 1; Live Browser QA ยัง Blocked.
-- **Gate Label:** **`PHASE 1 IMPLEMENTED & UNIT/UI-HARNESS-VERIFIED; CI EMULATOR SUITES PASS; LIVE BROWSER QA NOT EXECUTED — BLOCKED: NO STAGING TEST ACCOUNTS AVAILABLE; PHASE 1 OWNER ACCEPTANCE PENDING; PHASE 2–6 NOT AUTHORIZED`**
+- **Gate Label:** **`PHASE 1 IMPLEMENTED & AUTOMATED-CI-VERIFIED; TARGETED ACCOUNT-SESSION REGRESSION TESTS PASS; CI EMULATOR SUITES PASS; LIVE BROWSER QA NOT EXECUTED — BLOCKED: NO STAGING TEST ACCOUNTS AVAILABLE; PHASE 1 OWNER ACCEPTANCE PENDING; PHASE 2–6 NOT AUTHORIZED`**
+
+---
+
+## [2026-12-07] Phase 1 Cross-Module Account-Session Isolation Remediation
+
+- **PR / tested head:** PR #38, branch `dev/implement-phase1`, tested head `2eb45bbffaaa71483ae2c3301f0cca1890b37bca`; GitHub Actions [run #217](https://github.com/Puckwarin/track-me/actions/runs/47856883912) completed successfully.
+- **Source changes:** `src/inventory.js`, `src/lab.js`, `src/expense.js`, `src/food.js`, `src/care.js`, `src/body.js`, `src/workout.js`, `src/period.js`, `src/remindLog.js`, `src/reminders.js`, `src/settings.js`, `src/backup.js`, and `src/sync.js`.
+  - Firestore writes and destructive actions use the UID/Auth Epoch captured for the originating action; confirmation handlers revalidate after awaiting confirmation.
+  - Data-bearing modal writes use the modal's originating UID/session; asynchronous completion feedback is suppressed when the session has changed.
+  - Food favorites, meal moves, search-to-library callbacks, device PIN operations, and backup export now validate the originating session before continuing.
+  - Firestore snapshot callbacks validate the captured UID/Auth Epoch before invoking module callbacks or updating sync status, including callbacks queued before listener cancellation.
+- **Regression tests:** `src/phase1UiIntegration.test.js` now exercises stale A→B confirmation completion for Inventory, Lab, Body, and Reminder Log and asserts that no Firestore delete is issued. `src/sync.test.js` verifies that a queued Account A snapshot is ignored after switching to Account B.
+- **CI evidence (run #217):** `npm run lint` passed; Coverage suite `54 passed / 2 skipped`, `340 passed / 10 skipped`; Firestore Rules Emulator `5/5`; Phase 1 Persistence Emulator `5/5`; production build passed. Deploy and Pages artifact upload were skipped for the PR. Local execution was not performed in this environment; these results are from GitHub Actions.
+- **Remaining limitations / gate:** This is targeted automated remediation, not a claim that every real-browser interaction has been exercised. Live dual-account Browser QA remains `NOT EXECUTED — BLOCKED: No staging test accounts available`. Phase 1 Owner Acceptance remains pending; no merge/deploy, Production data/Rules change, version bump, or Phase 2–6 work is authorized.
 
 ---
 
