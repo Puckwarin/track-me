@@ -1,6 +1,6 @@
-import { addDoc, updateDoc, writeBatch, doc } from 'firebase/firestore';
+import { addDoc, updateDoc, doc } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
-import { state, on, emit } from './state.js';
+import { state, on, emit, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, isValidCalendarDate, localDateStr, numField, round1, toast, openModal, toNum, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
 import { animateNumberTicker, bindChartInspector, buildWeekStripRange, centerStripPill, renderScanProgressStatus, weekNavBarHtml } from './ui.js';
@@ -37,6 +37,13 @@ import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { openFoodEditor } from './foodEditor.js';
 import { openFoodHistorySearch } from './foodHistory.js';
 import { getFrequentFoods, readQuickDefaults, saveQuickDefaults, suggestDefaultMealId } from './quickCapture.js';
+import {
+  assignDeterministicImportIds,
+  commitChunkedOperations,
+  createSubmitLock,
+  isSessionTransitionError,
+  planSafeImportWrites
+} from './batch.js';
 export { guessFoodCategory };
 export { openFoodEditor, openFoodHistorySearch };
 export { getPresets } from './foodConstants.js';
@@ -49,12 +56,39 @@ let frequentFoodsList = [];
 let manualMealTouched = false;
 const selectedFoodIds = new Set();
 const collapsedMeals = new Set();
+const foodSubmitLock = createSubmitLock();
 const num = v => (typeof v === 'number' ? v : 0);
 const defaultQtyFor = preset => {
   if (!preset) return 1;
   const initialMode = defaultFoodInputMode(preset);
   return preset.defaultQuantity ?? (canWeigh(preset) && initialMode === 'grams' ? preset.gramsPerUnit : 1);
 };
+
+export function resetFoodState() {
+  items = [];
+  base = null;
+  lastCustomFoodsSnapshot.clear();
+  lastTrackedUid = null;
+  frequentFoodsList = [];
+  manualMealTouched = false;
+  selectedFoodIds.clear();
+  collapsedMeals.clear();
+  foodSubmitLock.clear();
+  if (root?.isConnected) {
+    ['#f-name', '#f-qty', '#f-edible', '#f-gross'].forEach(sel => {
+      const input = $(sel, root);
+      if (input) input.value = '';
+    });
+    const date = $('#f-date', root);
+    if (date) date.value = localDateStr();
+    manualMealTouched = false;
+    fillMealSelect({ preferAutoDefault: true });
+    closeFoodCombobox();
+    renderDay();
+  }
+}
+
+registerAccountResetHook(resetFoodState);
 
 export function mountFood(el) {
   if (lastTrackedUid !== state.uid) collapsedMeals.clear();
@@ -324,6 +358,9 @@ export function mountFood(el) {
     if (edit) return editFoodQuantity(edit.dataset.editLog);
     const b = e.target.closest('[data-del]');
     if (b) {
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       const delId = b.dataset.del;
       const ok = await confirmDialog({
         title: 'ลบรายการอาหาร?',
@@ -332,9 +369,9 @@ export function mountFood(el) {
         cancelText: 'ยกเลิก',
         danger: true
       });
-      if (!ok) return;
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
       selectedFoodIds.delete(delId);
-      deleteFoodRecord(state.uid, delId).catch(err => toast('ลบไม่สำเร็จ: ' + err.message, 'err'));
+      deleteFoodRecord(uid, delId).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err'); });
     }
   });
   $('#f-body', root).addEventListener('keydown', e => {
@@ -478,6 +515,7 @@ function openHiwpintoCalculator(saved = null) {
   });
   $m('#hp-save').addEventListener('click', () => {
     if (guardPreviewWrite('การบันทึกเมนู Hiwpinto')) return;
+    if (!m.isSessionCurrent()) { m.close(); return; }
     const values = calculate(); if (!values) return;
     const includedRice = $m('#hp-has-rice').checked;
     const name = $m('#hp-name').value.trim();
@@ -489,8 +527,8 @@ function openHiwpintoCalculator(saved = null) {
       favorite:saved?.favorite === true,
       hiwpinto:{ shopCalories:toNum($m('#hp-shop-calories').value), shopProtein:toNum($m('#hp-shop-protein').value), shopCarbs:toNum($m('#hp-shop-carbs').value), shopFat:toNum($m('#hp-shop-fat').value), sideCarbs:includedRice ? toNum($m('#hp-side-carb').value) : null, includedRice, riceProfile:$m('#hp-rice-type').value, riceGrams, kcalWarn:values.kcalWarn }
     };
-    if (saved?.id) updateDoc(userDoc(state.uid,'custom_foods',saved.id),{...rec,updatedAt:new Date()}).then(()=>toast('ปรับปรุงเมนูไว้ใช้ซ้ำแล้ว')).catch(e=>toast('บันทึกไม่สำเร็จ: '+e.message,'err'));
-    else addDoc(userCol(state.uid,'custom_foods'),{...rec,createdAt:new Date()}).then(()=>toast('บันทึกเมนู Hiwpinto ไว้ใช้ซ้ำแล้ว')).catch(e=>toast('บันทึกไม่สำเร็จ: '+e.message,'err'));
+    if (saved?.id) updateDoc(userDoc(m.uid,'custom_foods',saved.id),{...rec,updatedAt:new Date()}).then(()=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('ปรับปรุงเมนูไว้ใช้ซ้ำแล้ว');}).catch(e=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('บันทึกไม่สำเร็จ: '+e.message,'err');});
+    else addDoc(userCol(m.uid,'custom_foods'),{...rec,createdAt:new Date()}).then(()=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('บันทึกเมนู Hiwpinto ไว้ใช้ซ้ำแล้ว');}).catch(e=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('บันทึกไม่สำเร็จ: '+e.message,'err');});
     m.close();
   });
   calculate();
@@ -498,8 +536,14 @@ function openHiwpintoCalculator(saved = null) {
 
 export function watchDay() {
   if (!state.uid || !root) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const date = $('#f-date', root).value;
-  watchFoodRecords(state.uid, date, list => { items = list; renderDay(); });
+  watchFoodRecords(uid, date, list => {
+    if (!isAuthEpochCurrent(epoch, uid)) return;
+    items = list;
+    renderDay();
+  });
 }
 
 export function resetFoodToToday() {
@@ -680,25 +724,38 @@ function handleCustomFoodsUpdate() {
   }
   if (!pendingUpdates.length) return;
 
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const now = new Date();
   if (isPreviewMode()) {
-    Promise.all(pendingUpdates.map(({ id, updates }) => updateFoodRecord(state.uid, id, { ...updates, updatedAt: now })))
-      .then(() => toast(`อัปเดตรายการอาหารที่เลือกไว้ ${pendingUpdates.length} รายการตามคลังแล้ว`))
+    Promise.all(pendingUpdates.map(({ id, updates }) => updateFoodRecord(uid, id, { ...updates, updatedAt: now })))
+      .then(() => {
+        if (isAuthEpochCurrent(epoch, uid)) {
+          toast(`อัปเดตรายการอาหารที่เลือกไว้ ${pendingUpdates.length} รายการตามคลังแล้ว`);
+        }
+      })
       .catch(err => toast('อัปเดตรายการที่เลือกไม่สำเร็จ: ' + err.message, 'err'));
     return;
   }
 
-  const commits = [];
-  for (let i = 0; i < pendingUpdates.length; i += 450) {
-    const batch = writeBatch(db);
-    pendingUpdates.slice(i, i + 450).forEach(({ id, updates }) => {
-      batch.update(userDoc(state.uid, 'food_records', id), { ...updates, updatedAt: now });
+  const ops = pendingUpdates.map(({ id, updates }) => ({
+    type: 'update',
+    ref: userDoc(uid, 'food_records', id),
+    data: { ...updates, updatedAt: now }
+  }));
+  void commitChunkedOperations(ops, {
+    dbInstance: db,
+    isCurrent: () => isAuthEpochCurrent(epoch, uid)
+  })
+    .then(() => {
+      if (isAuthEpochCurrent(epoch, uid)) {
+        toast(`อัปเดตรายการอาหารที่เลือกไว้ ${pendingUpdates.length} รายการตามคลังแล้ว`);
+      }
+    })
+    .catch(err => {
+      if (isSessionTransitionError(err)) return;
+      toast('อัปเดตรายการที่เลือกไม่สำเร็จ: ' + err.message, 'err');
     });
-    commits.push(batch.commit());
-  }
-  Promise.all(commits)
-    .then(() => toast(`อัปเดตรายการอาหารที่เลือกไว้ ${pendingUpdates.length} รายการตามคลังแล้ว`))
-    .catch(err => toast('อัปเดตรายการที่เลือกไม่สำเร็จ: ' + err.message, 'err'));
 }
 
 function renderFavoriteStrip() {
@@ -860,6 +917,10 @@ function updateEdibleEstimate() {
 }
 
 function saveFood() {
+  if (guardPreviewWrite('การบันทึกอาหาร')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const name = $('#f-name', root).value.trim();
   if (!base || base.calories == null) {
     return toast('กรุณาเลือกเมนูจากรายการแนะนำ รายการโปรด ค้นหาโภชนาการ หรือคลังอาหารก่อนบันทึก', 'err');
@@ -905,8 +966,8 @@ function saveFood() {
     rec.edibleFractionSource = base.edibleFractionSource || null;
   }
   // ไม่ await: ตอนออฟไลน์ promise จะไม่จบจนกว่าจะซิงค์ แต่ข้อมูลถูกเก็บในเครื่องและแสดงทันที
-  addFoodRecord(state.uid, rec).catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
-  if (rec.mealId) saveQuickDefaults(state.uid, { foodMealId: rec.mealId });
+  addFoodRecord(uid, rec).catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
+  if (rec.mealId) saveQuickDefaults(uid, { foodMealId: rec.mealId });
   clearFoodForm();
 }
 
@@ -940,13 +1001,17 @@ async function toggleFoodRecordFavorite(id) {
   const match = findMatchingLibraryFood(item);
   if (match?.kind === 'custom') {
     if (guardPreviewWrite('การบันทึกรายการโปรด')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const nextFav = !match.item.favorite;
     try {
-      await updateCustomFood(state.uid, match.item.id, { favorite: nextFav });
+      await updateCustomFood(uid, match.item.id, { favorite: nextFav });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       toast(nextFav ? `บันทึก “${foodLogName(item.name)}” เป็นรายการโปรดแล้ว` : `นำ “${foodLogName(item.name)}” ออกจากรายการโปรดแล้ว`);
       renderDay();
     } catch (err) {
-      toast('อัปเดตรายการโปรดไม่สำเร็จ: ' + err.message, 'err');
+      if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตรายการโปรดไม่สำเร็จ: ' + err.message, 'err');
     }
     return;
   }
@@ -963,10 +1028,13 @@ async function toggleFoodRecordFavorite(id) {
     return;
   }
   if (guardPreviewWrite('การบันทึกรายการโปรด')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const qty = foodLogQuantity(item);
   const u = unitNutritionFor(item, qty);
   try {
-    const saved = await addCustomFood(state.uid, {
+    const saved = await addCustomFood(uid, {
       name: foodLogName(item.name),
       brand: '',
       unit: item.portionUnit || 'หน่วย',
@@ -982,17 +1050,22 @@ async function toggleFoodRecordFavorite(id) {
       favorite: true,
       createdAt: new Date()
     });
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     if (saved?.id && !item.customFoodId) {
-      updateFoodRecord(state.uid, item.id, { customFoodId: saved.id, updatedAt: new Date() }).catch(() => {});
+      updateFoodRecord(uid, item.id, { customFoodId: saved.id, updatedAt: new Date() }).catch(() => {});
     }
     toast(`บันทึก “${foodLogName(item.name)}” เข้าคลังและรายการโปรดแล้ว`);
     renderDay();
   } catch (err) {
-    toast('บันทึกรายการโปรดไม่สำเร็จ: ' + err.message, 'err');
+    if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกรายการโปรดไม่สำเร็จ: ' + err.message, 'err');
   }
 }
 
 function moveFoodItemToMeal(id, targetMealName) {
+  if (guardPreviewWrite('การย้ายมื้ออาหาร')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const item = items.find(row => row.id === id);
   const resolved = item ? (resolveRecordMealName(item, getMeals()) || 'ไม่ระบุมื้อ') : '';
   if (!item || !targetMealName || resolved === targetMealName) return;
@@ -1004,9 +1077,9 @@ function moveFoodItemToMeal(id, targetMealName) {
     ...(Object.hasOwn(item, 'meal_type') && { meal_type: targetMealName }),
     updatedAt: new Date()
   };
-  updateFoodRecord(state.uid, id, patch)
-    .then(() => toast(`ย้าย “${foodLogName(item.name)}” ไป${targetMealName}แล้ว`))
-    .catch(err => toast('ย้ายมื้อไม่สำเร็จ: ' + err.message, 'err'));
+  updateFoodRecord(uid, id, patch)
+    .then(() => { if (isAuthEpochCurrent(epoch, uid)) toast(`ย้าย “${foodLogName(item.name)}” ไป${targetMealName}แล้ว`); })
+    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ย้ายมื้อไม่สำเร็จ: ' + err.message, 'err'); });
 }
 
 function setupFoodBodyGestures() {
@@ -1267,6 +1340,8 @@ function editFoodQuantity(id) {
   if (isGross) $('#fl-edible', m.el).addEventListener('input', updateEstimate);
   updateEstimate();
   $('#fl-save', m.el).addEventListener('click', () => {
+    if (guardPreviewWrite('การแก้ไขรายการอาหาร')) return;
+    if (!m.isSessionCurrent()) { m.close(); return; }
     const amount = toNum($('#fl-amount', m.el).value);
     const percent = isGross ? toNum($('#fl-edible', m.el).value) : null;
     if (!amount || amount <= 0) return toast('จำนวนต้องมากกว่า 0', 'err');
@@ -1291,10 +1366,10 @@ function editFoodQuantity(id) {
       updates.weighedGrams = amount; updates.edibleFraction = edibleFraction;
       updates.edibleGrams = amount * edibleFraction; updates.edibleUnitGrams = item.edibleUnitGrams;
     }
-    const saving = updateFoodRecord(state.uid, id, updates);
+    const saving = updateFoodRecord(m.uid, id, updates);
     m.close();
-    saving.then(() => toast('บันทึกการแก้ไขอาหารแล้ว'))
-      .catch(err => toast('แก้รายการไม่สำเร็จ: ' + err.message, 'err'));
+    saving.then(() => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('บันทึกการแก้ไขอาหารแล้ว'); })
+      .catch(err => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('แก้รายการไม่สำเร็จ: ' + err.message, 'err'); });
   });
 }
 
@@ -1552,10 +1627,13 @@ function renderDay() {
 }
 
 function openFoodSearchModal(initialQuery = '') {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   openFoodSearch({
     localFoods: getPresets(),
     initialQuery,
     onUse: food => {
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       applyPreset({
         name: food.name,
         unit: 'หน่วย',
@@ -1572,50 +1650,58 @@ function openFoodSearchModal(initialQuery = '') {
       if (nameInput) nameInput.value = food.name || '';
       updateFoodPreview();
     },
-    onSaveLibrary: food => addCustomFood(state.uid, {
+    onSaveLibrary: food => {
+      if (guardPreviewWrite('การบันทึกเข้าคลังอาหาร')) return Promise.resolve();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return Promise.resolve();
+      return addCustomFood(uid, {
       name: food.name, brand: food.brand || '', unit: food.unit || '100 กรัม', gramsPerUnit: food.gramsPerUnit ?? 100,
       category: guessFoodCategory(food.name), calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat,
       sugar: food.sugar, sodium: food.sodium, favorite: false, createdAt: new Date()
-    }).then(() => toast('บันทึกเข้าคลังอาหารแล้ว')).catch(e => toast('บันทึกเข้าคลังไม่สำเร็จ: ' + e.message, 'err'))
+    }).then(() => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกเข้าคลังอาหารแล้ว'); }).catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกเข้าคลังไม่สำเร็จ: ' + e.message, 'err'); });
+    }
   });
 }
 
 async function bulkMoveFoodMeal() {
   if (guardPreviewWrite('การย้ายมื้อหลายรายการ')) return;
+  if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
   const targetSel = $('#f-bulk-meal', root);
   const mealId = targetSel.value;
   const meal = targetSel.selectedOptions[0]?.textContent || '';
   const targets = items.filter(i => selectedFoodIds.has(i.id));
   if (!mealId || !targets.length) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const btn = $('#f-bulk-move', root);
-  btn.disabled = true;
-  try {
-    const now = new Date();
-    const commits = [];
-    for (let i = 0; i < targets.length; i += 450) {
-      const chunk = targets.slice(i, i + 450);
-      const batch = writeBatch(db);
-      chunk.forEach(item => batch.update(userDoc(state.uid, 'food_records', item.id), {
-        mealId,
-        meal,
-        ...(Object.hasOwn(item, 'meal_type') && { meal_type: meal }),
-        updatedAt: now
+  await foodSubmitLock.run('bulk-move-meal', async () => {
+    btn.disabled = true;
+    try {
+      const now = new Date();
+      const ops = targets.map(item => ({
+        type: 'update',
+        ref: userDoc(uid, 'food_records', item.id),
+        data: {
+          mealId,
+          meal,
+          ...(Object.hasOwn(item, 'meal_type') && { meal_type: meal }),
+          updatedAt: now
+        }
       }));
-      commits.push(batch.commit());
-    }
-    Promise.all(commits).catch(err => {
-      targets.forEach(item => selectedFoodIds.add(item.id));
-      toast('ย้ายมื้อไม่สำเร็จ: ' + err.message, 'err');
+      await commitChunkedOperations(ops, {
+        dbInstance: db,
+        isCurrent: () => isAuthEpochCurrent(epoch, uid)
+      });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      selectedFoodIds.clear();
+      toast(`ย้าย ${targets.length} รายการไป${meal}แล้ว`);
       renderDay();
-    });
-    selectedFoodIds.clear();
-    toast(`ย้าย ${targets.length} รายการไป${meal}แล้ว`);
-    btn.disabled = false;
-    renderDay();
-  } catch (err) {
-    toast('ย้ายมื้อไม่สำเร็จ: ' + err.message, 'err');
-    btn.disabled = false;
-  }
+    } catch (err) {
+      if (isSessionTransitionError(err)) return;
+      toast('ย้ายมื้อไม่สำเร็จ: ' + err.message, 'err');
+    } finally {
+      if (btn?.isConnected) btn.disabled = false;
+    }
+  });
 }
 
 function setFoodScanStatus(text, tone = 'busy', meta = {}) {
@@ -1777,6 +1863,10 @@ function openBatchFoodScanModal(results, errors, onCleanup = null) {
     </div>`, { size: 'xl', onClose: onCleanup });
 
   $('#bfs-save', m.el).addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (guardPreviewWrite('การบันทึกอาหารจากรูปภาพ')) return;
     const date = $('#bfs-date', m.el).value;
     const mealSel = $('#bfs-meal', m.el);
@@ -1830,72 +1920,109 @@ function openBatchFoodScanModal(results, errors, onCleanup = null) {
     }
     if (!itemsToSave.length) return toast('เลือกอย่างน้อย 1 รายการก่อนบันทึก', 'err');
 
+    if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
     const btn = $('#bfs-save', m.el);
-    btn.disabled = true;
-    btn.textContent = 'กำลังบันทึก…';
-    try {
-      const now = new Date();
-      const commits = [];
-      for (let i = 0; i < itemsToSave.length; i += 450) {
-        const batch = writeBatch(db);
-        const colRef = userCol(state.uid, 'food_records');
-        itemsToSave.slice(i, i + 450).forEach(rec => {
-          batch.set(doc(colRef), { date, mealId, meal, ...rec, createdAt: now });
+    await foodSubmitLock.run('bfs-save', async () => {
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก…';
+      try {
+        const now = new Date();
+        const foodCol = userCol(uid, 'food_records');
+        const foodRecords = itemsToSave.map(rec => ({ date, mealId, meal, ...rec, createdAt: now }));
+        const plan = planSafeImportWrites(foodRecords, {
+          prefix: 'fd',
+          sourceIdentity: `food_scan:${date}:${mealId}`,
+          existingDocs: items.filter(x => x.date === date && x.mealId === mealId)
         });
-        commits.push(batch.commit());
-      }
+        const recordOps = plan.toWrite.map(entry => ({
+          type: 'set',
+          ref: doc(foodCol, entry.id),
+          data: entry.record
+        }));
+        const skippedExisting = plan.toSkipExisting.length + plan.toSkipLegacy.length + plan.collisions.length;
 
-      let addedToLib = 0;
-      if ($('#bfs-save-lib', m.el).checked) {
-        const identity = n => String(n).trim().toLocaleLowerCase('th').replace(/\s+/g, ' ');
-        const existingNames = new Set([...state.customFoods, ...DEFAULT_PRESETS].map(x => identity(x.name)));
-        const seen = new Set();
-        const batch = writeBatch(db);
-        const libRef = userCol(state.uid, 'custom_foods');
-        itemsToSave.forEach(item => {
-          const k = identity(item.name);
-          if (!existingNames.has(k) && !seen.has(k)) {
-            seen.add(k);
-            batch.set(doc(libRef), {
-              name: item.name,
-              brand: '',
-              unit: item.portionUnit || 'หน่วย',
-              gramsPerUnit: item.gramsPerUnit,
-              defaultQuantity: 1,
-              category: guessFoodCategory(item.name),
-              calories: item.unitNutrition.calories,
-              protein: item.unitNutrition.protein,
-              carbs: item.unitNutrition.carbs,
-              fat: item.unitNutrition.fat,
-              sugar: item.unitNutrition.sugar ?? null,
-              sodium: item.unitNutrition.sodium ?? null,
-              favorite: false,
-              createdAt: now
-            });
-            addedToLib++;
-          }
-        });
-        if (addedToLib) commits.push(batch.commit());
-      }
+        let libOps = [];
+        if ($('#bfs-save-lib', m.el).checked) {
+          const identity = n => String(n).trim().toLocaleLowerCase('th').replace(/\s+/g, ' ');
+          const existingNames = new Set([...state.customFoods, ...DEFAULT_PRESETS].map(x => identity(x.name)));
+          const seen = new Set();
+          const libRef = userCol(uid, 'custom_foods');
+          const libPayloads = [];
+          itemsToSave.forEach(item => {
+            const k = identity(item.name);
+            if (!existingNames.has(k) && !seen.has(k)) {
+              seen.add(k);
+              libPayloads.push({
+                name: item.name,
+                brand: '',
+                unit: item.portionUnit || 'หน่วย',
+                gramsPerUnit: item.gramsPerUnit,
+                defaultQuantity: 1,
+                category: guessFoodCategory(item.name),
+                calories: item.unitNutrition.calories,
+                protein: item.unitNutrition.protein,
+                carbs: item.unitNutrition.carbs,
+                fat: item.unitNutrition.fat,
+                sugar: item.unitNutrition.sugar ?? null,
+                sodium: item.unitNutrition.sodium ?? null,
+                favorite: false,
+                createdAt: now
+              });
+            }
+          });
+          libOps = assignDeterministicImportIds(libPayloads, {
+            prefix: 'cfd',
+            sourceIdentity: 'food_scan_library'
+          }).map(entry => ({
+            type: 'set',
+            ref: doc(libRef, entry.id),
+            data: entry.record
+          }));
+        }
 
-      Promise.all(commits).catch(err => toast('บันทึกไม่สำเร็จ: ' + err.message, 'err'));
-      if ($('#f-date', root) && $('#f-date', root).value !== date) {
-        $('#f-date', root).value = date;
-        watchDay();
+        const allOps = [...recordOps, ...libOps];
+        if (allOps.length > 0) {
+          await commitChunkedOperations(allOps, {
+            dbInstance: db,
+            isCurrent: () => isAuthEpochCurrent(epoch, uid)
+          });
+        }
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+
+        if ($('#f-date', root) && $('#f-date', root).value !== date) {
+          $('#f-date', root).value = date;
+          watchDay();
+        }
+        if ($('#f-meal', root) && mealId) $('#f-meal', root).value = mealId;
+        setFoodScanStatus('', 'busy');
+        m.close();
+        if (allOps.length === 0) {
+          toast(`มีรายการทั้งหมด ${skippedExisting} รายการอยู่แล้วใน${meal}`);
+        } else {
+          toast(`บันทึก ${recordOps.length} รายการลง${meal}แล้ว${libOps.length ? ` · เพิ่มเข้าคลัง ${libOps.length} เมนู` : ''}${skippedExisting ? ` · ข้ามซ้ำ ${skippedExisting} รายการ` : ''}`);
+        }
+      } catch (err) {
+        if (isSessionTransitionError(err)) return;
+        btn.disabled = false;
+        btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึก`;
+        toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (m.el?.isConnected && btn?.isConnected) {
+          btn.disabled = false;
+          btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึก`;
+        }
       }
-      if ($('#f-meal', root) && mealId) $('#f-meal', root).value = mealId;
-      setFoodScanStatus('', 'busy');
-      m.close();
-      toast(`บันทึก ${itemsToSave.length} รายการลง${meal}แล้ว${addedToLib ? ` · เพิ่มเข้าคลัง ${addedToLib} เมนู` : ''}`);
-    } catch (err) {
-      btn.disabled = false;
-      btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึก`;
-      toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
-    }
+    });
   });
 }
 
 async function onScanFiles(e, mode) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const files = [...(e.target.files || [])];
   e.target.value = '';
   if (!files.length) return;
@@ -1919,6 +2046,7 @@ async function onScanFiles(e, mode) {
       files,
       (file, _idx, opts) => (mode === 'barcode' ? scanBarcodeFile(file, opts) : scanLabelFile(file, opts)),
       info => {
+        if (!isCurrentSession()) return;
         const cleanStage = String(info.stageText || '').replace(/[.…]+$/, '').trim();
         const msg = cleanStage
           ? `อัปโหลด ${info.total} รูป · ${cleanStage} ${info.activeIndex}/${info.total} (${info.percent}%)…`
@@ -1931,6 +2059,10 @@ async function onScanFiles(e, mode) {
       },
       { concurrency: mode === 'barcode' ? 2 : 1 }
     );
+    if (!isCurrentSession()) {
+      revokeAllPreviews();
+      return;
+    }
     if (!results.length && errors.length) {
       revokeAllPreviews();
       setFoodScanStatus(errors[0].message, 'err');
@@ -1945,6 +2077,7 @@ async function onScanFiles(e, mode) {
     openBatchFoodScanModal(results, errors, revokeAllPreviews);
   } catch (err) {
     revokeAllPreviews();
+    if (!isCurrentSession()) return;
     const msg = explainGeminiError(err);
     setFoodScanStatus(msg, 'err');
     toast(msg, 'err');
@@ -2038,23 +2171,26 @@ export function openLibrary(onPick) {
     render();
   });
   $('#lib-add-to-meal', m.el).addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (guardPreviewWrite('การเพิ่มหลายเมนูจากคลัง')) return;
     const picked = getPresets().filter(p => selected.has(p.id));
     if (!picked.length || !state.uid) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
     const date = $('#f-date', root)?.value || localDateStr();
     const mealSel = $('#lib-add-meal', m.el);
     const mealId = mealSel.value;
     const meal = mealSel.selectedOptions[0]?.textContent || '';
     const btn = $('#lib-add-to-meal', m.el);
-    btn.disabled = true;
-    try {
-      const now = new Date();
-      const commits = [];
-      for (let i = 0; i < picked.length; i += 450) {
-        const chunk = picked.slice(i, i + 450);
-        const batch = writeBatch(db);
-        const colRef = userCol(state.uid, 'food_records');
-        chunk.forEach(p => {
+    await foodSubmitLock.run('lib-add-to-meal', async () => {
+      btn.disabled = true;
+      try {
+        const now = new Date();
+        const colRef = userCol(uid, 'food_records');
+        const ops = picked.map(p => {
           const qty = p.defaultQuantity ?? 1;
           const unitNutrition = {
             calories: p.calories || 0,
@@ -2082,22 +2218,32 @@ export function openLibrary(onPick) {
           };
           if (unitNutrition.sugar !== null) rec.sugar = round1(unitNutrition.sugar * qty);
           if (unitNutrition.sodium !== null) rec.sodium = Math.round(unitNutrition.sodium * qty);
-          batch.set(doc(colRef), rec);
+          return { type: 'set', ref: doc(colRef), data: rec };
         });
-        commits.push(batch.commit());
+        await commitChunkedOperations(ops, {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(epoch, uid)
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        if ($('#f-meal', root) && mealId) $('#f-meal', root).value = mealId;
+        m.close();
+        toast(`เพิ่ม ${picked.length} เมนูลง${meal}แล้ว`);
+      } catch (err) {
+        if (isSessionTransitionError(err)) return;
+        toast('เพิ่มเมนูไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (m.el?.isConnected && btn?.isConnected) btn.disabled = false;
       }
-      Promise.all(commits).catch(err => toast('เพิ่มเมนูไม่สำเร็จ: ' + err.message, 'err'));
-      if ($('#f-meal', root) && mealId) $('#f-meal', root).value = mealId;
-      m.close();
-      toast(`เพิ่ม ${picked.length} เมนูลง${meal}แล้ว`);
-    } catch (err) {
-      toast('เพิ่มเมนูไม่สำเร็จ: ' + err.message, 'err');
-      btn.disabled = false;
-    }
+    });
   });
   $('#lib-bulk-category', m.el).addEventListener('change', render);
   $('#lib-change-category', m.el).addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (guardPreviewWrite('การเปลี่ยนหมวดหมู่หลายรายการ')) return;
+    if (!state.uid) return;
     const category = $('#lib-bulk-category', m.el).value, foods = state.customFoods.filter(f => selected.has(f.id));
     if (!category || !foods.length) return;
     const ok = await confirmDialog({
@@ -2107,28 +2253,42 @@ export function openLibrary(onPick) {
       cancelText: 'ยกเลิก',
       danger: false
     });
-    if (!ok) return;
-    try {
-      const commits = [];
-      for (let i = 0; i < foods.length; i += 450) {
-        const batch = writeBatch(db);
-        foods.slice(i, i + 450).forEach(f => batch.update(userDoc(state.uid, 'custom_foods', f.id), { category }));
-        commits.push(batch.commit());
-      }
-      Promise.all(commits).catch(err => {
-        foods.forEach(f => selected.add(f.id));
-        toast('เปลี่ยนหมวดหมู่ไม่สำเร็จ: ' + err.message, 'err');
+    if (!ok || !m.isSessionCurrent() || !state.uid) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    const catBtn = $('#lib-change-category', m.el);
+    await foodSubmitLock.run('lib-change-category', async () => {
+      if (catBtn) catBtn.disabled = true;
+      try {
+        const ops = foods.map(f => ({
+          type: 'update',
+          ref: userDoc(uid, 'custom_foods', f.id),
+          data: { category }
+        }));
+        await commitChunkedOperations(ops, {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(epoch, uid)
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        selected.clear();
+        $('#lib-bulk-category', m.el).value = '';
+        toast(`เปลี่ยนหมวดหมู่ให้ ${foods.length} เมนูแล้ว`);
         render();
-      });
-      selected.clear();
-      $('#lib-bulk-category', m.el).value = '';
-      toast(`เปลี่ยนหมวดหมู่ให้ ${foods.length} เมนูแล้ว`);
-      render();
-    }
-    catch (err) { toast('เปลี่ยนหมวดหมู่ไม่สำเร็จ: ' + err.message, 'err'); }
+      } catch (err) {
+        if (isSessionTransitionError(err)) return;
+        toast('เปลี่ยนหมวดหมู่ไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (m.el?.isConnected && catBtn?.isConnected) catBtn.disabled = false;
+      }
+    });
   });
   $('#lib-delete-selected', m.el).addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (guardPreviewWrite('การลบเมนูหลายรายการ')) return;
+    if (!state.uid) return;
     const foods = state.customFoods.filter(f => selected.has(f.id));
     if (!foods.length) return;
     const names = foods.slice(0, 5).map(f => `• ${f.name}`).join('\n');
@@ -2142,27 +2302,33 @@ export function openLibrary(onPick) {
       cancelText: 'ยกเลิก',
       danger: true
     });
-    if (!ok) return;
-    try {
-      const commits = [];
-      for (let i = 0; i < foods.length; i += 450) {
-        const chunk = foods.slice(i, i + 450);
-        const batch = writeBatch(db);
-        chunk.forEach(f => batch.delete(userDoc(state.uid, 'custom_foods', f.id)));
-        commits.push(batch.commit());
-        chunk.forEach(f => selected.delete(f.id));
-      }
-      Promise.all(commits).catch(err => {
-        foods.forEach(f => selected.add(f.id));
+    if (!ok || !m.isSessionCurrent() || !state.uid) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    const delBtn = $('#lib-delete-selected', m.el);
+    await foodSubmitLock.run('lib-delete-selected', async () => {
+      if (delBtn) delBtn.disabled = true;
+      try {
+        const ops = foods.map(f => ({
+          type: 'delete',
+          ref: userDoc(uid, 'custom_foods', f.id)
+        }));
+        await commitChunkedOperations(ops, {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(epoch, uid)
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        foods.forEach(f => selected.delete(f.id));
+        toast(`ลบ ${foods.length} เมนูแล้ว`);
         render();
+      } catch (err) {
+        if (isSessionTransitionError(err)) return;
         toast('ลบเมนูไม่สำเร็จ: ' + err.message, 'err');
-      });
-      toast(`ลบ ${foods.length} เมนูแล้ว`);
-      render();
-    } catch (err) {
-      render();
-      toast('ลบเมนูไม่สำเร็จ: ' + err.message, 'err');
-    }
+        render();
+      } finally {
+        if (m.el?.isConnected && delBtn?.isConnected) delBtn.disabled = false;
+      }
+    });
   });
   m.el.addEventListener('change', e => {
     const input = e.target.closest('[data-select]');
@@ -2171,6 +2337,10 @@ export function openLibrary(onPick) {
     render();
   });
   m.el.addEventListener('click', async e => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     const b = e.target.closest('button'); if (!b) return;
     const list = visibleItems();
     if (b.dataset.pick !== undefined) { onPick(list[+b.dataset.pick]); m.close(); }
@@ -2185,8 +2355,12 @@ export function openLibrary(onPick) {
       localStorage.setItem(BUILTIN_FAV_KEY, JSON.stringify([...favorites])); render();
     }
     else if (b.dataset.edit) openFoodEditor({ id: b.dataset.edit, prefill: state.customFoods.find(f => f.id === b.dataset.edit) });
-    else if (b.dataset.fav) { const f = state.customFoods.find(x => x.id === b.dataset.fav); updateCustomFood(state.uid, f.id, { favorite: !f.favorite }); }
+    else if (b.dataset.fav) { if (guardPreviewWrite('การบันทึกรายการโปรด')) return; const f = state.customFoods.find(x => x.id === b.dataset.fav); if (f) updateCustomFood(m.uid, f.id, { favorite: !f.favorite }).then(() => { if (isAuthEpochCurrent(m.epoch, m.uid)) render(); }).catch(err => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('อัปเดตรายการโปรดไม่สำเร็จ: ' + err.message, 'err'); }); }
     else if (b.dataset.rm) {
+      if (guardPreviewWrite('การลบเมนูออกจากคลัง')) return;
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       const rmId = b.dataset.rm;
       const targetFood = state.customFoods.find(f => f.id === rmId);
       const impact = buildCustomFoodDeleteImpact(targetFood ? [targetFood] : [], items);
@@ -2198,11 +2372,11 @@ export function openLibrary(onPick) {
         cancelText: 'ยกเลิก',
         danger: true
       });
-      if (!ok) return;
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
       selected.delete(rmId);
-      deleteCustomFood(state.uid, rmId)
-        .then(render)
-        .catch(err => toast('ลบเมนูไม่สำเร็จ: ' + err.message, 'err'));
+      deleteCustomFood(uid, rmId)
+        .then(() => { if (isAuthEpochCurrent(epoch, uid)) render(); })
+        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบเมนูไม่สำเร็จ: ' + err.message, 'err'); });
     }
   });
   on('customFoods', () => {
@@ -2297,6 +2471,10 @@ function openQuickBulkFoodLog() {
   updatePreview();
 
   $('#qb-save', m.el).addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     if (guardPreviewWrite('การเพิ่มอาหารหลายเมนู')) return;
     const date = $('#qb-date', m.el).value;
     const mealSel = $('#qb-meal', m.el);
@@ -2304,15 +2482,16 @@ function openQuickBulkFoodLog() {
     const meal = mealSel.selectedOptions[0]?.textContent || '';
     if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ให้ถูกต้อง', 'err');
     if (!mealId || !parsed.items.length || parsed.errors.length) return;
+    if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
     const saveBtn = $('#qb-save', m.el);
-    saveBtn.disabled = true;
-    saveBtn.textContent = 'กำลังบันทึก…';
-    try {
-      const batch = writeBatch(db);
-      const colRef = userCol(state.uid, 'food_records');
-      const now = new Date();
-      parsed.items.forEach(item => {
-        batch.set(doc(colRef), {
+    await foodSubmitLock.run('qb-save', async () => {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'กำลังบันทึก…';
+      try {
+        const now = new Date();
+        const foodPayloads = parsed.items.map(item => ({
           date,
           mealId,
           meal,
@@ -2326,36 +2505,73 @@ function openQuickBulkFoodLog() {
           carbs: item.carbs,
           fat: item.fat,
           createdAt: now
-        });
-      });
+        }));
 
-      let addedToLib = 0;
-      if ($('#qb-save-lib', m.el).checked) {
-        const identity = n => String(n).trim().toLocaleLowerCase('th').replace(/\s+/g, ' ');
-        const existingNames = new Set([...state.customFoods, ...DEFAULT_PRESETS].map(x => identity(x.name)));
-        const seen = new Set();
-        const libRef = userCol(state.uid, 'custom_foods');
-        parsed.items.forEach(item => {
-          const key = identity(item.name);
-          if (!existingNames.has(key) && !seen.has(key)) {
-            seen.add(key);
-            batch.set(doc(libRef), { ...item.libraryRecord, createdAt: now });
-            addedToLib++;
-          }
+        const foodCol = userCol(uid, 'food_records');
+        const plan = planSafeImportWrites(foodPayloads, {
+          prefix: 'fd',
+          sourceIdentity: `food_quick_bulk:${date}:${mealId}`,
+          existingDocs: items.filter(x => x.date === date && x.mealId === mealId)
         });
-      }
+        const recordOps = plan.toWrite.map(entry => ({
+          type: 'set',
+          ref: doc(foodCol, entry.id),
+          data: entry.record
+        }));
+        const skippedExisting = plan.toSkipExisting.length + plan.toSkipLegacy.length + plan.collisions.length;
 
-      batch.commit().catch(error => toast('บันทึกไม่สำเร็จ: ' + error.message, 'err'));
-      if ($('#f-date', root) && $('#f-date', root).value !== date) {
-        $('#f-date', root).value = date;
-        watchDay();
+        let libOps = [];
+        if ($('#qb-save-lib', m.el).checked) {
+          const identity = n => String(n).trim().toLocaleLowerCase('th').replace(/\s+/g, ' ');
+          const existingNames = new Set([...state.customFoods, ...DEFAULT_PRESETS].map(x => identity(x.name)));
+          const seen = new Set();
+          const libRef = userCol(uid, 'custom_foods');
+          const libPayloads = [];
+          parsed.items.forEach(item => {
+            const key = identity(item.name);
+            if (!existingNames.has(key) && !seen.has(key)) {
+              seen.add(key);
+              libPayloads.push({ ...item.libraryRecord, createdAt: now });
+            }
+          });
+          libOps = assignDeterministicImportIds(libPayloads, {
+            prefix: 'cfd',
+            sourceIdentity: 'food_quick_bulk_library'
+          }).map(entry => ({
+            type: 'set',
+            ref: doc(libRef, entry.id),
+            data: entry.record
+          }));
+        }
+
+        const allOps = [...recordOps, ...libOps];
+        if (allOps.length > 0) {
+          await commitChunkedOperations(allOps, {
+            dbInstance: db,
+            isCurrent: () => isAuthEpochCurrent(epoch, uid)
+          });
+        }
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+
+        if ($('#f-date', root) && $('#f-date', root).value !== date) {
+          $('#f-date', root).value = date;
+          watchDay();
+        }
+        m.close();
+        if (allOps.length === 0) {
+          toast(`มีเมนูทั้งหมด ${skippedExisting} รายการอยู่แล้วใน${meal}`);
+        } else {
+          toast(`บันทึก ${recordOps.length} เมนูลง${meal}แล้ว${libOps.length ? ` · เพิ่มเข้าคลัง ${libOps.length} เมนู` : ''}${skippedExisting ? ` · ข้ามซ้ำ ${skippedExisting} รายการ` : ''}`);
+        }
+      } catch (error) {
+        if (isSessionTransitionError(error)) return;
+        toast('บันทึกไม่สำเร็จ: ' + error.message, 'err');
+      } finally {
+        if (m.el?.isConnected && saveBtn?.isConnected) {
+          saveBtn.disabled = false;
+          saveBtn.innerHTML = `${iconSvg('check', { size: 15 })} ${parsed.items.length ? `บันทึก ${parsed.items.length} รายการเข้ามื้อ` : 'บันทึกเข้ามื้ออาหาร'}`;
+        }
       }
-      m.close();
-      toast(`บันทึก ${parsed.items.length} เมนูลง${meal}แล้ว${addedToLib ? ` · เพิ่มเข้าคลัง ${addedToLib} เมนู` : ''}`);
-    } catch (error) {
-      saveBtn.disabled = false;
-      saveBtn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึก ${parsed.items.length} รายการเข้ามื้อ`;
-      toast('บันทึกไม่สำเร็จ: ' + error.message, 'err');
-    }
+    });
   });
 }

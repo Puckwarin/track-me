@@ -2,8 +2,8 @@
 
 **สถานะเอกสาร:** `Revision 7 merged into main via PR #31`  
 **สถานะ Phase 0 Handoff:** `ACCEPTED` (Owner Acceptance ประกาศเมื่อ 2026-12-06 หลัง Final Cross-Document Review: PASS, 0 Blocking Findings)  
-**สถานะการอนุมัติ Phase 1:** `AUTHORIZED` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; ขอบเขตตาม T-P1-01 ถึง T-P1-04 โดย T-P1-04 ต้องทำ Complete Storage Inventory/Classification ก่อน และอนุญาตให้เปลี่ยนหรือ migrate เฉพาะ keys ที่ยืนยันประเภทจากหลักฐานแล้ว; Uncertain keys ต้องคงเดิมโดยไม่ย้าย ไม่ลบ และไม่ reclassify จนกว่าจะมี Owner Decision เฉพาะเพิ่มเติม)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-06 (Phase 0 Handoff ACCEPTED; Phase 1 AUTHORIZED; Governance authorization record only; Revision 7 remains the latest numbered documentation revision)  
+**สถานะการอนุมัติและดำเนินการ Phase 1:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04 — Unit-Verified; prior Targeted Remediation CI-Verified; follow-up account-session guards locally and CI verified; Live Browser QA NOT EXECUTED — BLOCKED)` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; `DEC-06 B` คง Uncertain keys ทั้ง 9 กลุ่มไว้; prior remediation commit `18141bbe8999f03c67e00d185f338ba0331d621d` ผ่าน CI run `#198`; follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน CI run `#200`: Coverage 335/10 skipped, Rules 5/5, Persistence 5/5 และ Build; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`; Phase 1 acceptance ยังรอ Independent Review/Owner; Phase 2–6 ยัง `NOT AUTHORIZED`)
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-07 (บันทึก follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` และ CI run `#200`; Local Workspace ไม่มี Java Runtime จึงข้าม Emulator suites ใน `npm test` และรัน Emulator scripts ไม่ได้; Live Browser QA ยัง `NOT EXECUTED — BLOCKED: No staging test accounts available`)
 **Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
 **Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
@@ -46,15 +46,15 @@
 ### 2.1 Classification
 - **Confirmed Defect / Gap:** ยืนยันสาเหตุในซอร์สโค้ด `v6.10.2` แล้ว พร้อมหลักฐานไฟล์/บรรทัด
 - **Hypothesis (Verification-First):** ข้อสังเกตจากภาพหน้าจอหรือ static CSS ที่ยังไม่พิสูจน์ในเบราว์เซอร์/อุปกรณ์จริง — **ห้ามสร้าง Task แก้โค้ดโดยตรง** จนกว่าจะรันขั้นตอน Verify (`T-*` / `DQ-*`) แล้วยืนยันได้ว่าเกิดปัญหาจริง
-- **Blocked / Requires External Verification:** งานที่ต้องพึ่งพา Java 21 / Firestore Emulator (`npm run test:rules`), บัญชีทดสอบ 2 บัญชี, Firebase Console Authorization, หรืออุปกรณ์จริง
+- **Blocked / Requires External Verification:** ใช้เฉพาะเมื่อยังขาดเงื่อนไขที่จำเป็นจริงสำหรับงานนั้น เช่น บัญชีทดสอบ 2 บัญชี, Firebase Console Authorization หรืออุปกรณ์จริง; ห้ามเหมารวมว่า Emulator work ทั้งหมด Blocked เพียงเพราะ Local Workspace ไม่มี Java 21 หาก CI มี Java 21 / Firestore Emulator และมีผลรันที่ตรวจสอบได้
 
 ### 2.2 Evidence-Supported Test Status Policy
 ให้ใช้เฉพาะสถานะ 5 ค่าต่อไปนี้ใน `QA_CHECKLIST.md` และรายงานผล:
 - `PASS`: รันทดสอบจริงแล้วและผ่าน
 - `FAIL`: รันทดสอบจริงแล้วและไม่ผ่าน
 - `NOT EXECUTED`: ยังไม่ได้รันทดสอบ (ห้ามเปลี่ยนเป็น `PASS` จากการอ่านโค้ดเพียงอย่างเดียว)
-- `BLOCKED`: ยังไม่สามารถรันได้เนื่องจาก Blocker ที่ระบุชัดเจน (เช่น ไม่มี Java/Firestore Emulator หรืออุปกรณ์จริง)
-- `PASS WITH LIMITATION`: รันผ่านจริงแต่มีข้อจำกัดที่บันทึกไว้ชัดเจน (เช่น ข้าม `test:rules` เพราะไม่มี Java)
+- `BLOCKED`: ยังไม่สามารถรันได้เนื่องจาก Blocker ที่ระบุชัดเจน (เช่น ไม่มี Java 21 / Firestore Emulator ในทุกสภาพแวดล้อมที่ใช้รันทดสอบได้ หรือไม่มีบัญชี/อุปกรณ์จริงที่จำเป็น); หาก Local Workspace ไม่มี Java แต่ CI มี Java 21 / Emulator และรันงานนั้นได้ ให้รายงานข้อจำกัด Local แยกต่างหาก ไม่ใช้เป็นเหตุ Blocked ของ CI
+- `PASS WITH LIMITATION`: รันผ่านจริงแต่มีข้อจำกัดที่บันทึกไว้ชัดเจน (เช่น Local Workspace ข้าม `test:rules` เพราะไม่มี Java 21 แม้ CI จะรัน Rules tests ผ่านแล้ว)
 
 ---
 
@@ -80,7 +80,7 @@
 2. `npm run lint` — ESLint ผ่าน (`0 errors`, `0 warnings`)
 3. `npm test` — Vitest ผ่านทั้งหมด (ระบุจำนวน `passed` / `skipped` ตามจริง)
 4. `npm run build` — Vite build ผ่านไม่มี error
-5. `npm run test:rules` (External/CI Gate) — ต้องรันในสภาพแวดล้อมที่มี Java 21 + Firestore Emulator ก่อนปิดงาน Rules-parity; การ Deploy Rules ยังต้องได้รับอนุมัติแยกต่างหาก
+5. `npm run test:rules` (External/CI Gate) — historical remediation CI run `#198` ที่ tested commit `18141bbe8999f03c67e00d185f338ba0331d621d` ผ่าน Rules 5/5 และ Persistence Emulator 5/5; follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน CI run `#200` (Coverage 335 passed / 10 skipped, Rules 5/5, Persistence 5/5, Build PASS); Local Emulator scripts รันไม่ได้เพราะไม่มี Java Runtime; ผล Unit/UI harness และ Emulator tests ไม่ทดแทน Live Browser QA/account-isolation QA ซึ่งยัง `NOT EXECUTED — BLOCKED: No staging test accounts available`; การ Deploy Rules ยังต้องได้รับอนุมัติแยกต่างหาก
 6. อัปเดต `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md` และเอกสาร `docs/` ที่เกี่ยวข้องเป็นภาษาไทยให้ตรงกับพฤติกรรมที่ Implement จริง
 
 ---

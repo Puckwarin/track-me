@@ -17,7 +17,98 @@
 - **Phase 0 Handoff Acceptance:** `ACCEPTED` (Owner decision recorded 2026-12-06; Final Cross-Document Review `PASS`, 0 Blocking Findings)
 - **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; implementation remains gated by the relevant Phase authorization. `DEC-06` permits inventory-first handling and changes only for confirmed keys; Uncertain keys remain untouched pending any further key-specific Owner decision.
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
-- **Gate Label:** **`PHASE 0 ACCEPTED — PHASE 1 AUTHORIZED / READY TO START`**
+- **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & AUTOMATED-CI-VERIFIED WITH LIMITATIONS` (`2026-12-07`; latest account-session remediation head `ac090ff2c068e29ea7c056f79a17cfb5ff244375` passed CI run `#230`: Lint passed, Coverage 340 passed / 10 skipped, Rules Emulator 5/5, Persistence Emulator 5/5, Build passed; Deploy skipped. Live Browser QA remains `NOT EXECUTED — BLOCKED: No staging test accounts available`.)
+- **Targeted Remediation (`P1-R1`..`P1-R3`):** แก้ไขและตรวจสอบในเครื่องแล้วใน commit `18141bbe8999f03c67e00d185f338ba0331d621d`; [CI run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) ผ่าน Coverage, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build. Follow-up account-session guards ใน commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน [CI run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227): Coverage 335/10 skipped, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build; Deploy และ Pages artifact ถูก skip. การแก้ไขนี้ไม่ถือเป็นการรับรอง Phase 1; Live Browser QA ยัง Blocked.
+- **Gate Label:** **`PHASE 1 IMPLEMENTED & AUTOMATED-CI-VERIFIED; TARGETED ACCOUNT-SESSION REGRESSION TESTS PASS; CI EMULATOR SUITES PASS; LIVE BROWSER QA NOT EXECUTED — BLOCKED: NO STAGING TEST ACCOUNTS AVAILABLE; PHASE 1 OWNER ACCEPTANCE PENDING; PHASE 2–6 NOT AUTHORIZED`**
+
+---
+
+## [2026-12-07] Phase 1 Cross-Module Account-Session Isolation Remediation
+
+- **PR / tested head:** PR #38, branch `dev/implement-phase1`, tested head `ac090ff2c068e29ea7c056f79a17cfb5ff244375`; GitHub Actions [run #230](https://github.com/Puckwarin/track-me/actions/runs/47859317056) completed successfully.
+- **Source changes:** `src/inventory.js`, `src/lab.js`, `src/expense.js`, `src/food.js`, `src/care.js`, `src/body.js`, `src/workout.js`, `src/period.js`, `src/remindLog.js`, `src/reminders.js`, `src/settings.js`, `src/backup.js`, `src/sync.js`, `src/foodHistory.js`, `src/push.js`, `src/hiwpinto.js`, `src/migrate.js`, and `src/profile.js`.
+  - Firestore writes and destructive actions use the UID/Auth Epoch captured for the originating action; confirmation handlers revalidate after awaiting confirmation.
+  - Data-bearing modal writes use the modal's originating UID/session; asynchronous completion feedback is suppressed when the session has changed.
+  - Food favorites, meal moves, search-to-library callbacks, device PIN operations, and backup export now validate the originating session before continuing.
+  - Firestore snapshot callbacks validate the captured UID/Auth Epoch before invoking module callbacks or updating sync status, including callbacks queued before listener cancellation.
+- **Regression tests:** `src/phase1UiIntegration.test.js` now exercises stale A→B confirmation completion for Inventory, Lab, Body, and Reminder Log and asserts that no Firestore delete is issued. `src/sync.test.js` verifies that a queued Account A snapshot is ignored after switching to Account B. Additional guards cover Push settings, legacy migration, backup export, Food History search/copy, and profile meal-history migration.
+- **CI evidence (run #230):** `npm run lint` passed; Coverage suite `54 passed / 2 skipped`, `340 passed / 10 skipped`; Firestore Rules Emulator `5/5`; Phase 1 Persistence Emulator `5/5`; production build passed. Deploy and Pages artifact upload were skipped for the PR. Local execution was not performed in this environment; these results are from GitHub Actions.
+- **Remaining limitations / gate:** This is targeted automated remediation, not a claim that every real-browser interaction has been exercised. Live dual-account Browser QA remains `NOT EXECUTED — BLOCKED: No staging test accounts available`. Phase 1 Owner Acceptance remains pending; no merge/deploy, Production data/Rules change, version bump, or Phase 2–6 work is authorized.
+
+---
+
+## [2026-12-07] Phase 1 Targeted Remediation — P1-R1..R3
+
+- **Remediation commit / tested head:** `18141bbe8999f03c67e00d185f338ba0331d621d` บน `dev/implement-phase1`, PR #38
+- **P1-R1 (`src/care.js`):** ใช้ UID/auth epoch ที่จับไว้กับ Firestore write กิจวัตรดูแล; rollback, state reconciliation, pending cleanup และ render ถูก guard ไม่ให้ session เก่าเขียนทับ session ใหม่. Pending key รวม session identity. Regression tests ครอบคลุม A ล้มเหลว/สำเร็จหลังเปลี่ยนเป็น B, A `finally` ระหว่าง B save ค้าง และ rollback ใน session เดิม
+- **P1-R2 (`src/care.js`):** Account reset hook ปิดและ invalidate pet-food scan modal. Save/Fill ตรวจ session/modal freshness; write ใช้ UID ที่จับไว้และ pet ที่ยังอยู่ใน session ปัจจุบัน. Scan/save callback เก่าหลัง transition ไม่อัปเดต session ใหม่. Tests ครอบคลุม A→B, logout, Preview, Fill ปัจจุบัน, stale scan completion และ pending save completion
+- **P1-R3 (`src/batch.js`):** จำกัด `maxOps` ไม่เกิน 400; `apply()` และ `{ type, ref }` ที่แบ่งไม่ได้จะ fail ก่อนสร้าง batch; `ops[]`/`_subOps` ที่แบ่งได้ยังคงลำดับ. Tests ครอบคลุม max override, cost 401, boundary 400/401/805, ลำดับ และ sequential/partial-failure behavior เดิม
+- **ผลตรวจในเครื่อง:** `npm test` และ `npm run test:coverage` — `331 passed / 10 skipped`; `npm run lint`, `npm run build`, `npm run lock:check` ผ่าน. `npm run test:rules` และ `npm run test:persistence` เริ่มไม่ได้เพราะไม่มี Java Runtime; ไม่กล่าวอ้างว่า Emulator ผ่านในเครื่อง
+- **ผล CI:** GitHub Actions [run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) สำเร็จบน tested commit: Coverage `331 passed / 10 skipped`, Firestore Rules Emulator `5/5`, Phase 1 Persistence Emulator `5/5` และ Build ผ่าน; Pages artifact upload และ Deploy ถูก skip สำหรับ PR
+- **Live Browser QA:** `NOT EXECUTED — BLOCKED: No staging test accounts available`. Unit/UI harness และ Emulator tests ไม่ทดแทน QA บน browser จริงหรือการตรวจแยกบัญชีจริง
+- **ขอบเขต / gate:** ไม่มีการแก้ Firestore Rules, Production data, deployment configuration, version/baseline, uncertain-key migration หรือ Phase 2–6. Phase 1 ยังรอ Independent Review และ Owner acceptance; ไม่ประกาศ Accepted หรือ Closed
+
+## [2026-12-07] Phase 1 Account-Session Follow-up
+
+- **Commit / tested source:** `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` บน `dev/implement-phase1`, PR #38; [CI run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227) สำเร็จ
+- **การเปลี่ยนแปลง:** ผูก lifecycle ของ modal/dialog กับ Auth Epoch และ UID; ปิด modal เมื่อ Account Reset และยกเลิก interaction/confirmation เก่าที่ค้าง; reset form/draft และตัวเลือกเฉพาะ session ใน body, care, expense, food, inventory, lab, period, profile, symptoms และ workout; เพิ่ม UID/Epoch guards ให้ OCR/CSV/AI/async save callbacks; ใช้ lock token เพื่อไม่ให้ `finally` เก่าปลด lock ของ session ใหม่
+- **Regression evidence:** `src/util.test.js` ตรวจ modal close, stale interaction และ cancel pending confirmation; `src/batch.test.js` ตรวจ stale `finally` กับ lock key เดิม; ชุด care และ Phase 1 UI harness เดิมครอบคลุมการเปลี่ยนบัญชี, Preview, stale scan/save completion และ retry
+- **ผลตรวจในเครื่องบนเนื้อหาของ commit:** `npm test` และ `npm run test:coverage` ผ่าน `335 passed / 10 skipped` (`54 passed | 2 skipped` จาก 56 files); `npm run lint`, `npm run build` (262 modules), `npm run lock:check` และ `git diff --check` ผ่าน. Rules/Persistence Emulator scripts รันไม่ได้เพราะไม่มี Java Runtime; 10 skipped ไม่ถือเป็น Emulator pass
+- **CI:** Run `#200` tested SHA `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน checks, Coverage `335 passed / 10 skipped`, Rules Emulator `5/5`, Persistence Emulator `5/5` และ Build; Deploy และ Pages artifact ถูก skip. Local Emulator commands ยังรันไม่ได้เพราะไม่มี Java Runtime.
+- **Live Browser QA:** `NOT EXECUTED — BLOCKED: No staging test accounts available`. Unit/UI harness และ Emulator ไม่ทดแทน real-browser/account-isolation QA
+- **สถานะ:** Phase 1 ยังรอ Independent Review และ Owner acceptance; Phase 2–6 ยัง `NOT AUTHORIZED`; ไม่มีการ merge, deploy, เปลี่ยน version/baseline หรือแก้ Production Rules/data
+
+## [2026-12-07] Phase 1 DOM Integration & Emulator Persistence Integration Test Additions
+
+- **Post-rebase local verification:** `npm test` — 322 passed / 10 skipped; `npm run lint`, `npm run build`, and `npm run lock:check` passed. The 10 skipped tests are the 5 Rules and 5 Persistence Emulator cases; local Java/Emulator execution remains unavailable and is not counted as passed.
+- **Post-push CI verification:** GitHub Actions run `#196` at tested PR head `272d3faf65bc146f9849623520f90c4479e0c66c` completed successfully: `test:coverage` 322 passed / 10 skipped, Rules Emulator 5/5, Phase 1 Persistence Emulator 5/5, and build passed. The two skips in coverage are the emulator suites, which then ran separately and passed.
+- **สิ่งที่ไม่ถูกดัดแปลงระหว่างงานนี้:** ไม่แก้ business logic ในโมดูลแอป (`src/*.js` ที่ไม่ใช่ test), ไม่แก้ `firestore.rules`, ไม่แก้ `firestore.rules.migration`, และไม่แตะ Phase 2–6
+- **ชุดทดสอบ UI-handler integration (`src/phase1UiIntegration.test.js` — `8/8 PASS` ในผล `npm test` ก่อนหน้า):** ใช้ custom `FakeElement` harness ไม่ใช่ real browser DOM หรือ Live Browser QA
+  1. **Account Transition & Preview state/element isolation (`settings.js`, `reports.js`):** ขับ handlers ผ่าน `Account A → Logout → Preview → Account B → Preview` ตรวจ `#st-user`, `#st-pin`, `#st-pin-confirm`, `#st-out`, `#r-name`, `#report-preview`, `#r-print.disabled`, `#r-use-overview`, `summary_cache_*` และ `active_tab`
+  2. **All 7 Modules Duplicate-Submit Lock + Failure Draft & Selection Retention:** ขับ module handlers ครบ (`expense.js`, `inventory.js`, `care.js`, `remindLog.js`, `reminders.js`, `food.js`, `lab.js`) ตรวจ duplicate guard (`disabled = true`, `commitCalls === 1`), mocked commit rejection, draft/selection retention, error toast และ retry; explicit `navigator.onLine = false` อยู่เฉพาะ expense และ food
+- **ชุดทดสอบ Emulator Persistence Integration (`src/persistenceIntegration.test.js` — CI run `#196`: `5/5 PASS`):**
+  - ครอบคลุม idempotent persisted re-import & row reordering (`expense_records`), partial chunk `405` ops (`[400, 5]`) failure on chunk 2 -> persisted 400 docs + `err.batchMeta` -> retry writes only remaining 5 docs (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/09`), legacy-ID non-overwrite & `planLegacyRoomMigration()` against persisted docs under both `firestore.rules` and `firestore.rules.migration` (`QA-P1-02-08`), และ compatibility round-trip across 5 collections (`QA-P1-02-10`)
+  - เพิ่ม required-emulator guard ผ่าน `REQUIRE_FIRESTORE_EMULATOR=1` ใน scripts `test:rules`, `test:persistence`, `test:emulator`; แยก `.github/workflows/build.yml` เป็น Rules และ Persistence steps เพื่อให้เห็นผลแยกกันและ fail หาก Emulator host หาย
+- **ข้อจำกัดที่ยังต้องปิดก่อนรับรอง Phase 1:** **Live 2-Account Staging Browser QA (`NOT EXECUTED`)** — ต้องให้ Owner/ผู้ทดสอบใช้ Chrome/Safari กับ staging Firebase project และบัญชีทดสอบสองบัญชีที่ไม่ใช่ Production; `FakeElement` tests 8/8 และ CI Emulator tests ไม่ทดแทนการทดสอบ Auth/Firestore และ UI จริง
+
+---
+
+## [2026-12-06] Phase 1 QA & CI Status Reconciliation (Pre-Acceptance Gate)
+
+- **การอัปเดตสถานะตามผล CI ล่าสุด (Owner/CI-Reported `PASS` on Java 21 / Firestore Emulator):**
+  - สภาพแวดล้อม CI ล่าสุดมี **Java 21 / Firestore Emulator** และรัน `npm run test:rules` (`src/firestoreRules.test.js`) ผ่านครบทั้ง **5/5 tests** (owner CRUD on `food_records`, cross-user/unauthenticated/unknown-collection denial, `uid`/field-type/>30-key create rejection, `runtime_error_logs` create-only rules, และ `firestore.rules.migration` legacy read rule)
+  - สถานะใน `implementation/QA_CHECKLIST.md`, `implementation/IMPLEMENTATION_ROADMAP.md`, `implementation/TASKS/00-task-index.md` และ `implementation/TASKS/P1-data-and-account-integrity.md` ถูกปรับให้แยกความจริงระหว่าง **CI (Java 21 พร้อมและผ่าน `G-05` 5/5)** กับ **Local Workspace (ไม่มี Java 21 จึงข้าม 5 เคสใน `src/firestoreRules.test.js`)**
+- **แยกขอบเขตสิ่งที่ไม่ครอบคลุมโดย 5 Rules Tests ใน CI และยังต้องปิดก่อนรับรอง Phase 1:**
+  1. **Browser QA ด้วยบัญชีจริง 2 บัญชี (Manual — Pending Acceptance):** ทดสอบ `Account A → Logout → Account B`, `Preview → Login` และ `Login → Preview` บนเบราว์เซอร์จริง เพื่อยืนยันว่าไม่มีข้อมูล DOM (`#r-name`, `#st-*`, lists) หรือ storage ของบัญชีเดิมหลงเหลือ (`QA-P1-03-01/04/05`, `QA-P1-04-02/05`, `RT-01`)
+  2. **Duplicate Submit / Offline บนเบราว์เซอร์จริง (Manual — Pending Acceptance):** แม้ Unit tests (`src/batch.test.js`) ผ่านแล้ว แต่ยังต้องยืนยันพฤติกรรม UI lock, ข้อความ error และ Modal draft/selection retention บน Modal ทั้ง 7 โมดูล (`expense`, `inventory`, `care`, `remindLog`, `reminders`, `food`, `lab`) ในเบราว์เซอร์จริง (`QA-P1-01-01..06`, `QA-P1-01-05-UNIT`)
+  3. **Phase 1 Emulator Persistence Integration Tests (`NOT EXECUTED`):** 5 tests ใน `src/firestoreRules.test.js` ทดสอบเฉพาะ Security Rules เท่านั้น ยังไม่ได้เขียนหรือรัน Emulator integration tests สำหรับ persisted retry, partial chunk success และ legacy-ID collision (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/08/09`, `RT-12` persisted cases) — ปรับสถานะจากเดิม `BLOCKED` (ขาด Java 21) เป็น `NOT EXECUTED` เพราะ CI Emulator พร้อมใช้งานแล้ว
+
+---
+
+## [2026-12-06] Phase 1 Implementation & Verification (`T-P1-01`..`T-P1-04` — Real Code & Unit Tests)
+
+- **Scope Executed:** ดำเนินการแก้ไขเฉพาะขอบเขต **Phase 1 (`T-P1-01` ถึง `T-P1-04`)** โดยไม่แตะงาน Phase 2–6, ไม่แก้ไข `firestore.rules`, ไม่แตะ Firebase Console/Production, และไม่แก้ไข `implementation/AUDIT_REFERENCE/` หรือ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
+- **โมดูลใหม่ที่สร้าง (`src/`):**
+  - `src/batch.js` (`T-P1-01`, `T-P1-02`): `MAX_BATCH_OPS = 400`, `createSubmitLock`, `runWithSubmitLock`, `chunkBatchOperations`, `commitChunkedOperations` (await chunk commits ตามลำดับ + แนบ `err.batchMeta` + ตรวจ epoch ระหว่างคิว), `SessionTransitionError`, `isSessionTransitionError`, `canonicalImportValue`, `stableHashPair`, `buildDeterministicImportId`, `assignDeterministicImportIds`, `planSafeImportWrites`
+  - `src/storageIsolation.js` (`T-P1-04`): Complete 27-Entry `BROWSER_STORAGE_INVENTORY` (12 Account-level, 3 Device-level, 3 Shared/global, 9 Uncertain), UID-scoped helpers สำหรับ `trackme-reminder-dismissed:${uid}`, `trackme-reminder-notified:${uid}`, `trackme_last_overview_range:${uid}`, non-destructive `quarantineLegacyGlobalKeys()` (`trackme_legacy_storage_backup_v1`) + `rollbackLegacyGlobalKeys()`, `clearPreviewScopedStorage()`, และรายการ `UNTOUCHED_UNCERTAIN_KEYS`
+- **โมดูลที่มีอยู่เดิมที่ปรับปรุง (`src/`):**
+  - Core Lifecycle & Storage: `src/state.js`, `src/auth.js`, `src/app.js`, `src/overviewLogic.js`, `src/overviewCharts.js`, `src/period.js`, `src/periodStats.js`, `src/summary.js`, `src/settings.js`, `src/reports.js`, `src/dashboard.js`, `src/weekly.js`, `src/home.js`
+  - Batch/Submit/Epoch Hardening: `src/expense.js`, `src/inventory.js`, `src/care.js`, `src/remindLog.js`, `src/reminders.js`, `src/food.js`, `src/lab.js`, `src/body.js`, `src/foodHistory.js`, `src/hiwpinto.js`, `src/backup.js`, `src/migrate.js`, `src/profile.js`
+- **ชุดทดสอบใหม่ที่เพิ่ม (`src/`):**
+  - `src/batch.test.js` (`7` tests): submit lock concurrency/error-unlock, chunk boundary `400`/`401`/`805`, sequential commit + middle-chunk `batchMeta` + epoch abort, declarative `set`/`update`/`delete` descriptors, deterministic ID / row-reordering / identical-row occurrence disambiguation / collision & legacy safeguard (`planSafeImportWrites`), และ static scan ยืนยันว่าไม่มี un-chunked `writeBatch()` ใน non-test `src/`
+  - `src/migrate.test.js` (`5` tests): ตรวจ `planLegacyRoomMigration()` และ UI `run` ใน `src/migrate.js` ครบทั้ง Skip เอกสารที่เนื้อหาเหมือนกัน, แจ้ง Collision และห้ามเขียนทับเมื่อเนื้อหาต่างกัน, ซ่อน/ล็อกปุ่มลบต้นทางเมื่อพบ Collision หรือมี Invalid records ที่ถูกข้าม (`skippedInvalid > 0`), และอนุญาตลบต้นทางเฉพาะเมื่อยืนยันครบทุกรายการ
+  - `src/accountIsolation.test.js` (`3` tests): epoch invalidation สำหรับ stale Account A callback หลังเปลี่ยนเป็น B, `Account A -> Logout -> Preview -> Account B` (`auth.js` `enterPreviewMode`/`exitPreviewMode`, `clearSummaryCache`, `resetCoreState`, `runAccountResetHooks`), และ hook registration/teardown
+  - `src/storageInventory.test.js` (`6` tests): ตรวจสอบครบ 27 entries ใน inventory และคีย์ทั้งหมดใน `src/*.js`, UID scoping + whitespace rejection, แยกทดสอบชัดเจนทั้งกรณีบันทึก Backup สำเร็จแล้วจึงลบพร้อม `rollbackLegacyGlobalKeys()`, กรณีไม่มี `localStorage` (`!local`) ต้องไม่ลบ `sessionStorage`, กรณี `localStorage.setItem()` ล้มเหลวต้องไม่ลบทั้ง `localStorage` และ `sessionStorage`, `clearPreviewScopedStorage()`, และยืนยันว่า `UNTOUCHED_UNCERTAIN_KEYS` ทุกคีย์คงเดิม 100% ตาม `DEC-06 B`
+- **ผลการรันตรวจสอบจริงล่าสุด (`2026-12-06`, Exit Code `0`):**
+  - `npm run lock:check` -> `PASS` (`1234` entries, `0` missing optionalDependencies)
+  - `npm run lint` -> `PASS` (`0 errors, 0 warnings`)
+  - `npm test` -> `PASS WITH LIMITATION` (`314 passed | 5 skipped` across `53 passed | 1 skipped (54)` files; ข้าม 5 เคสใน `src/firestoreRules.test.js` เนื่องจากไม่มี Java 21 / Firestore Emulator)
+  - `npm run build` -> `PASS` (`262 modules`; Entry `558.38 kB` / `153.61 kB` gz; Firestore `698.58 kB` / `182.43 kB` gz; CSS `175.77 kB` / `32.98 kB` gz; PWA `68 entries / 3,068.45 KiB`)
+- **ข้อจำกัด ปัญหาที่ยังค้าง และสิ่งที่เจ้าของโปรเจกต์ต้องดำเนินการต่อ (สรุปอัปเดตก่อนรับรอง Phase 1):**
+  1. **CI vs Local Workspace & Phase 1 Emulator Integration:** ใน CI ล่าสุดมี Java 21 / Firestore Emulator และรัน `npm run test:rules` (`src/firestoreRules.test.js`) ผ่านครบ 5/5 เคสแล้ว (`G-05`), ส่วน Local Workspace ยังไม่มี Java 21 และชุดทดสอบ Phase 1 Emulator persistence integration (`QA-P1-01-05-EMU`, `QA-P1-02-05/06/08/09`, `RT-12` persisted cases) ยังอยู่ในสถานะ `NOT EXECUTED`
+  2. **Manual 2-Account & Browser UI Verification (Pending Pre-Acceptance):** ยังต้องทดสอบในเบราว์เซอร์จริงด้วยบัญชีทดสอบ 2 บัญชี (`Account A → Logout → Account B`, `Preview → Login`) และทดสอบ Duplicate Submit / Offline + Modal Draft Retention บน 7 โมดูล เพื่อปิดข้อจำกัดของ `QA-P1-01-*`, `QA-P1-03-01/04/05`, และ `QA-P1-04-02/05`
+  3. **DEC-06 Follow-up Owner Decisions:** คีย์กลุ่ม `Uncertain` ทั้ง 9 กลุ่ม (โดยเฉพาะ `INV-26` `trackme_ai_chat_*` และ `INV-19`/`INV-21`/`INV-25`) ถูกคงเดิมไว้ทั้งหมดตาม `DEC-06 B` — ต้องรอ Owner Decision เฉพาะรายคีย์หากต้องการแยกหรือย้ายในรอบถัดไป
+  4. **Phase 2–6 Stop-Gate:** ยังไม่ได้รับอนุมัติให้เริ่ม Phase 2 หรือ Phase ถัดไป และยังไม่มีการแก้หรือ Deploy `firestore.rules`
 
 ---
 

@@ -10,7 +10,9 @@
     "lint": "eslint src",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "test:rules": "firebase emulators:exec --project track-me-rules-test --only firestore \"vitest run src/firestoreRules.test.js\"",
+    "test:rules": "firebase emulators:exec --project track-me-rules-test --only firestore \"REQUIRE_FIRESTORE_EMULATOR=1 vitest run src/firestoreRules.test.js\"",
+    "test:persistence": "firebase emulators:exec --project track-me-rules-test --only firestore \"REQUIRE_FIRESTORE_EMULATOR=1 vitest run src/persistenceIntegration.test.js\"",
+    "test:emulator": "firebase emulators:exec --project track-me-rules-test --only firestore \"REQUIRE_FIRESTORE_EMULATOR=1 vitest run src/firestoreRules.test.js src/persistenceIntegration.test.js\"",
     "test:watch": "vitest",
     "lock:check": "node scripts/check-lockfile.mjs"
   },

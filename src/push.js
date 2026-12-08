@@ -1,4 +1,4 @@
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent } from './state.js';
 import { isPreviewMode } from './preview.js';
 import { getPeriodRemindDays } from './periodStats.js';
 import { toast } from './util.js';
@@ -6,7 +6,10 @@ import { toast } from './util.js';
 const VAPID_STORAGE_KEY = 'trackme-vapid-public';
 
 let pushSettingsRuntimePromise;
-function savePushSettings(settings, uid = state.uid) {
+function savePushSettings(settings, uid = state.uid, epoch = getAuthEpoch()) {
+  if (!uid || isPreviewMode() || !isAuthEpochCurrent(epoch, uid)) {
+    return Promise.reject(new Error('บัญชีเปลี่ยนระหว่างบันทึกการตั้งค่า Push กรุณาลองอีกครั้ง'));
+  }
   if (!pushSettingsRuntimePromise) {
     pushSettingsRuntimePromise = Promise.all([
       import('firebase/firestore'),
@@ -17,9 +20,12 @@ function savePushSettings(settings, uid = state.uid) {
         throw error;
       });
   }
-  return pushSettingsRuntimePromise.then(({ setDoc, userDoc }) =>
-    setDoc(userDoc(uid, 'settings', 'push'), settings, { merge: true })
-  );
+  return pushSettingsRuntimePromise.then(({ setDoc, userDoc }) => {
+    if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) {
+      throw new Error('บัญชีเปลี่ยนระหว่างบันทึกการตั้งค่า Push กรุณาลองอีกครั้ง');
+    }
+    return setDoc(userDoc(uid, 'settings', 'push'), settings, { merge: true });
+  });
 }
 
 export function hasEnvVapidKey() {
@@ -79,12 +85,16 @@ export function getPushHideDetails() {
 export async function setPushHideDetails(hide) {
   if (!state.uid || isPreviewMode()) throw new Error('กรุณาเข้าสู่ระบบด้วย Google ก่อนตั้งค่าการแจ้งเตือน');
   const uid = state.uid;
+  const epoch = getAuthEpoch();
   const next = Boolean(hide);
   void savePushSettings({
     hideDetails: next,
     updatedAt: new Date()
-  }, uid).catch(err => toast('บันทึกการตั้งค่า Push ไม่สำเร็จ: ' + err.message, 'err'));
-  window.dispatchEvent(new Event('trackme:push-change'));
+  }, uid, epoch).then(() => {
+    if (isAuthEpochCurrent(epoch, uid)) window.dispatchEvent(new Event('trackme:push-change'));
+  }).catch(err => {
+    if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกการตั้งค่า Push ไม่สำเร็จ: ' + err.message, 'err');
+  });
   return next;
 }
 
@@ -109,6 +119,7 @@ export async function getPushStatus() {
 export async function enablePushNotifications(customVapidKey) {
   if (!state.uid || isPreviewMode()) throw new Error('กรุณาเข้าสู่ระบบด้วย Google ก่อนเปิดรับแจ้งเตือน');
   const uid = state.uid;
+  const epoch = getAuthEpoch();
   if (isIosDevice() && !isStandalonePwa()) {
     throw new Error('บน iPhone/iPad ต้องกดปุ่ม แชร์ (Share) → เพิ่มไปยังหน้าจอโฮม (Add to Home Screen) แล้วเปิดจากไอคอนบนหน้าจอก่อนจึงจะรับ Push Notification ได้');
   }
@@ -122,17 +133,28 @@ export async function enablePushNotifications(customVapidKey) {
   if (customVapidKey) setVapidPublicKey(key);
 
   const perm = await Notification.requestPermission();
+  if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
   if (perm !== 'granted') {
     throw new Error(perm === 'denied' ? 'การแจ้งเตือนถูกบล็อกอยู่ กรุณาไปเปิดอนุญาตในการตั้งค่าเว็บไซต์ของเบราว์เซอร์' : 'ยังไม่ได้อนุญาตการแจ้งเตือน');
   }
 
   const reg = await navigator.serviceWorker.ready;
+  if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
   let sub = await reg.pushManager.getSubscription();
+  if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
+  let createdSubscription = false;
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(key)
     });
+    createdSubscription = true;
+  }
+  if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) {
+    if (createdSubscription) {
+      try { await sub.unsubscribe(); } catch (e) {}
+    }
+    throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
   }
   const json = sub.toJSON();
   if (!json?.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
@@ -149,14 +171,15 @@ export async function enablePushNotifications(customVapidKey) {
   const existing = Array.isArray(state.pushSettings?.subscriptions) ? state.pushSettings.subscriptions : [];
   const merged = [...existing.filter(s => s.endpoint !== deviceRecord.endpoint).slice(-8), deviceRecord];
 
-  if (state.uid !== uid || isPreviewMode()) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
+  if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
   await savePushSettings({
     enabled: true,
     hideDetails: state.pushSettings?.hideDetails !== false,
     periodRemindDays: getPeriodRemindDays(),
     subscriptions: merged,
     updatedAt: new Date()
-  }, uid);
+  }, uid, epoch);
+  if (!isAuthEpochCurrent(epoch, uid)) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
 
   window.dispatchEvent(new Event('trackme:push-change'));
   return deviceRecord;
@@ -165,28 +188,38 @@ export async function enablePushNotifications(customVapidKey) {
 export async function disablePushForThisDevice() {
   if (!state.uid || isPreviewMode()) return;
   const uid = state.uid;
+  const epoch = getAuthEpoch();
   const sub = await getCurrentBrowserSubscription();
+  if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) return;
   const endpoint = sub?.endpoint || null;
   if (sub) {
     try { await sub.unsubscribe(); } catch (e) {}
   }
+  if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) return;
   const existing = Array.isArray(state.pushSettings?.subscriptions) ? state.pushSettings.subscriptions : [];
   const remaining = endpoint ? existing.filter(s => s.endpoint !== endpoint) : existing;
-  void savePushSettings({
-    enabled: remaining.length > 0,
-    subscriptions: remaining,
-    updatedAt: new Date()
-  }, uid).catch(err => toast('บันทึกการตั้งค่า Push ไม่สำเร็จ: ' + err.message, 'err'));
-  window.dispatchEvent(new Event('trackme:push-change'));
+  try {
+    await savePushSettings({
+      enabled: remaining.length > 0,
+      subscriptions: remaining,
+      updatedAt: new Date()
+    }, uid, epoch);
+    if (isAuthEpochCurrent(epoch, uid)) window.dispatchEvent(new Event('trackme:push-change'));
+  } catch (err) {
+    if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกการตั้งค่า Push ไม่สำเร็จ: ' + err.message, 'err');
+  }
 }
 
 export async function syncPeriodRemindToPush() {
   if (!state.uid || isPreviewMode() || !state.pushSettings?.subscriptions?.length) return;
   const uid = state.uid;
+  const epoch = getAuthEpoch();
   void savePushSettings({
     periodRemindDays: getPeriodRemindDays(),
     updatedAt: new Date()
-  }, uid).catch(err => toast('ซิงก์การตั้งค่าแจ้งเตือน Push ไม่สำเร็จ: ' + err.message, 'err'));
+  }, uid, epoch).catch(err => {
+    if (isAuthEpochCurrent(epoch, uid)) toast('ซิงก์การตั้งค่าแจ้งเตือน Push ไม่สำเร็จ: ' + err.message, 'err');
+  });
 }
 
 export async function sendTestLocalNotification() {

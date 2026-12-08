@@ -1,6 +1,6 @@
 import { getDocs, query, where } from 'firebase/firestore';
 import { userCol } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { getPreviewRecordsInRange, isPreviewMode } from './preview.js';
 import { $, daysBetween, esc, localDateStr, monthEndDate, shiftMonth } from './util.js';
 import { iconSvg } from './icons.js';
@@ -163,9 +163,18 @@ export function resetDashboardToToday() {
 export function resetDashboardState() {
   dashboardData = null;
   dashboardDirty = true;
+  loading = false;
   activeScope = 'weekly';
   activeMonthCount = 1;
+  if (root?.isConnected && !state.uid && !isPreviewMode()) {
+    const content = $('#db-content', root);
+    if (content) content.innerHTML = '';
+    const weeklyHost = $('#db-weekly', root);
+    if (weeklyHost) weeklyHost.innerHTML = '';
+  }
 }
+
+registerAccountResetHook(resetDashboardState);
 
 export function renderDashboard() {
   dashboardDirty = true;
@@ -177,22 +186,26 @@ export function renderDashboard() {
 
 async function loadAndRender(monthCount) {
   if (loading || (!state.uid && !isPreviewMode())) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   loading = true;
   $('#db-content', root).innerHTML = `<div class="card" role="status" aria-live="polite">${loadingState({ label: `กำลังรวบรวมข้อมูล ${monthCount} เดือน...` })}</div>`;
   try {
-    const result = await loadData(monthCount);
+    const result = await loadData(monthCount, { uid, epoch });
+    if (!result || !isAuthEpochCurrent(epoch, uid)) return;
     result._monthsCount = monthCount;
     dashboardData = result;
     dashboardDirty = false;
     render(monthCount);
   } catch (e) {
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     $('#db-content', root).innerHTML = `<div class="card">${errorState({ message: `โหลดข้อมูลไม่สำเร็จ: ${e.message}` })}</div>`;
   } finally {
     loading = false;
   }
 }
 
-async function loadData(monthCount) {
+async function loadData(monthCount, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
   const today = localDateStr();
   const months = buildMonthKeys(monthCount, today);
   const from = `${months[0]}-01`;
@@ -203,19 +216,21 @@ async function loadData(monthCount) {
   try {
     food = isPreviewMode()
       ? getPreviewRecordsInRange('food_records', from, to)
-      : (await getDocs(query(userCol(state.uid, 'food_records'), where('date', '>=', from), where('date', '<=', to)))).docs.map(d => ({ id: d.id, ...d.data() }));
+      : (await getDocs(query(userCol(uid, 'food_records'), where('date', '>=', from), where('date', '<=', to)))).docs.map(d => ({ id: d.id, ...d.data() }));
   } catch {
     foodError = true;
   }
+  if (!isAuthEpochCurrent(epoch, uid)) return null;
 
   let workouts = [];
   try {
     workouts = isPreviewMode()
       ? getPreviewRecordsInRange('workout_records', from, to)
-      : (await getDocs(query(userCol(state.uid, 'workout_records'), where('date', '>=', from), where('date', '<=', to)))).docs.map(d => ({ id: d.id, ...d.data() }));
+      : (await getDocs(query(userCol(uid, 'workout_records'), where('date', '>=', from), where('date', '<=', to)))).docs.map(d => ({ id: d.id, ...d.data() }));
   } catch {
     workouts = (state.workouts || []).filter(w => (w.date || '') >= from && (w.date || '') <= to);
   }
+  if (!isAuthEpochCurrent(epoch, uid)) return null;
 
   const body = (state.body || []).filter(b => b.date >= from && b.date <= to);
   const prevEnd = monthEndDate(shiftMonth(months[0], -1));

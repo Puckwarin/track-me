@@ -1,6 +1,6 @@
-import { updateDoc, writeBatch } from 'firebase/firestore';
+import { updateDoc } from 'firebase/firestore';
 import { db, userDoc } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, localDateStr, addDays, daysBetween, toast, addMonthsLocal } from './util.js';
 import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
 import { syncPeriodRemindToPush } from './push.js';
@@ -14,10 +14,24 @@ import {
 import { advanceRecurringDate, estimateMonthlyRecurringTotal, expenseSettingDocId } from './expenseLogic.js';
 import { iconBubble, iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
+import { commitChunkedOperations, createSubmitLock, isSessionTransitionError } from './batch.js';
+import { getScopedPeriodDismissed, setScopedPeriodDismissed } from './storageIsolation.js';
 
 let root;
 let statusFilter = 'all';
 const selectedKeys = new Set();
+const remindersSubmitLock = createSubmitLock();
+
+export function resetRemindersState() {
+  statusFilter = 'all';
+  selectedKeys.clear();
+  remindersSubmitLock.clear();
+  if (root?.isConnected) {
+    renderReminders();
+  }
+}
+
+registerAccountResetHook(resetRemindersState);
 
 function resolveAllRawReminderItems(today = localDateStr()) {
   const petName = id => (state.petProfiles || []).find(p => p.id === id)?.name || 'สัตว์เลี้ยง';
@@ -174,7 +188,7 @@ export function collectReminders() {
 
   const pLead = getPeriodRemindDays();
   const cycle = periodStats(state.period || []);
-  if (pLead >= 0 && cycle?.next && localStorage.getItem('reminder_dismissed') !== cycle.next) {
+  if (pLead >= 0 && cycle?.next && getScopedPeriodDismissed(state.uid) !== cycle.next) {
     const until = daysBetween(today, cycle.next);
     if (until <= pLead && until >= -7) {
       rows.push({
@@ -337,7 +351,7 @@ function collectUnifiedSchedules(today = localDateStr()) {
 
   const pLead = getPeriodRemindDays();
   const cycle = periodStats(state.period || []);
-  if (pLead >= 0 && cycle?.next && localStorage.getItem('reminder_dismissed') !== cycle.next) {
+  if (pLead >= 0 && cycle?.next && getScopedPeriodDismissed(state.uid) !== cycle.next) {
     const until = daysBetween(today, cycle.next);
     if (until <= pLead && until >= -7) {
       items.push({
@@ -375,9 +389,11 @@ function computeNextScheduleDate(item, fromDate) {
   return null;
 }
 
-function confirmRecurringBill(plan) {
+async function confirmRecurringBill(plan, triggerBtn = null) {
   if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
   if (guardPreviewWrite('การบันทึกรายจ่ายประจำ')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const today = localDateStr();
   let nextDate = advanceRecurringDate(plan.nextDate, plan.frequency, plan.dayOfMonth);
   let guard = 0;
@@ -415,12 +431,29 @@ function confirmRecurringBill(plan) {
     updatedAt: nowIso
   };
 
-  const batch = writeBatch(db);
-  batch.set(userDoc(state.uid, 'expense_records', recordId), recordData);
-  batch.set(userDoc(state.uid, 'settings', settingId), updatedPlanData);
-  batch.commit().catch(err => toast('บันทึกรายจ่ายประจำไม่สำเร็จ: ' + err.message, 'err'));
-  toast(`ยืนยันรายจ่าย ${plan.merchant} และเลื่อนรอบถัดไปเป็น ${fmtDate(nextDate)} แล้ว`);
-  renderReminders();
+  await remindersSubmitLock.run(`recurring:${plan.planId}`, async () => {
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      await commitChunkedOperations(
+        [
+          { type: 'set', ref: userDoc(uid, 'expense_records', recordId), data: recordData },
+          { type: 'set', ref: userDoc(uid, 'settings', settingId), data: updatedPlanData }
+        ],
+        {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(epoch, uid)
+        }
+      );
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      toast(`ยืนยันรายจ่าย ${plan.merchant} และเลื่อนรอบถัดไปเป็น ${fmtDate(nextDate)} แล้ว`);
+      renderReminders();
+    } catch (err) {
+      if (isSessionTransitionError(err) || !isAuthEpochCurrent(epoch, uid)) return;
+      toast('บันทึกรายจ่ายประจำไม่สำเร็จ: ' + err.message, 'err');
+    } finally {
+      if (triggerBtn?.isConnected) triggerBtn.disabled = false;
+    }
+  });
 }
 
 export function mountReminders(el) {
@@ -459,11 +492,14 @@ async function onChange(e) {
       renderReminders();
       return;
     }
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const [col, id] = single.dataset.ntRemind.split(':');
     const remindDays = Number(single.value);
     try {
-      updateDoc(userDoc(state.uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() })
-        .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+      updateDoc(userDoc(uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() })
+        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
       toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
     } catch (err) {
       toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
@@ -494,7 +530,7 @@ async function onClick(e) {
   if (e.target.closest('#nt-period-dismiss')) {
     const cycle = periodStats(state.period || []);
     if (cycle?.next) {
-      localStorage.setItem('reminder_dismissed', cycle.next);
+      setScopedPeriodDismissed(state.uid, cycle.next);
       $('#reminder-banner')?.classList.add('hidden');
       void import('./period.js').then(m => m.checkReminder());
       renderReminders();
@@ -502,29 +538,39 @@ async function onClick(e) {
     }
     return;
   }
-  if (e.target.closest('#nt-bulk-apply')) {
+  const bulkApplyBtn = e.target.closest('#nt-bulk-apply');
+  if (bulkApplyBtn) {
     if (guardPreviewWrite('การตั้งค่าแจ้งเตือนหลายรายการ')) return;
+    if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
     const targets = trackedSources().filter(x => selectedKeys.has(x.uidKey));
     if (!targets.length) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
     const remindDays = Number($('#nt-bulk-days', root).value);
-    try {
-      const commits = [];
-      for (let i = 0; i < targets.length; i += 450) {
-        const batch = writeBatch(db);
-        targets.slice(i, i + 450).forEach(x => batch.update(userDoc(state.uid, x.col, x.id), { remindDays, dismissedFor: null, updatedAt: new Date() }));
-        commits.push(batch.commit());
-      }
-      Promise.all(commits).catch(err => {
-        targets.forEach(item => selectedKeys.add(item.uidKey));
-        toast('ตั้งเตือนไม่สำเร็จ: ' + err.message, 'err');
+    await remindersSubmitLock.run('nt-bulk-apply', async () => {
+      bulkApplyBtn.disabled = true;
+      try {
+        const now = new Date();
+        const ops = targets.map(x => ({
+          type: 'update',
+          ref: userDoc(uid, x.col, x.id),
+          data: { remindDays, dismissedFor: null, updatedAt: now }
+        }));
+        await commitChunkedOperations(ops, {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(epoch, uid)
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        selectedKeys.clear();
+        toast(`ตั้งเตือน ${targets.length} รายการเป็น “${remindLabel(remindDays)}” แล้ว`);
         renderReminders();
-      });
-      selectedKeys.clear();
-      toast(`ตั้งเตือน ${targets.length} รายการเป็น “${remindLabel(remindDays)}” แล้ว`);
-      renderReminders();
-    } catch (err) {
-      toast('ตั้งเตือนไม่สำเร็จ: ' + err.message, 'err');
-    }
+      } catch (err) {
+        if (isSessionTransitionError(err) || !isAuthEpochCurrent(epoch, uid)) return;
+        toast('ตั้งเตือนไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (bulkApplyBtn?.isConnected) bulkApplyBtn.disabled = false;
+      }
+    });
     return;
   }
 
@@ -534,10 +580,13 @@ async function onClick(e) {
     const item = collectUnifiedSchedules().find(x => x.uidKey === key);
     if (!item) return;
     if (item.col === 'expense_recurring' && item.plan) {
-      confirmRecurringBill(item.plan);
+      await confirmRecurringBill(item.plan, completeBtn);
       return;
     }
     if (guardPreviewWrite('การบันทึกสถานะกำหนดการ')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const today = localDateStr();
     const baseDate = item.nextDate && item.nextDate > today ? item.nextDate : today;
     const next = computeNextScheduleDate(item, baseDate);
@@ -545,7 +594,7 @@ async function onClick(e) {
     const nextCount = (Number(item.completedCount) || 0) + 1;
     try {
       if (next) {
-        updateDoc(userDoc(state.uid, item.col, item.id), {
+        updateDoc(userDoc(uid, item.col, item.id), {
           date: today,
           nextDate: next,
           done: false,
@@ -553,16 +602,16 @@ async function onClick(e) {
           lastDoneAt: nowIso,
           completedCount: nextCount,
           updatedAt: new Date()
-        }).catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
         toast(`บันทึกเรียบร้อย · รอบถัดไป ${fmtDate(next)}`);
       } else {
         const nextDone = !item.done;
-        updateDoc(userDoc(state.uid, item.col, item.id), {
+        updateDoc(userDoc(uid, item.col, item.id), {
           done: nextDone,
           dismissedFor: item.nextDate || today,
           ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
           updatedAt: new Date()
-        }).catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
         toast(nextDone ? 'ทำเครื่องหมายเสร็จสิ้นแล้ว' : 'เปิดรายการกลับมาอีกครั้งแล้ว');
       }
       renderReminders();
@@ -577,7 +626,7 @@ async function onClick(e) {
     const key = dismiss.dataset.ntDismiss;
     if (key === 'period:next') {
       const cycle = periodStats(state.period || []);
-      if (cycle?.next) localStorage.setItem('reminder_dismissed', cycle.next);
+      if (cycle?.next) setScopedPeriodDismissed(state.uid, cycle.next);
       $('#reminder-banner')?.classList.add('hidden');
       void import('./period.js').then(m => m.checkReminder());
       renderReminders();
@@ -587,13 +636,16 @@ async function onClick(e) {
     const r = collectReminders().find(x => x.uidKey === key);
     if (!r) return;
     if (guardPreviewWrite('การปิดแจ้งเตือนรายการนี้')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     try {
       if (r.kind === 'low') {
-        updateDoc(userDoc(state.uid, r.col, r.id), { lowDismissed: true, updatedAt: new Date() })
-          .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        updateDoc(userDoc(uid, r.col, r.id), { lowDismissed: true, updatedAt: new Date() })
+          .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
       } else {
-        updateDoc(userDoc(state.uid, r.col, r.id), { dismissedFor: r.date, updatedAt: new Date() })
-          .catch(err => toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'));
+        updateDoc(userDoc(uid, r.col, r.id), { dismissedFor: r.date, updatedAt: new Date() })
+          .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
       }
       toast('ปิดแจ้งเตือนรายการนี้สำหรับรอบนี้แล้ว');
     } catch (err) {
@@ -660,7 +712,7 @@ export function renderReminders() {
 
   const cycle = periodStats(state.period || []);
   const pLead = getPeriodRemindDays();
-  const pDismissed = cycle?.next && localStorage.getItem('reminder_dismissed') === cycle.next;
+  const pDismissed = cycle?.next && getScopedPeriodDismissed(state.uid) === cycle.next;
   const notifMeta = getNotifPermissionMeta('Notification' in window ? Notification.permission : 'unsupported');
   const notifState = notifMeta.stateText;
 

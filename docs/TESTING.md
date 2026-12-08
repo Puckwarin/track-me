@@ -11,18 +11,31 @@ Install dependencies with `npm ci`, then run:
 |---|---|
 | `npm run lock:check` | Checks `package.json` vs `package-lock.json` sync and optional platform packages |
 | `npm run lint` | ESLint checks for application source |
-| `npm test` | Vitest unit tests; Firestore Rules tests are skipped unless the Emulator is running |
+| `npm test` | Vitest unit & custom FakeElement UI-handler tests (not Live Browser QA); Emulator suites are skipped unless the Emulator is running |
 | `npm run test:coverage` | Unit tests plus text, HTML, and LCOV coverage reports in `coverage/` |
-| `npm run test:rules` | Starts the Firestore Emulator and runs Rules integration tests |
+| `npm run test:rules` | Starts the Firestore Emulator and runs Rules integration tests (`src/firestoreRules.test.js`) |
+| `npm run test:persistence` | Starts the Firestore Emulator and runs Phase 1 persistence integration tests (`src/persistenceIntegration.test.js`) |
+| `npm run test:emulator` | Starts the Firestore Emulator and runs both `src/firestoreRules.test.js` and `src/persistenceIntegration.test.js` |
 | `npm run build` | Builds the production site |
 
 ## โหมด Demo Preview
 
 รัน `npm run dev` แล้วเลือก **ดูตัวอย่างโดยไม่เข้าสู่ระบบ** ที่หน้า Login ได้ในโหมด Development เท่านั้น โหมดนี้แสดงข้อมูลสมมติในหน่วยความจำ ไม่เชื่อม Firestore และปิดการบันทึก/แก้ไขข้อมูล; กด **ออกจากตัวอย่าง** เพื่อกลับหน้า Login
 
-Coverage thresholds are 10% statements, 8% branches, 7% functions, and 12% lines. They are regression floors, not a claim that the UI is comprehensively covered. Deterministic logic tests cover local date helpers (`localDateStr`, `localMonthStr`, `addDays` in `src/util.test.js`), parsers (food, workout, reminder, statement, slip OCR, Zepp CSV), schema sanitizers, backup/restore planning & batched commits (`src/backup.test.js`), Firestore snapshot listener lifecycle & offline/pending sync indicators (`src/sync.test.js`), expense rules/budgets/recurrence, monthly overview dashboard aggregation & `localStorage` caching (`src/overviewLogic.test.js`), TDEE calculations, cycle statistics, food validation, nutrition/USDA/OFF/exercise image persistent caches (`src/nutrition.test.js`, `src/foodsearch.test.js`, `src/exerciseMedia.test.js`), local OCR sufficiency threshold, AI per-model & provider fallback/cooldown/model routing, 0-token local assistant & fuzzy food matching (`src/services/localAssistant.test.js`), AI assistant roles/tools/notes/feedback/markdown sanitization/write rollback, runtime monitoring, and onboarding state. Tests do not call paid or live external APIs. `src/services/aiService.test.js` has 15 active tests, `src/services/aiAssistant.test.js` has 13 active tests, `src/services/localAssistant.test.js` has 7 active tests, `src/util.test.js` has 6 active tests, `src/zeppParser.test.js` has 9 active tests, `src/nutrition.test.js` has 5 active tests, `src/backup.test.js` has 5 active tests, `src/overviewLogic.test.js` has 4 active tests, `src/sync.test.js` has 2 active tests, `src/foodsearch.test.js` has 2 active tests, `src/exerciseMedia.test.js` has 1 active test, and `src/schema.test.js` has 7 active tests with no skipped tests; on a machine without the Emulator, the 5 Firestore Rules tests are skipped by the regular unit-test run.
+Coverage thresholds are 10% statements, 8% branches, 7% functions, and 12% lines. They are regression floors, not a claim that the UI is comprehensively covered. Deterministic logic tests cover local date helpers (`localDateStr`, `localMonthStr`, `addDays` in `src/util.test.js`), parsers (food, workout, reminder, statement, slip OCR, Zepp CSV), schema sanitizers, backup/restore planning & batched commits (`src/backup.test.js`), Phase 1 batch locking/chunking/deterministic IDs & legacy migration (`src/batch.test.js`, `src/migrate.test.js`), account/storage isolation (`src/accountIsolation.test.js`, `src/storageInventory.test.js`), Phase 1 module-handler integration through a custom `FakeElement` harness (`src/phase1UiIntegration.test.js`, not a real browser), Firestore snapshot listener lifecycle & offline/pending sync indicators (`src/sync.test.js`), expense rules/budgets/recurrence, monthly overview dashboard aggregation & `localStorage` caching (`src/overviewLogic.test.js`), TDEE calculations, cycle statistics, food validation, nutrition/USDA/OFF/exercise image persistent caches (`src/nutrition.test.js`, `src/foodsearch.test.js`, `src/exerciseMedia.test.js`), local OCR sufficiency threshold, AI per-model & provider fallback/cooldown/model routing, 0-token local assistant & fuzzy food matching (`src/services/localAssistant.test.js`), AI assistant roles/tools/notes/feedback/markdown sanitization/write rollback, runtime monitoring, and onboarding state. Tests do not call paid or live external APIs. On a machine without Java 21 / Firestore Emulator, `src/firestoreRules.test.js` and `src/persistenceIntegration.test.js` are skipped by `npm test`; explicit `test:rules`, `test:persistence`, and `test:emulator` scripts require a running Emulator and fail if its host is not provided to Vitest.
 
-ผลตรวจสอบล่าสุด (v6.10.2 · ซิงค์เวอร์ชันและเอกสารเป็น v6.10.2, 2026-12-04):
+ผลตรวจสอบล่าสุดบน Phase 1 follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` (`v6.10.2`):
+
+- `npm run lock:check`: ผ่าน (`1,234` entries, `0 missing optionalDependencies`)
+- `npm run lint` (`eslint src`): ผ่าน ไม่มี errors หรือ warnings
+- `npm test` (`vitest run`) และ `npm run test:coverage`: ผ่าน **335 tests / 10 skipped** (`54 passed | 2 skipped (56)` files); UI-handler tests ใช้ custom FakeElement harness ไม่ใช่ Live Browser QA; Emulator suites ถูก skip ในเครื่องนี้เพราะไม่มี Java Runtime
+- `npm run build`: ผ่านใน local follow-up validation (`262 modules transformed`; PWA precache 68 entries)
+- Historical GitHub Actions run `#196` at head `272d3faf65bc146f9849623520f90c4479e0c66c`: Coverage 322 passed / 10 skipped; Rules Emulator 5/5; Persistence Emulator 5/5; Build passed. Run `#198` at `18141bbe8999f03c67e00d185f338ba0331d621d` also passed the prior P1-R1..R3 remediation.
+- Follow-up CI [run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227) at `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` passed Coverage `335/10 skipped`, Rules Emulator `5/5`, Persistence Emulator `5/5`, and Build; Deploy and Pages artifact were skipped. Runs `#196/#198/#199` are historical evidence for earlier commits.
+- `npm run test:rules` and `npm run test:persistence` were attempted locally but did not start because Java Runtime is unavailable; no local Emulator pass is claimed.
+- **รายการที่ยังต้องยืนยันต่อ:** ทำ Manual Browser QA ด้วยบัญชีทดสอบ 2 บัญชีบน staging/non-production เท่านั้น (`Account A → Logout → Account B`, `Preview → Login`, Duplicate Submit / Offline บน 7 โมดูล); Production data/account ไม่ใช่ test target และห้ามใช้สำหรับ checklist นี้
+
+ผลตรวจสอบก่อนหน้า (v6.10.2 · ซิงค์เวอร์ชันและเอกสารเป็น v6.10.2, 2026-12-04):
 
 - `npm run lock:check`: ผ่าน (`1,234` entries, `0 missing optionalDependencies`; ซิงค์เวอร์ชัน `6.10.2` ใน `package.json` และ `package-lock.json`)
 - `npm run lint` (`eslint src`): ผ่าน ไม่มี errors หรือ warnings
@@ -185,9 +198,29 @@ The onboarding tests cover first-sign-in detection, existing-account bypass, sav
 
 ## GitHub Actions
 
-`.github/workflows/build.yml` runs lint, unit tests with coverage, Firestore Rules Emulator tests, and a production build on pull requests to `main`, pushes to `main` and `integration/**`, and manual dispatch. The Pages artifact is deployed only after all checks pass on `main`. This replaces the former second Pages build workflow to avoid duplicate builds. The daily push workflow remains separate.
+`.github/workflows/build.yml` runs lint, unit tests with coverage, separate Firestore Rules (`npm run test:rules`) and Phase 1 Persistence (`npm run test:persistence`) Emulator steps, and a production build on pull requests to `main`, pushes to `main` and `integration/**`, and manual dispatch. Both Emulator scripts require the host inside Vitest so missing Emulator configuration fails instead of silently skipping; `npm run test:emulator` remains a combined local convenience command. The Pages artifact is deployed only after all checks pass on `main`. This replaces the former second Pages build workflow to avoid duplicate builds. The daily push workflow remains separate.
 
-CI uses Node.js 24 and Java 21, caches npm dependencies and the Firebase Emulator, and uses `npm ci` so lockfile or install failures stop the check clearly. Local `npm run test:rules` also requires a Java 21+ runtime; it uses only the `track-me-rules-test` Emulator project and never production.
+CI uses Node.js 24 and Java 21, caches npm dependencies and the Firebase Emulator, and uses `npm ci` so lockfile or install failures stop the check clearly. Local `npm run test:rules`, `npm run test:persistence`, and `npm run test:emulator` also require a Java 21+ runtime; they use only the `track-me-rules-test` Emulator project and never production.
+
+## Phase 1 account-session isolation regression coverage
+
+The Phase 1 account-session follow-up adds regression checks for asynchronous work that outlives its originating account session:
+
+- `src/phase1UiIntegration.test.js`: delayed delete confirmations from Account A must not issue Firestore deletes after switching to Account B (Inventory, Lab, Body, and Reminder Log).
+- `src/sync.test.js`: a queued Firestore snapshot from Account A must be ignored after switching to Account B; the stale listener is cancelled and does not update application state or sync status.
+- Source guards bind relevant writes, confirmations, modal callbacks, backup export, and snapshot callbacks to the UID/Auth Epoch captured by the originating action.
+
+**Verified CI evidence:** GitHub Actions [run #230](https://github.com/Puckwarin/track-me/actions/runs/47859317056), tested head `ac090ff2c068e29ea7c056f79a17cfb5ff244375`:
+- Lint: PASS
+- Coverage: 54 test files passed, 2 skipped; 340 tests passed, 10 skipped
+- Firestore Rules Emulator: 5/5 passed
+- Phase 1 Persistence Emulator: 5/5 passed
+- Production build: PASS
+- Deploy / Pages artifact: SKIPPED for pull request
+
+These automated tests do not replace Live Browser QA with two staging accounts. That QA remains blocked until authorized staging test accounts are available; no Production account or data was used.
+
+---
 
 ## Runtime error reporting and privacy
 

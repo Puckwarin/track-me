@@ -1,15 +1,43 @@
 import { addDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { userCol, userDoc } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, daysBetween, addDays, toast, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows } from './ui.js';
 import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
+import {
+  getScopedPeriodDismissed,
+  getScopedPeriodNotified,
+  setScopedPeriodDismissed,
+  setScopedPeriodNotified
+} from './storageIsolation.js';
 
 export { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays };
 
 let root, activePeriodTab = 'main', selectedCalDate = '', cal = (() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })();
+
+registerAccountResetHook(() => {
+  selectedCalDate = '';
+  activePeriodTab = 'main';
+  const banner = $('#reminder-banner');
+  if (banner && !state.uid) {
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+  }
+  if (root?.isConnected) {
+    if (!state.uid) root.innerHTML = '';
+    else {
+      ['p-start', 'p-end', 'p-note'].forEach(id => {
+        const input = $('#' + id, root);
+        if (input) input.value = '';
+      });
+      const flow = $('#p-flow', root);
+      if (flow) flow.value = '';
+      render();
+    }
+  }
+});
 
 function setPeriodTab(tab) {
   if (!root) return;
@@ -148,11 +176,18 @@ export function mountPeriod(el) {
       if (guardPreviewWrite('การอัปเดตวันสิ้นสุดรอบเดือน')) return;
       const p = state.period.find(i => i.id === end.dataset.end); if (!p) return;
       const d = localDateStr();
-      updateDoc(userDoc(state.uid, 'period_records', p.id), { end: d < p.start ? p.start : d }).catch(err => toast(err.message, 'err'));
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+      updateDoc(userDoc(uid, 'period_records', p.id), { end: d < p.start ? p.start : d })
+        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
     }
     if (del) {
       if (guardPreviewWrite('การลบบันทึกรอบเดือน')) return;
       const delId = del.dataset.del;
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       const ok = await confirmDialog({
         title: 'ลบบันทึกประจำเดือน?',
         message: 'ต้องการลบบันทึกประจำเดือนนี้ใช่หรือไม่?',
@@ -160,8 +195,9 @@ export function mountPeriod(el) {
         cancelText: 'ยกเลิก',
         danger: true
       });
-      if (!ok) return;
-      deleteDoc(userDoc(state.uid, 'period_records', delId)).catch(err => toast(err.message, 'err'));
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+      deleteDoc(userDoc(uid, 'period_records', delId))
+        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
     }
   });
   setPeriodTab('main');
@@ -313,6 +349,9 @@ export function render() {
 
 async function save() {
   if (guardPreviewWrite('การบันทึกรอบเดือน')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid) return;
   const start = $('#p-start', root).value, end = $('#p-end', root).value;
   const flow = $('#p-flow', root).value, note = $('#p-note', root).value.trim();
   if (!isValidCalendarDate(start)) return toast('กรุณาเลือกวันแรกที่ประจำเดือนมาให้ถูกต้อง', 'err');
@@ -326,10 +365,10 @@ async function save() {
       cancelText: 'ยกเลิก',
       danger: false
     });
-    if (!ok) return;
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
   }
-  addDoc(userCol(state.uid, 'period_records'), { start, end: end || null, flow, note, createdAt: new Date() })
-    .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
+  addDoc(userCol(uid, 'period_records'), { start, end: end || null, flow, note, createdAt: new Date() })
+    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
   ['p-end', 'p-note'].forEach(id => { $('#' + id, root).value = ''; });
   $('#p-flow', root).value = '';
   $('#p-start', root).value = localDateStr();
@@ -341,23 +380,24 @@ export function checkReminder() {
   const banner = $('#reminder-banner');
   if (!banner) return;
   banner.classList.add('hidden');
+  if (!state.uid) return;
   const days = getPeriodRemindDays();
   const s = periodStats(state.period);
   if (days < 0 || !s?.next) return;
   const until = daysBetween(localDateStr(), s.next);
   if (until < -7 || until > days) return;
   const text = until === 0 ? 'วันนี้ประจำเดือนน่าจะมา (ค่าประมาณ)' : until < 0 ? `เลยวันคาดการณ์ประจำเดือนมา ${-until} วัน (~${fmtDate(s.next)})` : `ประจำเดือนน่าจะมาในอีก ${until} วัน (~${fmtDate(s.next)}) · ค่าประมาณ`;
-  if (localStorage.getItem('reminder_dismissed') !== s.next) {
+  if (getScopedPeriodDismissed(state.uid) !== s.next) {
     banner.innerHTML = `<div class="max-w-6xl mx-auto px-4 py-1.5 flex items-center justify-between gap-3 text-sm"><span class="inline-flex items-center gap-2 min-w-0">${iconSvg('period', { size: 16, className: 'text-pink-600 shrink-0' })}<span>${esc(text)}</span></span><button id="rem-x" type="button" class="text-pink-700 underline text-xs font-semibold min-h-[44px] px-2 shrink-0">ปิด</button></div>`;
     banner.classList.remove('hidden');
     $('#rem-x', banner).addEventListener('click', () => {
-      localStorage.setItem('reminder_dismissed', s.next);
+      setScopedPeriodDismissed(state.uid, s.next);
       banner.classList.add('hidden');
       window.dispatchEvent(new Event('trackme:reminders'));
     });
   }
-  if ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('reminder_notified') !== s.next) {
-    localStorage.setItem('reminder_notified', s.next);
+  if ('Notification' in window && Notification.permission === 'granted' && getScopedPeriodNotified(state.uid) !== s.next) {
+    setScopedPeriodNotified(state.uid, s.next);
     navigator.serviceWorker?.ready.then(r => r.showNotification('Track Me', { body: text, icon: import.meta.env.BASE_URL + 'icon-192.png' })).catch(() => {});
   }
 }

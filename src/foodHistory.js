@@ -1,6 +1,6 @@
-import { writeBatch, doc } from 'firebase/firestore';
+import { doc, writeBatch } from 'firebase/firestore';
 import { db, userCol } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent } from './state.js';
 import { $, addDays, esc, fmtDate, localDateStr, openModal, round1, toast } from './util.js';
 import { getFoodRecordsInRange } from './foodService.js';
 import { buildWeekStripRange, centerStripPill, weekNavBarHtml } from './ui.js';
@@ -9,6 +9,7 @@ import { MEAL_ICONS, MEAL_ORDER } from './foodConstants.js';
 import { foodLogName, foodLogPortion, resolveRecordMealName } from './foodCalculations.js';
 import { getMeals } from './profile.js';
 import { guardPreviewWrite } from './preview.js';
+import { commitChunkedOperations, isSessionTransitionError } from './batch.js';
 
 export function openFoodHistorySearch() {
   const today = localDateStr();
@@ -80,39 +81,59 @@ export function openFoodHistorySearch() {
     }
   };
 
+  const modalUid = state.uid;
+  const modalEpoch = getAuthEpoch();
+
   const copyRecords = async (records, triggerBtn = null) => {
     if (isCopying) return;
     if (guardPreviewWrite('การคัดลอกประวัติอาหาร')) return;
-    if (!state.uid || !records.length) return;
+    if (!modalUid || !records.length) return;
+    if (!isAuthEpochCurrent(modalEpoch, modalUid)) {
+      m.close();
+      return;
+    }
     const destDate = targetDate();
     const meals = getMeals();
     const fallbackMeal = meals[0] || { id: 'breakfast', name: MEAL_ORDER[0] };
     const now = new Date();
-    const batch = writeBatch(db);
-    const colRef = userCol(state.uid, 'food_records');
-    records.forEach(src => {
+    const colRef = userCol(modalUid, 'food_records');
+    const ops = records.map(src => {
       const rest = { ...src };
       delete rest.id;
       delete rest.createdAt;
       delete rest.updatedAt;
       const resolvedName = resolveRecordMealName(src, meals);
       const matchedMeal = meals.find(x => (src.mealId && x.id === src.mealId) || x.name === resolvedName || x.name === src.meal);
-      batch.set(doc(colRef), {
+      const payload = {
         ...rest,
         date: destDate,
         mealId: matchedMeal?.id || src.mealId || fallbackMeal.id,
         meal: matchedMeal?.name || resolvedName || src.meal || fallbackMeal.name,
         createdAt: now,
         copiedFrom: src.date || destDate
-      });
+      };
+      return {
+        apply: batch => batch.set(doc(colRef), payload)
+      };
     });
     isCopying = true;
     setCopyBusy(true, triggerBtn);
     try {
-      await batch.commit();
+      await commitChunkedOperations(ops, {
+        createBatch: () => writeBatch(db),
+        isCurrent: () => isAuthEpochCurrent(modalEpoch, modalUid)
+      });
+      if (!isAuthEpochCurrent(modalEpoch, modalUid)) {
+        m.close();
+        return;
+      }
       toast(`คัดลอก ${records.length} รายการลงวันที่ ${fmtDate(destDate)} แล้ว`);
       m.close();
     } catch (err) {
+      if (isSessionTransitionError(err) || !isAuthEpochCurrent(modalEpoch, modalUid)) {
+        m.close();
+        return;
+      }
       toast('คัดลอกไม่สำเร็จ: ' + err.message, 'err');
     } finally {
       isCopying = false;
@@ -242,13 +263,15 @@ export function openFoodHistorySearch() {
 
   let searchTimer = null;
   const search = async () => {
+    if (!isAuthEpochCurrent(modalEpoch, modalUid)) { m.close(); return; }
     const q = $('#fh-q', m.el).value.trim().toLowerCase();
     const to = activeDate;
     const from = rangeDays === 0 ? activeDate : addDays(activeDate, -rangeDays);
     const out = $('#fh-res', m.el);
     out.textContent = 'กำลังค้นหา...';
     try {
-      const snap = await getFoodRecordsInRange(state.uid, from, to);
+      const snap = await getFoodRecordsInRange(modalUid, from, to);
+      if (!isAuthEpochCurrent(modalEpoch, modalUid)) { m.close(); return; }
       const activeMeals = getMeals();
       const rows = snap.docs
         .map(d => d.data())
@@ -262,6 +285,7 @@ export function openFoodHistorySearch() {
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
       renderGroups(rows);
     } catch (err) {
+      if (!isAuthEpochCurrent(modalEpoch, modalUid)) { m.close(); return; }
       out.textContent = 'ค้นหาไม่สำเร็จ: ' + err.message;
     }
   };

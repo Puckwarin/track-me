@@ -1,14 +1,69 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { state, bumpAuthEpoch, runAccountResetHooks } from './state.js';
 import {
   addDays,
   addMonthsLocal,
+  confirmDialog,
   daysBetween,
   isValidCalendarDate,
   localDateStr,
   mondayOf,
   monthEndDate,
+  openModal,
   shiftMonth
 } from './util.js';
+
+function stubModalDom() {
+  class FakeElement {
+    constructor() {
+      this.isConnected = false;
+      this.listeners = new Map();
+      this.children = [];
+      this.className = '';
+    }
+
+    set innerHTML(value) {
+      this._innerHTML = value;
+      this.firstElementChild = new FakeElement();
+    }
+
+    get innerHTML() { return this._innerHTML; }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+    setAttribute() {}
+    addEventListener(type, fn) { this.listeners.set(type, fn); }
+    removeEventListener(type) { this.listeners.delete(type); }
+    focus() {}
+    contains() { return false; }
+    getClientRects() { return []; }
+    remove() { this.isConnected = false; }
+  }
+
+  const body = new FakeElement();
+  body.appendChild = el => {
+    el.isConnected = true;
+    body.children.push(el);
+    return el;
+  };
+  const doc = {
+    body,
+    activeElement: null,
+    createElement: () => new FakeElement(),
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  vi.stubGlobal('HTMLElement', FakeElement);
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('requestAnimationFrame', () => 0);
+}
+
+afterEach(() => {
+  state.uid = null;
+  bumpAuthEpoch();
+  runAccountResetHooks();
+  vi.unstubAllGlobals();
+});
 
 describe('local date and calendar utilities', () => {
   it('formats localDateStr from local calendar components without UTC day shift', () => {
@@ -70,5 +125,51 @@ describe('local date and calendar utilities', () => {
     expect(monthEndDate('2024-02')).toBe('2024-02-29');
     expect(monthEndDate('2026-04')).toBe('2026-04-30');
     expect(monthEndDate('2026-12')).toBe('2026-12-31');
+  });
+});
+
+describe('account-bound modal lifecycle', () => {
+  it('closes open modals when the account session resets and marks them stale', () => {
+    stubModalDom();
+    state.uid = 'account-A';
+    const epochA = bumpAuthEpoch();
+    const modal = openModal('<p>Account A</p>');
+
+    state.uid = 'account-B';
+    bumpAuthEpoch();
+    runAccountResetHooks();
+
+    expect(modal.el.isConnected).toBe(false);
+    expect(modal.isSessionCurrent()).toBe(false);
+    expect(modal.epoch).toBe(epochA);
+  });
+
+  it('blocks stale modal interactions even before reset hooks close the modal', () => {
+    stubModalDom();
+    state.uid = 'account-A';
+    const modal = openModal('<p>Account A</p>');
+    const preventDefault = vi.fn();
+    const stopImmediatePropagation = vi.fn();
+    state.uid = 'account-B';
+    bumpAuthEpoch();
+
+    modal.el.listeners.get('click')({ preventDefault, stopImmediatePropagation });
+
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(stopImmediatePropagation).toHaveBeenCalledOnce();
+    expect(modal.el.isConnected).toBe(false);
+  });
+
+  it('resolves pending confirmation as cancelled when its session ends', async () => {
+    stubModalDom();
+    state.uid = 'account-A';
+    bumpAuthEpoch();
+    const pending = confirmDialog({ message: 'Confirm account A action' });
+
+    state.uid = null;
+    bumpAuthEpoch();
+    runAccountResetHooks();
+
+    await expect(pending).resolves.toBe(false);
   });
 });

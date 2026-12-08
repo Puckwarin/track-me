@@ -1,9 +1,10 @@
-import { state, emit } from './state.js';
+import { state, emit, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, toNum, round1, toast, actionToast, confirmDialog, noticeDialog, openModal } from './util.js';
 import { bodyLatest } from './bodyStats.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { resolveRecordMealName } from './foodCalculations.js';
+import { createSubmitLock, commitChunkedOperations } from './batch.js';
 
 export const ACTIVITY = [
   ['sedentary', 'นั่งทำงานเป็นหลัก แทบไม่ออกกำลังกาย', 1.2],
@@ -404,6 +405,25 @@ let cachedFoodRecords = null;
 let cachedFoodUid = null;
 let foodRecordsPromise = null;
 
+const profileSubmitLock = createSubmitLock();
+
+export function resetProfileState() {
+  cachedFoodRecords = null;
+  cachedFoodUid = null;
+  foodRecordsPromise = null;
+  autoMigrateRunning = false;
+  dirty = false;
+  meals = [];
+  originalMeals = [];
+  activeRenameToast?.dismiss?.();
+  activeRenameToast = null;
+  notifiedRenameKeys.clear();
+  profileSubmitLock.clear();
+  if (root?.isConnected) fill();
+}
+
+registerAccountResetHook(resetProfileState);
+
 async function fetchUserFoodRecords(uid, { force = false } = {}) {
   if (!uid || isPreviewMode()) return Array.isArray(state.todayFood) ? state.todayFood : [];
   if (!force && cachedFoodUid === uid && Array.isArray(cachedFoodRecords)) {
@@ -412,40 +432,46 @@ async function fetchUserFoodRecords(uid, { force = false } = {}) {
   if (!force && foodRecordsPromise && cachedFoodUid === uid) {
     return foodRecordsPromise;
   }
+  const epoch = getAuthEpoch();
   cachedFoodUid = uid;
   foodRecordsPromise = loadFirestoreRuntime()
     .then(async runtime => {
+      if (!isAuthEpochCurrent(epoch, uid)) return [];
       const snap = await runtime.getDocs(runtime.userCol(uid, 'food_records'));
+      if (!isAuthEpochCurrent(epoch, uid)) return [];
       const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       cachedFoodRecords = list;
       return list;
     })
-    .catch(() => (Array.isArray(state.todayFood) ? state.todayFood : []))
+    .catch(() => (isAuthEpochCurrent(epoch, uid) && Array.isArray(state.todayFood) ? state.todayFood : []))
     .finally(() => {
-      foodRecordsPromise = null;
+      if (isAuthEpochCurrent(epoch, uid)) foodRecordsPromise = null;
     });
   return foodRecordsPromise;
 }
 
 async function commitFoodRecordUpdates(uid, updates) {
   if (!uid || !updates?.length || isPreviewMode()) return 0;
+  const epoch = getAuthEpoch();
   const runtime = await loadFirestoreRuntime();
+  if (!isAuthEpochCurrent(epoch, uid)) return 0;
   const now = new Date();
-  let committed = 0;
-  for (let i = 0; i < updates.length; i += 450) {
-    const chunk = updates.slice(i, i + 450);
-    const batch = runtime.writeBatch(runtime.db);
-    chunk.forEach(item => {
-      batch.update(runtime.doc(runtime.userCol(uid, 'food_records'), item.id), {
-        meal: item.meal,
-        mealId: item.mealId,
-        meal_type: item.meal_type ?? item.meal,
-        updatedAt: now
-      });
-    });
-    await batch.commit();
-    committed += chunk.length;
-  }
+  const ops = updates.map(item => ({
+    type: 'update',
+    ref: runtime.doc(runtime.userCol(uid, 'food_records'), item.id),
+    data: {
+      meal: item.meal,
+      mealId: item.mealId,
+      meal_type: item.meal_type ?? item.meal,
+      updatedAt: now
+    }
+  }));
+  const res = await commitChunkedOperations(ops, {
+    createBatch: () => runtime.writeBatch(runtime.db),
+    isCurrent: () => isAuthEpochCurrent(epoch, uid)
+  });
+  if (!isAuthEpochCurrent(epoch, uid)) return 0;
+  const committed = res.committedOps;
   const updateById = new Map(updates.map(u => [u.id, u]));
   if (Array.isArray(cachedFoodRecords)) {
     cachedFoodRecords = cachedFoodRecords.map(r => {
@@ -494,8 +520,11 @@ export async function autoMigrateMealRenameConflicts(uid = state.uid) {
 export async function openMealOrganizerModal() {
   if (guardPreviewWrite('การจัดระเบียบและย้ายมื้อในประวัติอาหาร')) return;
   const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid) return;
   const currentMeals = getMeals().map(m => ({ id: m.id, name: String(m.name || '').trim() })).filter(m => m.name);
   const records = await fetchUserFoodRecords(uid, { force: true });
+  if (!isAuthEpochCurrent(epoch, uid)) return;
   const report = detectMealRenameConflicts(currentMeals, records);
   const allOrphans = findOrphanedMealGroups(currentMeals, records);
 
@@ -540,9 +569,15 @@ export async function openMealOrganizerModal() {
       </div>
     </div>`, { wide: true });
 
+  const modalUid = uid;
+  const modalEpoch = epoch;
+
   $('#org-apply', el)?.addEventListener('click', async e => {
     const btn = e.currentTarget;
-    btn.disabled = true;
+    if (!isAuthEpochCurrent(modalEpoch, modalUid)) {
+      close();
+      return;
+    }
     const mappings = {};
     el.querySelectorAll('[data-org-map]').forEach(sel => {
       if (sel.value) mappings[sel.dataset.orgMap] = sel.value;
@@ -554,21 +589,33 @@ export async function openMealOrganizerModal() {
     const finalUpdates = [...mergedMap.values()];
 
     if (!finalUpdates.length) {
-      btn.disabled = false;
       toast('กรุณาเลือกมื้อปลายทางอย่างน้อย 1 กลุ่ม', 'warn');
       return;
     }
 
-    try {
-      const count = await commitFoodRecordUpdates(uid, finalUpdates);
-      window.dispatchEvent(new Event('trackme:data-change'));
-      close();
-      toast(`ย้ายประวัติอาหาร ${count.toLocaleString()} รายการเรียบร้อยแล้ว`);
-      if (root) renderMealUsageSummary();
-    } catch (err) {
-      btn.disabled = false;
-      toast('ย้ายประวัติไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'err');
-    }
+    const done = await profileSubmitLock.run(async () => {
+      btn.disabled = true;
+      try {
+        const count = await commitFoodRecordUpdates(modalUid, finalUpdates);
+        if (!isAuthEpochCurrent(modalEpoch, modalUid)) {
+          close();
+          return true;
+        }
+        window.dispatchEvent(new Event('trackme:data-change'));
+        close();
+        toast(`ย้ายประวัติอาหาร ${count.toLocaleString()} รายการเรียบร้อยแล้ว`);
+        if (root) renderMealUsageSummary();
+        return true;
+      } catch (err) {
+        if (isAuthEpochCurrent(modalEpoch, modalUid)) {
+          toast('ย้ายประวัติไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'err');
+        }
+        return false;
+      } finally {
+        if (btn.isConnected) btn.disabled = false;
+      }
+    });
+    if (done === null) return;
   });
 }
 
@@ -650,9 +697,13 @@ export function mountProfile(el) {
     const idx = +b.dataset.rm;
     const target = meals[idx];
     if (!target) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid) return;
 
     const prev = originalMeals.find(o => o.id === target.id);
-    const records = await fetchUserFoodRecords(state.uid);
+    const records = await fetchUserFoodRecords(uid);
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     const matchCount = records.filter(r =>
       (r?.mealId && r.mealId === target.id) ||
       normMealName(rawMealOf(r)) === normMealName(target.name) ||
@@ -667,6 +718,7 @@ export function mountProfile(el) {
         okText: 'เข้าใจแล้ว',
         tone: 'warn'
       });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       if (choice === 'action') void openMealOrganizerModal();
       return;
     }
@@ -677,7 +729,7 @@ export function mountProfile(el) {
       confirmText: 'ลบมื้อนี้',
       danger: true
     });
-    if (!ok) return;
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
 
     meals.splice(idx, 1);
     dirty = true;
@@ -836,6 +888,7 @@ function preview() {
 
 async function syncRenamedMealsToFoodRecords(uid, renamedPairs) {
   if (!uid || !renamedPairs.length || isPreviewMode()) return 0;
+  const epoch = getAuthEpoch();
   try {
     const records = await fetchUserFoodRecords(uid, { force: true });
     const updates = [];
@@ -850,96 +903,113 @@ async function syncRenamedMealsToFoodRecords(uid, renamedPairs) {
     const dedup = new Map(updates.map(u => [u.id, u]));
     return await commitFoodRecordUpdates(uid, [...dedup.values()]);
   } catch (err) {
-    toast('อัปเดตชื่อมื้อในประวัติอาหารไม่ครบ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'err');
+    if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตชื่อมื้อในประวัติอาหารไม่ครบ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'err');
     return 0;
   }
 }
 
 async function save({ skipRenameConfirm = false } = {}) {
   if (guardPreviewWrite('การบันทึกเป้าหมายและมื้ออาหาร')) return;
-  readMeals();
-  if (!enforceMinimums(true)) return;
-  const p = draft();
-  const maxBirthYear = new Date().getFullYear();
-  if (p.birthYear !== null && (!Number.isInteger(p.birthYear) || p.birthYear < 1900 || p.birthYear > maxBirthYear)) {
-    return toast(`ปีเกิดต้องเป็น ค.ศ. ระหว่าง 1900 – ${maxBirthYear}`, 'err');
-  }
-  if (p.heightCm !== null && (p.heightCm <= 0 || p.heightCm > 300)) {
-    return toast('ส่วนสูงต้องอยู่ระหว่าง 1 – 300 ซม.', 'err');
-  }
-  if (p.weightKg !== null && (p.weightKg <= 0 || p.weightKg > 500)) {
-    return toast('น้ำหนักต้องอยู่ระหว่าง 1 – 500 กก.', 'err');
-  }
-  if (!Number.isFinite(p.adjust) || Math.abs(p.adjust) > 1500) {
-    return toast('ส่วนต่างจาก TDEE ต้องอยู่ระหว่าง -1,500 ถึง +1,500 kcal', 'err');
-  }
-  if (p.kcalOverride !== null && (p.kcalOverride <= 0 || p.kcalOverride > 20000)) {
-    return toast('แคลอรี่เป้าหมายต้องอยู่ระหว่าง 1 – 20,000 kcal', 'err');
-  }
-  if (!meals.every(m => String(m.name).trim())) return toast('ตั้งชื่อมื้อให้ครบ', 'err');
-  const nextMeals = meals.map(m => ({ id: m.id, name: String(m.name).trim() }));
+  await profileSubmitLock.run(async () => {
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid) return;
+    readMeals();
+    if (!enforceMinimums(true)) return;
+    const p = draft();
+    const maxBirthYear = new Date().getFullYear();
+    if (p.birthYear !== null && (!Number.isInteger(p.birthYear) || p.birthYear < 1900 || p.birthYear > maxBirthYear)) {
+      return toast(`ปีเกิดต้องเป็น ค.ศ. ระหว่าง 1900 – ${maxBirthYear}`, 'err');
+    }
+    if (p.heightCm !== null && (p.heightCm <= 0 || p.heightCm > 300)) {
+      return toast('ส่วนสูงต้องอยู่ระหว่าง 1 – 300 ซม.', 'err');
+    }
+    if (p.weightKg !== null && (p.weightKg <= 0 || p.weightKg > 500)) {
+      return toast('น้ำหนักต้องอยู่ระหว่าง 1 – 500 กก.', 'err');
+    }
+    if (!Number.isFinite(p.adjust) || Math.abs(p.adjust) > 1500) {
+      return toast('ส่วนต่างจาก TDEE ต้องอยู่ระหว่าง -1,500 ถึง +1,500 kcal', 'err');
+    }
+    if (p.kcalOverride !== null && (p.kcalOverride <= 0 || p.kcalOverride > 20000)) {
+      return toast('แคลอรี่เป้าหมายต้องอยู่ระหว่าง 1 – 20,000 kcal', 'err');
+    }
+    if (!meals.every(m => String(m.name).trim())) return toast('ตั้งชื่อมื้อให้ครบ', 'err');
+    const nextMeals = meals.map(m => ({ id: m.id, name: String(m.name).trim() }));
 
-  const nameConflicts = findMealNameConflicts(nextMeals);
-  if (nameConflicts.hasConflicts) {
-    await noticeDialog({
-      title: 'พบชื่อมื้ออาหารซ้ำกัน',
-      message: `มีชื่อมื้ออาหารซ้ำกัน: ${nameConflicts.conflictingNames.join(', ')}\nกรุณาตั้งชื่อมื้อแต่ละรายการให้แตกต่างกันก่อนบันทึก เพื่อป้องกันประวัติอาหารรวมผิดมื้อ`,
-      tone: 'warn'
-    });
-    return;
-  }
+    const nameConflicts = findMealNameConflicts(nextMeals);
+    if (nameConflicts.hasConflicts) {
+      await noticeDialog({
+        title: 'พบชื่อมื้ออาหารซ้ำกัน',
+        message: `มีชื่อมื้ออาหารซ้ำกัน: ${nameConflicts.conflictingNames.join(', ')}\nกรุณาตั้งชื่อมื้อแต่ละรายการให้แตกต่างกันก่อนบันทึก เพื่อป้องกันประวัติอาหารรวมผิดมื้อ`,
+        tone: 'warn'
+      });
+      return;
+    }
 
-  const records = await fetchUserFoodRecords(state.uid, { force: true });
-  const impact = analyzeMealChangeImpacts(originalMeals, nextMeals, records);
+    const records = await fetchUserFoodRecords(uid, { force: true });
+    if (!isAuthEpochCurrent(epoch, uid)) return;
+    const impact = analyzeMealChangeImpacts(originalMeals, nextMeals, records);
 
-  if (impact.renamed.length && !skipRenameConfirm) {
-    const lines = impact.renamed.map(r => `• “${r.prevName}” → “${r.nextName}” (${r.matchCount.toLocaleString()} รายการ)`);
-    const impactLine = impact.totalRenameCount > 0
-      ? `พบประวัติอาหารที่ได้รับผลกระทบ ${impact.totalRenameCount.toLocaleString()} รายการ ระบบจะย้ายประวัติเดิมทั้งหมดตามไปชื่อใหม่ให้อัตโนมัติ`
-      : 'พบประวัติอาหารที่ได้รับผลกระทบ 0 รายการ (เฉพาะรายการใหม่จะใช้ชื่อมื้อใหม่)';
-    const ok = await confirmDialog({
-      title: 'ยืนยันการเปลี่ยนชื่อมื้ออาหาร?',
-      message: `${lines.join('\n')}\n\n${impactLine}`,
-      confirmText: impact.totalRenameCount > 0
-        ? `บันทึกและย้าย ${impact.totalRenameCount.toLocaleString()} รายการ`
-        : 'บันทึกการเปลี่ยนชื่อ'
-    });
-    if (!ok) return;
-  }
+    if (impact.renamed.length && !skipRenameConfirm) {
+      const lines = impact.renamed.map(r => `• “${r.prevName}” → “${r.nextName}” (${r.matchCount.toLocaleString()} รายการ)`);
+      const impactLine = impact.totalRenameCount > 0
+        ? `พบประวัติอาหารที่ได้รับผลกระทบ ${impact.totalRenameCount.toLocaleString()} รายการ ระบบจะย้ายประวัติเดิมทั้งหมดตามไปชื่อใหม่ให้อัตโนมัติ`
+        : 'พบประวัติอาหารที่ได้รับผลกระทบ 0 รายการ (เฉพาะรายการใหม่จะใช้ชื่อมื้อใหม่)';
+      const ok = await confirmDialog({
+        title: 'ยืนยันการเปลี่ยนชื่อมื้ออาหาร?',
+        message: `${lines.join('\n')}\n\n${impactLine}`,
+        confirmText: impact.totalRenameCount > 0
+          ? `บันทึกและย้าย ${impact.totalRenameCount.toLocaleString()} รายการ`
+          : 'บันทึกการเปลี่ยนชื่อ'
+      });
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    }
 
-  const renamedPairs = impact.renamed.map(r => ({ id: r.id, prevName: r.prevName, nextName: r.nextName }));
-  const rec = { ...p, meals: nextMeals, updatedAt: new Date() };
-  for (const k of Object.keys(rec)) if (rec[k] === null || rec[k] === undefined) delete rec[k];
-  const uid = state.uid;
+    const saveBtn = $('#pf-save', root);
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const renamedPairs = impact.renamed.map(r => ({ id: r.id, prevName: r.prevName, nextName: r.nextName }));
+      const rec = { ...p, meals: nextMeals, updatedAt: new Date() };
+      for (const k of Object.keys(rec)) if (rec[k] === null || rec[k] === undefined) delete rec[k];
 
-  void loadFirestoreRuntime()
-    .then(runtime => runtime.setDoc(runtime.userDoc(uid, 'settings', 'profile'), rec))
-    .catch(error => toast('บันทึกไม่สำเร็จ: ' + error.message, 'err'));
+      const runtime = await loadFirestoreRuntime();
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      await runtime.setDoc(runtime.userDoc(uid, 'settings', 'profile'), rec);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
 
-  state.profile = { ...(state.profile || {}), ...rec };
-  if (renamedPairs.length && Array.isArray(state.todayFood)) {
-    state.todayFood = state.todayFood.map(r => {
-      const match = renamedPairs.find(pair => (r.mealId && r.mealId === pair.id) || normMealName(rawMealOf(r)) === normMealName(pair.prevName));
-      return match ? { ...r, meal: match.nextName, mealId: match.id, meal_type: match.nextName } : r;
-    });
-    emit('todayFood');
-  }
-  emit('profile');
-  window.dispatchEvent(new Event('trackme:data-change'));
+      state.profile = { ...(state.profile || {}), ...rec };
+      if (renamedPairs.length && Array.isArray(state.todayFood)) {
+        state.todayFood = state.todayFood.map(r => {
+          const match = renamedPairs.find(pair => (r.mealId && r.mealId === pair.id) || normMealName(rawMealOf(r)) === normMealName(pair.prevName));
+          return match ? { ...r, meal: match.nextName, mealId: match.id, meal_type: match.nextName } : r;
+        });
+        emit('todayFood');
+      }
+      emit('profile');
+      window.dispatchEvent(new Event('trackme:data-change'));
 
-  originalMeals = nextMeals.map(m => ({ ...m }));
-  notifiedRenameKeys.clear();
-  activeRenameToast?.dismiss?.();
+      originalMeals = nextMeals.map(m => ({ ...m }));
+      notifiedRenameKeys.clear();
+      activeRenameToast?.dismiss?.();
 
-  if (renamedPairs.length) {
-    const moved = await syncRenamedMealsToFoodRecords(state.uid, renamedPairs);
-    renderMealUsageSummary();
-    dirty = false;
-    toast(moved > 0 ? `บันทึกแล้ว และย้ายประวัติอาหาร ${moved.toLocaleString()} รายการเรียบร้อย` : 'บันทึกแล้ว');
-    return;
-  }
+      if (renamedPairs.length) {
+        const moved = await syncRenamedMealsToFoodRecords(uid, renamedPairs);
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        renderMealUsageSummary();
+        dirty = false;
+        toast(moved > 0 ? `บันทึกแล้ว และย้ายประวัติอาหาร ${moved.toLocaleString()} รายการเรียบร้อย` : 'บันทึกแล้ว');
+        return;
+      }
 
-  renderMealUsageSummary();
-  dirty = false;
-  toast('บันทึกแล้ว');
+      renderMealUsageSummary();
+      dirty = false;
+      toast('บันทึกแล้ว');
+    } catch (error) {
+      if (isAuthEpochCurrent(epoch, uid)) {
+        toast('บันทึกไม่สำเร็จ: ' + error.message, 'err');
+      }
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
 }

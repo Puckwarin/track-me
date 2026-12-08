@@ -1,3 +1,5 @@
+import { getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook, state } from './state.js';
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -226,7 +228,17 @@ export function trapFocus(el, { autoFocus = true } = {}) {
 }
 
 // Modal เล็ก ๆ ใช้ซ้ำได้
+const openModals = new Set();
+
+function closeSessionModals() {
+  for (const close of [...openModals]) close(false);
+}
+
+registerAccountResetHook(closeSessionModals);
+
 export function openModal(innerHtml, { wide = false, size = '', flush = false, staticBackdrop = false, closeOnEscape = !staticBackdrop, onClose = null, boxClass = '' } = {}) {
+  const sessionUid = state.uid;
+  const sessionEpoch = getAuthEpoch();
   const widthClass = size === 'xl' ? 'max-w-5xl' : (size === 'lg' || wide ? 'max-w-2xl' : 'max-w-lg');
   const bodyClass = flush ? 'is-flush p-0 overflow-hidden flex flex-col' : 'overflow-y-auto p-6';
   const extraClass = boxClass ? ` ${boxClass}` : '';
@@ -255,23 +267,42 @@ export function openModal(innerHtml, { wide = false, size = '', flush = false, s
       close();
     }
   };
-  const close = () => {
+  const close = (restoreFocus = true) => {
     if (closed) return;
     closed = true;
+    openModals.delete(close);
     releaseTrap();
     document.removeEventListener('keydown', onKey);
     el.remove();
     if (typeof onClose === 'function') {
       try { onClose(); } catch {}
     }
-    if (trigger?.isConnected) trigger.focus();
+    if (restoreFocus && trigger?.isConnected) trigger.focus();
   };
+  openModals.add(close);
+  const blockStaleInteraction = event => {
+    if (!isAuthEpochCurrent(sessionEpoch, sessionUid) || closed) {
+      event.preventDefault?.();
+      event.stopImmediatePropagation?.();
+      close(false);
+    }
+  };
+  ['click', 'input', 'change', 'submit'].forEach(type => {
+    el.addEventListener(type, blockStaleInteraction, true);
+  });
   document.addEventListener('keydown', onKey);
   if (!staticBackdrop) {
     el.addEventListener('mousedown', e => { if (e.target === el) close(); });
   }
   $$('[data-close]', el).forEach(b => b.addEventListener('click', close));
-  return { el, close, box: el.firstElementChild };
+  return {
+    el,
+    close,
+    box: el.firstElementChild,
+    uid: sessionUid,
+    epoch: sessionEpoch,
+    isSessionCurrent: () => !closed && isAuthEpochCurrent(sessionEpoch, sessionUid)
+  };
 }
 
 export function confirmDialog({
@@ -284,6 +315,7 @@ export function confirmDialog({
   return new Promise(resolve => {
     let settled = false;
     let onEsc = null;
+    let close = () => {};
     const finish = result => {
       if (settled) return;
       settled = true;
@@ -291,7 +323,7 @@ export function confirmDialog({
       close();
       resolve(result);
     };
-    const { el, close } = openModal(`
+    const modal = openModal(`
       <div class="space-y-4">
         <div class="space-y-1.5">
           <h3 class="text-base font-bold text-slate-800">${esc(title)}</h3>
@@ -301,7 +333,9 @@ export function confirmDialog({
           <button type="button" data-confirm-no class="btn btn-ghost min-h-[44px]">${esc(cancelText)}</button>
           <button type="button" data-confirm-yes class="btn ${danger ? 'btn-pink' : 'btn-primary'} min-h-[44px]">${esc(confirmText)}</button>
         </div>
-      </div>`, { staticBackdrop: true, closeOnEscape: false });
+      </div>`, { staticBackdrop: true, closeOnEscape: false, onClose: () => finish(false) });
+    const { el } = modal;
+    close = modal.close;
     const yesBtn = $('[data-confirm-yes]', el);
     const noBtn = $('[data-confirm-no]', el);
     yesBtn?.addEventListener('click', () => finish(true));
@@ -328,6 +362,7 @@ export function noticeDialog({
   return new Promise(resolve => {
     let settled = false;
     let onEsc = null;
+    let close = () => {};
     const finish = result => {
       if (settled) return;
       settled = true;
@@ -338,7 +373,7 @@ export function noticeDialog({
     const toneClass = tone === 'danger'
       ? 'border-rose-200 bg-rose-50/70 text-rose-900'
       : 'border-amber-200 bg-amber-50/70 text-amber-950';
-    const { el, close } = openModal(`
+    const modal = openModal(`
       <div class="space-y-4" role="alertdialog" aria-modal="true" aria-labelledby="tm-notice-title">
         <div class="space-y-2">
           <h3 id="tm-notice-title" class="text-base font-bold text-slate-800">${esc(title)}</h3>
@@ -348,7 +383,9 @@ export function noticeDialog({
           ${actionText ? `<button type="button" data-notice-action class="btn btn-soft min-h-[44px]">${esc(actionText)}</button>` : ''}
           <button type="button" data-notice-ok class="btn btn-primary min-h-[44px]">${esc(okText)}</button>
         </div>
-      </div>`, { staticBackdrop: true, closeOnEscape: false });
+      </div>`, { staticBackdrop: true, closeOnEscape: false, onClose: () => finish(null) });
+    const { el } = modal;
+    close = modal.close;
     const okBtn = $('[data-notice-ok]', el);
     const actionBtn = $('[data-notice-action]', el);
     okBtn?.addEventListener('click', () => finish('ok'));

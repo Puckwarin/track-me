@@ -1,10 +1,13 @@
 import { getDocs, writeBatch } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { guardPreviewWrite } from './preview.js';
 import { $, esc, localDateStr, downloadFile, toast, confirmDialog } from './util.js';
 import { SANITIZERS, COLLECTION_LABELS, docIdFor, isSensitivePushSettingsDoc, isLegacyExpenseMonthDoc } from './schema.js';
 import { iconSvg } from './icons.js';
+import { SessionTransitionError, isSessionTransitionError, createSubmitLock } from './batch.js';
+
+const backupSubmitLock = createSubmitLock();
 
 export const BACKUP_APP = 'Track Me';
 export const BACKUP_VERSION = '4.8.0';
@@ -13,6 +16,20 @@ export const RESTORE_BATCH_LIMIT = 400;
 
 export const toPlain = v => (v && typeof v.toDate === 'function' ? v.toDate().toISOString() : v);
 let parsed = null;
+let rootEl = null;
+
+export function resetBackupState() {
+  parsed = null;
+  if (rootEl) {
+    const box = $('#bk-preview', rootEl);
+    if (box) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+    }
+  }
+}
+
+registerAccountResetHook(resetBackupState);
 
 export async function collectBackupData(uid, cols, fetchCollectionDocs = c => getDocs(userCol(uid, c))) {
   const out = {};
@@ -117,9 +134,13 @@ export async function commitRestoreRows(uid, rows, {
   firestore = db,
   createBatch = writeBatch,
   docRef = userDoc,
-  batchSize = RESTORE_BATCH_LIMIT
+  batchSize = RESTORE_BATCH_LIMIT,
+  isCurrent = null
 } = {}) {
   for (let i = 0; i < rows.length; i += batchSize) {
+    if (typeof isCurrent === 'function' && !isCurrent()) {
+      throw new SessionTransitionError();
+    }
     const b = createBatch(firestore);
     rows.slice(i, i + batchSize).forEach(r => b.set(docRef(uid, r.c, r.id), r.data));
     await b.commit();
@@ -127,6 +148,7 @@ export async function commitRestoreRows(uid, rows, {
 }
 
 export function mountBackup(el) {
+  rootEl = el;
   el.innerHTML = `
     <h3 class="font-bold text-slate-800 flex items-center gap-2">${iconSvg('archive', { size: 17, className: 'text-brand shrink-0' })}<span>สำรอง & กู้คืนข้อมูล</span></h3>
     <p class="text-xs text-slate-500">ไฟล์สำรองเป็น JSON ไม่มี API Key ไม่มีรหัสผ่าน และ <b>ไม่รวม Token Push ของเครื่อง</b> แต่<b>มีข้อมูลสุขภาพส่วนบุคคล</b> โปรดเก็บรักษาให้ปลอดภัย</p>
@@ -144,24 +166,36 @@ const selected = el => [...el.querySelectorAll('#bk-cols input:checked')].map(i 
 
 async function exportData(el) {
   if (guardPreviewWrite('การสำรองข้อมูล ')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const cols = selected(el);
   if (!cols.length) return toast('เลือกอย่างน้อย 1 หมวด', 'err');
   try {
-    const data = await collectBackupData(state.uid, cols);
+    const data = await collectBackupData(uid, cols);
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     downloadFile(`trackme-backup-${localDateStr()}.json`, JSON.stringify(buildBackupPayload(data), null, 2), 'application/json');
     toast('สำรองข้อมูลแล้ว — เก็บไฟล์นี้ให้ปลอดภัย');
-  } catch (e) { toast('สำรองไม่สำเร็จ: ' + e.message, 'err'); }
+  } catch (e) {
+    if (isSessionTransitionError(e) || !isAuthEpochCurrent(epoch, uid)) return;
+    toast('สำรองไม่สำเร็จ: ' + e.message, 'err');
+  }
 }
 
 async function readFile(file, el) {
   if (guardPreviewWrite('การกู้คืนข้อมูล ')) return;
+  if (!state.uid) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const box = $('#bk-preview', el);
   box.classList.remove('hidden');
   try {
     const rawText = await file.text();
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     const { exportDate, version, plan, bad } = buildRestorePlan(rawText, file.size);
     // ตรวจว่ามีอยู่แล้วกี่รายการ (กันนำเข้าซ้ำ)
-    await markExistingRestoreItems(plan, state.uid);
+    await markExistingRestoreItems(plan, uid);
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     parsed = plan;
     box.innerHTML = `<p class="font-semibold">ไฟล์สำรองวันที่ ${esc(exportDate)} (v${esc(version)})</p>
       <table class="text-xs"><tbody>${Object.entries(plan).filter(([, l]) => l.length).map(([c, l]) => `<tr><td class="pr-4">${COLLECTION_LABELS[c]}</td><td class="pr-4">ทั้งหมด ${l.length}</td><td class="pr-4 text-green-700">ใหม่ ${l.filter(r => !r.exists).length}</td><td class="text-amber-700">มีอยู่แล้ว ${l.filter(r => r.exists).length}</td></tr>`).join('') || '<tr><td>ไม่พบข้อมูลที่นำเข้าได้</td></tr>'}</tbody></table>
@@ -171,26 +205,46 @@ async function readFile(file, el) {
       <p class="text-xs text-slate-500">จะนำเข้าเฉพาะหมวดที่ติ๊กไว้ด้านบน</p>
       <button id="bk-go" class="btn btn-primary">${iconSvg('upload', { size: 15 })} เริ่มกู้คืน</button>`;
     $('#bk-go', box).addEventListener('click', () => restore(el, box));
-  } catch (e) { parsed = null; box.innerHTML = `<p class="text-rose-600">${esc(e.message)}</p>`; }
+  } catch (e) {
+    if (isSessionTransitionError(e)) return;
+    parsed = null;
+    box.innerHTML = `<p class="text-rose-600">${esc(e.message)}</p>`;
+  }
 }
 
 async function restore(el, box) {
   if (!navigator.onLine) return toast('ต้องออนไลน์ระหว่างกู้คืน', 'err');
+  if (!state.uid) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
   const mode = box.querySelector('input[name="bk-mode"]:checked').value;
   const cols = selected(el);
   const rows = filterRestoreRows(parsed, cols, mode);
   if (!rows.length) return toast('ไม่มีรายการที่ต้องนำเข้า');
-  const ok = await confirmDialog({
-    title: 'ยืนยันการกู้คืนข้อมูล?',
-    message: `นำเข้า ${rows.length} รายการ${mode === 'overwrite' ? ' (รวมเขียนทับของเดิม)' : ''} ยืนยันหรือไม่?`,
-    confirmText: mode === 'overwrite' ? 'กู้คืนและเขียนทับ' : 'เริ่มกู้คืน',
-    cancelText: 'ยกเลิก',
-    danger: mode === 'overwrite'
+  const goBtn = $('#bk-go', box);
+  await backupSubmitLock.run('restore', async () => {
+    const ok = await confirmDialog({
+      title: 'ยืนยันการกู้คืนข้อมูล?',
+      message: `นำเข้า ${rows.length} รายการ${mode === 'overwrite' ? ' (รวมเขียนทับของเดิม)' : ''} ยืนยันหรือไม่?`,
+      confirmText: mode === 'overwrite' ? 'กู้คืนและเขียนทับ' : 'เริ่มกู้คืน',
+      cancelText: 'ยกเลิก',
+      danger: mode === 'overwrite'
+    });
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    if (goBtn) goBtn.disabled = true;
+    try {
+      await commitRestoreRows(uid, rows, {
+        isCurrent: () => isAuthEpochCurrent(epoch, uid)
+      });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      toast(`กู้คืนสำเร็จ ${rows.length} รายการ`);
+      box.classList.add('hidden');
+      parsed = null;
+    } catch (e) {
+      if (isSessionTransitionError(e)) return;
+      toast('กู้คืนไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (goBtn?.isConnected) goBtn.disabled = false;
+    }
   });
-  if (!ok) return;
-  try {
-    await commitRestoreRows(state.uid, rows);
-    toast(`กู้คืนสำเร็จ ${rows.length} รายการ`);
-    box.classList.add('hidden'); parsed = null;
-  } catch (e) { toast('กู้คืนไม่สำเร็จ: ' + e.message, 'err'); }
 }

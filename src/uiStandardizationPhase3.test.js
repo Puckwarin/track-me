@@ -45,7 +45,8 @@ vi.mock('./sync.js', () => ({
 }));
 
 vi.mock('./preview.js', () => ({
-  guardPreviewWrite: mocks.guardPreviewWrite
+  guardPreviewWrite: mocks.guardPreviewWrite,
+  isPreviewMode: vi.fn(() => false)
 }));
 
 vi.mock('./nutrition.js', () => ({
@@ -75,10 +76,10 @@ vi.mock('./push.js', () => ({
   syncPeriodRemindToPush: vi.fn()
 }));
 
-import { state } from './state.js';
+import { state, bumpAuthEpoch } from './state.js';
 import { toast } from './util.js';
 import { detailsToggleHtml, toast as uiToast } from './ui.js';
-import { savePetDailyCare } from './care.js';
+import { resetCareState, savePetDailyCare } from './care.js';
 import { openFoodHistorySearch } from './foodHistory.js';
 import { getNotifPermissionMeta } from './reminders.js';
 
@@ -422,6 +423,87 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
       expect(state.petCare[0].done).toBe(false);
       const toastTexts = harness.getToasts().map(n => n.textContent);
       expect(toastTexts.some(t => t.includes('บันทึกไม่สำเร็จ: network offline'))).toBe(true);
+    });
+
+    it('does not roll back Account B care state when Account A save fails after a transition', async () => {
+      createPhase3DomHarness();
+      const pendingWrite = deferred();
+      mocks.addDoc.mockReturnValueOnce(pendingWrite.promise);
+      state.uid = 'user-A';
+      bumpAuthEpoch();
+      state.petProfiles = [{ id: 'pet-A', name: 'Mochi' }];
+      state.petCare = [];
+
+      const saveA = savePetDailyCare({ key: 'feeding', label: 'ให้อาหาร', icon: 'fa-bowl-food' });
+      expect(state.petCare[0].done).toBe(true);
+
+      state.uid = 'user-B';
+      bumpAuthEpoch();
+      resetCareState();
+      state.petProfiles = [{ id: 'pet-B', name: 'Milo' }];
+      const accountBCare = [{ id: 'care-B', petId: 'pet-B', type: 'เล่น', date: '2026-12-07', done: false }];
+      state.petCare = accountBCare;
+
+      pendingWrite.reject(new Error('Account A offline'));
+      await saveA;
+
+      expect(state.petCare).toBe(accountBCare);
+      expect(state.petCare[0]).toMatchObject({ id: 'care-B', petId: 'pet-B', done: false });
+    });
+
+    it('ignores Account A save success after Account B becomes current', async () => {
+      createPhase3DomHarness();
+      const pendingWrite = deferred();
+      mocks.addDoc.mockReturnValueOnce(pendingWrite.promise);
+      state.uid = 'user-A';
+      bumpAuthEpoch();
+      state.petProfiles = [{ id: 'pet-A', name: 'Mochi' }];
+      state.petCare = [];
+
+      const saveA = savePetDailyCare({ key: 'feeding', label: 'ให้อาหาร', icon: 'fa-bowl-food' });
+      state.uid = 'user-B';
+      bumpAuthEpoch();
+      resetCareState();
+      state.petProfiles = [{ id: 'pet-B', name: 'Milo' }];
+      const accountBCare = [{ id: 'care-B', petId: 'pet-B', type: 'เดินเล่น', date: '2026-12-07', done: true }];
+      state.petCare = accountBCare;
+
+      pendingWrite.resolve({ id: 'care-A-saved' });
+      await saveA;
+
+      expect(state.petCare).toBe(accountBCare);
+      expect(state.petCare[0]).toMatchObject({ id: 'care-B', petId: 'pet-B', done: true });
+    });
+
+    it('does not let Account A finally release Account B daily-care pending lock', async () => {
+      createPhase3DomHarness();
+      const pendingA = deferred();
+      const pendingB = deferred();
+      mocks.addDoc.mockReturnValueOnce(pendingA.promise).mockReturnValueOnce(pendingB.promise);
+      const task = { key: 'feeding', label: 'ให้อาหาร', icon: 'fa-bowl-food' };
+
+      state.uid = 'user-A';
+      bumpAuthEpoch();
+      state.petProfiles = [{ id: 'pet-1', name: 'Mochi' }];
+      state.petCare = [];
+      const saveA = savePetDailyCare(task);
+
+      state.uid = 'user-B';
+      bumpAuthEpoch();
+      resetCareState();
+      state.petProfiles = [{ id: 'pet-1', name: 'Milo' }];
+      state.petCare = [];
+      const saveB = savePetDailyCare(task);
+      expect(mocks.addDoc).toHaveBeenCalledTimes(2);
+
+      pendingA.reject(new Error('Account A offline'));
+      await saveA;
+      await savePetDailyCare(task);
+      expect(mocks.addDoc).toHaveBeenCalledTimes(2);
+
+      pendingB.resolve({ id: 'care-B-saved' });
+      await saveB;
+      expect(state.petCare[0].id).toBe('care-B-saved');
     });
 
     it('guards foodHistory copy buttons against double-submit during batch.commit and re-enables on error', async () => {

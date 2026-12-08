@@ -1,6 +1,6 @@
-import { addDoc, deleteDoc, setDoc, writeBatch } from 'firebase/firestore';
+import { addDoc, deleteDoc, setDoc } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, parseLocal, numField, openModal, round1, toast, confirmDialog } from './util.js';
 import { parseZeppCsv, mergeZeppDayRecords } from './zeppParser.js';
 import { iconSvg } from './icons.js';
@@ -8,8 +8,27 @@ import { guardPreviewWrite } from './preview.js';
 import { bindChartInspector, bindSwipeRows } from './ui.js';
 import { BODY_MEASUREMENT_KEYS, bodyLatest, resolvedSleepHours, sortBodyDesc } from './bodyStats.js';
 import { getChartPalette, lineChartSvg } from './chartPrimitives.js';
+import { createSubmitLock, commitChunkedOperations, isSessionTransitionError } from './batch.js';
 
 export { bodyLatest, sortBodyDesc };
+
+const bodySubmitLock = createSubmitLock();
+registerAccountResetHook(() => {
+  bodySubmitLock.clear();
+  activeBodyTab = 'body';
+  activeMetric = 'weight';
+  activeSleepStepsMetric = 'sleepHours';
+  if (!root?.isConnected) return;
+  ['b-weight', 'b-bust', 'b-waist', 'b-hip', 'b-arm', 'b-thigh', 'b-note',
+    'bz-steps', 'bz-sleep', 'bz-bed', 'bz-wake', 'bz-note', 'bz-sleep-slider']
+    .forEach(id => { const input = $('#' + id, root); if (input) input.value = ''; });
+  ['b-date', 'bz-date'].forEach(id => { const input = $('#' + id, root); if (input) input.value = localDateStr(); });
+  const sleepBadge = $('#bz-sleep-badge', root);
+  if (sleepBadge) sleepBadge.textContent = 'ยังไม่ระบุ';
+  const scanInput = $('#bz-csv', root);
+  if (scanInput) scanInput.value = '';
+  setBodyTab('body');
+});
 
 const CHART_METRICS = [
   { key: 'weight', label: 'น้ำหนัก', unit: 'กก.', paletteKey: 'brandDark' },
@@ -211,6 +230,9 @@ export function mountBody(el) {
     const b = e.target.closest('[data-del]');
     if (!b) return;
     if (guardPreviewWrite('การลบข้อมูลสัดส่วน')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const delId = b.dataset.del;
     const ok = await confirmDialog({
       title: 'ลบข้อมูลน้ำหนักและสัดส่วน?',
@@ -219,8 +241,8 @@ export function mountBody(el) {
       cancelText: 'ยกเลิก',
       danger: true
     });
-    if (!ok) return;
-    deleteDoc(userDoc(state.uid, 'body_records', delId)).catch(err => toast(err.message, 'err'));
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    deleteDoc(userDoc(uid, 'body_records', delId)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
   });
   $('#bz-list', root).addEventListener('click', async e => {
     const editBtn = e.target.closest('[data-ss-edit]');
@@ -232,6 +254,9 @@ export function mountBody(el) {
     const b = e.target.closest('[data-ss-del]');
     if (!b) return;
     if (guardPreviewWrite('การลบข้อมูลการนอน/ก้าวเดิน')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const delId = b.dataset.ssDel;
     const ok = await confirmDialog({
       title: 'ลบข้อมูลการนอน/ก้าวเดิน?',
@@ -240,8 +265,8 @@ export function mountBody(el) {
       cancelText: 'ยกเลิก',
       danger: true
     });
-    if (!ok) return;
-    deleteDoc(userDoc(state.uid, 'body_records', delId)).catch(err => toast(err.message, 'err'));
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    deleteDoc(userDoc(uid, 'body_records', delId)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
   });
   setBodyTab('body');
   render();
@@ -735,36 +760,61 @@ function openZeppImportPreviewModal(records, defaultSource = 'zepp_csv') {
     });
   });
 
+  const modalUid = modalRes?.uid;
+  const modalEpoch = modalRes?.epoch;
+
   $('#zp-confirm', box)?.addEventListener('click', async () => {
     if (guardPreviewWrite('การนำเข้าข้อมูลจาก Zepp')) return;
+    if (!modalRes?.isSessionCurrent?.() || !isAuthEpochCurrent(modalEpoch, modalUid)) {
+      box.querySelector('[data-close]')?.click();
+      return;
+    }
     const picked = items.filter(x => x.checked && isValidCalendarDate(x.date));
-    if (!picked.length || !state.uid) return;
+    if (!picked.length || !modalUid) return;
     const confirmBtn = $('#zp-confirm', box);
-    confirmBtn.disabled = true;
-    confirmBtn.textContent = 'กำลังบันทึก…';
-    try {
-      for (let i = 0; i < picked.length; i += 400) {
-        const batch = writeBatch(db);
-        for (const item of picked.slice(i, i + 400)) {
+    await bodySubmitLock.run('zepp-import', async () => {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'กำลังบันทึก…';
+      try {
+        const ops = picked.map(item => {
           const docId = 'zepp_' + item.date;
-          const existing = state.body.find(b => b.id === docId);
+          const existing = (state.body || []).find(b => b.id === docId);
           const payload = buildSleepStepsPayload(item, defaultSource);
           if (!existing) payload.createdAt = new Date();
-          batch.set(userDoc(state.uid, 'body_records', docId), payload, { merge: true });
+          return {
+            apply: batch => batch.set(userDoc(modalUid, 'body_records', docId), payload, { merge: true })
+          };
+        });
+        await commitChunkedOperations(ops, {
+          dbInstance: db,
+          isCurrent: () => isAuthEpochCurrent(modalEpoch, modalUid)
+        });
+        if (!isAuthEpochCurrent(modalEpoch, modalUid)) {
+          box.querySelector('[data-close]')?.click();
+          return;
         }
-        await batch.commit();
+        box.querySelector('[data-close]')?.click();
+        toast(`นำเข้าข้อมูลนอน & ก้าวเดิน ${picked.length} วันแล้ว`);
+      } catch (err) {
+        if (isSessionTransitionError(err)) {
+          box.querySelector('[data-close]')?.click();
+          return;
+        }
+        toast('นำเข้าไม่สำเร็จ: ' + err.message, 'err');
+        if (confirmBtn?.isConnected) {
+          confirmBtn.disabled = false;
+          updateCount();
+        }
       }
-      box.querySelector('[data-close]')?.click();
-      toast(`นำเข้าข้อมูลนอน & ก้าวเดิน ${picked.length} วันแล้ว`);
-    } catch (err) {
-      toast('นำเข้าไม่สำเร็จ: ' + err.message, 'err');
-      confirmBtn.disabled = false;
-      updateCount();
-    }
+    });
   });
 }
 
 async function handleCsvImport(e) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const files = [...(e.target.files || [])];
   e.target.value = '';
   if (!files.length) return;
@@ -773,6 +823,7 @@ async function handleCsvImport(e) {
     let skipped = 0;
     for (const f of files) {
       const text = await f.text();
+      if (!isCurrentSession()) return;
       const parsed = parseZeppCsv(text, f.name);
       parsedLists.push(parsed.records);
       skipped += parsed.skipped || 0;
@@ -784,8 +835,10 @@ async function handleCsvImport(e) {
     if (skipped > 0) {
       toast(`อ่านได้ ${merged.length} วัน (ข้ามแถวว่าง ${skipped} แถว)`);
     }
+    if (!isCurrentSession()) return;
     openZeppImportPreviewModal(merged, 'zepp_csv');
   } catch (err) {
+    if (!isCurrentSession()) return;
     toast('อ่านไฟล์ CSV ไม่สำเร็จ: ' + err.message, 'err');
   }
 }
@@ -872,11 +925,20 @@ function openSleepStepsModal(prefill = null) {
   if (!box) return;
   bindSleepSliderPair(box, 'bzm');
   $('#bzm-date', box)?.addEventListener('change', e => fillSleepFormFromDate(box, 'bzm', e.target.value));
-  $('#bzm-save', box)?.addEventListener('click', () => saveSleepSteps(box, 'bzm', () => modal?.close?.()));
+  $('#bzm-save', box)?.addEventListener('click', () => {
+    if (!modal?.isSessionCurrent?.()) {
+      modal?.close?.();
+      return;
+    }
+    saveSleepSteps(box, 'bzm', () => modal?.close?.());
+  });
 }
 
-function saveSleepSteps(container = root, prefix = 'bz', onDone = null) {
+async function saveSleepSteps(container = root, prefix = 'bz', onDone = null) {
   if (guardPreviewWrite('การบันทึกการนอนและก้าวเดิน')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid) return;
   const date = $(`#${prefix}-date`, container).value;
   const sleepHours = numField(container, `${prefix}-sleep`);
   const steps = numField(container, `${prefix}-steps`);
@@ -892,35 +954,69 @@ function saveSleepSteps(container = root, prefix = 'bz', onDone = null) {
   if (bedTime && !isTimeStr(bedTime)) return toast('กรุณาระบุเวลาเข้านอนในรูปแบบ HH:MM', 'err');
   if (wakeTime && !isTimeStr(wakeTime)) return toast('กรุณาระบุเวลาตื่นนอนในรูปแบบ HH:MM', 'err');
 
-  const docId = 'zepp_' + date;
-  const existing = state.body.find(b => b.id === docId);
-  const payload = buildSleepStepsPayload({
-    date,
-    sleepHours,
-    steps: steps !== null ? Math.round(steps) : null,
-    bedTime: bedTime || null,
-    wakeTime: wakeTime || null,
-    note,
-    source: existing?.source || 'manual'
-  }, 'manual');
-  if (!existing) payload.createdAt = new Date();
+  const saveBtn = $(`#${prefix}-save`, container);
+  await bodySubmitLock.run(`sleep:${prefix}`, async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const docId = 'zepp_' + date;
+      const existing = (state.body || []).find(b => b.id === docId);
+      const payload = buildSleepStepsPayload({
+        date,
+        sleepHours,
+        steps: steps !== null ? Math.round(steps) : null,
+        bedTime: bedTime || null,
+        wakeTime: wakeTime || null,
+        note,
+        source: existing?.source || 'manual'
+      }, 'manual');
+      if (!existing) payload.createdAt = new Date();
 
-  setDoc(userDoc(state.uid, 'body_records', docId), payload, { merge: true })
-    .catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
+      await setDoc(userDoc(uid, 'body_records', docId), payload, { merge: true });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
 
-  toast('บันทึกการนอน & ก้าวเดินแล้ว');
-  if (typeof onDone === 'function') onDone();
+      toast('บันทึกการนอน & ก้าวเดินแล้ว');
+      if (typeof onDone === 'function') onDone();
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) {
+        toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+      }
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
 }
 
-function save() {
+async function save() {
   if (guardPreviewWrite('การบันทึกน้ำหนักและสัดส่วน')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid) return;
   const date = $('#b-date', root).value;
   const rec = { weight: numField(root, 'b-weight'), bust: numField(root, 'b-bust'), waist: numField(root, 'b-waist'), hip: numField(root, 'b-hip'), arm: numField(root, 'b-arm'), thigh: numField(root, 'b-thigh') };
   if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ให้ถูกต้อง', 'err');
   if (Object.values(rec).every(v => v === null)) return toast('กรุณากรอกอย่างน้อย 1 ค่า', 'err');
   for (const [k, v] of Object.entries(rec)) if (v !== null && (v <= 0 || v > 400)) return toast('ค่าไม่สมเหตุสมผล: ' + k, 'err');
-  addDoc(userCol(state.uid, 'body_records'), { date, ...rec, note: $('#b-note', root).value.trim(), createdAt: new Date() }).catch(e => toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'));
-  ['b-weight', 'b-bust', 'b-waist', 'b-hip', 'b-arm', 'b-thigh', 'b-note'].forEach(id => { $('#' + id, root).value = ''; });
-  $('#b-date', root).value = localDateStr();
-  toast('บันทึกน้ำหนัก/สัดส่วนแล้ว');
+
+  const note = $('#b-note', root).value.trim();
+  const saveBtn = $('#b-save', root);
+  await bodySubmitLock.run('body-save', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await addDoc(userCol(uid, 'body_records'), { date, ...rec, note, createdAt: new Date() });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      ['b-weight', 'b-bust', 'b-waist', 'b-hip', 'b-arm', 'b-thigh', 'b-note'].forEach(id => {
+        const inp = $('#' + id, root);
+        if (inp) inp.value = '';
+      });
+      const dateInp = $('#b-date', root);
+      if (dateInp) dateInp.value = localDateStr();
+      toast('บันทึกน้ำหนัก/สัดส่วนแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) {
+        toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+      }
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
 }

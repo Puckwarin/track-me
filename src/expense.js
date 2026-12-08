@@ -1,7 +1,7 @@
 // บันทึกรายรับ-รายจ่าย + สแกนสลิปอัตโนมัติ (OCR ในเครื่องเท่านั้น ไม่เก็บรูปภาพลง Firebase)
-import { deleteDoc, setDoc, writeBatch } from 'firebase/firestore';
+import { deleteDoc, setDoc } from 'firebase/firestore';
 import { db, userDoc } from './firestore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, round1, toCsv, downloadFile, toast, openModal, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
 import { animateNumberTicker, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
@@ -12,6 +12,12 @@ import {
   estimateMonthlyRecurringTotal, expenseSettingDocId, normalizeExpenseKeyword, suggestExpenseCategory
 } from './expenseLogic.js';
 import { getFrequentExpenses, readQuickDefaults, saveQuickDefaults } from './quickCapture.js';
+import {
+  commitChunkedOperations,
+  createSubmitLock,
+  isSessionTransitionError,
+  planSafeImportWrites
+} from './batch.js';
 
 export const EXPENSE_CATEGORIES = [
   'อาหาร',
@@ -63,6 +69,39 @@ let recurringExpenses = [];
 let analyzedRecurringCandidates = [];
 let frequentExpensePresets = [];
 let manualCategoryTouched = false;
+const expenseSubmitLock = createSubmitLock();
+
+export function resetExpenseState() {
+  activeExpenseTab = 'log';
+  txType = 'expense';
+  editing = null;
+  selectedMonth = localDateStr().slice(0, 7);
+  pendingStatement = [];
+  expenseRules = [];
+  expenseBudgets = {};
+  recurringExpenses = [];
+  analyzedRecurringCandidates = [];
+  frequentExpensePresets = [];
+  manualCategoryTouched = false;
+  shareHandlingStarted = false;
+  expenseSubmitLock.clear();
+  if (root?.isConnected) {
+    resetForm();
+    setExpenseTab('log');
+    updateTypeUi();
+    const stmtInput = $r('#ex-statement-text');
+    if (stmtInput) stmtInput.value = '';
+    const stmtStatus = $r('#ex-statement-status');
+    if (stmtStatus) stmtStatus.textContent = '';
+    const monthEl = $r('#ex-month');
+    if (monthEl) monthEl.value = selectedMonth;
+    renderPendingStatement();
+  }
+}
+
+registerAccountResetHook(() => {
+  resetExpenseState();
+});
 
 function setExpenseTab(tab) {
   if (!root) return;
@@ -125,8 +164,8 @@ function removeExpenseSetting(id) {
   syncExpenseSettings();
 }
 
-function rememberExpenseRules(rules) {
-  if (!state.uid || isPreviewMode()) return;
+async function rememberExpenseRules(rules, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
+  if (!uid || isPreviewMode() || !isAuthEpochCurrent(epoch, uid)) return;
   const latest = new Map();
   rules.forEach(rule => {
     const keyword = normalizeExpenseKeyword(rule.keyword);
@@ -134,12 +173,31 @@ function rememberExpenseRules(rules) {
       latest.set(keyword, { keyword, category: rule.category });
     }
   });
-  for (const [keyword, rule] of latest.entries()) {
-    const id = expenseSettingDocId('expense_rule', keyword);
+  if (!latest.size) return;
+  const entries = [...latest.values()].map(rule => {
+    const id = expenseSettingDocId('expense_rule', rule.keyword);
     const data = { kind: 'expense_rule', keyword: rule.keyword, category: rule.category, updatedAt: new Date().toISOString() };
-    updateExpenseSetting(id, data);
-    setDoc(userDoc(state.uid, 'settings', id), data)
-      .catch(err => toast(`บันทึกกฎหมวดหมู่ไม่สำเร็จ: ${err.message || 'เกิดข้อผิดพลาด'}`, 'err'));
+    return { id, data };
+  });
+  const ops = entries.map(({ id, data }) => ({
+    cost: 1,
+    apply: batch => {
+      batch.set(userDoc(uid, 'settings', id), data);
+    }
+  }));
+  try {
+    await commitChunkedOperations(ops, {
+      dbInstance: db,
+      isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
+    });
+    if (isAuthEpochCurrent(epoch, uid)) {
+      for (const { id, data } of entries) {
+        updateExpenseSetting(id, data);
+      }
+    }
+  } catch (err) {
+    if (isSessionTransitionError(err)) return;
+    toast(`บันทึกกฎหมวดหมู่ไม่สำเร็จ: ${err.message || 'เกิดข้อผิดพลาด'}`, 'err');
   }
 }
 
@@ -165,40 +223,59 @@ function explainExpenseWriteError(err) {
   return err?.message || 'ไม่สามารถบันทึกข้อมูลได้';
 }
 
-function saveTransactionRecord(record, prevEdit = null) {
-  if (!state.uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
+function saveTransactionRecord(record, prevEdit = null, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
+  if (!uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การบันทึกรายรับ-รายจ่าย')) return false;
+  if (!isAuthEpochCurrent(epoch, uid)) return false;
   const targetMonth = record.date.slice(0, 7);
   const docId = prevEdit?.id || record.id;
-  setDoc(userDoc(state.uid, 'expense_records', docId), buildExpensePayload(record))
-    .catch(err => toast(explainExpenseWriteError(err), 'err'));
+  setDoc(userDoc(uid, 'expense_records', docId), buildExpensePayload(record))
+    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
   selectedMonth = targetMonth;
   return true;
 }
 
-async function saveBatchExpenseRecords(records) {
-  if (!state.uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
+function normalizeImportExpenseRecord(record) {
+  return {
+    type: ['income', 'transfer'].includes(record?.type) ? record.type : 'expense',
+    amount: Math.round((Number(record?.amount) || 0) * 100) / 100,
+    category: String(record?.category || 'อื่น ๆ').trim().slice(0, 60),
+    date: String(record?.date || '').trim(),
+    time: String(record?.time || '').trim().slice(0, 5),
+    merchant: String(record?.merchant || '').trim().replace(/\s+/g, ' ').slice(0, 120),
+    note: String(record?.note || '').trim().replace(/\s+/g, ' ').slice(0, 200),
+    source: ['slip_ocr', 'statement', 'recurring'].includes(record?.source) ? record.source : 'manual'
+  };
+}
+
+async function saveBatchExpenseRecords(records, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
+  if (!uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การบันทึกรายการจำนวนมาก')) return false;
-  try {
-    for (let i = 0; i < records.length; i += 400) {
-      const batch = writeBatch(db);
-      records.slice(i, i + 400).forEach(r => {
-        batch.set(userDoc(state.uid, 'expense_records', r.id), buildExpensePayload(r));
-      });
-      batch.commit().catch(err => toast(explainExpenseWriteError(err), 'err'));
+  if (!records?.length) return false;
+  const ops = records.map(r => ({
+    cost: 1,
+    apply: batch => {
+      batch.set(userDoc(uid, 'expense_records', r.id), buildExpensePayload(r));
     }
+  }));
+  try {
+    await commitChunkedOperations(ops, {
+      dbInstance: db,
+      isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
+    });
     return true;
   } catch (err) {
+    if (isSessionTransitionError(err)) throw err;
     throw new Error(explainExpenseWriteError(err));
   }
 }
 
-async function deleteTransactionRecord(id, dateStr) {
-  if (!state.uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
+async function deleteTransactionRecord(id, dateStr, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การลบรายรับ-รายจ่าย')) return false;
   try {
-    deleteDoc(userDoc(state.uid, 'expense_records', id))
-      .catch(err => toast(explainExpenseWriteError(err), 'err'));
+    deleteDoc(userDoc(uid, 'expense_records', id))
+      .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
   } catch (err) {
     throw new Error(explainExpenseWriteError(err));
   }
@@ -207,12 +284,12 @@ async function deleteTransactionRecord(id, dateStr) {
   const legacyDoc = (state.legacyExpenseDocs || []).find(d => !d.migratedAt && (d.id === `exp_${m}` || d.month === m));
   if (legacyDoc && Array.isArray(legacyDoc.items) && legacyDoc.items.some(x => x.id === id)) {
     const remaining = legacyDoc.items.filter(x => x.id !== id);
-    setDoc(userDoc(state.uid, 'settings', legacyDoc.id), {
+    setDoc(userDoc(uid, 'settings', legacyDoc.id), {
       kind: 'expense_month',
       month: m,
       items: remaining,
       updatedAt: new Date()
-    }, { merge: true }).catch(err => toast(explainExpenseWriteError(err), 'err'));
+    }, { merge: true }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
   }
   return true;
 }
@@ -440,6 +517,9 @@ export function mountExpense(el) {
     if (recurringDelete) {
       const plan = recurringExpenses.find(item => item.planId === recurringDelete.dataset.recurringDelete);
       if (plan) {
+        const uid = state.uid;
+        const epoch = getAuthEpoch();
+        if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
         const ok = await confirmDialog({
           title: 'ลบรายการประจำ?',
           message: `ลบรายการประจำ “${plan.merchant}” หรือไม่? รายการที่บันทึกไปแล้วจะไม่ถูกลบ`,
@@ -447,14 +527,18 @@ export function mountExpense(el) {
           cancelText: 'ยกเลิก',
           danger: true
         });
-        if (ok) deleteRecurringPlan(plan);
+        if (ok && isAuthEpochCurrent(epoch, uid)) deleteRecurringPlan(plan, { uid, epoch });
       }
       return;
     }
     const recurringRecord = e.target.closest('[data-recurring-record]');
     if (recurringRecord) {
+      if (guardPreviewWrite('การบันทึกรายจ่ายประจำ')) return;
       const plan = recurringExpenses.find(item => item.planId === recurringRecord.dataset.recurringRecord);
       if (plan) {
+        const uid = state.uid;
+        const epoch = getAuthEpoch();
+        if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
         const ok = await confirmDialog({
           title: 'ยืนยันบันทึกรายจ่ายประจำ?',
           message: `ยืนยันบันทึกรายจ่าย “${plan.merchant}” จำนวน ${fmtMoney(plan.amount)} ฿ สำหรับวันที่ ${fmtDate(plan.nextDate)} หรือไม่?`,
@@ -462,7 +546,7 @@ export function mountExpense(el) {
           cancelText: 'ยกเลิก',
           danger: false
         });
-        if (ok) recordRecurringExpense(plan);
+        if (ok && isAuthEpochCurrent(epoch, uid)) recordRecurringExpense(plan, { uid, epoch });
       }
       return;
     }
@@ -494,6 +578,9 @@ export function mountExpense(el) {
         '• รายงานภาพรวมและไฟล์ส่งออก PDF / CSV จะอัปเดตตาม',
         ...(hit.source === 'recurring' ? ['• รายการนี้เกิดจาก “รายจ่ายประจำ” — การลบรายการนี้จะไม่ลบแผนรายจ่ายประจำรอบถัดไป'] : [])
       ].join('\n');
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       const ok = await confirmDialog({
         title: 'ลบรายการรายรับ-รายจ่าย?',
         message: `ลบรายการ “${hit.merchant || catLabel} (${fmtMoney(hit.amount)} ฿)” ?\n\nผลกระทบ:\n${impactNotes}`,
@@ -501,14 +588,14 @@ export function mountExpense(el) {
         cancelText: 'ยกเลิก',
         danger: true
       });
-      if (!ok) return;
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
       try {
-        const deleted = await deleteTransactionRecord(hit.id, hit.date);
-        if (!deleted) return;
+        const deleted = await deleteTransactionRecord(hit.id, hit.date, { uid, epoch });
+        if (!deleted || !isAuthEpochCurrent(epoch, uid)) return;
         if (editing?.id === hit.id) resetForm();
         toast('ลบรายการแล้ว');
       } catch (err) {
-        toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
       }
     }
   });
@@ -762,6 +849,10 @@ function collectLearnedRulesFromRecord(record) {
 }
 
 async function runSlipScan(file) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const statusEl = root ? $r('#ex-ocr-status') : null;
   if (statusEl) {
     renderScanProgressStatus(statusEl, {
@@ -774,8 +865,9 @@ async function runSlipScan(file) {
   }
   try {
     const { ocrSlipInBrowser } = await import('./slipOcr.js');
+    if (!isCurrentSession()) return;
     const { parsed } = await ocrSlipInBrowser(file, (msg, meta) => {
-      if (statusEl && statusEl.isConnected) {
+      if (isCurrentSession() && statusEl && statusEl.isConnected) {
         renderScanProgressStatus(statusEl, {
           status: meta?.status || 'busy',
           text: msg,
@@ -785,6 +877,7 @@ async function runSlipScan(file) {
         });
       }
     });
+    if (!isCurrentSession()) return;
     parsed.category = resolveSlipCategory(parsed);
     if (statusEl && statusEl.isConnected) {
       renderScanProgressStatus(statusEl, {
@@ -797,6 +890,7 @@ async function runSlipScan(file) {
     }
     openSlipConfirmModal(parsed);
   } catch (err) {
+    if (!isCurrentSession()) return;
     const msg = 'อ่านสลิปไม่สำเร็จ: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง');
     if (statusEl && statusEl.isConnected) {
       renderScanProgressStatus(statusEl, { status: 'err', text: msg });
@@ -806,6 +900,10 @@ async function runSlipScan(file) {
 }
 
 async function runMultiSlipScan(files) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const statusEl = root ? $r('#ex-ocr-status') : null;
   if (statusEl) {
     renderScanProgressStatus(statusEl, {
@@ -818,8 +916,9 @@ async function runMultiSlipScan(files) {
   }
   try {
     const { ocrMultipleSlipsInBrowser } = await import('./slipOcr.js');
+    if (!isCurrentSession()) return;
     const results = await ocrMultipleSlipsInBrowser(files, (msg, meta) => {
-      if (statusEl && statusEl.isConnected) {
+      if (isCurrentSession() && statusEl && statusEl.isConnected) {
         renderScanProgressStatus(statusEl, {
           status: meta?.status || 'busy',
           text: msg,
@@ -829,6 +928,7 @@ async function runMultiSlipScan(files) {
         });
       }
     });
+    if (!isCurrentSession()) return;
     results.forEach(item => {
       if (item?.parsed) item.parsed.category = resolveSlipCategory(item.parsed);
     });
@@ -847,6 +947,7 @@ async function runMultiSlipScan(files) {
     if (okCount) openBatchSlipsConfirmModal(results);
     else toast('อ่านสลิปไม่สำเร็จ กรุณาลองภาพที่ชัดขึ้น', 'err');
   } catch (err) {
+    if (!isCurrentSession()) return;
     const msg = 'อ่านสลิปไม่สำเร็จ: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง');
     if (statusEl && statusEl.isConnected) {
       renderScanProgressStatus(statusEl, { status: 'err', text: msg });
@@ -913,51 +1014,79 @@ function openBatchSlipsConfirmModal(results) {
     noteEl?.addEventListener('input', resuggest);
   });
 
-  $('#ms-confirm', m.el).addEventListener('click', async () => {
-    const rows = [...m.el.querySelectorAll('[data-ms-row]')];
-    const records = [];
-    for (const row of rows) {
-      if (!row.querySelector('.ms-chk')?.checked) continue;
-      const amount = Number(row.querySelector('.ms-amt').value);
-      const date = row.querySelector('.ms-date').value;
-      if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('ตรวจสอบยอดเงินในสลิปที่เลือกให้ถูกต้องก่อนบันทึก', 'err');
-      if (!isValidCalendarDate(date)) return toast('ตรวจสอบวันที่ในสลิปที่เลือกให้ถูกต้องก่อนบันทึก', 'err');
-      const time = row.querySelector('.ms-time').value;
-      records.push({
-        id: 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-        type: 'expense',
-        amount: Math.round(amount * 100) / 100,
-        category: row.querySelector('.ms-cat').value || 'อื่น ๆ',
-        date,
-        ...(time && { time }),
-        merchant: row.querySelector('.ms-merchant').value.trim().slice(0, 120),
-        note: row.querySelector('.ms-note').value.trim().slice(0, 200),
-        source: 'slip_ocr',
-        createdAt: new Date().toISOString()
-      });
-    }
-    if (!records.length) return toast('เลือกอย่างน้อย 1 สลิปก่อนบันทึก', 'err');
-    if (guardPreviewWrite('การบันทึกสลิปหลายรายการ')) return;
+  $('#ms-confirm', m.el).addEventListener('click', () => {
+    void expenseSubmitLock.run('slip-batch', async () => {
+      if (!m.isSessionCurrent()) {
+        m.close();
+        return;
+      }
+      const rows = [...m.el.querySelectorAll('[data-ms-row]')];
+      const rawRecords = [];
+      for (const row of rows) {
+        if (!row.querySelector('.ms-chk')?.checked) continue;
+        const amount = Number(row.querySelector('.ms-amt').value);
+        const date = row.querySelector('.ms-date').value;
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('ตรวจสอบยอดเงินในสลิปที่เลือกให้ถูกต้องก่อนบันทึก', 'err');
+        if (!isValidCalendarDate(date)) return toast('ตรวจสอบวันที่ในสลิปที่เลือกให้ถูกต้องก่อนบันทึก', 'err');
+        const time = row.querySelector('.ms-time').value;
+        rawRecords.push({
+          type: 'expense',
+          amount: Math.round(amount * 100) / 100,
+          category: row.querySelector('.ms-cat').value || 'อื่น ๆ',
+          date,
+          ...(time && { time }),
+          merchant: row.querySelector('.ms-merchant').value.trim().slice(0, 120),
+          note: row.querySelector('.ms-note').value.trim().slice(0, 200),
+          source: 'slip_ocr',
+          createdAt: new Date().toISOString()
+        });
+      }
+      if (!rawRecords.length) return toast('เลือกอย่างน้อย 1 สลิปก่อนบันทึก', 'err');
+      if (guardPreviewWrite('การบันทึกสลิปหลายรายการ')) return;
 
-    const btn = $('#ms-confirm', m.el);
-    btn.disabled = true;
-    btn.textContent = 'กำลังบันทึก…';
-    try {
-      const saved = await saveBatchExpenseRecords(records);
-      if (!saved) return;
-      const learnedRules = records.flatMap(collectLearnedRulesFromRecord);
-      if (learnedRules.length && state.uid) rememberExpenseRules(learnedRules);
-      selectedMonth = records[0].date.slice(0, 7);
-      if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
-      const totalAmt = records.reduce((s, x) => s + x.amount, 0);
-      toast(`บันทึกรายจ่าย ${records.length} สลิป (${fmtMoney(totalAmt)} บาท) แล้ว`);
-      clearOcrStatus();
-      m.close();
-    } catch (err) {
-      btn.disabled = false;
-      btn.innerHTML = `${iconSvg('check', { size: 15 })} ยืนยันบันทึกรายจ่ายทั้งหมด`;
-      toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
-    }
+      const plan = planSafeImportWrites(rawRecords, {
+        prefix: 'exs',
+        sourceIdentity: 'slip_ocr',
+        normalizeRecord: normalizeImportExpenseRecord,
+        existingDocs: state.expenses || []
+      });
+      if (plan.collisions.length) {
+        return toast('พบข้อมูลเดิมที่อาจชนกับรายการที่กำลังบันทึก กรุณาตรวจสอบรายการซ้ำก่อนบันทึก', 'err');
+      }
+      const records = plan.toWrite.map(entry => ({ ...entry.record, id: entry.id }));
+      if (!records.length) {
+        toast(`รายการที่เลือกถูกบันทึกไว้แล้วทั้งหมด (${plan.summary.skippedExistingCount} รายการ)`, 'info');
+        return;
+      }
+
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      const btn = $('#ms-confirm', m.el);
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก…';
+      try {
+        const saved = await saveBatchExpenseRecords(records, { uid, epoch });
+        if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
+        const learnedRules = records.flatMap(collectLearnedRulesFromRecord);
+        if (learnedRules.length && uid) await rememberExpenseRules(learnedRules, { uid, epoch });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        selectedMonth = records[0].date.slice(0, 7);
+        if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
+        const totalAmt = records.reduce((s, x) => s + x.amount, 0);
+        const skippedNote = plan.summary.skippedExistingCount
+          ? ` (ข้ามซ้ำ ${plan.summary.skippedExistingCount} รายการ)`
+          : '';
+        toast(`บันทึกรายจ่าย ${records.length} สลิป (${fmtMoney(totalAmt)} บาท)${skippedNote}`);
+        clearOcrStatus();
+        m.close();
+      } catch (err) {
+        btn.disabled = false;
+        btn.innerHTML = `${iconSvg('check', { size: 15 })} ยืนยันบันทึกรายจ่ายทั้งหมด`;
+        if (!isSessionTransitionError(err)) {
+          toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+        }
+      }
+    });
   });
 }
 
@@ -1030,6 +1159,12 @@ export function openSlipConfirmModal(rawParsed) {
   noteInp?.addEventListener('input', resuggestSingle);
 
   $('#sl-confirm', m.el).addEventListener('click', async () => {
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !m.isSessionCurrent()) {
+      m.close();
+      return;
+    }
     const amount = Number($('#sl-amount', m.el).value);
     const date = $('#sl-date', m.el).value;
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('กรุณากรอกยอดเงินที่ถูกต้อง (ไม่เกิน 100,000,000 บาท)', 'err');
@@ -1052,20 +1187,21 @@ export function openSlipConfirmModal(rawParsed) {
     const btn = $('#sl-confirm', m.el);
     btn.disabled = true;
     try {
-      const saved = await saveTransactionRecord(record);
-      if (!saved) return;
+      const saved = await saveTransactionRecord(record, null, { uid, epoch });
+      if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
       const learnedRules = collectLearnedRulesFromRecord(record);
-      if (learnedRules.length && state.uid) {
-        rememberExpenseRules(learnedRules);
+      if (learnedRules.length) {
+        await rememberExpenseRules(learnedRules, { uid, epoch });
       }
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
       toast(`บันทึกรายจ่าย ${fmtMoney(record.amount)} บาท แล้ว 💸`);
       clearOcrStatus();
       m.close();
     } catch (err) {
-      toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
     } finally {
-      btn.disabled = false;
+      if (btn?.isConnected) btn.disabled = false;
     }
   });
 }
@@ -1073,6 +1209,10 @@ export function openSlipConfirmModal(rawParsed) {
 let shareHandlingStarted = false;
 export async function handleSharedSlipLaunch(showTabFn) {
   if (shareHandlingStarted) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const isCurrentSession = () => Boolean(uid) && isAuthEpochCurrent(epoch, uid);
+  if (!isCurrentSession()) return;
   const params = new URLSearchParams(window.location.search);
   if (!params.has('shared-slip')) return;
   shareHandlingStarted = true;
@@ -1084,7 +1224,9 @@ export async function handleSharedSlipLaunch(showTabFn) {
   } catch (e) {}
 
   const { consumePendingSharedSlip } = await import('./slipOcr.js');
+  if (!isCurrentSession()) return;
   const file = await consumePendingSharedSlip();
+  if (!isCurrentSession()) return;
   if (!file) return;
   if (typeof showTabFn === 'function') showTabFn('expense');
   toast('กำลังอ่านสลิปที่แชร์เข้ามาในเครื่อง…');
@@ -1173,38 +1315,67 @@ function renderPendingStatement() {
 }
 
 async function importSelectedStatementItems() {
-  const selected = pendingStatement.filter(x => x.selected);
-  if (!selected.length) return toast('กรุณาเลือกรายการที่ต้องการนำเข้าก่อนค่ะ', 'err');
-  const records = selected.map(item => ({
-    id: 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
-    type: item.type,
-    amount: item.amount,
-    category: item.category,
-    date: item.date,
-    time: item.time,
-    merchant: String(item.merchant || '').trim().slice(0, 120),
-    note: String(item.note || '').trim().slice(0, 200),
-    source: 'statement',
-    createdAt: new Date().toISOString()
-  }));
-  const rulesToSave = records
-    .filter(x => x.type === 'expense' && x.merchant && EXPENSE_CATEGORIES.includes(x.category) && x.category !== 'อื่น ๆ')
-    .map(x => ({ keyword: x.merchant.slice(0, 80), category: x.category }));
-  if (guardPreviewWrite('การนำเข้า Statement')) return;
-  const btn = $r('#ex-pending-import'); btn.disabled = true;
-  try {
-    const saved = await saveBatchExpenseRecords(records);
-    if (!saved) return;
-    if (rulesToSave.length && state.uid) {
-      rememberExpenseRules(rulesToSave);
+  return expenseSubmitLock.run('statement-import', async () => {
+    const selected = pendingStatement.filter(x => x.selected);
+    if (!selected.length) return toast('กรุณาเลือกรายการที่ต้องการนำเข้าก่อนค่ะ', 'err');
+    const rawRecords = selected.map(item => ({
+      type: item.type,
+      amount: item.amount,
+      category: item.category,
+      date: item.date,
+      time: item.time,
+      merchant: String(item.merchant || '').trim().slice(0, 120),
+      note: String(item.note || '').trim().slice(0, 200),
+      source: 'statement',
+      createdAt: new Date().toISOString()
+    }));
+    if (guardPreviewWrite('การนำเข้า Statement')) return;
+
+    const plan = planSafeImportWrites(rawRecords, {
+      prefix: 'exs',
+      sourceIdentity: 'statement',
+      normalizeRecord: normalizeImportExpenseRecord,
+      existingDocs: state.expenses || []
+    });
+    if (plan.collisions.length) {
+      return toast('พบรายการที่มีรหัสตรงกับข้อมูลเดิมแต่เนื้อหาต่างกัน จึงหยุดเพื่อป้องกันการเขียนทับข้อมูล', 'err');
     }
-    pendingStatement = pendingStatement.filter(x => !x.selected);
-    renderPendingStatement();
-    if (!pendingStatement.length && $r('#ex-statement-status')) $r('#ex-statement-status').textContent = '';
-    if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
-    toast('นำเข้า ' + records.length + ' รายการแล้ว');
-  } catch (err) { toast('นำเข้าไม่สำเร็จ: ' + err.message, 'err'); }
-  finally { btn.disabled = false; }
+    const records = plan.toWrite.map(entry => ({ ...entry.record, id: entry.id }));
+    if (!records.length) {
+      pendingStatement = pendingStatement.filter(x => !x.selected);
+      renderPendingStatement();
+      if (!pendingStatement.length && $r('#ex-statement-status')) $r('#ex-statement-status').textContent = '';
+      return toast(`ข้าม ${plan.summary.skippedExistingCount} รายการที่มีอยู่แล้วในระบบ`, 'info');
+    }
+
+    const rulesToSave = records
+      .filter(x => x.type === 'expense' && x.merchant && EXPENSE_CATEGORIES.includes(x.category) && x.category !== 'อื่น ๆ')
+      .map(x => ({ keyword: x.merchant.slice(0, 80), category: x.category }));
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    const btn = $r('#ex-pending-import');
+    if (btn) btn.disabled = true;
+    try {
+      const saved = await saveBatchExpenseRecords(records, { uid, epoch });
+      if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
+      if (rulesToSave.length && uid) {
+        await rememberExpenseRules(rulesToSave, { uid, epoch });
+      }
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      pendingStatement = pendingStatement.filter(x => !x.selected);
+      renderPendingStatement();
+      if (!pendingStatement.length && $r('#ex-statement-status')) $r('#ex-statement-status').textContent = '';
+      if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
+      const skippedNote = plan.summary.skippedExistingCount
+        ? ` (ข้ามซ้ำ ${plan.summary.skippedExistingCount} รายการ)`
+        : '';
+      toast('นำเข้า ' + records.length + ' รายการแล้ว' + skippedNote);
+    } catch (err) {
+      if (!isSessionTransitionError(err)) toast('นำเข้าไม่สำเร็จ: ' + err.message, 'err');
+    } finally {
+      if (btn?.isConnected) btn.disabled = false;
+    }
+  });
 }
 
 function renderExpenseBudgets(month) {
@@ -1235,42 +1406,62 @@ function openExpenseBudgetEditor() {
     <div class="flex justify-end gap-2 mt-4"><button data-close type="button" class="btn btn-ghost">${iconSvg('close', { size: 15 })} ยกเลิก</button><button id="ex-budget-save" type="button" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกงบ</button></div>`, { wide: true });
 
   $('#ex-budget-save', modal.el).addEventListener('click', () => {
-    if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
-    if (guardPreviewWrite('การบันทึกงบประมาณรายเดือน')) return;
-    const next = {};
-    for (const [index, category] of EXPENSE_CATEGORIES.entries()) {
-      const raw = $(`#ex-budget-${index}`, modal.el).value.trim();
-      if (!raw) continue;
-      const amount = Number(raw);
-      if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast(`กรุณาตรวจสอบงบของหมวด ${category}`, 'err');
-      next[category] = Math.round(amount * 100) / 100;
-    }
+    void expenseSubmitLock.run('budget-save', async () => {
+      if (!modal.isSessionCurrent()) {
+        modal.close();
+        return;
+      }
+      if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+      if (guardPreviewWrite('การบันทึกงบประมาณรายเดือน')) return;
+      const next = {};
+      for (const [index, category] of EXPENSE_CATEGORIES.entries()) {
+        const raw = $(`#ex-budget-${index}`, modal.el).value.trim();
+        if (!raw) continue;
+        const amount = Number(raw);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast(`กรุณาตรวจสอบงบของหมวด ${category}`, 'err');
+        next[category] = Math.round(amount * 100) / 100;
+      }
 
-    const batch = writeBatch(db);
-    let writes = 0;
-    for (const category of EXPENSE_CATEGORIES) {
-      const id = expenseSettingDocId('expense_budget', category);
-      if (next[category] && next[category] !== expenseBudgets[category]) {
-        const data = { kind: 'expense_budget', category, amount: next[category], updatedAt: new Date().toISOString() };
-        batch.set(userDoc(state.uid, 'settings', id), data);
-        updateExpenseSetting(id, data);
-        writes++;
-      } else if (!next[category] && expenseBudgets[category]) {
-        batch.delete(userDoc(state.uid, 'settings', id));
-        removeExpenseSetting(id);
-        writes++;
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      const pendingChanges = [];
+      const ops = [];
+      for (const category of EXPENSE_CATEGORIES) {
+        const id = expenseSettingDocId('expense_budget', category);
+        if (next[category] && next[category] !== expenseBudgets[category]) {
+          const data = { kind: 'expense_budget', category, amount: next[category], updatedAt: new Date().toISOString() };
+          ops.push({ cost: 1, apply: batch => batch.set(userDoc(uid, 'settings', id), data) });
+          pendingChanges.push({ type: 'set', id, data });
+        } else if (!next[category] && expenseBudgets[category]) {
+          ops.push({ cost: 1, apply: batch => batch.delete(userDoc(uid, 'settings', id)) });
+          pendingChanges.push({ type: 'delete', id });
+        }
       }
-    }
-    modal.close();
-    renderExpense();
-    if (writes) {
+
+      const btn = $('#ex-budget-save', modal.el);
+      if (btn) btn.disabled = true;
       try {
-        batch.commit().catch(err => toast(`บันทึกงบไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'));
+        if (ops.length) {
+          await commitChunkedOperations(ops, {
+            dbInstance: db,
+            isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
+          });
+        }
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        for (const ch of pendingChanges) {
+          if (ch.type === 'set') updateExpenseSetting(ch.id, ch.data);
+          else removeExpenseSetting(ch.id);
+        }
+        modal.close();
+        renderExpense();
+        toast('บันทึกงบรายเดือนแล้ว');
       } catch (err) {
-        return toast(`บันทึกงบไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+        if (btn?.isConnected) btn.disabled = false;
+        if (!isSessionTransitionError(err)) {
+          toast(`บันทึกงบไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+        }
       }
-    }
-    toast('บันทึกงบรายเดือนแล้ว');
+    });
   });
 }
 
@@ -1299,6 +1490,10 @@ function openRecurringEditor(plan = null, { isEdit = Boolean(plan?.planId) } = {
     <div class="flex justify-end gap-2 mt-4"><button data-close type="button" class="btn btn-ghost">${iconSvg('close', { size: 15 })} ยกเลิก</button><button id="ex-recurring-save" type="button" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกรายการ</button></div>`);
 
   $('#ex-recurring-save', modal.el).addEventListener('click', () => {
+    if (!modal.isSessionCurrent()) {
+      modal.close();
+      return;
+    }
     if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
     if (guardPreviewWrite('การบันทึกรายการประจำ')) return;
     const merchant = $('#ex-recurring-merchant', modal.el).value.trim();
@@ -1322,64 +1517,72 @@ function openRecurringEditor(plan = null, { isEdit = Boolean(plan?.planId) } = {
     };
     const id = expenseSettingDocId('expense_recurring', planId);
     updateExpenseSetting(id, data);
-    setDoc(userDoc(state.uid, 'settings', id), data)
-      .catch(err => toast(`บันทึกประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'));
+    setDoc(userDoc(modal.uid, 'settings', id), data)
+      .catch(err => { if (isAuthEpochCurrent(modal.epoch, modal.uid)) toast(`บันทึกประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'); });
     modal.close();
     renderExpense();
     toast(isEdit ? 'อัปเดตรายการประจำแล้ว' : 'เพิ่มรายการประจำแล้ว');
   });
 }
 
-function deleteRecurringPlan(plan) {
-  if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+function deleteRecurringPlan(plan, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
   if (guardPreviewWrite('การลบรายการประจำ')) return;
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
   const id = expenseSettingDocId('expense_recurring', plan.planId);
   removeExpenseSetting(id);
-  deleteDoc(userDoc(state.uid, 'settings', id))
-    .catch(err => toast(`ลบรายการประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'));
+  deleteDoc(userDoc(uid, 'settings', id))
+    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(`ลบรายการประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'); });
   renderExpense();
   toast('ลบรายการประจำแล้ว');
 }
 
-function recordRecurringExpense(plan) {
-  if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
-  if (guardPreviewWrite('การบันทึกรายจ่ายประจำ')) return;
-  const today = localDateStr();
-  if (plan.nextDate > today) return toast('รายการนี้ยังไม่ถึงกำหนด', 'err');
-  let nextDate = advanceRecurringDate(plan.nextDate, plan.frequency, plan.dayOfMonth);
-  let advances = 0;
-  while (nextDate && nextDate <= today && advances < 1200) {
-    nextDate = advanceRecurringDate(nextDate, plan.frequency, plan.dayOfMonth);
-    advances++;
-  }
-  if (!nextDate || nextDate <= today) return toast('วันที่หรือรอบของรายการประจำไม่ถูกต้อง', 'err');
-  const settingId = expenseSettingDocId('expense_recurring', plan.planId);
-  const recordId = expenseSettingDocId('expense_recurring', `${plan.planId}_${plan.nextDate}`).replace('expense_recurring_', 'exr_');
-  const record = {
-    id: recordId, type: 'expense', amount: plan.amount, category: plan.category,
-    date: plan.nextDate, merchant: plan.merchant, note: plan.note || '',
-    source: 'recurring', createdAt: new Date().toISOString()
-  };
-  const updatedPlan = { ...plan, nextDate, lastConfirmedDate: today, updatedAt: new Date().toISOString() };
-  const updatedPlanData = {
-    kind: 'expense_recurring', planId: updatedPlan.planId, merchant: updatedPlan.merchant,
-    amount: updatedPlan.amount, category: updatedPlan.category, frequency: updatedPlan.frequency,
-    nextDate: updatedPlan.nextDate, dayOfMonth: updatedPlan.dayOfMonth, note: updatedPlan.note || '',
-    lastConfirmedDate: today,
-    createdAt: updatedPlan.createdAt, updatedAt: updatedPlan.updatedAt
-  };
-  const batch = writeBatch(db);
-  batch.set(userDoc(state.uid, 'expense_records', recordId), buildExpensePayload(record));
-  batch.set(userDoc(state.uid, 'settings', settingId), updatedPlanData);
-  updateExpenseSetting(settingId, updatedPlanData);
-  renderExpense();
-  try {
-    batch.commit().catch(err => toast(`บันทึกรายจ่ายประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'));
-  } catch (err) {
-    toast(`บันทึกรายจ่ายประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
-    return;
-  }
-  toast(`ยืนยันและบันทึกรายจ่าย ${plan.merchant} แล้ว`);
+function recordRecurringExpense(plan, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
+  return expenseSubmitLock.run(`recurring:${plan?.planId || ''}`, async () => {
+    if (guardPreviewWrite('การบันทึกรายจ่ายประจำ')) return;
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+    const today = localDateStr();
+    if (plan.nextDate > today) return toast('รายการนี้ยังไม่ถึงกำหนด', 'err');
+    let nextDate = advanceRecurringDate(plan.nextDate, plan.frequency, plan.dayOfMonth);
+    let advances = 0;
+    while (nextDate && nextDate <= today && advances < 1200) {
+      nextDate = advanceRecurringDate(nextDate, plan.frequency, plan.dayOfMonth);
+      advances++;
+    }
+    if (!nextDate || nextDate <= today) return toast('วันที่หรือรอบของรายการประจำไม่ถูกต้อง', 'err');
+    const settingId = expenseSettingDocId('expense_recurring', plan.planId);
+    const recordId = expenseSettingDocId('expense_recurring', `${plan.planId}_${plan.nextDate}`).replace('expense_recurring_', 'exr_');
+    const record = {
+      id: recordId, type: 'expense', amount: plan.amount, category: plan.category,
+      date: plan.nextDate, merchant: plan.merchant, note: plan.note || '',
+      source: 'recurring', createdAt: new Date().toISOString()
+    };
+    const updatedPlan = { ...plan, nextDate, lastConfirmedDate: today, updatedAt: new Date().toISOString() };
+    const updatedPlanData = {
+      kind: 'expense_recurring', planId: updatedPlan.planId, merchant: updatedPlan.merchant,
+      amount: updatedPlan.amount, category: updatedPlan.category, frequency: updatedPlan.frequency,
+      nextDate: updatedPlan.nextDate, dayOfMonth: updatedPlan.dayOfMonth, note: updatedPlan.note || '',
+      lastConfirmedDate: today,
+      createdAt: updatedPlan.createdAt, updatedAt: updatedPlan.updatedAt
+    };
+    const ops = [
+      { cost: 1, apply: batch => batch.set(userDoc(uid, 'expense_records', recordId), buildExpensePayload(record)) },
+      { cost: 1, apply: batch => batch.set(userDoc(uid, 'settings', settingId), updatedPlanData) }
+    ];
+    try {
+      await commitChunkedOperations(ops, {
+        dbInstance: db,
+        isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
+      });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      updateExpenseSetting(settingId, updatedPlanData);
+      renderExpense();
+      toast(`ยืนยันและบันทึกรายจ่าย ${plan.merchant} แล้ว`);
+    } catch (err) {
+      if (!isSessionTransitionError(err) && isAuthEpochCurrent(epoch, uid)) {
+        toast(`บันทึกรายจ่ายประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+      }
+    }
+  });
 }
 
 function getFilteredMonthItems(curMonth) {
