@@ -19,7 +19,30 @@
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
 - **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & AUTOMATED-CI-VERIFIED WITH LIMITATIONS` (`2026-12-07`; latest account-session remediation head `ac090ff2c068e29ea7c056f79a17cfb5ff244375` passed CI run `#230`: Lint passed, Coverage 340 passed / 10 skipped, Rules Emulator 5/5, Persistence Emulator 5/5, Build passed; Deploy skipped. Live Browser QA remains `NOT EXECUTED — BLOCKED: No staging test accounts available`.)
 - **Targeted Remediation (`P1-R1`..`P1-R3`):** แก้ไขและตรวจสอบในเครื่องแล้วใน commit `18141bbe8999f03c67e00d185f338ba0331d621d`; [CI run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) ผ่าน Coverage, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build. Follow-up account-session guards ใน commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน [CI run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227): Coverage 335/10 skipped, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build; Deploy และ Pages artifact ถูก skip. การแก้ไขนี้ไม่ถือเป็นการรับรอง Phase 1; Live Browser QA ยัง Blocked.
-- **Gate Label:** **`PHASE 1 IMPLEMENTED & AUTOMATED-CI-VERIFIED; TARGETED ACCOUNT-SESSION REGRESSION TESTS PASS; CI EMULATOR SUITES PASS; LIVE BROWSER QA NOT EXECUTED — BLOCKED: NO STAGING TEST ACCOUNTS AVAILABLE; PHASE 1 OWNER ACCEPTANCE PENDING; PHASE 2–6 NOT AUTHORIZED`**
+- **Gate Label:** **`PHASE 1 IMPLEMENTED & AUTOMATED-CI-VERIFIED (LIVE BROWSER QA BLOCKED); PHASE 2 AUTHORIZED & CODE/UNIT-IMPLEMENTED (376 PASSED / 13 SKIPPED LOCALLY; AWAITING CI JAVA 21 EMULATOR RUN & OWNER PRODUCTION RULES PARITY/DEPLOY GATE DEC-05); PHASE 3–6 NOT AUTHORIZED`**
+
+---
+
+## [2026-12-08] Phase 2 Data Contracts, Validation, Rules/Persistence Suites & Hiwpinto Multi-Week Sync
+
+- **Authorization & Scope:** เจ้าของโปรเจกต์อนุมัติเริ่ม **Phase 2 (`T-P2-01`..`T-P2-03`)** พร้อมปรับปรุง **Sync Hiwpinto** ให้อ่านเมนูจากสัปดาห์ก่อนหน้า ปัจจุบัน และถัดไปได้ (คงเวอร์ชัน `v7.0.0`, ไม่แตะ Phase 3–6, ไม่แก้ไขหรือ Deploy Production Firebase Rules ตาม `DEC-05`, ไม่แก้ `AUDIT_REFERENCE/`).
+- **Source & Test Changes:**
+  - `src/hiwpinto.js`, `src/hiwpinto.test.js`: เพิ่ม `getHiwpintoWeekRange()` และตัวเลือกช่วงสัปดาห์ (`auto` ค่าเริ่มต้นครอบคลุม 3 สัปดาห์ `prev`/`current`/`next`, plus explicit `prev`/`current`/`next`) ใน `parseHiwpintoExport()` และ UI `<select id="hp-week-mode">` ใน `openHiwpintoSync()` พร้อมทดสอบ `5/5 PASS`.
+  - `src/schema.js`: ปรับ `SANITIZERS` ให้ตรงกับ CRUD จริงครบทั้ง 18 collections — คง optional `updatedAt` สำหรับ `food_records`, `period_records`, `custom_foods`, `workout_templates`; รองรับ `period_records.end: '' -> null`; คง `repUnit` (`'reps' | 'sec' | 'min'`) ใน `workout_records.performedSets`; จัดเรียงและขยาย retention ของ `settings/planner` (`doneMap`/`extras` `160` วันเพื่อรองรับช่วง `-60..+90` วัน, `icon` `16` chars สำหรับ ZWJ emoji); แก้ idempotency ของ `settings/expense_rules` และ `docIdFor`; คง `user_feedback.source` (`manual` / `assistant` / `ui`).
+  - `src/period.js`: ส่งออก `VALID_PERIOD_FLOWS`, `validatePeriodInput()` และ `validatePeriodEndUpdate()` ผูกเข้ากับ `save()` และ `[data-end]` โดยบังคับปฏิทินจริงและ `end >= start`.
+  - `src/phase2Validation.test.js` (`33` tests): `QA-P2-01-01` (28 tests round-trip parity & idempotency ครบ 18 collections + planner 150-day retention + push/legacy exclusions), `QA-P2-01-02` (4 tests period validation boundaries), `QA-P2-02-01` (1 test static key-count audit <= 30 keys; ค่าสูงสุด `workout_records` 25, `food_records` 24 [manual 23], `pet_care_records` 22) และ alignment กับ `firestore.rules`.
+  - `src/firestoreRules.test.js` (ขยายเป็น `7` tests): เพิ่ม `QA-P2-03-01` owner CRUD ครบ 18 collections, unauth/cross-user/unknown-collection denial, `QA-P2-02-02` exact 30/31-key create & update boundary (`food_records`, `workout_records`, `settings`), `QA-P2-01-03` period Rules bounds, complete `validCommonFieldTypes` rejections, legacy compatibility shapes และ `runtime_error_logs`.
+  - `src/persistenceIntegration.test.js` (ขยายเป็น `6` tests): เพิ่ม `QA-P2-01-04 (RT-09)` ทดสอบ Workout `planned -> done`, reschedule, active `performedSets` w/ `repUnit`, reflection/`nextDayRecovery`, และ `settings/planner` nested round-trip บน Emulator.
+  - Documentation updates (ภาษาไทย): `docs/FIRESTORE_SCHEMA.md` (แก้ฟิลด์ค้างเก่า + เพิ่ม Writer Inventory 18 collections & key-count table), `docs/SETUP.md`, `docs/TESTING.md`, `docs/CHANGELOG.md` (`[Unreleased]`), และเอกสารกำกับ Phase 2 ใน `implementation/`.
+- **Verified Local Results (`2026-12-08`, No Java Runtime in Local Workspace):**
+  - `npm run lock:check`: `PASS` (`1,234` entries, `0` missing optionalDependencies).
+  - `npm run lint`: `PASS` (`0 errors, 0 warnings`).
+  - `npm test`: `PASS WITH LIMITATION` — **`376 passed | 13 skipped (389)`** (`55 passed | 2 skipped (57)` files); Emulator suites (`src/firestoreRules.test.js` 7 tests และ `src/persistenceIntegration.test.js` 6 tests) ถูก skip ในเครื่องเพราะไม่มี Java 21 Runtime.
+  - `npm run build`: `PASS` (`vite v6.4.6`, `262 modules transformed`, PWA precache `68 entries`, `3,083.74 KiB`).
+- **Remaining Gates / Blockers:**
+  1. รัน CI workflow บน GitHub Actions (Java 21 + Firestore Emulator) เพื่อตรวจสอบ `7` Rules tests และ `6` Persistence tests ที่ขยายใน Phase 2.
+  2. `QA-P2-03-02` (Read-only Production Rules Parity) ยัง `BLOCKED` รอ dated Production Rules snapshot/hash หรือสิทธิ์อ่าน Firebase Console; **การ Deploy Production Rules ยัง `NOT AUTHORIZED` ตาม `DEC-05`**.
+  3. Live 2-Account Staging Browser QA ของ Phase 1 ยัง `BLOCKED` ไม่มี staging test accounts.
 
 ---
 

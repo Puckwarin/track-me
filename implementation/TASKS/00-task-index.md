@@ -1,6 +1,6 @@
-# TASK INDEX — Remediation Program Registry (`v6.10.2`)
+# TASK INDEX — Remediation Program Registry (`v7.0.0`)
 
-**สถานะชุดสเปก:** `Phase 1 Implemented; P1-R1..R3 and account-session follow-up locally and CI verified; Live Browser QA NOT EXECUTED — BLOCKED: No staging test accounts available` (`2026-12-07`; Phase 1 Owner acceptance pending; Phase 2–6 รอ Authorization แยกตาม Gate)
+**สถานะชุดสเปก:** `Phase 1 Implemented (Live Browser QA BLOCKED); Phase 2 Authorized & Code/Unit-Implemented (376 passed / 13 skipped locally; awaiting CI Java 21 Emulator run & Production Rules Parity/Deploy Gate DEC-05)` (`2026-12-08`; Phase 3–6 รอ Authorization แยกตาม Gate)
 
 ---
 
@@ -12,9 +12,9 @@
 | **T-P1-02** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (Very High) | `AR-07`, `R-01`, `DF-06`, `DF-10`, `DF-11`, `RT-12` | `Implemented & Unit-Verified; tested remediation commit 18141bbe8999f03c67e00d185f338ba0331d621d: Persistence Emulator 5/5 in run #198` |
 | **T-P1-03** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect + Verification | P1 (High) | `AR-05`, `AR-04`, `R-02`, `G3-UX-05`, `G3-UX-14`, `RT-01` | `Implemented & Unit/FakeElement-handler-Verified; modal/session reset and stale callback regressions pass in CI; Live Browser QA NOT EXECUTED — BLOCKED: No staging test accounts available` |
 | **T-P1-04** | Phase 1 | `P1-data-and-account-integrity.md` | Confirmed Defect | P1 (High) | `AR-05`, `G3-UX-08`, `DF-15`, `RT-01` | `Implemented & Unit/FakeElement-handler-Verified (DEC-06 B: 27-key inventory completed; 9 Uncertain key groups untouched; Live Browser QA NOT EXECUTED — BLOCKED: No staging test accounts available)` |
-| **T-P2-01** | Phase 2 | `P2-validation-and-rules.md` | Confirmed Implementation Gap | P1 (High) | `AR-01`, `B-06`, `F-03`, `DV-01..18`, `RT-02..13` | `Pending Phase 1 Acceptance & Phase 2 Authorization` |
-| **T-P2-02** | Phase 2 | `P2-validation-and-rules.md` | Static audit NOT EXECUTED; Emulator boundary pending Phase 2 Authorization | P2 (Medium) | `AR-03`, `F-06`, `DV-14`, `DV-17`, `RT-09`, `RT-13` | **`BLOCKED (Pending Phase 2 Authorization; CI Emulator ready, baseline >30-key create test passed)`** |
-| **T-P2-03** | Phase 2 | `P2-validation-and-rules.md` | Owner-reported mismatch (not independently verified) + External verification blocked | P1 candidate (pending verification) | `AR-02`, `AR-09`, `F-01`, `F-02`, `F-07`, `DV-19`, `DV-20`, `RT-18` | **`BLOCKED (Pending Phase 2 Authorization + Production Rules evidence/access; CI passed 5/5 baseline firestoreRules.test.js; Production change approval remains a separate later gate)`** |
+| **T-P2-01** | Phase 2 | `P2-validation-and-rules.md` | Implemented (Unit `PASS`; Emulator Pending CI) | P1 (High) | `AR-01`, `B-06`, `F-03`, `DV-01..18`, `RT-02..13` | `Code & Unit Parity PASS (QA-P2-01-01/02 in src/phase2Validation.test.js); Emulator QA-P2-01-03/04 added & awaiting CI Java 21 run` |
+| **T-P2-02** | Phase 2 | `P2-validation-and-rules.md` | Static Audit `PASS`; Emulator 30/31 Pending CI | P2 (Medium) | `AR-03`, `F-06`, `DV-14`, `DV-17`, `RT-09`, `RT-13` | `Static audit PASS (QA-P2-02-01 <= 30 keys); 30/31 create/update tests (QA-P2-02-02) added in src/firestoreRules.test.js & awaiting CI Java 21 run` |
+| **T-P2-03** | Phase 2 | `P2-validation-and-rules.md` | Repository Emulator Tests Added (Pending CI) + Production Parity BLOCKED | P1 candidate (pending verification) | `AR-02`, `AR-09`, `F-01`, `F-02`, `F-07`, `DV-19`, `DV-20`, `RT-18` | `QA-P2-03-01 (7 Rules tests) awaiting CI Java 21 run; QA-P2-03-02 BLOCKED (no Production snapshot/Console access); Production Rules Deploy NOT AUTHORIZED (DEC-05)` |
 | **T-P3-01** | Phase 3 | `P3-preview-and-state.md` | Confirmed Defect | P2 (Medium) | `AR-06`, `A-03`, `F-04`, `G3-UX-13`, `QA-13`, `RT-17` | `Pending Phase 1 Completion & Phase 3 Authorization` |
 | **T-P3-02** | Phase 3 | `P3-preview-and-state.md` | Confirmed Lifecycle Gap | P2/P3 | `AR-04`, `G3-UX-06`, `R-09`, `RT-14` | `Pending Phase 1 Completion & Phase 3 Authorization` |
 | **T-P3-03** | Phase 3 | `P3-preview-and-state.md` | Confirmed Architecture Gap | P2 (Medium–High) | `AR-04`, `F-05`, `State & Event Map` | `Pending T-P1-03, T-P3-02 & Phase 3 Authorization` |

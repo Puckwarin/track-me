@@ -1,63 +1,57 @@
 # Phase 2 Tasks — Data Contracts, Repository Rules Key Limit & Rules Parity
 
-> **สถานะ:** `Prepared — Pending Phase 0 Handoff Acceptance` (`Phase 2: NOT AUTHORIZED`)  
-> สำหรับ `T-P2-02` เฉพาะ 30/31-key Emulator boundary (`QA-P2-02-02`) เป็น **`BLOCKED`**; ส่วน static key-count audit (`QA-P2-02-01`) เป็น **`NOT EXECUTED`** และทำได้โดยไม่ใช้ Emulator. `T-P2-03` แยก Repository Rules Emulator tests (`QA-P2-03-01`) ออกจาก Production Rules read-only parity (`QA-P2-03-02`); ทั้งสองส่วนยัง `BLOCKED` ด้วยคนละเหตุผล. การ Deploy Production Rules ต้องขออนุมัติแยกต่างหากและไม่ใช่เงื่อนไขของการทดสอบ Read-only.
+> **สถานะ (`2026-12-08`):** `AUTHORIZED & CODE/UNIT-IMPLEMENTED — Awaiting CI Emulator Execution (13 cases) & Owner Production Rules Parity/Deploy Gate`  
+> - **T-P2-01 (`QA-P2-01-01`, `QA-P2-01-02`) & T-P2-02 (`QA-P2-02-01`):** ดำเนินการและผ่านใน Vitest แล้ว (`PASS` ในเครื่อง: `src/phase2Validation.test.js` `33/33` tests)  
+> - **Emulator Cases (`QA-P2-01-03`, `QA-P2-01-04`, `QA-P2-02-02`, `QA-P2-03-01`):** เขียนและขยายครบใน `src/firestoreRules.test.js` (7 tests) และ `src/persistenceIntegration.test.js` (6 tests) แล้ว สถานะปัจจุบัน **`NOT EXECUTED` (รอ CI Java 21 Emulator run)**; ใน Local Workspace ยัง **`BLOCKED` (ไม่มี Java 21 Runtime)**  
+> - **Production Parity & Deploy (`QA-P2-03-02`, `DEC-05`):** `QA-P2-03-02` ยังคง **`BLOCKED`** จนกว่าจะได้รับ snapshot Production Rules ที่มีวันที่/hash หรือสิทธิ์อ่าน Firebase Console; **การ Deploy Production Rules ยัง `NOT AUTHORIZED` จนกว่าจะมีคำสั่งอนุมัติแยกจากเจ้าของโปรเจกต์หลังรีวิวผลครบ**
 
 ---
 
 ## T-P2-01: Collection Writer Inventory & CRUD-vs-Sanitizer Parity
 
 - **Linked Audit IDs:** `AR-01`, `B-06`, `F-03`, `DV-01`..`DV-18`, `RT-02`..`RT-13`
-- **Classification:** Confirmed Implementation Gap (CRUD vs Sanitizer Parity)
-- **Current Source Evidence (`v6.10.2`):**
-  `src/schema.js:3` ระบุว่า `SANITIZERS` ใช้สำหรับ restore/migration เท่านั้น ขณะที่ฟีเจอร์หลัก (`foodService.js`, `expense.js`, `workout.js`, `planner.js`, `body.js`, `period.js`, `symptoms.js`, `care.js`, `inventory.js`, `lab.js`, `reminders.js`, `remindLog.js`) เขียน payload โดยตรง
-- **Implementation Scope:**
-  1. ทำ Parity Matrix เปรียบเทียบ CRUD payload กับ `SANITIZERS` ครบทั้ง 18 collections รวมถึงตรวจเส้นทางเขียนของ `skincare_products` (`DV-07`) และ `replacement_records` (`DV-13`)
-  2. แก้ `SANITIZERS` ที่ตกหล่นฟิลด์ที่ CRUD ใช้งานจริง (ป้องกันข้อมูลหายตอน Restore) และจัดให้มี contract สอดคล้องกันระหว่าง CRUD กับ Import/Restore
-- **Required QA Test Cases:** `QA-P2-01-01` (18-collection CRUD/SANITIZERS round-trip parity), `QA-P2-01-02` (Period CRUD unit-validation boundaries), `QA-P2-01-03` (Period Rules authorization boundaries; Emulator-required), และ `QA-P2-01-04` (Workout/Planner CRUD, status/recovery persistence and nested-payload regression; Emulator-required).
-- **Acceptance Criteria:**
-  - ทุก collection มี Round-Trip Parity Test (`CRUD output -> SANITIZERS -> no unintended field drop/rejection`)
-  - ข้อมูลที่ CRUD สร้างต้องกู้คืนผ่าน Restore ได้ครบ และข้อมูลผิดรูปแบบต้องถูกกันในทิศทางเดียวกัน
-- **Dependencies:** รอ Phase 1 เสร็จสิ้นและได้รับอนุมัติ Phase 2
+- **Classification:** Implemented in Phase 2 (Unit Parity & Period Validation `PASS`; Emulator Cases Implemented & Pending CI Execution)
+- **Implemented Changes (`v7.0.0` + Phase 2):**
+  1. จัดทำ **18-Collection Writer Inventory** ใน `docs/FIRESTORE_SCHEMA.md` และ `src/phase2Validation.test.js` ยืนยันครบทั้ง `skincare_products` (`DV-07`: **0 active UI writers**, `inventory.js` อ่าน/ลบรายการเก่าเท่านั้น รายการใหม่เขียนลง `tracked_products`) และ `replacement_records` (`DV-13`: เขียนจาก `remindLog.js`, `reminders.js` และ `aiAssistant.js`)
+  2. แก้ช่องว่าง Parity ใน `src/schema.js`: คง optional `updatedAt` สำหรับ `food_records`, `period_records`, `custom_foods`, `workout_templates`; รองรับ `period_records.end: '' -> null`; คง `repUnit` (`'reps' | 'sec' | 'min'`) ใน `workout_records.performedSets`; จัดเรียงและขยายหน้าต่าง `settings/planner` (`doneMap`/`extras` `160` วันเพื่อรองรับช่วง `-60..+90` วัน, `icon` `16` chars สำหรับ ZWJ emoji); แก้ idempotency ของ `settings/expense_rules` และ `docIdFor`; คง `user_feedback.source` (`manual` / `assistant` / `ui`)
+  3. ส่งออก `VALID_PERIOD_FLOWS`, `validatePeriodInput()` และ `validatePeriodEndUpdate()` ใน `src/period.js` ผูกเข้ากับ `save()` และ `[data-end]` โดยบังคับปฏิทินจริง (`isValidCalendarDate`), flow allowlist และ `end >= start`
+- **QA Test Cases & Status:**
+  - `QA-P2-01-01` (18-collection Writer vs `SANITIZERS` round-trip parity + idempotency + planner 150-day retention + push/legacy exclusions): **`PASS`** (`src/phase2Validation.test.js` 28 tests)
+  - `QA-P2-01-02` (Period CRUD pure validation boundaries): **`PASS`** (`src/phase2Validation.test.js` 4 tests)
+  - `QA-P2-01-03` (Period Rules create/update authorization & type boundaries): **`NOT EXECUTED` (รอ CI Java 21 Emulator run)** — เพิ่มแล้วใน `src/firestoreRules.test.js`
+  - `QA-P2-01-04` (Workout `planned -> done`, reschedule, active `performedSets` w/ `repUnit`, `exerciseFeedback`, `nextDayRecovery` + `settings/planner` ZWJ icon/moves/skips Emulator round-trip `RT-09`): **`NOT EXECUTED` (รอ CI Java 21 Emulator run)** — เพิ่มแล้วใน `src/persistenceIntegration.test.js`
 
 ---
 
 ## T-P2-02: Repository Security Rules 30-Key Policy & 30/31-Key Boundary Tests
 
 - **Linked Audit IDs:** `AR-03`, `F-06`, `DV-14`, `DV-17`, `RT-09`, `RT-13`
-- **Classification:** Static audit `NOT EXECUTED`; 30/31 boundary checks **`BLOCKED (Requires Java 21 / Firestore Emulator)`**
-- **Current Source Evidence (`v6.10.2`):**
-  `firestore.rules` กำหนด app-level policy `request.resource.data.keys().size() <= 30` ใน generic user-collection matcher (ใช้กับ 18 collections ที่ matcher ครอบคลุม); นี่ไม่ใช่ field-count limit ที่ Firestore กำหนดโดยทั่วไป. Policy ของ deployed Rules เป็น owner-reported และยังตรวจสอบอิสระไม่ได้
-- **Implementation Scope:**
-  1. **(ทำได้ใน Vitest):** นับจำนวน maximum top-level keys ของทุก payload builder และ `SANITIZERS` (แจ้งเตือนหากใกล้เพดาน เช่น >= 26 keys)
-  2. **(Blocked — Emulator Required):** เพิ่มและรันเคสใน `src/firestoreRules.test.js` สำหรับเอกสารที่มี **30 top-level keys (Allow)** และ **31 top-level keys (Deny)** ตาม policy ใน `firestore.rules` ทั้ง `create` และ `update`
-- **Required QA Test Cases:** `QA-P2-02-01` (static payload/sanitizer key-count audit; `NOT EXECUTED`) and `QA-P2-02-02` (30-key Allow / 31-key Deny create/update Rules boundary; `BLOCKED` until Java 21 / Firestore Emulator is available).
-- **Acceptance Criteria:**
-  - Static top-level key-count audit ครบทุก collection
-  - `npm run test:rules` รันผ่านจริงบน Firestore Emulator สำหรับกรณี 30 vs 31 top-level keys
-- **Blocker:** เครื่อง Workspace ไม่มี Java — ต้องรันใน CI หรือเครื่องที่มี Java 21 + Emulator
+- **Classification:** Static Audit `PASS`; 30/31 Emulator Boundary `NOT EXECUTED` (Implemented, Awaiting CI Java 21 Run; Local `BLOCKED`)
+- **Current Repository Evidence (`firestore.rules`):**
+  `firestore.rules` กำหนด app-level policy `request.resource.data.keys().size() <= 30` ใน generic user-collection matcher (18 collections)
+- **Implemented Scope & Audit Findings:**
+  1. Static key-count audit (`src/phase2Validation.test.js` + `docs/FIRESTORE_SCHEMA.md`): ตรวจทุก payload สูงสุดใน `WRITER_PARITY_CASES` ผ่านเพดาน `<= 30` ครบทั้ง 18 collections (ค่าสูงสุดที่พบ: `workout_records` **25 keys**, `food_records` **24 keys** [manual **23**], `pet_care_records` **22 keys**, `body_records` **21 keys**, `custom_foods` **18 keys**, `replacement_records` **18 keys**, `tracked_products` **17 keys**; มีเกณฑ์เฝ้าระวัง `>= 24`)
+  2. 30/31-Key Emulator Boundary (`src/firestoreRules.test.js`): เพิ่มเคส `QA-P2-02-02` ทดสอบ exact **30 top-level keys (ALLOW)** vs **31 top-level keys (DENY)** ทั้ง `create` และ `update` ข้าม `food_records`, `workout_records` และ `settings`
+- **QA Test Cases & Status:**
+  - `QA-P2-02-01` (Static top-level key-count audit): **`PASS`** (`src/phase2Validation.test.js` 1 test)
+  - `QA-P2-02-02` (30-key Allow / 31-key Deny create & update Rules boundary): **`NOT EXECUTED` (รอ CI Java 21 Emulator run; Local `BLOCKED` ไม่มี Java 21)**
 
 ---
 
 ## T-P2-03: Firestore Rules Parity with Deployed Rules (`AR-09`) & Compatibility Validation
 
 - **Linked Audit IDs:** `AR-02`, `AR-09`, `F-01`, `F-02`, `F-07`, `DV-19`, `DV-20`, `RT-18`
-- **Classification:** Owner-Reported Mismatch (**not independently verified; referenced production-rules artifact is not included in this branch**) + **`BLOCKED (Emulator environment + missing Production Rules evidence/access)`**. Production deployment is a separate later approval gate and is not part of this QA task.
+- **Classification:** Repository Emulator Suite Implemented (`NOT EXECUTED` pending CI run); Production Rules Parity **`BLOCKED`** (missing dated snapshot/Console access). Production deployment remains **NOT AUTHORIZED (`DEC-05`)**.
 - **Provenance Clarification (สำคัญ):**
-  - ข้อมูลรายละเอียดของ Rules ที่ Deploy บน Production ในเอกสารนี้ **ได้มาจากข้อมูลที่เจ้าของโปรเจกต์นำมาแสดงและยืนยัน**
-  - **AI Agent ไม่ได้เข้าถึงหรือตรวจสอบ Firebase Console โดยตรง** และไม่ได้ยืนยันการตั้งค่าของ Firebase Project แบบ live จากเครื่องมือภายนอก
-- **Audit vs Current Evidence (`v6.10.2` vs Owner-Reported Production Rules):**
-  - *Owner-Reported Production Rules (not independently verified):* มีรายงานว่ามี `isOwner(uid)`, `knownCollection(c)` 18 collections, `allow read, delete`, `allow create, update ... <= 30` keys — **มีรายงานว่าไม่มี** `runtime_error_logs`/`validRuntimeError`, `validCommonFieldTypes`, และ exclusion บน matcher ทั่วไป. No snapshot or content hash is included in this branch; treat as unverified until reviewable evidence is attached.
-  - *Repository `firestore.rules` (76 lines):* มี `validCommonFieldTypes`, `runtime_error_logs` (`create` only + `validRuntimeError`), และ `collection != 'runtime_error_logs'`
-- **Mandatory Sequence (`DEC-05` — ห้ามข้ามขั้น):**
-  1. เตรียม Rules test specification (`src/firestoreRules.test.js` ครอบคลุม 18 collections, cross-uid denial, `validCommonFieldTypes`, `runtime_error_logs`, และ legacy compatibility)
-  2. รันทดสอบ Repository Rules ใน Local/CI Firebase Emulator เมื่อมี Java 21/Emulator และ Phase 2 ได้รับอนุมัติ (`npm run test:rules`); ไม่ต้องขอ DEC-05 approval แยกสำหรับการทดสอบ
-  3. ขอ snapshot Production Rules ที่ลงวันที่/ระบุ hash จากเจ้าของโปรเจกต์ หรือสิทธิ์อ่าน Firebase Console ที่ได้รับอนุญาต เพื่อเทียบ Production กับ Repository Rules แบบ Read-only (`QA-P2-03-02`); ขั้นตอนนี้ห้ามเปลี่ยน Rules
-  4. รีวิวผล Emulator และ Production parity รวมถึง compatibility กับ legacy documents
-  5. **ขอคำสั่งอนุมัติแยกต่างหากจากเจ้าของโปรเจกต์ก่อน Deploy Production Rules ใด ๆ** *(การอนุมัติ Phase 0–2 หรือการอนุมัติทดสอบ Emulator ไม่ถือเป็นคำสั่งอนุญาตให้ Deploy Rules หรือแก้ไขระบบระยะไกล)*
-- **Required QA Test Cases:** `QA-P2-03-01` (Repository Rules Emulator tests: `runtime_error_logs`, `validCommonFieldTypes`, cross-uid denial and legacy compatibility; `BLOCKED` pending Java 21/Emulator and Phase 2 authorization) and `QA-P2-03-02` (read-only Production Rules parity against a dated owner-provided snapshot or authorized Console evidence; `BLOCKED` until evidence/access is available).
-- **Acceptance Criteria:**
-  - `npm run test:rules` ผ่าน 100% (`0 skipped`) ในสภาพแวดล้อมที่มี Emulator
-  - มีรายงาน Compatibility Impact กับ legacy documents ก่อนขออนุมัติ Deploy (`DEC-05`)
-- **DEC-05 A2 workflow:** Rules test specification → Repository Emulator tests → read-only Production Rules parity → consolidated review → Deployment Package preparation. The workflow is integrated; no separate DEC-05 approval is required before Emulator testing. Phase 2 authorization and environment readiness remain mandatory. **Any Production Rules change/deployment requires a separate explicit Owner approval after review.**
-- **Blockers:** (1) Java 21 / Firestore Emulator and Phase 2 authorization; (2) dated Production Rules snapshot or authorized read-only Console access. Production deployment remains prohibited until explicit Owner approval.
+  - ข้อมูลของ Rules บน Production มาจากข้อมูลที่เจ้าของโปรเจกต์รายงานและยืนยันเท่านั้น — **AI Agent ไม่ได้เข้าถึง Firebase Console โดยตรง** และยังไม่มี snapshot ที่มีวันที่/hash แนบใน branch นี้
+- **Repository Rules (`firestore.rules`, 76 lines):**
+  มี `knownCollection` 18 collections, `isOwner(uid)`, `<= 30` keys, `validCommonFieldTypes`, `runtime_error_logs` (`create` only + `validRuntimeError`) และ `collection != 'runtime_error_logs'`
+- **Mandatory Sequence Status (`DEC-05` A2):**
+  1. *(เสร็จแล้ว)* Rules test specification ขยายครบใน `src/firestoreRules.test.js` (`7` tests): `QA-P2-03-01` owner CRUD ครบ 18 collections, unauth/cross-user/unknown-collection denial ทั้ง read/create/update/delete, `QA-P2-02-02` 30/31 create+update, `QA-P2-01-03` period rules, complete `validCommonFieldTypes` rejections + legacy shapes (`expense_records` string `createdAt`, `food_records` `meal_type`, `skincare_products`, `settings/push`) และ `runtime_error_logs`
+  2. *(รอ CI Run)* รัน `npm run test:rules` และ `npm run test:persistence` บน GitHub Actions Java 21 Emulator (ไม่ต้องขอ DEC-05 approval แยกสำหรับ Emulator)
+  3. *(BLOCKED)* ขอ snapshot Production Rules ลงวันที่/hash จากเจ้าของโปรเจกต์ หรือสิทธิ์อ่าน Console เพื่อรัน Read-only Parity (`QA-P2-03-02`)
+  4. *(Pending)* รีวิวผล CI Emulator + Production Parity + Legacy Compatibility
+  5. *(STOP-GATE)* **ขอคำสั่งอนุมัติแยกต่างหากจากเจ้าของโปรเจกต์ก่อน Deploy Production Rules ใด ๆ (`DEC-05`)**
+- **QA Test Cases & Status:**
+  - `QA-P2-03-01` (Repository Rules Emulator suite 7 tests): **`NOT EXECUTED` (รอ CI Java 21 Emulator run; Local `BLOCKED` ไม่มี Java 21)**
+  - `QA-P2-03-02` (Read-only Production Rules parity): **`BLOCKED` (ไม่มี dated Production Rules snapshot/hash หรือสิทธิ์อ่าน Firebase Console)**

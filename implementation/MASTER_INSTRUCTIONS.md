@@ -1,11 +1,11 @@
 # MASTER INSTRUCTIONS — Track Me Remediation Program
 
-**สถานะเอกสาร:** `Revision 7 merged into main via PR #31`  
+**สถานะเอกสาร:** `Revision 7 merged into main via PR #31 (Phase 1–2 Active Execution Tracking)`  
 **สถานะ Phase 0 Handoff:** `ACCEPTED` (Owner Acceptance ประกาศเมื่อ 2026-12-06 หลัง Final Cross-Document Review: PASS, 0 Blocking Findings)  
-**สถานะการอนุมัติและดำเนินการ Phase 1:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04 — Unit-Verified; prior Targeted Remediation CI-Verified; follow-up account-session guards locally and CI verified; Live Browser QA NOT EXECUTED — BLOCKED)` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; `DEC-06 B` คง Uncertain keys ทั้ง 9 กลุ่มไว้; prior remediation commit `18141bbe8999f03c67e00d185f338ba0331d621d` ผ่าน CI run `#198`; follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน CI run `#200`: Coverage 335/10 skipped, Rules 5/5, Persistence 5/5 และ Build; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`; Phase 1 acceptance ยังรอ Independent Review/Owner; Phase 2–6 ยัง `NOT AUTHORIZED`)
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-07 (บันทึก follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` และ CI run `#200`; Local Workspace ไม่มี Java Runtime จึงข้าม Emulator suites ใน `npm test` และรัน Emulator scripts ไม่ได้; Live Browser QA ยัง `NOT EXECUTED — BLOCKED: No staging test accounts available`)
-**Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
-**Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
+**สถานะการอนุมัติและดำเนินการ Phase 1:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04 — Unit/FakeElement & CI Emulator Verified; Live Browser QA NOT EXECUTED — BLOCKED)` (อัปเดตรุ่น `v7.0.0`; Live Browser QA ยัง `NOT EXECUTED — BLOCKED: No staging test accounts available`)  
+**สถานะการอนุมัติและดำเนินการ Phase 2:** `AUTHORIZED & CODE/UNIT-IMPLEMENTED (T-P2-01..T-P2-03 + Hiwpinto Multi-Week Sync)` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 2 เมื่อ 2026-12-08; `QA-P2-01-01/02` และ `QA-P2-02-01` ผ่าน Vitest แล้ว; ชุด Emulator 13 tests รอ CI Java 21 execution; Production Rules Parity `QA-P2-03-02` `BLOCKED` และ Production Rules Deploy ยัง `NOT AUTHORIZED` ตาม `DEC-05`; Phase 3–6 ยัง `NOT AUTHORIZED`)  
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-08 (Phase 2 Sanitizer Parity, Period Validation, Hiwpinto Multi-Week Sync, 18-Collection Rules & Persistence Emulator Suites; `376 passed | 13 skipped` ใน Local Workspace ที่ไม่มี Java Runtime)  
+**Current App Version / Historical Pinned Source Baseline:** ปัจจุบัน `v7.0.0` (Phase 0 Baseline เดิมคือ `v6.10.2` commit `0fde16c05d58bd8f018c58ff441f35229c528086`)  
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
 
 ## Verified Documentation Merge History
@@ -19,14 +19,15 @@
 
 ---
 
-## Phase 0 Handoff Acceptance & Phase 1 Authorization Record
+## Phase 0 Handoff Acceptance & Phase 1–2 Authorization Record
 
 - **Phase 0 Handoff:** `ACCEPTED` on 2026-12-06 by explicit Owner Acceptance, following Final Cross-Document Review verdict `PASS` with `0 Blocking Findings`.
-- **Phase 1:** `AUTHORIZED` on 2026-12-06 by explicit Owner instruction to begin Phase 1.
-- **Authorized scope:** Phase 1 Critical Data Integrity & Account Isolation, limited to `T-P1-01` through `T-P1-04` and their documented acceptance criteria.
-- **DEC-06 B stop-gate:** `T-P1-04` must complete the storage inventory/classification first. Changes or migration are permitted only for keys whose ownership/scope is confirmed by evidence. Any `Uncertain` key must remain unchanged (no migration, deletion, or reclassification) until a further key-specific Owner decision is recorded.
-- **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; detailed rationale and task scope are recorded in `IMPLEMENTATION_ROADMAP.md` §4. These decisions do not authorize their later Phases.
-- **Out of scope:** Phase 2–6 implementation, Production data changes, Firebase Console/Production Rules changes, Rules deployment, and production deployment remain unauthorized and require separate approvals where applicable.
+- **Phase 1:** `AUTHORIZED` on 2026-12-06 by explicit Owner instruction to begin Phase 1 (`T-P1-01`..`T-P1-04`, `v7.0.0`).
+- **Phase 2:** `AUTHORIZED` on 2026-12-08 by explicit Owner instruction to begin Phase 2 alongside Hiwpinto multi-week sync (`T-P2-01`..`T-P2-03`).
+- **DEC-06 B stop-gate:** `T-P1-04` must complete the storage inventory/classification first. Changes or migration are permitted only for keys whose ownership/scope is confirmed by evidence. Any `Uncertain` key must remain unchanged until a further key-specific Owner decision is recorded.
+- **DEC-05 A2 stop-gate:** Phase 2 allows code/sanitizer fixes and Repository Rules/Persistence Emulator tests (`T-P2-01`..`T-P2-03`). **No Firebase Console change, Production Rules change, or Rules deployment is authorized without a separate explicit Owner approval after review.**
+- **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; detailed rationale and task scope are recorded in `IMPLEMENTATION_ROADMAP.md` §4.
+- **Out of scope:** Phase 3–6 implementation, Production data changes, Firebase Console/Production Rules changes, Rules deployment, and production deployment remain unauthorized and require separate approvals where applicable.
 
 ---
 
@@ -80,7 +81,7 @@
 2. `npm run lint` — ESLint ผ่าน (`0 errors`, `0 warnings`)
 3. `npm test` — Vitest ผ่านทั้งหมด (ระบุจำนวน `passed` / `skipped` ตามจริง)
 4. `npm run build` — Vite build ผ่านไม่มี error
-5. `npm run test:rules` (External/CI Gate) — historical remediation CI run `#198` ที่ tested commit `18141bbe8999f03c67e00d185f338ba0331d621d` ผ่าน Rules 5/5 และ Persistence Emulator 5/5; follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน CI run `#200` (Coverage 335 passed / 10 skipped, Rules 5/5, Persistence 5/5, Build PASS); Local Emulator scripts รันไม่ได้เพราะไม่มี Java Runtime; ผล Unit/UI harness และ Emulator tests ไม่ทดแทน Live Browser QA/account-isolation QA ซึ่งยัง `NOT EXECUTED — BLOCKED: No staging test accounts available`; การ Deploy Rules ยังต้องได้รับอนุมัติแยกต่างหาก
+5. `npm run test:rules` & `npm run test:persistence` (External/CI Gate) — Phase 1 baseline 5/5 + 5/5 ผ่านใน CI [run `#230`](https://github.com/Puckwarin/track-me/actions/runs/47859317056); ใน Phase 2 ขยายเป็น `7` Rules tests + `6` Persistence tests (รอ CI Java 21 run; Local Workspace ไม่มี Java Runtime จึงข้าม 13 tests ใน `npm test`); Live Browser QA ยัง `NOT EXECUTED — BLOCKED: No staging test accounts available`; การ Deploy Production Rules ยังต้องรอ `QA-P2-03-02` และอนุมัติแยกตาม `DEC-05`
 6. อัปเดต `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md` และเอกสาร `docs/` ที่เกี่ยวข้องเป็นภาษาไทยให้ตรงกับพฤติกรรมที่ Implement จริง
 
 ---

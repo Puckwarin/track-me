@@ -3,6 +3,20 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [Unreleased] - 2026-12-08
+
+### Phase 2 Data Contracts, Validation & Hiwpinto Multi-Week Sync (ยังคงรุ่น `v7.0.0`)
+- **ซิงค์เมนู Hiwpinto รองรับหลายสัปดาห์ (`src/hiwpinto.js`, `src/hiwpinto.test.js`)**:
+  - เพิ่ม `getHiwpintoWeekRange()` และตัวเลือกช่วงสัปดาห์ (`auto` ค่าเริ่มต้นครอบคลุม **สัปดาห์ก่อนหน้า / ปัจจุบัน / ถัดไป**, `prev`, `current`, `next`) ใน `parseHiwpintoExport()` พร้อมส่งกลับ `matchedStart`, `matchedEnd`, `matchedWeeks` และป้ายสัปดาห์ต่อรายการ โดยยังคง backward compatibility เดิมทั้งหมด
+  - เพิ่มตัวเลือก `#hp-week-mode` ในหน้าต่าง **Sync Data Hiwpinto** ให้คำนวณพรีวิวใหม่อัตโนมัติเมื่อสลับสัปดาห์ พร้อมแสดงวันที่ของแต่ละเมนูและข้อความแนะนำใน empty state
+- **ปรับสัญญาข้อมูล (`SANITIZERS`) & ตรวจขอบเขตประจำเดือน (`src/schema.js`, `src/period.js`)**:
+  - อุดช่องว่าง Parity ของ `SANITIZERS` ครบทั้ง 18 collections: คง `updatedAt` ใน `food_records`/`period_records`/`custom_foods`/`workout_templates`, รองรับ `period_records.end: ''` เป็น `null`, คง `repUnit` ใน `workout_records.performedSets`, ขยายหน้าต่าง `settings/planner` (`doneMap`/`extras` `160` วัน + จัดเรียงวันที่, `icon` `16` ตัวอักษร), แก้ idempotency ของ `settings/expense_rules`, และคง `user_feedback.source` (`manual` / `assistant` / `ui`)
+  - ส่งออก `VALID_PERIOD_FLOWS`, `validatePeriodInput()` และ `validatePeriodEndUpdate()` ใน `src/period.js` ผูกกับการบันทึกและอัปเดตวันสิ้นสุดรอบเดือน
+- **ชุดทดสอบ Phase 2 (`src/phase2Validation.test.js`, `src/firestoreRules.test.js`, `src/persistenceIntegration.test.js`)**:
+  - เพิ่ม `src/phase2Validation.test.js` (`33` tests) ตรวจ 18-collection Writer vs `SANITIZERS` round-trip parity, period validation boundaries และ static key-count audit (`<= 30` keys ต่อเอกสาร)
+  - ขยาย `src/firestoreRules.test.js` (`7` tests) ครอบคลุม 18 collections CRUD, 30 vs 31 keys create/update, `period_records` bounds, `validCommonFieldTypes`, legacy shapes และ `runtime_error_logs`, และเพิ่ม `QA-P2-01-04 (RT-09)` ใน `src/persistenceIntegration.test.js` (`6` tests) — รอการรันบน CI Java 21 / Emulator; ยังไม่มีการแก้หรือ Deploy Production Rules (`DEC-05`)
+
+---
 ## [v7.0.0] - 2026-12-08
 
 ### ยกระดับความสมบูรณ์ของข้อมูล การเขียนแบบแบ่งชุด การแยกบัญชี/เซสชัน และอัปเดตเวอร์ชันเป็น `v7.0.0`

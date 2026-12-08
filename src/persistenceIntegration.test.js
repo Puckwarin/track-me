@@ -282,6 +282,116 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
       expect(saved.data().name || saved.data().merchant).toBeTruthy();
     }
   });
+
+  it('QA-P2-01-04 (RT-09): persists Workout planned->done, reschedule, active reflection/recovery, and Planner nested state round-trip', async () => {
+    const db = productionEnv.authenticatedContext('alice').firestore();
+    const { updateDoc } = await import('firebase/firestore');
+
+    const workoutRef = doc(db, 'users/alice/workout_records/wo-p2-1');
+    const plannedPayload = {
+      date: '2026-11-18',
+      title: 'Upper Body A',
+      muscleGroup: 'อกและหลัง',
+      type: 'upper',
+      typeLabel: 'Upper body',
+      status: 'planned',
+      durationMin: 40,
+      intensity: 'moderate',
+      estKcal: 210,
+      sections: {
+        warmup: [{ name: 'Arm Circles', imageUrl: '', weightKg: null, perSide: false, sets: 1, reps: 45, repUnit: 'sec', note: '' }],
+        main: [{ name: 'Dumbbell Row', imageUrl: '', weightKg: 10, perSide: true, sets: 3, reps: 12, repUnit: 'reps', note: 'คุมจังหวะ' }],
+        cooldown: [{ name: 'Child Pose', imageUrl: '', weightKg: null, perSide: false, sets: 1, reps: 60, repUnit: 'sec', note: '' }]
+      },
+      note: 'แผนเช้า',
+      createdAt: new Date('2026-11-17T08:00:00Z')
+    };
+
+    const plannerRef = doc(db, 'users/alice/settings/planner');
+    const plannerPayload = {
+      routines: [
+        { id: 'r1', title: 'ยืดเหยียดเช้า', icon: '🧘‍♀️', days: [1, 3, 5], weekPattern: 'A', time: '07:00' },
+        { id: 'r2', title: 'ทำความสะอาด', icon: '🧹', days: [6], weekPattern: 'once', date: '2026-11-21' }
+      ],
+      altAnchor: '2026-11-02',
+      doneMap: { '2026-11-18': [] },
+      extras: { '2026-11-18': [{ id: 'ex1', title: 'ดื่มน้ำ 2 ลิตร', done: false }] },
+      moves: [{ routineId: 'r1', from: '2026-11-18', to: '2026-11-19' }],
+      skips: [{ routineId: 'r1', date: '2026-11-20' }],
+      recentDone: [],
+      updatedAt: new Date('2026-11-17T08:00:00Z')
+    };
+
+    await assertSucceeds(setDoc(workoutRef, plannedPayload));
+    await assertSucceeds(setDoc(plannerRef, plannerPayload));
+
+    // Reschedule planned workout and complete with active workout + exercise feedback + next-day recovery
+    await assertSucceeds(updateDoc(workoutRef, {
+      date: '2026-11-19',
+      status: 'done',
+      performedSets: [
+        { name: 'Dumbbell Row', section: 'main', set: 1, weightKg: 10, reps: 12, repUnit: 'reps', completed: true },
+        { name: 'Child Pose', section: 'cooldown', set: 1, weightKg: null, reps: 60, repUnit: 'sec', completed: true }
+      ],
+      completedSetCount: 1,
+      volumeKg: 120,
+      completionStatus: 'complete',
+      effortLevel: 'moderate',
+      sessionRpe: 6,
+      postSymptom: 'normal',
+      exerciseFeedback: [
+        { name: 'Dumbbell Row', section: 'main', rpe: 7, rir: 2, nextAction: 'maintain', nextLabel: 'คงน้ำหนักและเซตเดิม' }
+      ],
+      nextDayRecovery: 'good',
+      nextDayRecoveryDate: '2026-11-20',
+      updatedAt: new Date('2026-11-20T07:00:00Z')
+    }));
+
+    await assertSucceeds(updateDoc(plannerRef, {
+      doneMap: { '2026-11-18': ['r1'], '2026-11-19': ['r1'] },
+      recentDone: [{ id: 'r1', title: 'ยืดเหยียดเช้า', icon: '🧘‍♀️', date: '2026-11-19' }],
+      updatedAt: new Date('2026-11-19T07:30:00Z')
+    }));
+
+    const workoutSnap = await assertSucceeds(getDoc(workoutRef));
+    const plannerSnap = await assertSucceeds(getDoc(plannerRef));
+
+    const workoutRaw = workoutSnap.data();
+    const workoutNormalized = {
+      ...workoutRaw,
+      createdAt: workoutRaw.createdAt.toDate(),
+      updatedAt: workoutRaw.updatedAt.toDate()
+    };
+    const workoutSanitized = SANITIZERS.workout_records(workoutNormalized);
+    expect(workoutSanitized).toMatchObject({
+      date: '2026-11-19',
+      status: 'done',
+      completedSetCount: 1,
+      volumeKg: 120,
+      completionStatus: 'complete',
+      effortLevel: 'moderate',
+      sessionRpe: 6,
+      postSymptom: 'normal',
+      nextDayRecovery: 'good',
+      nextDayRecoveryDate: '2026-11-20'
+    });
+    expect(workoutSanitized.performedSets).toHaveLength(2);
+    expect(workoutSanitized.performedSets[1].repUnit).toBe('sec');
+    expect(workoutSanitized.exerciseFeedback).toHaveLength(1);
+    expect(workoutSanitized.sections.main[0].perSide).toBe(true);
+
+    const plannerRaw = plannerSnap.data();
+    const plannerSanitized = SANITIZERS.settings({
+      id: 'planner',
+      ...plannerRaw,
+      updatedAt: plannerRaw.updatedAt.toDate()
+    });
+    expect(plannerSanitized.routines[0].icon).toBe('🧘‍♀️');
+    expect(plannerSanitized.doneMap['2026-11-19']).toEqual(['r1']);
+    expect(plannerSanitized.moves).toEqual([{ routineId: 'r1', from: '2026-11-18', to: '2026-11-19' }]);
+    expect(plannerSanitized.skips).toEqual([{ routineId: 'r1', date: '2026-11-20' }]);
+    expect(plannerSanitized.recentDone).toEqual([{ id: 'r1', title: 'ยืดเหยียดเช้า', icon: '🧘‍♀️', date: '2026-11-19' }]);
+  });
 });
 
 emuTest('Phase 1 Legacy Room Migration Collision Integration (QA-P1-02-08 migration rules)', () => {

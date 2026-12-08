@@ -15,6 +15,54 @@ import {
 
 export { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays };
 
+export const VALID_PERIOD_FLOWS = new Set(['', 'น้อย', 'ปานกลาง', 'มาก', 'light', 'medium', 'heavy', 'spotting']);
+
+export function validatePeriodInput({ start, end = null, flow = '', note = '' } = {}) {
+  const startDate = typeof start === 'string' ? start.trim() : '';
+  if (!isValidCalendarDate(startDate)) {
+    return { valid: false, error: 'กรุณาเลือกวันแรกที่ประจำเดือนมาให้ถูกต้อง' };
+  }
+  const endDate = end == null ? '' : (typeof end === 'string' ? end.trim() : '__invalid__');
+  if (endDate === '__invalid__' || (endDate && !isValidCalendarDate(endDate))) {
+    return { valid: false, error: 'กรุณาเลือกวันสุดท้ายให้ถูกต้อง' };
+  }
+  if (endDate && endDate < startDate) {
+    return { valid: false, error: 'วันสุดท้ายต้องไม่ก่อนวันแรก' };
+  }
+  if (flow != null && typeof flow !== 'string') {
+    return { valid: false, error: 'ปริมาณประจำเดือนไม่ถูกต้อง' };
+  }
+  const cleanFlow = String(flow || '').trim();
+  if (!VALID_PERIOD_FLOWS.has(cleanFlow)) {
+    return { valid: false, error: 'ปริมาณประจำเดือนไม่ถูกต้อง' };
+  }
+  const cleanNote = typeof note === 'string' ? note.trim().slice(0, 200) : '';
+  return {
+    valid: true,
+    record: {
+      start: startDate,
+      end: endDate || null,
+      flow: cleanFlow,
+      note: cleanNote
+    }
+  };
+}
+
+export function validatePeriodEndUpdate(record, endDate) {
+  const startDate = typeof record?.start === 'string' ? record.start.trim() : '';
+  if (!isValidCalendarDate(startDate)) {
+    return { valid: false, error: 'ไม่พบวันเริ่มต้นที่ถูกต้องของรอบเดือนนี้' };
+  }
+  const cleanEnd = typeof endDate === 'string' ? endDate.trim() : '';
+  if (!isValidCalendarDate(cleanEnd)) {
+    return { valid: false, error: 'กรุณาเลือกวันสุดท้ายให้ถูกต้อง' };
+  }
+  if (cleanEnd < startDate) {
+    return { valid: false, error: 'วันสุดท้ายต้องไม่ก่อนวันแรก' };
+  }
+  return { valid: true, end: cleanEnd };
+}
+
 let root, activePeriodTab = 'main', selectedCalDate = '', cal = (() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })();
 
 registerAccountResetHook(() => {
@@ -179,7 +227,10 @@ export function mountPeriod(el) {
       const uid = state.uid;
       const epoch = getAuthEpoch();
       if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
-      updateDoc(userDoc(uid, 'period_records', p.id), { end: d < p.start ? p.start : d })
+      const candidateEnd = isValidCalendarDate(p.start) && d < p.start ? p.start : d;
+      const checked = validatePeriodEndUpdate(p, candidateEnd);
+      if (!checked.valid) return toast(checked.error, 'err');
+      updateDoc(userDoc(uid, 'period_records', p.id), { end: checked.end })
         .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
     }
     if (del) {
@@ -353,11 +404,11 @@ async function save() {
   const epoch = getAuthEpoch();
   if (!uid) return;
   const start = $('#p-start', root).value, end = $('#p-end', root).value;
-  const flow = $('#p-flow', root).value, note = $('#p-note', root).value.trim();
-  if (!isValidCalendarDate(start)) return toast('กรุณาเลือกวันแรกที่ประจำเดือนมาให้ถูกต้อง', 'err');
-  if (end && !isValidCalendarDate(end)) return toast('กรุณาเลือกวันสุดท้ายให้ถูกต้อง', 'err');
-  if (end && end < start) return toast('วันสุดท้ายต้องไม่ก่อนวันแรก', 'err');
-  if (state.period.some(p => p.start === start)) {
+  const flow = $('#p-flow', root).value, note = $('#p-note', root).value;
+  const checked = validatePeriodInput({ start, end, flow, note });
+  if (!checked.valid) return toast(checked.error, 'err');
+  const { record } = checked;
+  if (state.period.some(p => p.start === record.start)) {
     const ok = await confirmDialog({
       title: 'มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว',
       message: 'มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว ต้องการเพิ่มซ้ำหรือไม่?',
@@ -367,7 +418,7 @@ async function save() {
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
   }
-  addDoc(userCol(uid, 'period_records'), { start, end: end || null, flow, note, createdAt: new Date() })
+  addDoc(userCol(uid, 'period_records'), { ...record, createdAt: new Date() })
     .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
   ['p-end', 'p-note'].forEach(id => { $('#' + id, root).value = ''; });
   $('#p-flow', root).value = '';

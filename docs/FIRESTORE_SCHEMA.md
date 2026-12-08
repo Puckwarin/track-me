@@ -14,24 +14,24 @@ Production Rules อนุญาต read/delete เฉพาะเจ้าข�
 
 | Collection | Fields หลักและชนิด | รูปแบบเอกสาร/หมายเหตุ |
 |---|---|---|
-| `food_records` | `date`, `meal`, `name`: string; `calories`, `protein`, `carbs`, `fat`, `quantity`: number; `unitNutrition`: map; `customFoodId`: string (optional); `createdAt`: timestamp | หนึ่งเอกสารต่อรายการอาหาร; มี portion/weight และ `customFoodId` optional (ใช้อัปเดตตามคลังอาหาร); ค้นด้วย `date` |
-| `period_records` | `start`: string; `end`: string/null; `flow`, `note`: string; `createdAt`: timestamp | ช่วงประจำเดือนหนึ่งรายการต่อเอกสาร |
-| `body_records` | `date`: string; `weight`, `bust`, `waist`, `hip`, `arm`, `thigh`, `sleepMinutes`, `deepMinutes`, `lightMinutes`, `remMinutes`, `sleepScore`, `steps`, `distanceKm`, `activeKcal`: number/null; `sleepBedTime`, `sleepWakeTime`, `source`, `note`: string; `createdAt`, `updatedAt`: timestamp | ใช้เก็บทั้งสัดส่วนร่างกายและการนอน/ก้าวเดิน (เช่น `zepp_YYYY-MM-DD`, `source`: `manual` / `zepp` / `zepp_csv` / `zepp_ai` / `zepp_scan`) โดยตรวจ `validCalendarDate` |
+| `food_records` | `date`, `meal`, `meal_type` (legacy), `name`: string; `calories`, `protein`, `carbs`, `fat`, `sugar`, `sodium`, `quantity`, `gramsPerUnit`, `weighedGrams`, `edibleFraction`, `edibleGrams`, `edibleUnitGrams`: number; `portionUnit`, `edibleFractionSource`, `copiedFrom`: string; `unitNutrition`: map; `customFoodId`: string (optional); `createdAt`, `updatedAt`: timestamp | หนึ่งเอกสารต่อรายการอาหาร; มี portion/weight/edible fraction, `copiedFrom` และ `customFoodId` optional; ค้นด้วย `date` |
+| `period_records` | `start`: string; `end`: string/null; `flow`, `note`: string; `createdAt`, `updatedAt` (optional): timestamp | ช่วงประจำเดือนหนึ่งรายการต่อเอกสาร; บังคับปฏิทินจริง (`validCalendarDate`) และ `end >= start` ทั้งใน `src/period.js` และ `src/schema.js` |
+| `body_records` | `date`: string; `weight`, `bust`, `waist`, `hip`, `arm`, `thigh`, `sleepHours`, `distanceKm`: number/null; `sleepMinutes`, `deepSleepMin`, `lightSleepMin`, `remSleepMin`, `steps`, `activeKcal`: integer/null; `bedTime`, `wakeTime`, `source`, `note`: string; `createdAt`, `updatedAt`: timestamp | ใช้เก็บทั้งสัดส่วนร่างกายและการนอน/ก้าวเดิน (เช่น `zepp_YYYY-MM-DD`, `source`: `manual` / `zepp` / `zepp_csv` / `zepp_ai` / `zepp_scan`) โดยตรวจ `validCalendarDate` |
 | `symptom_records` | `date`: string; `symptoms`: map ของ integer 0–3; `mood`, `stress`: integer 1–5; `note`: string; `updatedAt`: timestamp | ใช้ `YYYY-MM-DD` เป็น document ID |
-| `custom_foods` | `name`, `brand`, `unit`, `category`: string; สารอาหาร/portion: number; `favorite`: boolean; `hiwpinto`: map; `createdAt`: timestamp | อาหารกำหนดเองและข้อมูล portion |
-| `skincare_products` | `name`, `ingredients`, `pros`, `cons`: string; `openedDate`, `expiryDate`: string/null; `paoMonths`: integer/null; `createdAt`: timestamp | หนึ่งเอกสารต่อผลิตภัณฑ์ |
+| `custom_foods` | `name`, `brand`, `unit`, `category`: string; สารอาหาร/portion: number; `favorite`: boolean; `hiwpinto`: map; `createdAt`, `updatedAt` (optional): timestamp | อาหารกำหนดเองและข้อมูล portion/Hiwpinto |
+| `skincare_products` | `name`, `ingredients`, `pros`, `cons`: string; `openedDate`, `expiryDate`: string/null; `paoMonths`: integer/null; `createdAt`: timestamp | คอลเล็กชันเดิม (legacy only — ไม่มี active UI writer ใหม่แล้ว; หน้าสต๊อกอ่าน/ลบ/กู้คืนได้ ส่วนรายการใหม่เขียนลง `tracked_products`) |
 | `skin_records` | `date`: string; `symptoms`: map ของ integer 0–3; `result`: string; `updatedAt`: timestamp | ใช้วันที่เป็น document ID |
 | `ingredient_blacklist` | `ingredients`: string; `updatedAt`: timestamp | โดยทั่วไปเป็นเอกสารตั้งค่ารายการเดียว |
 | `pet_profiles` | `name`, `kind`, `lifeStage`: string; `birthDate`: string/null; `weightKg`: number; `weightHistory`: array ของ `{date: string, weightKg: number}`; timestamps | โปรไฟล์สัตว์เลี้ยงและประวัติน้ำหนัก |
 | `pet_care_records` | `petId`, `type`, `category`, `recordKind`: string; `date`, `nextDate`: string/null; `dueTime`: string; `done`: boolean; `rule`, `symptoms`: map; `value`: number/null; `createdAt`, `updatedAt`: timestamp | นัด/การดูแลสัตว์เลี้ยง และบันทึกอาการรายวัน (`recordKind: 'symptom'` พร้อม `symptoms` 0–3 และอุณหภูมิ °C `value`) |
 | `pet_food_records` | `petId`, `name`, `allergy`, `note`: string; `date`: string; `grams`, `kcalPer100`: number; `createdAt`: timestamp | หนึ่งเอกสารต่อรายการอาหารสัตว์เลี้ยง |
 | `tracked_products` | `name`, `category`, `unit`: string; `quantity`, `lowAt`: number; วันที่เปิด/หมดอายุ: string/null; `lowDismissed`: boolean; timestamps | สต๊อก/ของใช้และการเตือน |
-| `replacement_records` | `name`, `category`: string; `date`, `nextDate`: string/null; `repeatMonths`, `intervalDays`, `remindDays`: number; `done`: boolean; `rule`: map; timestamps | ประวัติเปลี่ยนของและนัดหมาย |
-| `workout_records` | `date`, `type`, `status`, `intensity`, `completionStatus`, `effortLevel`, `postSymptom`, `nextDayRecovery`, `nextDayRecoveryDate`, `feeling` (legacy), `reflectionNote`: string; `durationMin`, `estKcal`, `volumeKg`, `completedSetCount`, `sessionRpe`: number; `sections`: map ของ arrays; `performedSets`, `exerciseFeedback` (เฉพาะท่าหลัก): array ของ maps; timestamps | แผน ผลที่ทำจริง (นับเซตท่าหลัก), การประเมินรายท่า RPE/RIR + สรุปเซสชัน และการฟื้นตัวในวันถัดไปที่ผูกกับวันที่ออกกำลังกาย |
-| `workout_templates` | `name`, `type`, `muscleGroup`: string; `durationMin`: number/null; `sections`: map ของ arrays; `createdAt`: timestamp | เทมเพลตและท่าออกกำลังกาย |
+| `replacement_records` | `name`, `category`: string; `date`, `nextDate`: string/null; `repeatMonths`, `intervalDays`, `remindDays`: number; `done`: boolean; `rule`: map; timestamps | ประวัติเปลี่ยนของและนัดหมาย (เขียนจาก `remindLog.js`, `reminders.js` และ `aiAssistant.js`) |
+| `workout_records` | `date`, `type`, `status`, `intensity`, `completionStatus`, `effortLevel`, `postSymptom`, `nextDayRecovery`, `nextDayRecoveryDate`, `feeling` (legacy), `reflectionNote`: string; `durationMin`, `estKcal`, `volumeKg`, `completedSetCount`, `sessionRpe`: number; `sections`: map ของ arrays; `performedSets` (รวม `repUnit`: `'reps' \| 'sec' \| 'min'`), `exerciseFeedback` (เฉพาะท่าหลัก): array ของ maps; timestamps | แผน ผลที่ทำจริง (นับเซตท่าหลัก), การประเมินรายท่า RPE/RIR + สรุปเซสชัน และการฟื้นตัวในวันถัดไปที่ผูกกับวันที่ออกกำลังกาย |
+| `workout_templates` | `name`, `type`, `muscleGroup`: string; `durationMin`: number/null; `sections`: map ของ arrays; `createdAt`, `updatedAt` (optional): timestamp | เทมเพลตและท่าออกกำลังกาย |
 | `lab_records` | `date`, `name`, `unit`, `note`: string; `value`, `refLow`, `refHigh`: number/null; `createdAt`: timestamp | หนึ่งเอกสารต่อผลตรวจ |
 | `expense_records` | `type`, `category`, `merchant`, `note`: string; `amount`: positive number; `date`: string; `time`: string/null; `source`: string (`manual`, `slip_ocr`, `statement`, `recurring`); `createdAt`: timestamp หรือ ISO string | หนึ่งเอกสารต่อรายรับ/รายจ่าย/โอน; ID เดิมคงที่เพื่อให้ migration ทำซ้ำได้ |
-| `settings` | fields ขึ้นกับ document ID; โปรไฟล์ใช้ strings/numbers/arrays; Planner ใช้ arrays/maps; งบ/กฎ/รายการประจำใช้เอกสารแบบมี `kind` | ดู document IDs ด้านล่าง |
+| `settings` | fields ขึ้นกับ document ID; โปรไฟล์ใช้ strings/numbers/arrays; Planner ใช้ arrays/maps; งบ/กฎ/รายการประจำ/โน้ต/ข้อเสนอแนะใช้เอกสารแบบมี `kind` | ดู document IDs ด้านล่าง |
 | `runtime_error_logs` | `category`, `source`, `code`: string; `occurredAt`, `receivedAt`: timestamp | เจ้าของสร้างได้เท่านั้น; แอปอ่าน/แก้ไข/ลบไม่ได้ |
 
 ### เอกสารภายใน `settings`
@@ -43,13 +43,13 @@ Production Rules อนุญาต read/delete เฉพาะเจ้าข�
 - `expense_rule_{hash}`: `{kind: 'expense_rule', keyword, category, updatedAt}`; กฎจาก manual expense และ Statement import แยกเอกสารต่อ keyword เพื่อหลีกเลี่ยงเขียนทับรายการอื่นจากข้อมูล stale
 - `expense_budget_{hash}`: `{kind: 'expense_budget', category, amount, updatedAt}`; งบต่อหมวดใช้เทียบกับรายจ่ายของเดือนที่เลือก
 - `expense_recurring_{hash}`: `{kind: 'expense_recurring', planId, merchant, amount, category, frequency, nextDate, dayOfMonth, note, createdAt, updatedAt}`; `frequency` เป็น `monthly` หรือ `yearly` และการสร้าง `expense_records` ต้องยืนยันจากผู้ใช้
-- `note_{id}`: `{kind: 'assistant_note', title, content, tags, pinned, source, createdAt, updatedAt}`; โน้ตส่วนตัวที่จดผ่าน AI Assistant หรือหน้าต่างโน้ต
-- `feedback_{id}`: `{kind: 'user_feedback', category, message, rating, context, source, status, createdAt, updatedAt}`; ข้อเสนอแนะ/รายงานปัญหาจากผู้ใช้
+- `note_{id}`: `{kind: 'assistant_note', name, category, note, date, source, createdAt, updatedAt}`; โน้ตส่วนตัวที่จดผ่าน AI Assistant หรือหน้าต่างโน้ต (`SANITIZERS.settings` รองรับฟิลด์ `title` เดิมตอนกู้คืนโดยแปลงเป็น `name`)
+- `feedback_{id}`: `{kind: 'user_feedback', category, value, note, type, date, status, source, createdAt, updatedAt}`; ข้อเสนอแนะ/รายงานปัญหาจากผู้ใช้ (`source` รองรับ `'manual' | 'assistant' | 'ui'`, และรองรับฟิลด์ `message` เดิมตอนกู้คืน)
 - `exp_YYYY-MM`: เอกสารค่าใช้จ่ายแบบเก่า เก็บไว้ระหว่าง migration และไม่ใช่ปลายทางใหม่
 
 การรวมหลายกลุ่มไว้ใน `settings` เป็นรูปแบบเดิมที่แยกด้วย document ID; ยังไม่ย้ายไป collection ใหม่ เพราะต้องมี migration/ช่วงรองรับย้อนหลังและยังไม่มีเหตุผลด้านสิทธิ์ที่จำเป็นต้องเปลี่ยน path การย้ายรายจ่ายไป `expense_records` ดำเนินการแยกแล้ว
 
-`settings/profile` มี `sex`/`activity` เป็น string, `birthYear` เป็น integer, ค่าร่างกาย/เป้าหมายเป็น number, `meals` เป็น array ของ `{id, name}` และ `updatedAt` เป็น timestamp. `settings/planner` มี `routines` เป็น array (รองรับ `weekPattern`: `'every' | 'A' | 'B' | 'once'`, `date` สำหรับกิจกรรมวันเดียว และ optional `time` รูปแบบ `HH:MM`), `doneMap`/`extras` เป็น map ตามวันที่, `moves` เป็น array ของ `{routineId, from, to}` (ย้ายงานประจำไปยังวันอื่นเฉพาะครั้งโดยไม่กระทบสัปดาห์อื่น), `skips` เป็น array ของ `{routineId, date}` (นำงานประจำออกจากเฉพาะวันที่ระบุ), `recentDone` เป็น array ของกิจกรรมที่ทำล่าสุด (สูงสุด 40 รายการ สำหรับสรุปรายการล่าสุดที่ใช้บ่อย) และ `altAnchor` เป็น string วันที่. `settings/push` อาจมี `enabled`/`hideDetails` เป็น boolean, `subscriptions` เป็น array ของ endpoint/key maps และค่าการเตือน; จึงไม่รวมใน backup. เอกสารตั้งค่ารายจ่าย (`expense_rule_*`, `expense_budget_*`, `expense_recurring_*`) รวมถึง `note_*` และ `feedback_*` ถูก sanitize และสำรอง/กู้คืนตาม document ID ที่ผ่าน allowlist; Push ยังคงถูกตัดออกเสมอ.
+`settings/profile` มี `sex`/`activity` เป็น string, `birthYear` เป็น integer, ค่าร่างกาย/เป้าหมายเป็น number, `meals` เป็น array ของ `{id, name}`, `quickDefaults` (optional map) และ `updatedAt` เป็น timestamp. `settings/planner` มี `routines` เป็น array (รองรับ `weekPattern`: `'every' | 'A' | 'B' | 'once'`, `date` สำหรับกิจกรรมวันเดียว, optional `time` รูปแบบ `HH:MM`, และ `icon` สูงสุด `16` ตัวอักษรสำหรับ emoji แบบ ZWJ), `doneMap`/`extras` เป็น map ตามวันที่ (เก็บล่าสุดไม่เกิน `160` วันเพื่อครอบคลุมหน้าต่าง `-60..+90` วันของ Planner), `moves` เป็น array ของ `{routineId, from, to}` (สูงสุด `160` รายการ), `skips` เป็น array ของ `{routineId, date}` (สูงสุด `160` รายการ), `recentDone` เป็น array ของกิจกรรมที่ทำล่าสุด (สูงสุด 40 รายการ) และ `altAnchor` เป็น string วันที่. `settings/push` อาจมี `enabled`/`hideDetails` เป็น boolean, `subscriptions` เป็น array ของ endpoint/key maps และค่าการเตือน; จึงไม่รวมใน backup. เอกสารตั้งค่ารายจ่าย (`expense_rule_*`, `expense_budget_*`, `expense_recurring_*`) รวมถึง `note_*` และ `feedback_*` ถูก sanitize และสำรอง/กู้คืนตาม document ID ที่ผ่าน allowlist; Push ยังคงถูกตัดออกเสมอ.
 
 สถานะ onboarding (`step`, `in_progress`/`completed`) และประวัติ/บทบาทของ AI Chat (`trackme_ai_chat_history`, `trackme_ai_chat_role`, `trackme_ai_chat_custom_role`) เก็บใน `localStorage` เฉพาะเบราว์เซอร์/อุปกรณ์นั้น ไม่ได้สร้าง collection หรือเอกสาร Firestore เพิ่ม.
 
@@ -76,6 +76,32 @@ Production Rules อนุญาต read/delete เฉพาะเจ้าข�
 - การเปลี่ยน Security Rules ใน repository ไม่ได้เผยแพร่ไป Firebase โดยอัตโนมัติ การ deploy Rules หรือ migration ข้อมูล production ต้องได้รับอนุมัติและทำตามขั้นตอนปฏิบัติการแยกต่างหาก
 - `runtime_error_logs` รับเฉพาะ category/source/code ที่อยู่ใน allowlist และ timestamp; ไม่เก็บข้อความหรือ stack trace และไม่มีสิทธิ์อ่าน/แก้ไข/ลบจาก client ดูข้อจำกัดการส่งและการเก็บรักษาใน [docs/TESTING.md](TESTING.md)
 
-## การทดสอบ Rules
+## ทะเบียนผู้เขียน (Writer Inventory) และเพดาน 30 Top-Level Keys
 
-รัน `npm run test:rules` (ต้องมี Node.js 24.12+ และ Java 21+) เพื่อเริ่ม Firestore Emulator และทดสอบการเข้าถึงของเจ้าของ, การปฏิเสธ cross-user/collection ที่ไม่รู้จัก, ownership field, ชนิดข้อมูล, ขนาดเอกสาร และ write-only runtime error logs การทดสอบนี้ใช้ project ID สำหรับ emulator เท่านั้นและไม่เชื่อมต่อ production.
+`firestore.rules` กำหนดนโยบายฝั่งแอปให้เอกสารใน `users/{uid}/{collection}/{docId}` ทั้ง 18 collections มี top-level keys **ไม่เกิน 30 keys** (`request.resource.data.keys().size() <= 30`); ทุก writer และ `SANITIZERS` ผ่านการตรวจ round-trip และนับจำนวนฟิลด์สูงสุดใน `src/phase2Validation.test.js` (`QA-P2-01-01`, `QA-P2-02-01`):
+
+| Collection | Active UI / AI / Import Writers (นอกเหนือจาก `backup.js` & `migrate.js`) | Max Top-Level Keys (จาก `WRITER_PARITY_CASES`) | สถานะเทียบเพดาน `<= 30` |
+|---|---|---|---|
+| `food_records` | `food.js`, `foodHistory.js`, `profile.js`, `services/aiAssistant.js` | **24** (manual สูงสุด **23**, เพิ่ม `meal_type` เฉพาะรายการเดิม) | ผ่าน (เฝ้าระวัง `>= 24`) |
+| `period_records` | `period.js` (`validatePeriodInput`, `validatePeriodEndUpdate`) | **6** | ผ่าน |
+| `body_records` | `body.js` (สัดส่วน, Zepp CSV, AI Vision) | **21** | ผ่าน |
+| `symptom_records` | `symptoms.js` | **5** | ผ่าน |
+| `custom_foods` | `food.js`, `hiwpinto.js` | **18** (มี nested `hiwpinto`) | ผ่าน |
+| `skincare_products` | **0 active UI writers** (`inventory.js` อ่าน/ลบรายการเก่าเท่านั้น; `backup.js` รองรับกู้คืน) | **8** | ผ่าน |
+| `skin_records` | `care.js` / `inventory.js` (บันทึกอาการผิวรายวัน) | **4** | ผ่าน |
+| `ingredient_blacklist` | `inventory.js` | **2** | ผ่าน |
+| `pet_profiles` | `care.js` | **8** | ผ่าน |
+| `pet_care_records` | `care.js`, `remindLog.js`, `reminders.js`, `services/aiAssistant.js` | **22** | ผ่าน |
+| `pet_food_records` | `care.js` | **8** | ผ่าน |
+| `tracked_products` | `inventory.js`, `remindLog.js`, `reminders.js`, `services/aiAssistant.js` | **17** | ผ่าน |
+| `replacement_records` | `remindLog.js`, `reminders.js`, `services/aiAssistant.js` (`addReminder` หมวด `เปลี่ยนของ`) | **18** | ผ่าน |
+| `lab_records` | `lab.js` | **8** | ผ่าน |
+| `workout_records` | `workout.js`, `workoutActive.js` | **25** | ผ่าน (เฝ้าระวัง `>= 24`) |
+| `workout_templates` | `workout.js` | **7** | ผ่าน |
+| `expense_records` | `expense.js`, `services/aiAssistant.js` | **9** | ผ่าน |
+| `settings` | `profile.js`, `planner.js`, `expense.js`, `push.js`, `settings.js`, `services/aiAssistant.js` | **12** (`profile`) / **8** (`planner`) / **10** (`expense_recurring`) | ผ่าน (`push` & `exp_YYYY-MM` ยกเว้นจาก backup) |
+| `runtime_error_logs` | `runtimeMonitor.js` (path พิเศษ create-only ไม่อยู่ใน matcher ทั่วไป) | **5** (`<= 5` allowlist) | ผ่าน (กฎเฉพาะ) |
+
+## การทดสอบ Rules และ Persistence Emulator
+
+รัน `npm run test:rules` (7 tests ใน `src/firestoreRules.test.js`) และ `npm run test:persistence` (6 tests ใน `src/persistenceIntegration.test.js`) เมื่อมี Node.js 24.12+ และ Java 21+ เพื่อเริ่ม Firestore Emulator และทดสอบสิทธิ์เจ้าของครบทั้ง 18 collections, ขอบเขต exact 30/31 keys ทั้ง create และ update, `period_records` authorization/type bounds, การปฏิเสธ cross-user/collection ที่ไม่รู้จัก, `validCommonFieldTypes`, legacy compatibility, `runtime_error_logs` แบบเขียนอย่างเดียว และ persistence round-trip ของ Workout/Planner การทดสอบนี้ใช้ project ID สำหรับ emulator เท่านั้นและไม่เชื่อมต่อ production การเปลี่ยนกฎใน repository ยังไม่ได้ deploy ขึ้น Production จนกว่าจะผ่านการตรวจ Parity (`QA-P2-03-02`) และได้รับอนุมัติแยกตาม `DEC-05`.
