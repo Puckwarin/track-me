@@ -3,6 +3,19 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v7.0.0] - 2026-12-08
+
+### ยกระดับความสมบูรณ์ของข้อมูล การเขียนแบบแบ่งชุด การแยกบัญชี/เซสชัน และอัปเดตเวอร์ชันเป็น `v7.0.0`
+- **ความเสถียรของการเขียนข้อมูลและการย้ายข้อมูลเดิม (`src/batch.js`, `src/migrate.js`, `src/backup.js`, `src/util.js`)**:
+  - รวมศูนย์การเขียน Firestore แบบแบ่งชุดไม่เกิน `400` operations ต่อ batch (`runBatchedWrite`) พร้อมระบบล็อกกันบันทึกซ้ำผูก token ตามเซสชันและการกู้คืนรายการค้าง
+  - ใช้ Deterministic IDs และตรวจสอบข้อมูลปลายทางก่อนย้ายข้อมูลเดิม (`legacy migration`) เพื่อข้ามรายการที่ตรงกันและแจ้ง collision โดยไม่เขียนทับข้อมูลผู้ใช้โดยเงียบ
+- **การแยกบัญชีและ Auth Epoch ข้ามโมดูล (`src/sync.js`, `src/storageInventory.js`, `src/food.js`, `src/expense.js`, `src/care.js`, `src/body.js`, `src/workout.js`, `src/period.js`, `src/inventory.js`, `src/lab.js`, `src/remindLog.js`, `src/reminders.js`, `src/settings.js`, `src/profile.js`, `src/foodHistory.js`, `src/push.js`, `src/hiwpinto.js`)**:
+  - ผูก snapshot listeners, modal lifecycle, confirmation dialogs, OCR/CSV/AI callbacks และ async writes เข้ากับ `UID` และ `Auth Epoch` เพื่อป้องกันข้อมูลหรือ action จากบัญชีเก่าข้ามไปยังบัญชีใหม่หรือโหมดตัวอย่าง
+  - จัดทำทะเบียนคลัง Browser Storage ครบ `27` entries (`src/storageInventory.js`) พร้อมแยกขอบเขตและล้างแคชเฉพาะบัญชีเมื่อออกจากระบบหรือเปลี่ยนผู้ใช้
+- **ซิงค์เวอร์ชัน `v7.0.0` (`package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `CHANGELOG.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)**:
+  - **ผลตรวจในเครื่อง**: `npm run lock:check` (`1,234` entries), `npm run lint` และ `npm run build` (`262 modules transformed`, Entry JS `561.09 kB` / `154.19 kB` gzip, PWA precache `68 entries` / `3,079.45 KiB`) ผ่าน; `npm test` ผ่าน **340 tests จาก 54 files** (`54 passed | 2 skipped (56)` files, ข้าม **10 Emulator tests** ใน `src/firestoreRules.test.js` และ `src/persistenceIntegration.test.js` เนื่องจากไม่มี Java Runtime ในสภาพแวดล้อมนี้; ทั้งนี้การทดสอบบนเบราว์เซอร์จริงแบบ 2 บัญชียังต้องดำเนินการบน staging ต่อไป).
+
+---
 ## [v6.10.2] - 2026-12-04
 
 ### ซิงค์เวอร์ชันเอกสารและ Metadata ของโปรเจกต์เป็น `v6.10.2`
