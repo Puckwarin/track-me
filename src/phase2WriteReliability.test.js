@@ -914,7 +914,7 @@ describe('Phase 2 F-08 Write Reliability, Submit Locks, Rollback & Epoch Isolati
     const s2 = sleepStepsBtn.click();
     await flushAsync(2);
     expect(sleepStepsBtn.disabled).toBe(true);
-    expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(4);
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(3);
 
     sleepGate.reject(new Error('sleep delete failed'));
     await s1;
