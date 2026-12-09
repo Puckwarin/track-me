@@ -12,8 +12,11 @@ import {
   isSessionTransitionError
 } from './batch.js';
 
-// ย้ายข้อมูลจากระบบเดิม (collection ระดับบนที่แยกด้วย room code) เข้ามาไว้ใต้บัญชีที่ล็อกอิน
-// ต้องทำ "ก่อน" เปลี่ยน Firestore Rules เป็นแบบใหม่ — ขั้นตอนอยู่ใน docs/SETUP.md
+// LEGACY / INACTIVE: The Room Code migration UI was removed from the current app.
+// This module remains only for historical reference and pure migration-planning tests.
+// firestore.rules.migration denies all client access to legacy top-level collections.
+// Do not mount this UI or re-enable client-side legacy reads/deletes; use a separately
+// designed owner-controlled administrative migration if legacy data recovery is required.
 const OLD = ['food_records', 'period_records', 'body_records'];
 const migrateSubmitLock = createSubmitLock();
 let found = null;

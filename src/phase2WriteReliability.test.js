@@ -489,6 +489,7 @@ import { mountReminders } from './reminders.js';
 import { mountRemind } from './remindLog.js';
 import { mountSymptoms } from './symptoms.js';
 import { mountWorkout } from './workout.js';
+import { mountBody } from './body.js';
 import { mountFood } from './food.js';
 import { openFoodEditor } from './foodEditor.js';
 import { localDateStr } from './util.js';
@@ -862,6 +863,72 @@ describe('Phase 2 F-08 Write Reliability, Submit Locks, Rollback & Epoch Isolati
 
     expect(root.querySelector('#w-title').value).toBe('');
     expect(toastCalls.some(t => t.tone === 'ok')).toBe(true);
+  });
+
+  it('body.js: awaits both measurement and sleep/steps deletes, locks duplicate clicks, and reports failure/retry correctly', async () => {
+    const today = localDateStr();
+    state.body = [{
+      id: 'body-1',
+      date: today,
+      weight: 47.2,
+      waist: 25,
+      hip: 35.5,
+      sleepHours: 7.5,
+      steps: 5000
+    }];
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    mountBody(root);
+
+    const measurementBtn = root.querySelector('[data-del="body-1"]');
+    const sleepStepsBtn = root.querySelector('[data-ss-del="body-1"]');
+    expect(measurementBtn).toBeTruthy();
+    expect(sleepStepsBtn).toBeTruthy();
+
+    const measurementGate = deferred();
+    firestoreMocks.deleteDoc.mockImplementationOnce(() => measurementGate.promise);
+    const m1 = measurementBtn.click();
+    const m2 = measurementBtn.click();
+    await flushAsync(2);
+    expect(measurementBtn.disabled).toBe(true);
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(1);
+
+    measurementGate.reject(new Error('body delete failed'));
+    await m1;
+    await m2;
+    await flushAsync();
+    expect(measurementBtn.disabled).toBe(false);
+    expect(toastCalls.some(t => t.tone === 'err')).toBe(true);
+    expect(toastCalls.some(t => t.msg === 'ลบข้อมูลน้ำหนักและสัดส่วนแล้ว')).toBe(false);
+
+    toastCalls.length = 0;
+    firestoreMocks.deleteDoc.mockResolvedValueOnce();
+    await measurementBtn.click();
+    await flushAsync();
+    expect(toastCalls.some(t => t.msg === 'ลบข้อมูลน้ำหนักและสัดส่วนแล้ว')).toBe(true);
+
+    toastCalls.length = 0;
+    const sleepGate = deferred();
+    firestoreMocks.deleteDoc.mockImplementationOnce(() => sleepGate.promise);
+    const s1 = sleepStepsBtn.click();
+    const s2 = sleepStepsBtn.click();
+    await flushAsync(2);
+    expect(sleepStepsBtn.disabled).toBe(true);
+    expect(firestoreMocks.deleteDoc).toHaveBeenCalledTimes(4);
+
+    sleepGate.reject(new Error('sleep delete failed'));
+    await s1;
+    await s2;
+    await flushAsync();
+    expect(sleepStepsBtn.disabled).toBe(false);
+    expect(toastCalls.some(t => t.tone === 'err')).toBe(true);
+    expect(toastCalls.some(t => t.msg === 'ลบข้อมูลการนอน/ก้าวเดินแล้ว')).toBe(false);
+
+    toastCalls.length = 0;
+    firestoreMocks.deleteDoc.mockResolvedValueOnce();
+    await sleepStepsBtn.click();
+    await flushAsync();
+    expect(toastCalls.some(t => t.msg === 'ลบข้อมูลการนอน/ก้าวเดินแล้ว')).toBe(true);
   });
 
   it('food.js + foodEditor.js: keeps foodEditor modal open on failure, locks #e-save, and awaits retry before closing', async () => {

@@ -13,7 +13,7 @@
 ├── vite.config.js           # Vite, Tailwind, PWA manifest และ Workbox
 ├── firebase.json            # Rules path และ Firestore Emulator port
 ├── firestore.rules          # Production rules ใน repository (ต้อง deploy แยก)
-├── firestore.rules.migration # Rules ชั่วคราวสำหรับ Room Code migration
+├── firestore.rules.migration # Archived test fixture; denies legacy top-level client access
 ├── package.json             # scripts และ dependencies ของเว็บแอป
 └── package-lock.json        # lockfile ที่ CI ใช้กับ npm ci
 ```
@@ -34,7 +34,7 @@
 | `care.js`, `inventory.js`, `reminders.js`, `remindLog.js`, `planner.js` | สัตว์เลี้ยง (อาการน้องหมา, เทมเพลตอาหารเดิม & สแกนซองหลายภาพ, teaser โหลด `lab.js` แบบ lazy), สต๊อก, Weekly Planner (แถบวันเลื่อนซ้าย-ขวา, feedback/toast ทันที, กิจกรรมวันเดียว/รายสัปดาห์ โหลดและแสดงบนสุดของหน้า Home) และการเตือนแบบพิมพ์เองพร้อมตัวช่วยแพตเทิร์น (0 โทเค็น) |
 | `workout.js`, `workoutActive.js`, `workoutParser.js`, `workoutPresets.js`, `workoutConstants.js` | แผน/บันทึก workout, เทมเพลตสำเร็จรูป 5 ชุด (0 โทเค็น), ตัวแปลงข้อความและตาราง, กรอบภาพ และโหมดจับเวลาพัก |
 | `dashboard.js`, `overviewLogic.js`, `overviewCharts.js`, `reports.js`, `weekly.js`, `summary.js`, `home.js` | หน้า **`ประวัติ & รายงาน`** (`overview` ที่รวมฮับเทียบข้อมูลหลายหมวดหมู่ `overviewCharts.js`, ภาพรวมรายเดือน + สรุปรายสัปดาห์/เดือน และสลับไป `reports.js` PDF/CSV ได้ในหน้าเดียว), การคำนวณสรุป และหน้า Home ที่จัดแสดง Planner ด้านบนสุด |
-| `settings.js`, `backup.js`, `migrate.js`, `onboarding.js` | ตั้งค่า, คีย์ AI, ทางลัดโน้ต/Feedback (lazy load `chatWidget.js`), backup/restore แบบทดสอบได้ (`backup.test.js`), migration และ first-run UX |
+| `settings.js`, `backup.js`, `migrate.js`, `onboarding.js` | ตั้งค่า, คีย์ AI, ทางลัดโน้ต/Feedback (lazy load `chatWidget.js`), backup/restore แบบทดสอบได้ (`backup.test.js`), legacy migration planning helper (ไม่ mount ใน UI ปัจจุบัน) และ first-run UX |
 | `services/aiService.js` | AI provider transport/model selection/retry/cooldown (แยกตามรายโมเดลและ provider)/fallback |
 | `services/chatRoles.js` | นิยามโหมดแพตเทิร์น (`LOCAL_ROLE`) + 5 บทบาท AI และการจับคู่ model preset แบบ lightweight สำหรับ UI |
 | `services/localAssistant.js`, `services/aiAssistant.js`, `chatWidget.js` | ตัวประมวลผลคำสั่งแพตเทิร์น 0 โทเค็นในเครื่อง, AI Read/Write tools (พร้อม `shouldAttachToolsForTurn`), system prompt, Markdown renderer, หน้าต่างแชทและหน้าต่างโน้ต/Feedback (lazy load เมื่อคลิก Header AI Chat หรือทางลัดในตั้งค่า) |

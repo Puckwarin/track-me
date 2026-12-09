@@ -220,7 +220,7 @@ rulesTest('production Firestore rules', () => {
   });
 });
 
-rulesTest('temporary Room Code migration rules', () => {
+rulesTest('archived Room Code migration rules (legacy top-level access denied)', () => {
   beforeAll(async () => {
     migrationEnv = await initializeTestEnvironment({
       projectId: 'track-me-rules-migration-test',
@@ -238,18 +238,25 @@ rulesTest('temporary Room Code migration rules', () => {
     await migrationEnv?.cleanup();
   });
 
-  it('allows authenticated read/delete of legacy top-level docs during migration while denying create/update, unknown collections, and runtime_error_logs reads', async () => {
+  it('denies authenticated and anonymous legacy reads/deletes while preserving scoped user writes and runtime_error_logs create-only', async () => {
     await migrationEnv.withSecurityRulesDisabled(context =>
       setDoc(doc(context.firestore(), 'food_records/legacy'), { room: 'old-room' }));
 
     const authenticatedDb = migrationEnv.authenticatedContext('alice').firestore();
     const anonymousDb = migrationEnv.unauthenticatedContext().firestore();
 
-    await assertSucceeds(getDoc(doc(authenticatedDb, 'food_records/legacy')));
+    await assertFails(getDoc(doc(authenticatedDb, 'food_records/legacy')));
+    await assertFails(deleteDoc(doc(authenticatedDb, 'food_records/legacy')));
     await assertFails(setDoc(doc(authenticatedDb, 'food_records/new-legacy'), { room: 'old-room' }));
     await assertFails(updateDoc(doc(authenticatedDb, 'food_records/legacy'), { room: 'hijack' }));
     await assertFails(getDoc(doc(authenticatedDb, 'expense_records/legacy')));
     await assertFails(getDoc(doc(anonymousDb, 'food_records/legacy')));
+    await assertFails(deleteDoc(doc(anonymousDb, 'food_records/legacy')));
+
+    await assertSucceeds(setDoc(doc(authenticatedDb, 'users/alice/food_records/scoped'), {
+      date: '2026-04-10', name: 'Scoped record', calories: 100
+    }));
+    await assertFails(getDoc(doc(authenticatedDb, 'users/bob/food_records/scoped')));
 
     const errLog = doc(authenticatedDb, 'users/alice/runtime_error_logs/err-1');
     await assertSucceeds(setDoc(errLog, {

@@ -394,7 +394,7 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
   });
 });
 
-emuTest('Phase 1 Legacy Room Migration Collision Integration (QA-P1-02-08 migration rules)', () => {
+emuTest('Legacy Room Migration Collision Planning (admin-seeded source; client source access disabled)', () => {
   beforeAll(async () => {
     migrationEnv = await initializeTestEnvironment({
       projectId: 'track-me-rules-migration-test',
@@ -436,7 +436,10 @@ emuTest('Phase 1 Legacy Room Migration Collision Integration (QA-P1-02-08 migrat
     });
 
     const aliceDb = migrationEnv.authenticatedContext('alice').firestore();
-    const legacySnap = await assertSucceeds(getDocs(query(collection(aliceDb, 'food_records'), where('room', '==', 'ROOM-EMU'))));
+    // Legacy source is read only by the Emulator admin context: client rules intentionally deny it.
+    const legacySnap = await migrationEnv.withSecurityRulesDisabled(context =>
+      getDocs(query(collection(context.firestore(), 'food_records'), where('room', '==', 'ROOM-EMU')))
+    );
     const destSnap = await assertSucceeds(getDocs(collection(aliceDb, 'users/alice/food_records')));
 
     const rows = legacySnap.docs.map(d => ({

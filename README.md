@@ -68,7 +68,7 @@
 - scripts/daily-push.mjs — สคริปต์ Node.js อ่าน Firestore และส่ง Web Push (VAPID)
 - scripts/check-lockfile.mjs — ตรวจความสอดคล้องของ `package.json` และ `package-lock.json` (รวม optional platform dependencies)
 - firestore.rules — Firestore Rules สำหรับข้อมูลของผู้ใช้
-- firestore.rules.migration — Rules ชั่วคราวสำหรับขั้นตอนย้ายข้อมูลเก่า
+- firestore.rules.migration — Archived test fixture; denies legacy top-level client access (ห้าม Publish)
 - public/ — ไอคอน, push-sw.js และไฟล์สาธารณะที่ Vite/PWA ใช้
 - src/ — โมดูลหลักของแอป
 - src/food.js และโมดูล `food*` — หน้าบันทึกอาหาร, parser, การคำนวณ, validation, Firestore service และ UI ย่อย (ดู [docs/FOOD_MODULES.md](docs/FOOD_MODULES.md))

@@ -78,11 +78,10 @@ service cloud.firestore {
                             && validCommonFieldTypes(request.resource.data, uid);
     }
 
-    // ข้อมูลเดิม (ชั่วคราว: อ่าน/ลบเพื่อย้ายออกเท่านั้น ห้ามสร้างหรือแก้ไขเพิ่มเติม)
+    // Legacy Room Code migration is archived. The current app has no migration UI.
+    // Never grant authenticated clients broad access to ownerless top-level records.
     match /{legacy}/{docId} {
-      allow read, delete: if request.auth != null
-                          && legacy in ['food_records', 'period_records', 'body_records'];
-      allow create, update: if false;
+      allow read, write: if false;
     }
   }
 }

@@ -242,7 +242,17 @@ export function mountBody(el) {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'body_records', delId)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+    await bodySubmitLock.run(`body-delete:${delId}`, async () => {
+      b.disabled = true;
+      try {
+        await deleteDoc(userDoc(uid, 'body_records', delId));
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลน้ำหนักและสัดส่วนแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (b.isConnected) b.disabled = false;
+      }
+    });
   });
   $('#bz-list', root).addEventListener('click', async e => {
     const editBtn = e.target.closest('[data-ss-edit]');
@@ -266,7 +276,17 @@ export function mountBody(el) {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'body_records', delId)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+    await bodySubmitLock.run(`body-delete:${delId}`, async () => {
+      b.disabled = true;
+      try {
+        await deleteDoc(userDoc(uid, 'body_records', delId));
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลการนอน/ก้าวเดินแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (b.isConnected) b.disabled = false;
+      }
+    });
   });
   setBodyTab('body');
   render();
