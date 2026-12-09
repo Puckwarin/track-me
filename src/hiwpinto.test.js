@@ -92,5 +92,47 @@ describe('Hiwpinto week range selection', () => {
     expect(parseHiwpintoExport(samplePayload, wednesday, { week: 'current' }).entries.map(e => e.name)).toEqual(['เมนูสัปดาห์ปัจจุบัน']);
     expect(parseHiwpintoExport(samplePayload, wednesday, { week: 'next' }).entries.map(e => e.name)).toEqual(['เมนูสัปดาห์หน้า']);
   });
+
+  it('includes exact Monday and Sunday boundaries and crosses month/year boundaries cleanly', () => {
+    // 2026-12-30 is Wednesday -> prev: 2026-12-21..27, current: 2026-12-28..2027-01-03, next: 2027-01-04..2027-01-10
+    const yearEndWed = new Date(2026, 11, 30);
+    expect(getHiwpintoWeekRange('current', yearEndWed)).toEqual({ week: 'current', start: '2026-12-28', end: '2027-01-03' });
+    expect(getHiwpintoWeekRange('unknown_mode', wednesday)).toEqual({ week: 'auto', start: '2026-11-09', end: '2026-11-29' });
+
+    const boundaryPayload = {
+      source: 'hiwpinto',
+      days: [
+        { date: '2026-11-16', items: [{ name: 'จันทร์พอดี', nutrition: { calories: 300, protein: 20, carbs: 30, fat: 10 } }] },
+        { date: '2026-11-22', items: [{ name: 'อาทิตย์พอดี', nutrition: { calories: 310, protein: 21, carbs: 31, fat: 10 } }] }
+      ]
+    };
+    expect(parseHiwpintoExport(boundaryPayload, wednesday, { week: 'current' }).entries.map(e => e.name)).toEqual([
+      'จันทร์พอดี',
+      'อาทิตย์พอดี'
+    ]);
+  });
+
+  it('rejects impossible calendar dates, Thai overflow dates (30 ก.พ.), trailing junk, and null/empty formats', () => {
+    const febRef = new Date(2026, 1, 25); // 2026-02-25 -> auto window 2026-02-16..2026-03-08
+    const invalidDaysPayload = {
+      source: 'hiwpinto',
+      days: [
+        { date: '2026-02-30', items: [{ name: 'กุมภาพันธ์ 30 ISO', nutrition: { calories: 300, protein: 20, carbs: 30, fat: 10 } }] },
+        { dateText: '30 ก.พ. 2569', items: [{ name: 'กุมภาพันธ์ 30 ไทย', nutrition: { calories: 300, protein: 20, carbs: 30, fat: 10 } }] },
+        { date: '2026-02-25x', items: [{ name: 'ต่อท้ายผิดรูป', nutrition: { calories: 300, protein: 20, carbs: 30, fat: 10 } }] },
+        { date: '', dateText: 'bad date', items: [{ name: 'ข้อความผิดรูป', nutrition: { calories: 300, protein: 20, carbs: 30, fat: 10 } }] },
+        { date: null, dateText: null, items: [{ name: 'ว่างเปล่า', nutrition: { calories: 300, protein: 20, carbs: 30, fat: 10 } }] },
+        { date: '2026-02-25', items: [{ name: 'วันที่ถูกต้อง', nutrition: { calories: 340, protein: 25, carbs: 34, fat: 9 } }] }
+      ]
+    };
+    const res = parseHiwpintoExport(invalidDaysPayload, febRef, { week: 'auto' });
+    expect(res.entries.map(e => e.name)).toEqual(['วันที่ถูกต้อง']);
+    expect(res.matchedStart).toBe('2026-02-25');
+    expect(res.matchedEnd).toBe('2026-02-25');
+
+    expect(() => parseHiwpintoExport(null)).toThrow();
+    expect(() => parseHiwpintoExport({ source: 'other', days: [] })).toThrow();
+  });
 });
+
 

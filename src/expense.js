@@ -176,7 +176,7 @@ async function rememberExpenseRules(rules, { uid = state.uid, epoch = getAuthEpo
   if (!latest.size) return;
   const entries = [...latest.values()].map(rule => {
     const id = expenseSettingDocId('expense_rule', rule.keyword);
-    const data = { kind: 'expense_rule', keyword: rule.keyword, category: rule.category, updatedAt: new Date().toISOString() };
+    const data = buildExpenseRulePayload(rule);
     return { id, data };
   });
   const ops = entries.map(({ id, data }) => ({
@@ -201,7 +201,44 @@ async function rememberExpenseRules(rules, { uid = state.uid, epoch = getAuthEpo
   }
 }
 
-function buildExpensePayload(record) {
+export function buildExpenseRulePayload(rule, nowIso = new Date().toISOString()) {
+  return { kind: 'expense_rule', keyword: rule.keyword, category: rule.category, updatedAt: nowIso };
+}
+
+export function buildExpenseBudgetPayload(category, amount, nowIso = new Date().toISOString()) {
+  return { kind: 'expense_budget', category, amount, updatedAt: nowIso };
+}
+
+export function buildExpenseRecurringPayload({
+  planId,
+  merchant,
+  amount,
+  category,
+  frequency,
+  nextDate,
+  dayOfMonth,
+  lastConfirmedDate = null,
+  note = '',
+  createdAt = new Date().toISOString(),
+  updatedAt = new Date().toISOString()
+}) {
+  return {
+    kind: 'expense_recurring',
+    planId,
+    merchant: String(merchant || '').trim().slice(0, 120),
+    amount: Math.round(Number(amount) * 100) / 100,
+    category,
+    frequency,
+    nextDate,
+    dayOfMonth,
+    ...(lastConfirmedDate && { lastConfirmedDate }),
+    note: String(note || '').trim().slice(0, 200),
+    createdAt,
+    updatedAt
+  };
+}
+
+export function buildExpensePayload(record) {
   return {
     type: ['income', 'transfer'].includes(record.type) ? record.type : 'expense',
     amount: Math.round((Number(record.amount) || 0) * 100) / 100,
@@ -223,14 +260,18 @@ function explainExpenseWriteError(err) {
   return err?.message || 'ไม่สามารถบันทึกข้อมูลได้';
 }
 
-function saveTransactionRecord(record, prevEdit = null, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
+async function saveTransactionRecord(record, prevEdit = null, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
   if (!uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การบันทึกรายรับ-รายจ่าย')) return false;
   if (!isAuthEpochCurrent(epoch, uid)) return false;
   const targetMonth = record.date.slice(0, 7);
   const docId = prevEdit?.id || record.id;
-  setDoc(userDoc(uid, 'expense_records', docId), buildExpensePayload(record))
-    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
+  try {
+    await setDoc(userDoc(uid, 'expense_records', docId), buildExpensePayload(record));
+  } catch (err) {
+    throw new Error(explainExpenseWriteError(err));
+  }
+  if (!isAuthEpochCurrent(epoch, uid)) return false;
   selectedMonth = targetMonth;
   return true;
 }
@@ -274,24 +315,28 @@ async function deleteTransactionRecord(id, dateStr, { uid = state.uid, epoch = g
   if (!uid || !isAuthEpochCurrent(epoch, uid)) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การลบรายรับ-รายจ่าย')) return false;
   try {
-    deleteDoc(userDoc(uid, 'expense_records', id))
-      .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
+    await deleteDoc(userDoc(uid, 'expense_records', id));
   } catch (err) {
     throw new Error(explainExpenseWriteError(err));
   }
+  if (!isAuthEpochCurrent(epoch, uid)) return false;
   // หากรายการนี้ยังค้างอยู่ในเอกสารเก่า settings/exp_YYYY-MM ให้เอาออกด้วยเพื่อกันเด้งกลับ
   const m = (dateStr || localDateStr()).slice(0, 7);
   const legacyDoc = (state.legacyExpenseDocs || []).find(d => !d.migratedAt && (d.id === `exp_${m}` || d.month === m));
   if (legacyDoc && Array.isArray(legacyDoc.items) && legacyDoc.items.some(x => x.id === id)) {
     const remaining = legacyDoc.items.filter(x => x.id !== id);
-    setDoc(userDoc(uid, 'settings', legacyDoc.id), {
-      kind: 'expense_month',
-      month: m,
-      items: remaining,
-      updatedAt: new Date()
-    }, { merge: true }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
+    try {
+      await setDoc(userDoc(uid, 'settings', legacyDoc.id), {
+        kind: 'expense_month',
+        month: m,
+        items: remaining,
+        updatedAt: new Date()
+      }, { merge: true });
+    } catch (err) {
+      throw new Error(explainExpenseWriteError(err));
+    }
   }
-  return true;
+  return isAuthEpochCurrent(epoch, uid);
 }
 
 export function mountExpense(el) {
@@ -527,7 +572,7 @@ export function mountExpense(el) {
           cancelText: 'ยกเลิก',
           danger: true
         });
-        if (ok && isAuthEpochCurrent(epoch, uid)) deleteRecurringPlan(plan, { uid, epoch });
+        if (ok && isAuthEpochCurrent(epoch, uid)) await deleteRecurringPlan(plan, { uid, epoch });
       }
       return;
     }
@@ -788,15 +833,21 @@ function startEdit(item) {
   root.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function saveManualForm() {
+async function saveManualForm() {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+  if (guardPreviewWrite('การบันทึกรายรับ-รายจ่าย')) return;
   const amount = Number($r('#ex-amount').value);
   const date = $r('#ex-date').value;
   if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('กรอกจำนวนเงินให้ถูกต้องก่อนค่ะ (ไม่เกิน 100,000,000 บาท)', 'err');
   if (!isValidCalendarDate(date)) return toast('เลือกวันที่ให้ถูกต้องก่อนค่ะ', 'err');
 
+  const prevEdit = editing;
+  const currentType = txType;
   const record = {
-    id: editing ? editing.id : 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-    type: txType,
+    id: prevEdit ? prevEdit.id : 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+    type: currentType,
     amount: Math.round(amount * 100) / 100,
     category: $r('#ex-category').value || 'อื่น ๆ',
     date,
@@ -807,21 +858,29 @@ function saveManualForm() {
     createdAt: new Date().toISOString()
   };
 
-  try {
-    if (!saveTransactionRecord(record, editing)) return;
-    saveQuickDefaults(state.uid, {
-      expenseType: record.type,
-      [record.type === 'income' ? 'incomeCategory' : 'expenseCategory']: record.category
-    });
-    if (record.type === 'expense' && record.merchant) {
-      rememberExpenseRules([{ keyword: record.merchant, category: record.category }]);
+  const saveBtn = $r('#ex-save');
+  await expenseSubmitLock.run('manual-save', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const saved = await saveTransactionRecord(record, prevEdit, { uid, epoch });
+      if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
+      saveQuickDefaults(uid, {
+        expenseType: record.type,
+        [record.type === 'income' ? 'incomeCategory' : 'expenseCategory']: record.category
+      });
+      if (record.type === 'expense' && record.merchant) {
+        await rememberExpenseRules([{ keyword: record.merchant, category: record.category }], { uid, epoch });
+      }
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      toast(prevEdit ? 'อัปเดตรายการแล้ว' : (currentType === 'income' ? 'บันทึกรายรับแล้ว 💰' : 'บันทึกรายจ่ายแล้ว 💸'));
+      resetForm();
+      if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
     }
-    toast(editing ? 'อัปเดตรายการแล้ว' : (txType === 'income' ? 'บันทึกรายรับแล้ว 💰' : 'บันทึกรายจ่ายแล้ว 💸'));
-    resetForm();
-    if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
-  } catch (err) {
-    toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
-  }
+  });
 }
 
 function resolveSlipCategory(parsed) {
@@ -1429,7 +1488,7 @@ function openExpenseBudgetEditor() {
       for (const category of EXPENSE_CATEGORIES) {
         const id = expenseSettingDocId('expense_budget', category);
         if (next[category] && next[category] !== expenseBudgets[category]) {
-          const data = { kind: 'expense_budget', category, amount: next[category], updatedAt: new Date().toISOString() };
+          const data = buildExpenseBudgetPayload(category, next[category]);
           ops.push({ cost: 1, apply: batch => batch.set(userDoc(uid, 'settings', id), data) });
           pendingChanges.push({ type: 'set', id, data });
         } else if (!next[category] && expenseBudgets[category]) {
@@ -1489,7 +1548,7 @@ function openRecurringEditor(plan = null, { isEdit = Boolean(plan?.planId) } = {
     </div>
     <div class="flex justify-end gap-2 mt-4"><button data-close type="button" class="btn btn-ghost">${iconSvg('close', { size: 15 })} ยกเลิก</button><button id="ex-recurring-save" type="button" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกรายการ</button></div>`);
 
-  $('#ex-recurring-save', modal.el).addEventListener('click', () => {
+  $('#ex-recurring-save', modal.el).addEventListener('click', async () => {
     if (!modal.isSessionCurrent()) {
       modal.close();
       return;
@@ -1509,31 +1568,58 @@ function openRecurringEditor(plan = null, { isEdit = Boolean(plan?.planId) } = {
     const dayOfMonth = plan?.nextDate === nextDate && Number.isInteger(plan.dayOfMonth)
       ? plan.dayOfMonth
       : Number(nextDate.slice(-2));
-    const data = {
-      kind: 'expense_recurring', planId, merchant: merchant.slice(0, 120),
-      amount: Math.round(amount * 100) / 100, category, frequency, nextDate, dayOfMonth,
-      note: $('#ex-recurring-note', modal.el).value.trim().slice(0, 200),
-      createdAt: (isEdit && plan?.createdAt) || new Date().toISOString(), updatedAt: new Date().toISOString()
-    };
+    const data = buildExpenseRecurringPayload({
+      planId,
+      merchant,
+      amount,
+      category,
+      frequency,
+      nextDate,
+      dayOfMonth,
+      lastConfirmedDate: isEdit ? plan?.lastConfirmedDate : null,
+      note: $('#ex-recurring-note', modal.el).value,
+      createdAt: (isEdit && plan?.createdAt) || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
     const id = expenseSettingDocId('expense_recurring', planId);
-    updateExpenseSetting(id, data);
-    setDoc(userDoc(modal.uid, 'settings', id), data)
-      .catch(err => { if (isAuthEpochCurrent(modal.epoch, modal.uid)) toast(`บันทึกประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'); });
-    modal.close();
-    renderExpense();
-    toast(isEdit ? 'อัปเดตรายการประจำแล้ว' : 'เพิ่มรายการประจำแล้ว');
+    const saveBtn = $('#ex-recurring-save', modal.el);
+    await expenseSubmitLock.run(`recurring-edit:${planId}`, async () => {
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        await setDoc(userDoc(modal.uid, 'settings', id), data);
+        if (!isAuthEpochCurrent(modal.epoch, modal.uid)) return;
+        updateExpenseSetting(id, data);
+        modal.close();
+        renderExpense();
+        toast(isEdit ? 'อัปเดตรายการประจำแล้ว' : 'เพิ่มรายการประจำแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(modal.epoch, modal.uid)) {
+          toast(`บันทึกประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+        }
+      } finally {
+        if (modal.el?.isConnected && saveBtn?.isConnected) saveBtn.disabled = false;
+      }
+    });
   });
 }
 
-function deleteRecurringPlan(plan, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
+async function deleteRecurringPlan(plan, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
   if (guardPreviewWrite('การลบรายการประจำ')) return;
   if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
   const id = expenseSettingDocId('expense_recurring', plan.planId);
-  removeExpenseSetting(id);
-  deleteDoc(userDoc(uid, 'settings', id))
-    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(`ลบรายการประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'); });
-  renderExpense();
-  toast('ลบรายการประจำแล้ว');
+  await expenseSubmitLock.run(`recurring-del:${plan.planId}`, async () => {
+    try {
+      await deleteDoc(userDoc(uid, 'settings', id));
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      removeExpenseSetting(id);
+      renderExpense();
+      toast('ลบรายการประจำแล้ว');
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) {
+        toast(`ลบรายการประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+      }
+    }
+  });
 }
 
 function recordRecurringExpense(plan, { uid = state.uid, epoch = getAuthEpoch() } = {}) {

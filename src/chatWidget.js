@@ -1057,16 +1057,15 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
         const nowIso = new Date().toISOString();
         const docId = editNoteId || ('note_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
         const existing = editNoteId ? notes.find(n => n.id === editNoteId) : null;
-        const payload = {
-          kind: 'assistant_note',
-          name: title.slice(0, 120),
+        const payload = buildAssistantNotePayload({
+          title,
           category,
-          note: content.slice(0, 1200),
+          content,
           date: existing?.date || localDateStr(),
           source: existing?.source || 'manual',
           createdAt: existing?.createdAt || nowIso,
           updatedAt: nowIso
-        };
+        });
         try {
           await setDoc(userDoc(state.uid, 'settings', docId), payload);
           state.assistantNotes = [{ id: docId, ...payload }, ...notes.filter(x => x.id !== docId)];
@@ -1160,18 +1159,15 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
         if (!message) return toast('กรุณากรอกข้อความ Feedback', 'err');
         const nowIso = new Date().toISOString();
         const docId = 'feedback_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-        const payload = {
-          kind: 'user_feedback',
+        const payload = buildUserFeedbackPayload({
           category,
           value: fbRating,
-          note: message.slice(0, 1200),
-          ...(context ? { type: context.slice(0, 80) } : {}),
+          note: message,
+          context,
           date: localDateStr(),
-          status: 'new',
-          source: 'manual',
           createdAt: nowIso,
           updatedAt: nowIso
-        };
+        });
         try {
           await setDoc(userDoc(state.uid, 'settings', docId), payload);
           state.userFeedback = [{ id: docId, ...payload }, ...(state.userFeedback || []).filter(x => x.id !== docId)];
@@ -1212,4 +1208,51 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
   $('#nf-tab-feedback', box).addEventListener('click', () => { tab = 'feedback'; renderModal(); });
   window.addEventListener('trackme:notes-change', onNotesChange);
   renderModal();
+}
+
+export function buildAssistantNotePayload({
+  title = 'โน้ต',
+  category = 'ทั่วไป',
+  content = '',
+  date = localDateStr(),
+  source = 'manual',
+  createdAt = new Date().toISOString(),
+  updatedAt = new Date().toISOString()
+}) {
+  return {
+    kind: 'assistant_note',
+    name: String(title || 'โน้ต').trim().slice(0, 120) || 'โน้ต',
+    category,
+    note: String(content || '').trim().slice(0, 1200),
+    date,
+    source,
+    createdAt,
+    updatedAt
+  };
+}
+
+export function buildUserFeedbackPayload({
+  category = 'other',
+  value = null,
+  note = '',
+  context = '',
+  date = localDateStr(),
+  status = 'new',
+  source = 'manual',
+  createdAt = new Date().toISOString(),
+  updatedAt = new Date().toISOString()
+}) {
+  const cleanCtx = String(context || '').trim();
+  return {
+    kind: 'user_feedback',
+    category,
+    ...(value != null && { value }),
+    note: String(note || '').trim().slice(0, 1200),
+    ...(cleanCtx ? { type: cleanCtx.slice(0, 80) } : {}),
+    date,
+    status,
+    source,
+    createdAt,
+    updatedAt
+  };
 }

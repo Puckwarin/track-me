@@ -370,8 +370,19 @@ export function mountFood(el) {
         danger: true
       });
       if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-      selectedFoodIds.delete(delId);
-      deleteFoodRecord(uid, delId).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err'); });
+      await foodSubmitLock.run(`del-food:${delId}`, async () => {
+        b.disabled = true;
+        try {
+          await deleteFoodRecord(uid, delId);
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          selectedFoodIds.delete(delId);
+          renderDay();
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+        } finally {
+          if (b.isConnected) b.disabled = false;
+        }
+      });
     }
   });
   $('#f-body', root).addEventListener('keydown', e => {
@@ -513,7 +524,7 @@ function openHiwpintoCalculator(saved = null) {
     $m('#hp-has-rice').checked = detectedNow.included; $m('#hp-rice-type').value = detectedNow.profile;
     calculate();
   });
-  $m('#hp-save').addEventListener('click', () => {
+  $m('#hp-save').addEventListener('click', async () => {
     if (guardPreviewWrite('การบันทึกเมนู Hiwpinto')) return;
     if (!m.isSessionCurrent()) { m.close(); return; }
     const values = calculate(); if (!values) return;
@@ -521,17 +532,64 @@ function openHiwpintoCalculator(saved = null) {
     const name = $m('#hp-name').value.trim();
     const riceGrams = Number($m('#hp-rice-g').value);
     const suffix = includedRice ? ` · ข้าว ${riceGrams} g` : '';
-    const rec = {
-      name, brand:'Hiwpinto box', unit:`1 กล่อง${suffix}`, gramsPerUnit:null,
-      calories:Math.round(values.calories), protein:round1(values.protein), carbs:round1(values.carbs), fat:round1(values.fat),
-      favorite:saved?.favorite === true,
-      hiwpinto:{ shopCalories:toNum($m('#hp-shop-calories').value), shopProtein:toNum($m('#hp-shop-protein').value), shopCarbs:toNum($m('#hp-shop-carbs').value), shopFat:toNum($m('#hp-shop-fat').value), sideCarbs:includedRice ? toNum($m('#hp-side-carb').value) : null, includedRice, riceProfile:$m('#hp-rice-type').value, riceGrams, kcalWarn:values.kcalWarn }
-    };
-    if (saved?.id) updateDoc(userDoc(m.uid,'custom_foods',saved.id),{...rec,updatedAt:new Date()}).then(()=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('ปรับปรุงเมนูไว้ใช้ซ้ำแล้ว');}).catch(e=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('บันทึกไม่สำเร็จ: '+e.message,'err');});
-    else addDoc(userCol(m.uid,'custom_foods'),{...rec,createdAt:new Date()}).then(()=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('บันทึกเมนู Hiwpinto ไว้ใช้ซ้ำแล้ว');}).catch(e=>{if(isAuthEpochCurrent(m.epoch,m.uid))toast('บันทึกไม่สำเร็จ: '+e.message,'err');});
-    m.close();
+    const rec = buildHiwpintoCustomFoodPayload({
+      name,
+      unit: `1 กล่อง${suffix}`,
+      calories: Math.round(values.calories),
+      protein: round1(values.protein),
+      carbs: round1(values.carbs),
+      fat: round1(values.fat),
+      favorite: saved?.favorite === true,
+      hiwpinto: { shopCalories: toNum($m('#hp-shop-calories').value), shopProtein: toNum($m('#hp-shop-protein').value), shopCarbs: toNum($m('#hp-shop-carbs').value), shopFat: toNum($m('#hp-shop-fat').value), sideCarbs: includedRice ? toNum($m('#hp-side-carb').value) : null, includedRice, riceProfile: $m('#hp-rice-type').value, riceGrams, kcalWarn: values.kcalWarn }
+    });
+    const saveBtn = $m('#hp-save');
+    await foodSubmitLock.run(saved?.id ? `hp-save:${saved.id}` : 'hp-save:new', async () => {
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        if (saved?.id) {
+          await updateDoc(userDoc(m.uid, 'custom_foods', saved.id), { ...rec, updatedAt: new Date() });
+          if (!m.isSessionCurrent()) return;
+          toast('ปรับปรุงเมนูไว้ใช้ซ้ำแล้ว');
+        } else {
+          await addDoc(userCol(m.uid, 'custom_foods'), { ...rec, createdAt: new Date() });
+          if (!m.isSessionCurrent()) return;
+          toast('บันทึกเมนู Hiwpinto ไว้ใช้ซ้ำแล้ว');
+        }
+        m.close();
+      } catch (e) {
+        if (isAuthEpochCurrent(m.epoch, m.uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+      } finally {
+        if (saveBtn?.isConnected && m.isSessionCurrent()) saveBtn.disabled = false;
+      }
+    });
   });
   calculate();
+}
+
+export function buildHiwpintoCustomFoodPayload({
+  name,
+  unit = '1 กล่อง',
+  calories,
+  protein = 0,
+  carbs = 0,
+  fat = 0,
+  favorite = false,
+  hiwpinto = {},
+  now = null
+}) {
+  return {
+    name,
+    brand: 'Hiwpinto box',
+    unit,
+    gramsPerUnit: null,
+    calories,
+    protein,
+    carbs,
+    fat,
+    favorite: Boolean(favorite),
+    hiwpinto,
+    ...(now ? { createdAt: now } : {})
+  };
 }
 
 export function watchDay() {
@@ -916,7 +974,61 @@ function updateEdibleEstimate() {
   $('#f-edible-note', root).textContent = `${source} · คาดว่าส่วนที่กินได้ประมาณ ${approx} g`;
 }
 
-function saveFood() {
+export function buildFoodLogPayload({
+  date,
+  mealId = null,
+  meal = '',
+  name,
+  base,
+  quantity,
+  grossMode = false,
+  weighedGrams = null,
+  ediblePercent = null,
+  now = new Date()
+}) {
+  const cal = Number(base?.calories) || 0;
+  const m = v => (v == null ? 0 : round1(Number(v) * quantity));
+  const unitNutrition = {
+    calories: cal,
+    protein: Number(base?.protein) || 0,
+    carbs: Number(base?.carbs) || 0,
+    fat: Number(base?.fat) || 0,
+    ...(base?.sugar != null && { sugar: base.sugar }),
+    ...(base?.sodium != null && { sodium: base.sodium })
+  };
+  const rec = {
+    date,
+    mealId,
+    meal,
+    name: foodLogName(name),
+    quantity,
+    unitNutrition,
+    calories: Math.round(unitNutrition.calories * quantity),
+    protein: m(unitNutrition.protein),
+    carbs: m(unitNutrition.carbs),
+    fat: m(unitNutrition.fat),
+    createdAt: now
+  };
+  if (!grossMode && base) {
+    rec.portionUnit = base.unit || 'หน่วย';
+    if (Number.isFinite(base.gramsPerUnit)) rec.gramsPerUnit = base.gramsPerUnit;
+  }
+  if (base?.custom && base?.id) {
+    rec.customFoodId = base.id;
+  }
+  if (unitNutrition.sugar != null) rec.sugar = round1(unitNutrition.sugar * quantity);
+  if (unitNutrition.sodium != null) rec.sodium = Math.round(unitNutrition.sodium * quantity);
+  if (grossMode) {
+    rec.weighedGrams = weighedGrams;
+    rec.edibleFraction = ediblePercent / 100;
+    rec.edibleGrams = weighedGrams * rec.edibleFraction;
+    rec.edibleUnitGrams = base.gramsPerUnit;
+    if (base.edibleFractionSource) rec.edibleFractionSource = base.edibleFractionSource;
+  }
+  return rec;
+}
+
+async function saveFood() {
   if (guardPreviewWrite('การบันทึกอาหาร')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
@@ -933,42 +1045,31 @@ function saveFood() {
   const qty = grossMode ? weighedGrams * (ediblePercent / 100) / base.gramsPerUnit : formQty();
   const validationError = validateFoodLog({ name, calories: cal, grossMode, weighedGrams, ediblePercent, quantity: qty, date });
   if (validationError) return toast(validationError, 'err');
-  const m = v => (v == null ? 0 : round1(Number(v) * qty));
-  const unitNutrition = {
-    calories: cal,
-    protein: Number(base.protein) || 0,
-    carbs: Number(base.carbs) || 0,
-    fat: Number(base.fat) || 0,
-    sugar: base.sugar ?? null,
-    sodium: base.sodium ?? null
-  };
-  const rec = {
+  const rec = buildFoodLogPayload({
     date,
     mealId: $('#f-meal', root).value,
     meal: $('#f-meal', root).selectedOptions[0]?.textContent || '',
-    name: foodLogName(name), quantity: qty, unitNutrition,
-    calories: Math.round(unitNutrition.calories * qty),
-    protein: m(unitNutrition.protein), carbs: m(unitNutrition.carbs), fat: m(unitNutrition.fat),
-    createdAt: new Date()
-  };
-  if (!grossMode && base) {
-    rec.portionUnit = base.unit || 'หน่วย';
-    rec.gramsPerUnit = Number.isFinite(base.gramsPerUnit) ? base.gramsPerUnit : null;
-  }
-  if (base?.custom && base?.id) {
-    rec.customFoodId = base.id;
-  }
-  if (unitNutrition.sugar !== null) rec.sugar = round1(unitNutrition.sugar * qty);
-  if (unitNutrition.sodium !== null) rec.sodium = Math.round(unitNutrition.sodium * qty);
-  if (grossMode) {
-    rec.weighedGrams = weighedGrams; rec.edibleFraction = ediblePercent / 100;
-    rec.edibleGrams = weighedGrams * rec.edibleFraction; rec.edibleUnitGrams = base.gramsPerUnit;
-    rec.edibleFractionSource = base.edibleFractionSource || null;
-  }
-  // ไม่ await: ตอนออฟไลน์ promise จะไม่จบจนกว่าจะซิงค์ แต่ข้อมูลถูกเก็บในเครื่องและแสดงทันที
-  addFoodRecord(uid, rec).catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
-  if (rec.mealId) saveQuickDefaults(uid, { foodMealId: rec.mealId });
-  clearFoodForm();
+    name,
+    base,
+    quantity: qty,
+    grossMode,
+    weighedGrams,
+    ediblePercent
+  });
+  const saveBtn = $('#f-save', root);
+  await foodSubmitLock.run('save-food', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await addFoodRecord(uid, rec);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      if (rec.mealId) saveQuickDefaults(uid, { foodMealId: rec.mealId });
+      clearFoodForm();
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
 }
 
 const normFoodKey = v => foodLogName(String(v || '').trim()).toLocaleLowerCase('th').replace(/\s+/g, ' ');
@@ -1061,7 +1162,7 @@ async function toggleFoodRecordFavorite(id) {
   }
 }
 
-function moveFoodItemToMeal(id, targetMealName) {
+async function moveFoodItemToMeal(id, targetMealName) {
   if (guardPreviewWrite('การย้ายมื้ออาหาร')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
@@ -1077,9 +1178,14 @@ function moveFoodItemToMeal(id, targetMealName) {
     ...(Object.hasOwn(item, 'meal_type') && { meal_type: targetMealName }),
     updatedAt: new Date()
   };
-  updateFoodRecord(uid, id, patch)
-    .then(() => { if (isAuthEpochCurrent(epoch, uid)) toast(`ย้าย “${foodLogName(item.name)}” ไป${targetMealName}แล้ว`); })
-    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ย้ายมื้อไม่สำเร็จ: ' + err.message, 'err'); });
+  await foodSubmitLock.run(`move-food:${id}`, async () => {
+    try {
+      await updateFoodRecord(uid, id, patch);
+      if (isAuthEpochCurrent(epoch, uid)) toast(`ย้าย “${foodLogName(item.name)}” ไป${targetMealName}แล้ว`);
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('ย้ายมื้อไม่สำเร็จ: ' + err.message, 'err');
+    }
+  });
 }
 
 function setupFoodBodyGestures() {
@@ -1339,7 +1445,7 @@ function editFoodQuantity(id) {
   $('#fl-amount', m.el).addEventListener('input', updateEstimate);
   if (isGross) $('#fl-edible', m.el).addEventListener('input', updateEstimate);
   updateEstimate();
-  $('#fl-save', m.el).addEventListener('click', () => {
+  $('#fl-save', m.el).addEventListener('click', async () => {
     if (guardPreviewWrite('การแก้ไขรายการอาหาร')) return;
     if (!m.isSessionCurrent()) { m.close(); return; }
     const amount = toNum($('#fl-amount', m.el).value);
@@ -1366,10 +1472,20 @@ function editFoodQuantity(id) {
       updates.weighedGrams = amount; updates.edibleFraction = edibleFraction;
       updates.edibleGrams = amount * edibleFraction; updates.edibleUnitGrams = item.edibleUnitGrams;
     }
-    const saving = updateFoodRecord(m.uid, id, updates);
-    m.close();
-    saving.then(() => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('บันทึกการแก้ไขอาหารแล้ว'); })
-      .catch(err => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('แก้รายการไม่สำเร็จ: ' + err.message, 'err'); });
+    const saveBtn = $('#fl-save', m.el);
+    await foodSubmitLock.run(`fl-save:${id}`, async () => {
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        await updateFoodRecord(m.uid, id, updates);
+        if (!m.isSessionCurrent()) return;
+        toast('บันทึกการแก้ไขอาหารแล้ว');
+        m.close();
+      } catch (err) {
+        if (isAuthEpochCurrent(m.epoch, m.uid)) toast('แก้รายการไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (saveBtn?.isConnected) saveBtn.disabled = false;
+      }
+    });
   });
 }
 
@@ -2355,7 +2471,23 @@ export function openLibrary(onPick) {
       localStorage.setItem(BUILTIN_FAV_KEY, JSON.stringify([...favorites])); render();
     }
     else if (b.dataset.edit) openFoodEditor({ id: b.dataset.edit, prefill: state.customFoods.find(f => f.id === b.dataset.edit) });
-    else if (b.dataset.fav) { if (guardPreviewWrite('การบันทึกรายการโปรด')) return; const f = state.customFoods.find(x => x.id === b.dataset.fav); if (f) updateCustomFood(m.uid, f.id, { favorite: !f.favorite }).then(() => { if (isAuthEpochCurrent(m.epoch, m.uid)) render(); }).catch(err => { if (isAuthEpochCurrent(m.epoch, m.uid)) toast('อัปเดตรายการโปรดไม่สำเร็จ: ' + err.message, 'err'); }); }
+    else if (b.dataset.fav) {
+      if (guardPreviewWrite('การบันทึกรายการโปรด')) return;
+      const f = state.customFoods.find(x => x.id === b.dataset.fav);
+      if (f) {
+        await foodSubmitLock.run(`lib-fav:${f.id}`, async () => {
+          b.disabled = true;
+          try {
+            await updateCustomFood(m.uid, f.id, { favorite: !f.favorite });
+            if (m.isSessionCurrent()) render();
+          } catch (err) {
+            if (isAuthEpochCurrent(m.epoch, m.uid)) toast('อัปเดตรายการโปรดไม่สำเร็จ: ' + err.message, 'err');
+          } finally {
+            if (b.isConnected) b.disabled = false;
+          }
+        });
+      }
+    }
     else if (b.dataset.rm) {
       if (guardPreviewWrite('การลบเมนูออกจากคลัง')) return;
       const uid = state.uid;
@@ -2373,10 +2505,19 @@ export function openLibrary(onPick) {
         danger: true
       });
       if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-      selected.delete(rmId);
-      deleteCustomFood(uid, rmId)
-        .then(() => { if (isAuthEpochCurrent(epoch, uid)) render(); })
-        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบเมนูไม่สำเร็จ: ' + err.message, 'err'); });
+      await foodSubmitLock.run(`lib-rm:${rmId}`, async () => {
+        b.disabled = true;
+        try {
+          await deleteCustomFood(uid, rmId);
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          selected.delete(rmId);
+          render();
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast('ลบเมนูไม่สำเร็จ: ' + err.message, 'err');
+        } finally {
+          if (b.isConnected) b.disabled = false;
+        }
+      });
     }
   });
   on('customFoods', () => {

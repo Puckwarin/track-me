@@ -113,8 +113,8 @@ export const SANITIZERS = {
     note:str(o.note,2000), createdAt:ts(o.createdAt), ...(o.updatedAt&&{updatedAt:ts(o.updatedAt)})
   } : null,
   pet_food_records: o => str(o.name) && posNum(o.grams, 99999)!==null && validCalendarDate(o.date) ? { petId:str(o.petId,80), date:o.date, name:str(o.name), grams:posNum(o.grams, 99999), kcalPer100:num(o.kcalPer100), allergy:['yes','no','unknown'].includes(o.allergy)?o.allergy:'unknown', note:str(o.note,2000), createdAt:ts(o.createdAt) } : null,
-  tracked_products: o => str(o.name) && str(o.unit,80) ? {
-    name:str(o.name), category:str(o.category,100), quantity:num(o.quantity), unit:str(o.unit,80), lowAt:num(o.lowAt),
+  tracked_products: o => str(o.name) ? {
+    name:str(o.name), category:str(o.category,100), quantity:num(o.quantity), unit:str(o.unit,80) || 'หน่วย', lowAt:num(o.lowAt),
     expiryDate:validCalendarDate(o.expiryDate)?o.expiryDate:null, openedDate:validCalendarDate(o.openedDate)?o.openedDate:null, paoMonths:int(o.paoMonths,1,120), paoExpiry:validCalendarDate(o.paoExpiry)?o.paoExpiry:null,
     remindDays:int(o.remindDays,-1,365), ...(validCalendarDate(o.dismissedFor)&&{dismissedFor:o.dismissedFor}), ...(o.lowDismissed===true&&{lowDismissed:true}),
     ingredients:str(o.ingredients,3000), pros:str(o.pros,2000), cons:str(o.cons,2000), createdAt:ts(o.createdAt), updatedAt:ts(o.updatedAt)

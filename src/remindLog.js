@@ -381,6 +381,55 @@ function resetForm() {
   updateSmartPreview();
 }
 
+export function buildReminderRecordPayload({
+  kind = 'นัดหมาย/อื่น ๆ',
+  petId = '',
+  title,
+  today = localDateStr(),
+  nextDate,
+  dueTime = null,
+  repeatMonths = null,
+  intervalDays = null,
+  remindDays = 7,
+  rawText = '',
+  rule = null,
+  note = '',
+  includeNullDismissed = true
+}) {
+  const isPet = kind === 'สัตว์เลี้ยง';
+  const base = isPet
+    ? {
+        petId,
+        type: String(title || '').slice(0, 80),
+        category: 'สัตว์เลี้ยง',
+        date: today,
+        nextDate,
+        ...(dueTime && { dueTime }),
+        repeatMonths,
+        intervalDays,
+        remindDays,
+        rawText: String(rawText || '').slice(0, 300),
+        ...(rule && { rule }),
+        note,
+        done: false
+      }
+    : {
+        name: String(title || '').slice(0, 120),
+        category: kind,
+        date: today,
+        nextDate,
+        ...(dueTime && { dueTime }),
+        repeatMonths,
+        intervalDays,
+        remindDays,
+        rawText: String(rawText || '').slice(0, 300),
+        ...(rule && { rule }),
+        note,
+        done: false
+      };
+  return includeNullDismissed ? { ...base, dismissedFor: null } : base;
+}
+
 async function saveForm() {
   if (guardPreviewWrite('การบันทึกรายการแจ้งเตือน')) return;
   if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
@@ -404,23 +453,21 @@ async function saveForm() {
   const isPet = kind === 'สัตว์เลี้ยง';
   const targetCol = isPet ? 'pet_care_records' : 'replacement_records';
   const petId = (state.petProfiles || [])[0]?.id || '';
-  const payload = isPet
-    ? {
-        petId, type: title.slice(0, 80), category: 'สัตว์เลี้ยง',
-        date: today, nextDate, ...(dueTime && { dueTime }),
-        repeatMonths: d.repeatMonths ?? null, intervalDays: d.intervalDays ?? null,
-        remindDays, rawText: rawText.slice(0, 300),
-        ...(d.rule && { rule: d.rule }),
-        note, done: false, dismissedFor: null
-      }
-    : {
-        name: title.slice(0, 120), category: kind,
-        date: today, nextDate, ...(dueTime && { dueTime }),
-        repeatMonths: d.repeatMonths ?? null, intervalDays: d.intervalDays ?? null,
-        remindDays, rawText: rawText.slice(0, 300),
-        ...(d.rule && { rule: d.rule }),
-        note, done: false, dismissedFor: null
-      };
+  const payload = buildReminderRecordPayload({
+    kind,
+    petId,
+    title,
+    today,
+    nextDate,
+    dueTime,
+    repeatMonths: d.repeatMonths ?? null,
+    intervalDays: d.intervalDays ?? null,
+    remindDays,
+    rawText,
+    rule: d.rule,
+    note,
+    includeNullDismissed: true
+  });
 
   const uid = state.uid;
   const epoch = getAuthEpoch();
@@ -565,13 +612,22 @@ async function onListChange(e) {
     if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const [col, id] = rem.dataset.rmRemind.split(':');
     const remindDays = Number(rem.value);
-    try {
-      updateDoc(userDoc(uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() })
-        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-      toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
-    } catch (err) {
-      toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
-    }
+    const prevRemind = allItems().find(x => x.col === col && x.id === id)?.remindDays;
+    await remindSubmitLock.run(`rm-remind:${col}:${id}`, async () => {
+      rem.disabled = true;
+      try {
+        await updateDoc(userDoc(uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) {
+          if (rem?.isConnected && prevRemind !== undefined) rem.value = String(prevRemind);
+          toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+        }
+      } finally {
+        if (rem?.isConnected) rem.disabled = false;
+      }
+    });
   }
 }
 
@@ -615,9 +671,18 @@ async function onListClick(e) {
     const epoch = getAuthEpoch();
     if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const nextPaused = !item.paused;
-    updateDoc(userDoc(uid, item.col, item.id), { paused: nextPaused, updatedAt: new Date() })
-      .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-    toast(nextPaused ? 'พักรอบแจ้งเตือนชั่วคราวแล้ว' : 'เปิดใช้งานรอบแจ้งเตือนต่อแล้ว');
+    await remindSubmitLock.run(`rm-pause:${item.uidKey}`, async () => {
+      btn.disabled = true;
+      try {
+        await updateDoc(userDoc(uid, item.col, item.id), { paused: nextPaused, updatedAt: new Date() });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        toast(nextPaused ? 'พักรอบแจ้งเตือนชั่วคราวแล้ว' : 'เปิดใช้งานรอบแจ้งเตือนต่อแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (btn?.isConnected) btn.disabled = false;
+      }
+    });
     return;
   }
 
@@ -631,31 +696,38 @@ async function onListClick(e) {
     const next = computeNextForItem(item, baseDate);
     const nowIso = new Date().toISOString();
     const nextCount = (Number(item.completedCount) || 0) + 1;
-    try {
-      if (next) {
-        updateDoc(userDoc(uid, item.col, item.id), {
-          date: today,
-          nextDate: next,
-          done: false,
-          dismissedFor: null,
-          lastDoneAt: nowIso,
-          completedCount: nextCount,
-          updatedAt: new Date()
-        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-        toast(`บันทึกเรียบร้อย · เลื่อนรอบถัดไปเป็น ${fmtDate(next)}`);
-      } else {
-        const nextDone = !item.done;
-        updateDoc(userDoc(uid, item.col, item.id), {
-          done: nextDone,
-          dismissedFor: item.nextDate || today,
-          ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
-          updatedAt: new Date()
-        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-        toast(item.done ? 'เปิดรายการกลับมาอีกครั้งแล้ว' : 'ทำเครื่องหมายเสร็จสิ้นแล้ว');
+    await remindSubmitLock.run(`rm-done:${item.uidKey}`, async () => {
+      btn.disabled = true;
+      try {
+        if (next) {
+          await updateDoc(userDoc(uid, item.col, item.id), {
+            date: today,
+            nextDate: next,
+            done: false,
+            dismissedFor: null,
+            lastDoneAt: nowIso,
+            completedCount: nextCount,
+            updatedAt: new Date()
+          });
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          toast(`บันทึกเรียบร้อย · เลื่อนรอบถัดไปเป็น ${fmtDate(next)}`);
+        } else {
+          const nextDone = !item.done;
+          await updateDoc(userDoc(uid, item.col, item.id), {
+            done: nextDone,
+            dismissedFor: item.nextDate || today,
+            ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
+            updatedAt: new Date()
+          });
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          toast(item.done ? 'เปิดรายการกลับมาอีกครั้งแล้ว' : 'ทำเครื่องหมายเสร็จสิ้นแล้ว');
+        }
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (btn?.isConnected) btn.disabled = false;
       }
-    } catch (err) {
-      toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
-    }
+    });
     return;
   }
 
@@ -688,14 +760,20 @@ async function onListClick(e) {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    selectedKeys.delete(item.uidKey);
-    try {
-      deleteDoc(userDoc(uid, item.col, item.id)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err'); });
-      if (editing?.id === item.id) resetForm();
-      toast('ลบรายการแล้ว');
-    } catch (err) {
-      toast('ลบไม่สำเร็จ: ' + err.message, 'err');
-    }
+    await remindSubmitLock.run(`rm-del:${item.uidKey}`, async () => {
+      btn.disabled = true;
+      try {
+        await deleteDoc(userDoc(uid, item.col, item.id));
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        selectedKeys.delete(item.uidKey);
+        if (editing?.id === item.id) resetForm();
+        toast('ลบรายการแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (btn?.isConnected) btn.disabled = false;
+      }
+    });
   }
 }
 

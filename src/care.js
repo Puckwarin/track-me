@@ -533,7 +533,64 @@ async function onScanPetFood(e) {
   }
 }
 
-function savePet(){if(guardPreviewWrite('การบันทึกข้อมูลสัตว์เลี้ยง'))return;const uid=state.uid;const epoch=getAuthEpoch();if(!uid||!isAuthEpochCurrent(epoch,uid))return;const name=$r('#pet-name').value.trim(),weight=num('pet-weight'),birthDate=$r('#pet-birth').value||null;if(!name||weight===null||!Number.isFinite(weight)||weight<=0||weight>=1000)return toast('กรอกชื่อน้องและน้ำหนัก (มากกว่า 0 กก.) ให้ถูกต้องก่อนค่ะ','err');if(birthDate&&!isValidCalendarDate(birthDate))return toast('กรุณาระบุวันเกิดให้ถูกต้อง','err');const old=(state.petProfiles||[])[0],today=localDateStr(),history=(old?.weightHistory||[]).filter(x=>x&&typeof x.date==='string'&&Number.isFinite(Number(x.weightKg))).map(x=>({date:x.date,weightKg:Number(x.weightKg)}));const sameDay=history.findIndex(x=>x.date===today);if(sameDay>=0)history[sameDay]={date:today,weightKg:weight};else history.push({date:today,weightKg:weight});history.sort((a,b)=>a.date.localeCompare(b.date));const data={name,kind:$r('#pet-kind').value.trim(),birthDate,weightKg:weight,weightHistory:history.slice(-365),lifeStage:$r('#pet-life').value,updatedAt:new Date()};try{const write=old?setDoc(userDoc(uid,'pet_profiles',old.id),data,{merge:true}):addDoc(userCol(uid,'pet_profiles'),{...data,createdAt:new Date()});write.catch(e=>{if(isAuthEpochCurrent(epoch,uid))toast(e.message,'err')});petFormDirty=false;toast('บันทึกข้อมูลและน้ำหนักแล้ว');}catch(e){toast(e.message,'err');}}
+export function buildPetProfilePayload({ name, kind = '', birthDate = null, weightKg, weightHistory = [], lifeStage = 'neutered', isCreate = false, now = new Date() }) {
+  const data = {
+    name,
+    kind: String(kind || '').trim(),
+    birthDate,
+    weightKg,
+    weightHistory: weightHistory.slice(-365),
+    lifeStage,
+    updatedAt: now
+  };
+  return isCreate ? { ...data, createdAt: now } : data;
+}
+
+async function savePet() {
+  if (guardPreviewWrite('การบันทึกข้อมูลสัตว์เลี้ยง')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+  const name = $r('#pet-name').value.trim();
+  const weight = num('pet-weight');
+  const birthDate = $r('#pet-birth').value || null;
+  if (!name || weight === null || !Number.isFinite(weight) || weight <= 0 || weight >= 1000) {
+    return toast('กรอกชื่อน้องและน้ำหนัก (มากกว่า 0 กก.) ให้ถูกต้องก่อนค่ะ', 'err');
+  }
+  if (birthDate && !isValidCalendarDate(birthDate)) return toast('กรุณาระบุวันเกิดให้ถูกต้อง', 'err');
+  const old = (state.petProfiles || [])[0];
+  const today = localDateStr();
+  const history = (old?.weightHistory || [])
+    .filter(x => x && typeof x.date === 'string' && Number.isFinite(Number(x.weightKg)))
+    .map(x => ({ date: x.date, weightKg: Number(x.weightKg) }));
+  const sameDay = history.findIndex(x => x.date === today);
+  if (sameDay >= 0) history[sameDay] = { date: today, weightKg: weight };
+  else history.push({ date: today, weightKg: weight });
+  history.sort((a, b) => a.date.localeCompare(b.date));
+  const payload = buildPetProfilePayload({
+    name,
+    kind: $r('#pet-kind').value,
+    birthDate,
+    weightKg: weight,
+    weightHistory: history,
+    lifeStage: $r('#pet-life').value,
+    isCreate: !old
+  });
+  const saveBtn = $r('#pet-save');
+  await careSubmitLock.run('save-pet', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await (old ? setDoc(userDoc(uid, 'pet_profiles', old.id), payload, { merge: true }) : addDoc(userCol(uid, 'pet_profiles'), payload));
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      petFormDirty = false;
+      toast('บันทึกข้อมูลและน้ำหนักแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
+}
 const ageText=birthDate=>{if(!birthDate)return 'ไม่ระบุวันเกิด';const b=d(birthDate),now=d(localDateStr());if(b>now)return 'วันเกิดอยู่ในอนาคต';let years=now.getFullYear()-b.getFullYear(),months=now.getMonth()-b.getMonth();if(now.getDate()<b.getDate())months--;if(months<0){years--;months+=12;}return years?`${years} ปี ${months} เดือน`:`${Math.max(0,months)} เดือน`;};
 function renderPet(){const p=(state.petProfiles||[])[0];const editBox=$r('#pet-profile-edit');if(p&&!petFormDirty){$r('#pet-name').value=p.name||'';$r('#pet-kind').value=p.kind||'';$r('#pet-birth').value=p.birthDate||'';$r('#pet-weight').value=p.weightKg||'';$r('#pet-life').value=p.lifeStage||'neutered';}if(editBox&&!petFormDirty)editBox.open=!p;renderPetEstimate();}
 function renderPetWeight() {
@@ -580,7 +637,52 @@ function renderPetWeight() {
   bindChartInspector(chart, { hint: 'แตะจุดบนกราฟเพื่อดูวันที่และน้ำหนัก' });
 }
 function renderPetEstimate(){const p=(state.petProfiles||[])[0],weight=num('pet-weight')??p?.weightKg;if(!weight){$r('#pet-profile').textContent='เพิ่มข้อมูลน้องและน้ำหนักเพื่อประเมินพลังงานต่อวัน';$r('#pet-calorie-estimate').textContent='';return;}const name=$r('#pet-name').value.trim()||p?.name||'น้อง',kind=$r('#pet-kind').value.trim()||p?.kind||'ไม่ระบุพันธุ์',birth=$r('#pet-birth').value||p?.birthDate||null;const factors={neutered:1.5,intact:1.7,inactive:1.1,'puppy-young':3,'puppy-old':2};const factor=factors[$r('#pet-life').value]||1.5,rer=70*Math.pow(weight,.75),min=Math.round(rer*factor*.9),max=Math.round(rer*factor*1.1),kcal100=num('pet-food-kcal');const grams=kcal100>0?` · เมื่ออาหารนี้ให้ ${kcal100} kcal/100g: ประมาณ ${Math.round(min*100/kcal100)}–${Math.round(max*100/kcal100)} g/วัน`:'';$r('#pet-profile').textContent=`${name} · ${kind} · วันเกิด ${birth||'ไม่ระบุ'} (${ageText(birth)}) · ${weight} kg`;$r('#pet-calorie-estimate').textContent=`พลังงานเริ่มต้นประเมิน ${min}–${max} kcal/วัน (RER ${Math.round(rer)} × ปัจัย ${factor}; ปรับตามคำแนะนำสัตวแพทย์)${grams}`;}
-function savePetFood(){if(guardPreviewWrite('การบันทึกอาหารสัตว์เลี้ยง'))return;const uid=state.uid;const epoch=getAuthEpoch();if(!uid||!isAuthEpochCurrent(epoch,uid))return;const p=(state.petProfiles||[])[0],name=$r('#pet-food-name').value.trim(),grams=num('pet-food-grams'),kcal=num('pet-food-kcal');if(!p||!name||grams===null||!Number.isFinite(grams)||grams<=0||grams>=100000)return toast('กรอกข้อมูลน้อง ชื่ออาหาร และปริมาณ (มากกว่า 0 กรัม) ให้ถูกต้องก่อนค่ะ','err');if(kcal!==null&&(!Number.isFinite(kcal)||kcal<0||kcal>=100000))return toast('กรอกพลังงานต่อ 100g ให้ถูกต้อง (ตั้งแต่ 0 ขึ้นไป)','err');try{addDoc(userCol(uid,'pet_food_records'),{petId:p.id,date:localDateStr(),name,grams,kcalPer100:kcal,allergy:$r('#pet-food-allergy').value,note:$r('#pet-food-notes').value.trim(),createdAt:new Date()}).catch(e=>{if(isAuthEpochCurrent(epoch,uid))toast(e.message,'err')});['#pet-food-name','#pet-food-grams','#pet-food-kcal','#pet-food-notes'].forEach(sel=>{if($r(sel))$r(sel).value='';});if($r('#pet-food-allergy'))$r('#pet-food-allergy').value='unknown';renderScanProgressStatus($r('#pet-food-scan-status'),{status:'idle'});renderPetEstimate();toast('บันทึกอาหารน้องแล้ว');}catch(e){toast(e.message,'err');}}
+export function buildPetFoodPayload({ petId, date = localDateStr(), name, grams, kcalPer100 = null, allergy = 'unknown', note = '', now = new Date() }) {
+  return { petId, date, name, grams, kcalPer100, allergy, note: String(note || '').trim(), createdAt: now };
+}
+
+async function savePetFood() {
+  if (guardPreviewWrite('การบันทึกอาหารสัตว์เลี้ยง')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+  const p = (state.petProfiles || [])[0];
+  const name = $r('#pet-food-name').value.trim();
+  const grams = num('pet-food-grams');
+  const kcal = num('pet-food-kcal');
+  if (!p || !name || grams === null || !Number.isFinite(grams) || grams <= 0 || grams >= 100000) {
+    return toast('กรอกข้อมูลน้อง ชื่ออาหาร และปริมาณ (มากกว่า 0 กรัม) ให้ถูกต้องก่อนค่ะ', 'err');
+  }
+  if (kcal !== null && (!Number.isFinite(kcal) || kcal < 0 || kcal >= 100000)) {
+    return toast('กรอกพลังงานต่อ 100g ให้ถูกต้อง (ตั้งแต่ 0 ขึ้นไป)', 'err');
+  }
+  const payload = buildPetFoodPayload({
+    petId: p.id,
+    date: localDateStr(),
+    name,
+    grams,
+    kcalPer100: kcal,
+    allergy: $r('#pet-food-allergy').value,
+    note: $r('#pet-food-notes').value
+  });
+  const saveBtn = $r('#pet-food-save');
+  await careSubmitLock.run('save-pet-food', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await addDoc(userCol(uid, 'pet_food_records'), payload);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      ['#pet-food-name', '#pet-food-grams', '#pet-food-kcal', '#pet-food-notes'].forEach(sel => { if ($r(sel)) $r(sel).value = ''; });
+      if ($r('#pet-food-allergy')) $r('#pet-food-allergy').value = 'unknown';
+      renderScanProgressStatus($r('#pet-food-scan-status'), { status: 'idle' });
+      renderPetEstimate();
+      toast('บันทึกอาหารน้องแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
+}
 function renderPetFoodPresets() {
   const box = $r('#pet-food-presets');
   if (!box) return;
@@ -610,6 +712,10 @@ function renderPetFoodPresets() {
   `;
 }
 
+export function buildPetDailyCarePayload({ petId, type, date = localDateStr(), now = new Date() }) {
+  return { petId, category: 'สัตว์เลี้ยง', type, date, nextDate: null, done: true, createdAt: now };
+}
+
 export async function savePetDailyCare(task) {
   if (guardPreviewWrite('การบันทึกกิจวัตรดูแลสัตว์เลี้ยง')) return;
   const uid = state.uid;
@@ -629,7 +735,7 @@ export async function savePetDailyCare(task) {
   const tempId = existing ? existing.id : `optimistic:${pendingKey}:${Date.now()}`;
   const newRecord = existing
     ? null
-    : { petId: pet.id, category: 'สัตว์เลี้ยง', type: task.label, date: today, nextDate: null, done: true, createdAt: optimisticNow };
+    : buildPetDailyCarePayload({ petId: pet.id, type: task.label, date: today, now: optimisticNow });
 
   pendingPetCare.add(pendingKey);
   if (existing) {
@@ -730,7 +836,17 @@ function renderPetFoods() {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'pet_food_records', delId)).catch(error => { if (isAuthEpochCurrent(epoch, uid)) toast(error.message, 'err'); });
+    await careSubmitLock.run(`del-pet-food:${delId}`, async () => {
+      button.disabled = true;
+      try {
+        await deleteDoc(userDoc(uid, 'pet_food_records', delId));
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบบันทึกอาหารน้องแล้ว');
+      } catch (error) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + error.message, 'err');
+      } finally {
+        if (button?.isConnected) button.disabled = false;
+      }
+    });
   };
 }
 
@@ -762,7 +878,24 @@ function resetPetSymptomForm() {
   renderPetSymptomGrid();
 }
 
-function savePetSymptom() {
+export function buildPetSymptomPayload({ petId = '', date, symptoms, tempC = null, note = '', isCreate = false, now = new Date() }) {
+  const base = {
+    petId,
+    recordKind: 'symptom',
+    type: 'บันทึกอาการน้องหมา',
+    category: 'อาการน้องหมา',
+    date,
+    nextDate: null,
+    done: true,
+    symptoms: { ...symptoms },
+    ...(tempC !== null && { value: Math.round(tempC * 10) / 10 }),
+    note: String(note || '').trim().slice(0, 2000),
+    updatedAt: now
+  };
+  return isCreate ? { ...base, createdAt: now } : base;
+}
+
+async function savePetSymptom() {
   if (guardPreviewWrite('การบันทึกอาการสัตว์เลี้ยง')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
@@ -775,38 +908,34 @@ function savePetSymptom() {
     return toast('อุณหภูมิควรอยู่ระหว่าง 34.0 – 43.0 °C', 'err');
   }
   const note = $r('#pet-sx-note').value.trim().slice(0, 2000);
-  const hasAnySymptom = Object.values(petSxDraft).some(v => v > 0);
-  if (!hasAnySymptom && tempC === null && !note) {
-    // อนุญาตให้บันทึกวัน "ปกติทุกด้าน" ได้หากตั้งใจ แต่ถ้าจะชัดเจนให้ระบุหรือยืนยันผ่าน note ก็ได้ — ยอมให้บันทึกปกติทุกด้านได้!
-  }
   const pet = (state.petProfiles || [])[0];
-  const payload = {
+  const editId = editingSxId;
+  const payload = buildPetSymptomPayload({
     petId: pet?.id || '',
-    recordKind: 'symptom',
-    type: 'บันทึกอาการน้องหมา',
-    category: 'อาการน้องหมา',
     date,
-    nextDate: null,
-    done: true,
-    symptoms: { ...petSxDraft },
-    ...(tempC !== null && { value: Math.round(tempC * 10) / 10 }),
+    symptoms: petSxDraft,
+    tempC,
     note,
-    updatedAt: new Date()
-  };
-  try {
-    if (editingSxId) {
-      updateDoc(userDoc(uid, 'pet_care_records', editingSxId), payload)
-        .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('แก้ไขไม่สำเร็จ: ' + e.message, 'err'); });
-      toast('อัปเดตบันทึกอาการน้องหมาแล้ว');
-    } else {
-      addDoc(userCol(uid, 'pet_care_records'), { ...payload, createdAt: new Date() })
-        .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
-      toast('บันทึกอาการน้องหมาแล้ว 🐶');
+    isCreate: !editId
+  });
+  const saveBtn = $r('#pet-sx-save');
+  await careSubmitLock.run('save-pet-sx', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      if (editId) {
+        await updateDoc(userDoc(uid, 'pet_care_records', editId), payload);
+      } else {
+        await addDoc(userCol(uid, 'pet_care_records'), payload);
+      }
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      toast(editId ? 'อัปเดตบันทึกอาการน้องหมาแล้ว' : 'บันทึกอาการน้องหมาแล้ว 🐶');
+      resetPetSymptomForm();
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast((editId ? 'แก้ไขไม่สำเร็จ: ' : 'บันทึกไม่สำเร็จ: ') + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
     }
-    resetPetSymptomForm();
-  } catch (e) {
-    toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
-  }
+  });
 }
 
 async function onPetSymptomListClick(e) {
@@ -841,9 +970,19 @@ async function onPetSymptomListClick(e) {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'pet_care_records', delId))
-      .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
-    if (editingSxId === delId) resetPetSymptomForm();
+    await careSubmitLock.run(`del-pet-sx:${delId}`, async () => {
+      delBtn.disabled = true;
+      try {
+        await deleteDoc(userDoc(uid, 'pet_care_records', delId));
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        if (editingSxId === delId) resetPetSymptomForm();
+        toast('ลบบันทึกอาการน้องหมาแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (delBtn?.isConnected) delBtn.disabled = false;
+      }
+    });
   }
 }
 

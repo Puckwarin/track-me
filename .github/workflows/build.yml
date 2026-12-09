@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, "integration/**"]
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:
@@ -35,7 +35,7 @@ jobs:
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('firebase.json', 'firestore.rules') }}
       - name: Firestore Rules integration tests
         run: npm run test:rules
-      - name: Phase 1 Firestore persistence integration tests
+      - name: Firestore persistence integration tests
         run: npm run test:persistence
       - name: Build production site
         env:

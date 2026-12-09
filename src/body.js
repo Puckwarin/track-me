@@ -660,7 +660,7 @@ export function render() {
   renderSleepStepsChart();
 }
 
-function buildSleepStepsPayload(item, fallbackSource = 'manual') {
+export function buildSleepStepsPayload(item, fallbackSource = 'manual') {
   const out = {
     date: item.date,
     source: item.source || fallbackSource,
@@ -986,6 +986,10 @@ async function saveSleepSteps(container = root, prefix = 'bz', onDone = null) {
   });
 }
 
+export function buildBodyMeasurementPayload({ date, rec, note = '', now = new Date() }) {
+  return { date, ...rec, note, createdAt: now };
+}
+
 async function save() {
   if (guardPreviewWrite('การบันทึกน้ำหนักและสัดส่วน')) return;
   const uid = state.uid;
@@ -1002,7 +1006,7 @@ async function save() {
   await bodySubmitLock.run('body-save', async () => {
     if (saveBtn) saveBtn.disabled = true;
     try {
-      await addDoc(userCol(uid, 'body_records'), { date, ...rec, note, createdAt: new Date() });
+      await addDoc(userCol(uid, 'body_records'), buildBodyMeasurementPayload({ date, rec, note }));
       if (!isAuthEpochCurrent(epoch, uid)) return;
       ['b-weight', 'b-bust', 'b-waist', 'b-hip', 'b-arm', 'b-thigh', 'b-note'].forEach(id => {
         const inp = $('#' + id, root);

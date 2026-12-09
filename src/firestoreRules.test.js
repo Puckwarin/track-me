@@ -62,12 +62,19 @@ rulesTest('production Firestore rules', () => {
 
     await assertSucceeds(setDoc(aliceRecord, { date: '2026-03-01', weight: 55 }));
     await assertFails(getDoc(doc(anonymousDb, 'users/alice/body_records/today')));
+    await assertFails(setDoc(doc(anonymousDb, 'users/alice/body_records/anon'), { date: '2026-03-01', weight: 55 }));
+    await assertFails(updateDoc(doc(anonymousDb, 'users/alice/body_records/today'), { weight: 56 }));
+    await assertFails(deleteDoc(doc(anonymousDb, 'users/alice/body_records/today')));
     await assertFails(getDoc(doc(bobDb, 'users/alice/body_records/today')));
     await assertFails(setDoc(doc(bobDb, 'users/alice/body_records/other'), { date: '2026-03-01' }));
     await assertFails(updateDoc(doc(bobDb, 'users/alice/body_records/today'), { weight: 60 }));
     await assertFails(deleteDoc(doc(bobDb, 'users/alice/body_records/today')));
+    await assertFails(setDoc(doc(bobDb, 'users/alice/expense_records/ex-1'), { date: '2026-03-01', amount: 50 }));
+    await assertFails(getDoc(doc(bobDb, 'users/alice/settings/profile')));
     await assertFails(setDoc(doc(aliceDb, 'users/alice/private_records/x'), { value: 1 }));
     await assertFails(getDoc(doc(aliceDb, 'users/alice/private_records/x')));
+    await assertFails(updateDoc(doc(aliceDb, 'users/alice/private_records/x'), { value: 2 }));
+    await assertFails(deleteDoc(doc(aliceDb, 'users/alice/private_records/x')));
   });
 
   it('QA-P2-02-02: enforces exact 30-key ALLOW vs 31-key DENY policy on create and update', async () => {
@@ -231,7 +238,7 @@ rulesTest('temporary Room Code migration rules', () => {
     await migrationEnv?.cleanup();
   });
 
-  it('allows authenticated access to legacy documents only during migration', async () => {
+  it('allows authenticated read/delete of legacy top-level docs during migration while denying create/update, unknown collections, and runtime_error_logs reads', async () => {
     await migrationEnv.withSecurityRulesDisabled(context =>
       setDoc(doc(context.firestore(), 'food_records/legacy'), { room: 'old-room' }));
 
@@ -239,6 +246,21 @@ rulesTest('temporary Room Code migration rules', () => {
     const anonymousDb = migrationEnv.unauthenticatedContext().firestore();
 
     await assertSucceeds(getDoc(doc(authenticatedDb, 'food_records/legacy')));
+    await assertFails(setDoc(doc(authenticatedDb, 'food_records/new-legacy'), { room: 'old-room' }));
+    await assertFails(updateDoc(doc(authenticatedDb, 'food_records/legacy'), { room: 'hijack' }));
+    await assertFails(getDoc(doc(authenticatedDb, 'expense_records/legacy')));
     await assertFails(getDoc(doc(anonymousDb, 'food_records/legacy')));
+
+    const errLog = doc(authenticatedDb, 'users/alice/runtime_error_logs/err-1');
+    await assertSucceeds(setDoc(errLog, {
+      category: 'firebase',
+      code: 'permission-denied',
+      source: 'sync',
+      occurredAt: new Date('2026-04-10T12:00:00Z'),
+      receivedAt: serverTimestamp()
+    }));
+    await assertFails(getDoc(errLog));
+    await assertFails(updateDoc(errLog, { code: 'unavailable' }));
+    await assertFails(deleteDoc(errLog));
   });
 });

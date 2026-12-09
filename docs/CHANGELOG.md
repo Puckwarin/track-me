@@ -3,18 +3,22 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
-## [Unreleased] - 2026-12-08
+## [Unreleased] - 2026-12-09
 
-### Phase 2 Data Contracts, Validation & Hiwpinto Multi-Week Sync (ยังคงรุ่น `v7.0.0`)
+### Phase 2 Audit Remediation, Write Reliability & Hiwpinto Multi-Week Sync (ยังคงรุ่น `v7.0.0` · รอ Owner Authorization/Acceptance)
 - **ซิงค์เมนู Hiwpinto รองรับหลายสัปดาห์ (`src/hiwpinto.js`, `src/hiwpinto.test.js`)**:
   - เพิ่ม `getHiwpintoWeekRange()` และตัวเลือกช่วงสัปดาห์ (`auto` ค่าเริ่มต้นครอบคลุม **สัปดาห์ก่อนหน้า / ปัจจุบัน / ถัดไป**, `prev`, `current`, `next`) ใน `parseHiwpintoExport()` พร้อมส่งกลับ `matchedStart`, `matchedEnd`, `matchedWeeks` และป้ายสัปดาห์ต่อรายการ โดยยังคง backward compatibility เดิมทั้งหมด
   - เพิ่มตัวเลือก `#hp-week-mode` ในหน้าต่าง **Sync Data Hiwpinto** ให้คำนวณพรีวิวใหม่อัตโนมัติเมื่อสลับสัปดาห์ พร้อมแสดงวันที่ของแต่ละเมนูและข้อความแนะนำใน empty state
-- **ปรับสัญญาข้อมูล (`SANITIZERS`) & ตรวจขอบเขตประจำเดือน (`src/schema.js`, `src/period.js`)**:
+- **ปรับสัญญาข้อมูล (`SANITIZERS`), Writer Parity & ตรวจขอบเขตประจำเดือน (`src/schema.js`, `src/period.js`, `src/profile.js`, `src/planner.js`, `src/chatWidget.js`, `src/body.js`, `src/inventory.js`, `src/workout.js`, `docs/FIRESTORE_SCHEMA.md`)**:
   - อุดช่องว่าง Parity ของ `SANITIZERS` ครบทั้ง 18 collections: คง `updatedAt` ใน `food_records`/`period_records`/`custom_foods`/`workout_templates`, รองรับ `period_records.end: ''` เป็น `null`, คง `repUnit` ใน `workout_records.performedSets`, ขยายหน้าต่าง `settings/planner` (`doneMap`/`extras` `160` วัน + จัดเรียงวันที่, `icon` `16` ตัวอักษร), แก้ idempotency ของ `settings/expense_rules`, และคง `user_feedback.source` (`manual` / `assistant` / `ui`)
-  - ส่งออก `VALID_PERIOD_FLOWS`, `validatePeriodInput()` และ `validatePeriodEndUpdate()` ใน `src/period.js` ผูกกับการบันทึกและอัปเดตวันสิ้นสุดรอบเดือน
-- **ชุดทดสอบ Phase 2 (`src/phase2Validation.test.js`, `src/firestoreRules.test.js`, `src/persistenceIntegration.test.js`)**:
-  - เพิ่ม `src/phase2Validation.test.js` (`33` tests) ตรวจ 18-collection Writer vs `SANITIZERS` round-trip parity, period validation boundaries และ static key-count audit (`<= 30` keys ต่อเอกสาร)
-  - ขยาย `src/firestoreRules.test.js` (`7` tests) ครอบคลุม 18 collections CRUD, 30 vs 31 keys create/update, `period_records` bounds, `validCommonFieldTypes`, legacy shapes และ `runtime_error_logs`, และเพิ่ม `QA-P2-01-04 (RT-09)` ใน `src/persistenceIntegration.test.js` (`6` tests) — รอการรันบน CI Java 21 / Emulator; ยังไม่มีการแก้หรือ Deploy Production Rules (`DEC-05`)
+  - ส่งออก payload builders จริงข้ามโมดูล, ลบ `volumeKg` ที่ไม่ได้ใช้ใน `workout.js`, จัดแนว `buildTrackedProductPayload` (`includeNullDismissed = isEdit`) ใน `inventory.js`, และส่งออก `VALID_PERIOD_FLOWS`, `validatePeriodInput()`, `validatePeriodEndUpdate()`, `buildPeriodCreatePayload()` ใน `src/period.js` ผูกกับการบันทึกและอัปเดตวันสิ้นสุดรอบเดือน
+- **เสถียรภาพการเขียนข้อมูล, Lock กันกดซ้ำ, Rollback & Epoch Guards (`F-08`: `src/expense.js`, `src/care.js`, `src/inventory.js`, `src/lab.js`, `src/reminders.js`, `src/remindLog.js`, `src/symptoms.js`, `src/workout.js`, `src/food.js`, `src/foodEditor.js`, `src/period.js`)**:
+  - เพิ่ม submit locks, ปิดปุ่มระหว่างรอเขียน (`disabled`), `await` การเขียน Firestore ก่อนล้างฟอร์ม/ปิด Modal/แสดง toast สำเร็จ, rollback UI state เมื่อเกิด error และตรวจ `isAuthEpochCurrent` ครบทุกโมดูลโต้ตอบหลัก (โดยคงพฤติกรรม optimistic/rollback เดิมของ `savePetDailyCare`)
+- **ความปลอดภัย Migration Rules & CI Workflow (`F-06`: `firestore.rules.migration`, `.github/workflows/build.yml`)**:
+  - เพิ่มคำเตือน `DEPRECATED / DO NOT USE IN PRODUCTION`, กฎ `runtime_error_logs` create-only parity (`collection != 'runtime_error_logs'`) และ `allow create, update: if false;` บน legacy top-level path ใน `firestore.rules.migration`
+  - ขยาย `.github/workflows/build.yml` ให้รัน checks (`lint`, `test:coverage`, `test:rules`, `test:persistence`, `build`) เมื่อ push ทุก branch (`branches: ["**"]`) โดยยังคง gate การ upload/deploy GitHub Pages ไว้เฉพาะ `refs/heads/main` เท่านั้น
+- **ชุดทดสอบ & ผลตรวจในเครื่อง (`391 passed | 13 skipped (404)`)**:
+  - `src/phase2Validation.test.js` (`34` tests), `src/phase2WriteReliability.test.js` (`9` tests), `src/hiwpinto.test.js` (`7` tests) และ `src/period.test.js` (`3` tests) ผ่านครบทั้งหมดใน Vitest; ส่วน `src/firestoreRules.test.js` (`7` tests) และ `src/persistenceIntegration.test.js` (`6` tests) ข้ามในเครื่องเพราะไม่มี Java 21 และรอการรันบน CI — ยังไม่มีการแก้หรือ Deploy Production Rules (`DEC-05`)
 
 ---
 ## [v7.0.0] - 2026-12-08

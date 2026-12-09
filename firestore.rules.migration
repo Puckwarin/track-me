@@ -1,8 +1,10 @@
 rules_version = '2';
 
-// กฎ "ชั่วคราว" สำหรับช่วงย้ายข้อมูลจาก Room Code เดิมเท่านั้น
-// = กฎชุดสุดท้าย + อนุญาตให้ผู้ที่ล็อกอินแล้วอ่าน/ลบข้อมูลเดิมแบบ top-level ได้
-// ย้ายข้อมูลเสร็จแล้วให้เปลี่ยนกลับเป็น firestore.rules ทันที
+// ⚠️ DEPRECATED / DO NOT USE IN PRODUCTION:
+// กฎ "ชั่วคราว" สำหรับช่วงย้ายข้อมูลจาก Room Code เดิมเท่านั้น (UI ย้าย Room Code ถูกถอดออกตั้งแต่ v5.9.0)
+// ความเสี่ยง: top-level `/{legacy}/{docId}` อนุญาตให้ผู้ใช้ที่ล็อกอินทุกคนอ่าน/ลบเอกสารเดิมได้
+// เพราะ Firestore Rules ไม่สามารถตรวจสอบสิทธิ์ Room Code แบบข้อความธรรมดาได้
+// ห้าม deploy ไฟล์นี้ขึ้น Production โดยเด็ดขาด เว้นแต่มีแผนบำรุงรักษาพิเศษและต้องสลับกลับเป็น firestore.rules ทันทีหลังจบงาน
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -51,18 +53,36 @@ service cloud.firestore {
         && optionalBoolean(data, 'done')
         && optionalMap(data, 'symptoms');
     }
+    function validRuntimeError(data) {
+      return data.keys().hasOnly(['category', 'code', 'source', 'occurredAt', 'receivedAt'])
+        && data.keys().hasAll(['category', 'code', 'source', 'occurredAt', 'receivedAt'])
+        && data.category in ['global', 'unhandled_rejection', 'api', 'ai', 'firebase', 'chunk']
+        && data.source in ['window', 'sync', 'auth', 'ai-service', 'food-search', 'exercise-media', 'chunk-recovery', 'feature-load']
+        && data.code is string
+        && data.code.size() > 0
+        && data.code.size() <= 64
+        && data.code.matches('^[A-Za-z0-9_./-]+$')
+        && data.occurredAt is timestamp
+        && data.receivedAt == request.time;
+    }
+
+    match /users/{uid}/runtime_error_logs/{logId} {
+      allow create: if isOwner(uid) && validRuntimeError(request.resource.data);
+      allow read, update, delete: if false;
+    }
 
     match /users/{uid}/{collection}/{recordId} {
-      allow read, delete: if isOwner(uid) && knownCollection(collection);
-      allow create, update: if isOwner(uid) && knownCollection(collection)
+      allow read, delete: if isOwner(uid) && knownCollection(collection) && collection != 'runtime_error_logs';
+      allow create, update: if isOwner(uid) && knownCollection(collection) && collection != 'runtime_error_logs'
                             && request.resource.data.keys().size() <= 30
                             && validCommonFieldTypes(request.resource.data, uid);
     }
 
-    // ข้อมูลเดิม (ชั่วคราว)
+    // ข้อมูลเดิม (ชั่วคราว: อ่าน/ลบเพื่อย้ายออกเท่านั้น ห้ามสร้างหรือแก้ไขเพิ่มเติม)
     match /{legacy}/{docId} {
       allow read, delete: if request.auth != null
                           && legacy in ['food_records', 'period_records', 'body_records'];
+      allow create, update: if false;
     }
   }
 }

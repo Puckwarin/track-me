@@ -69,8 +69,8 @@ Production Rules อนุญาต read/delete เฉพาะเจ้าข�
 
 ## Migration และความปลอดภัย
 
-- การย้าย Room Code เข้าบัญชีใช้ `firestore.rules.migration` ชั่วคราว ซึ่งอนุญาตให้ **ผู้ใช้ที่ล็อกอินคนใดก็ได้** อ่านและลบเอกสาร legacy ระดับบนสุดใน `food_records`, `period_records` และ `body_records` ได้ กฎนี้ไม่ผูก legacy record กับเจ้าของ จึงมีความเสี่ยงเปิดเผย/ลบข้อมูลข้ามผู้ใช้ในช่วงที่เปิดใช้
-- ใช้กฎ migration เฉพาะช่วงสั้นในช่วงควบคุมการย้าย สำรองข้อมูลก่อน และเผยแพร่ `firestore.rules` กลับทันทีเมื่อเสร็จ ห้ามปล่อยกฎ migration ค้างไว้
+- การย้าย Room Code เข้าบัญชีใช้ `firestore.rules.migration` ชั่วคราว (มีคำเตือน `DEPRECATED / DO NOT USE IN PRODUCTION` ที่ส่วนหัวไฟล์, กำหนด `allow create, update: if false;` บน legacy top-level path, และคงกฎ `runtime_error_logs` + `collection != 'runtime_error_logs'` ให้สอดคล้องกับ `firestore.rules`) อย่างไรก็ตาม กฎชั่วคราวนี้ยังอนุญาตให้ **ผู้ใช้ที่ล็อกอินคนใดก็ได้** อ่านและลบเอกสาร legacy ระดับบนสุดใน `food_records`, `period_records` และ `body_records` ได้โดยไม่ผูกกับเจ้าของเดิม จึงมีความเสี่ยงเปิดเผย/ลบข้อมูลข้ามผู้ใช้ในช่วงที่เปิดใช้
+- ใช้กฎ migration เฉพาะช่วงสั้นในช่วงควบคุมการย้าย สำรองข้อมูลก่อน และเผยแพร่ `firestore.rules` กลับทันทีเมื่อเสร็จ ห้ามปล่อยหรือใช้งานกฎ migration บน Production
 - ย้าย Room Code ด้วย `src/migrate.js`; ตรวจข้อมูลปลายทางก่อนลบ legacy documents
 - ย้ายค่าใช้จ่ายเดิมจาก `settings/exp_YYYY-MM` ไป `expense_records` แบบ idempotent; คงเอกสารเก่าไว้จนการเขียนและตรวจยืนยันสำเร็จ
 - การเปลี่ยน Security Rules ใน repository ไม่ได้เผยแพร่ไป Firebase โดยอัตโนมัติ การ deploy Rules หรือ migration ข้อมูล production ต้องได้รับอนุมัติและทำตามขั้นตอนปฏิบัติการแยกต่างหาก
@@ -78,30 +78,37 @@ Production Rules อนุญาต read/delete เฉพาะเจ้าข�
 
 ## ทะเบียนผู้เขียน (Writer Inventory) และเพดาน 30 Top-Level Keys
 
-`firestore.rules` กำหนดนโยบายฝั่งแอปให้เอกสารใน `users/{uid}/{collection}/{docId}` ทั้ง 18 collections มี top-level keys **ไม่เกิน 30 keys** (`request.resource.data.keys().size() <= 30`); ทุก writer และ `SANITIZERS` ผ่านการตรวจ round-trip และนับจำนวนฟิลด์สูงสุดใน `src/phase2Validation.test.js` (`QA-P2-01-01`, `QA-P2-02-01`):
+`firestore.rules` กำหนดนโยบายฝั่งแอปให้เอกสารใน `users/{uid}/{collection}/{docId}` ทั้ง 18 collections มี top-level keys **ไม่เกิน 30 keys** (`request.resource.data.keys().size() <= 30`); ตรวจสอบครบทุกโมดูลผู้เขียนจริงใน `src/`, `scripts/` และ `SANITIZERS` ใน `src/schema.js` และ `src/phase2Validation.test.js`:
 
-| Collection | Active UI / AI / Import Writers (นอกเหนือจาก `backup.js` & `migrate.js`) | Max Top-Level Keys (จาก `WRITER_PARITY_CASES`) | สถานะเทียบเพดาน `<= 30` |
-|---|---|---|---|
-| `food_records` | `food.js`, `foodHistory.js`, `profile.js`, `services/aiAssistant.js` | **24** (manual สูงสุด **23**, เพิ่ม `meal_type` เฉพาะรายการเดิม) | ผ่าน (เฝ้าระวัง `>= 24`) |
-| `period_records` | `period.js` (`validatePeriodInput`, `validatePeriodEndUpdate`) | **6** | ผ่าน |
-| `body_records` | `body.js` (สัดส่วน, Zepp CSV, AI Vision) | **21** | ผ่าน |
-| `symptom_records` | `symptoms.js` | **5** | ผ่าน |
-| `custom_foods` | `food.js`, `hiwpinto.js` | **18** (มี nested `hiwpinto`) | ผ่าน |
-| `skincare_products` | **0 active UI writers** (`inventory.js` อ่าน/ลบรายการเก่าเท่านั้น; `backup.js` รองรับกู้คืน) | **8** | ผ่าน |
-| `skin_records` | `care.js` / `inventory.js` (บันทึกอาการผิวรายวัน) | **4** | ผ่าน |
-| `ingredient_blacklist` | `inventory.js` | **2** | ผ่าน |
-| `pet_profiles` | `care.js` | **8** | ผ่าน |
-| `pet_care_records` | `care.js`, `remindLog.js`, `reminders.js`, `services/aiAssistant.js` | **22** | ผ่าน |
-| `pet_food_records` | `care.js` | **8** | ผ่าน |
-| `tracked_products` | `inventory.js`, `remindLog.js`, `reminders.js`, `services/aiAssistant.js` | **17** | ผ่าน |
-| `replacement_records` | `remindLog.js`, `reminders.js`, `services/aiAssistant.js` (`addReminder` หมวด `เปลี่ยนของ`) | **18** | ผ่าน |
-| `lab_records` | `lab.js` | **8** | ผ่าน |
-| `workout_records` | `workout.js`, `workoutActive.js` | **25** | ผ่าน (เฝ้าระวัง `>= 24`) |
-| `workout_templates` | `workout.js` | **7** | ผ่าน |
-| `expense_records` | `expense.js`, `services/aiAssistant.js` | **9** | ผ่าน |
-| `settings` | `profile.js`, `planner.js`, `expense.js`, `push.js`, `settings.js`, `services/aiAssistant.js` | **12** (`profile`) / **8** (`planner`) / **10** (`expense_recurring`) | ผ่าน (`push` & `exp_YYYY-MM` ยกเว้นจาก backup) |
-| `runtime_error_logs` | `runtimeMonitor.js` (path พิเศษ create-only ไม่อยู่ใน matcher ทั่วไป) | **5** (`<= 5` allowlist) | ผ่าน (กฎเฉพาะ) |
+| Collection | Active App / AI / Script Writers | Operations (Create / Update / Delete / Batch) | Special / Generated / Optional / Nullable / Timestamp Fields | Legacy & Restore Support (`backup.js` / `migrate.js`) | Max Top-Level Keys | สถานะเทียบเพดาน `<= 30` |
+|---|---|---|---|---|---|---|
+| `food_records` | `food.js` (`foodService.js`), `foodHistory.js`, `profile.js`, `services/aiAssistant.js` | Create (`addDoc`/`setDoc`), Update (`updateDoc`, `profile.js` meal rename batch), Delete (`deleteDoc`), Batch (`commitChunkedOperations`) | `customFoodId`, `copiedFrom`, `meal_type` (legacy), `sugar`/`sodium` ใน `unitNutrition` (`null` in raw payload), `createdAt` (`Timestamp`), `updatedAt` (optional `Timestamp`) | `migrate.js` (Room Code legacy), `backup.js` (Export/Restore) | **24** (manual สูงสุด **23**) | ผ่าน (เฝ้าระวัง `>= 24`) |
+| `period_records` | `period.js` | Create (`addDoc`), Update `end` (`updateDoc`), Delete (`deleteDoc`) | `end`: `string \| null`, `flow`, `note`, `createdAt` (`Timestamp`), `updatedAt` (optional `Timestamp`) | `migrate.js`, `backup.js` | **6** | ผ่าน |
+| `body_records` | `body.js` | Create (`addDoc`/`setDoc` merge `zepp_YYYY-MM-DD`), Batch CSV (`commitChunkedOperations`), Delete (`deleteDoc`) | Nullable numbers/integers (`weight`..`activeKcal`: `null`), optional `source`/`bedTime`/`wakeTime`/`createdAt`/`updatedAt` (`Timestamp`) | `migrate.js`, `backup.js` | **21** | ผ่าน |
+| `symptom_records` | `symptoms.js` | Upsert (`setDoc` keyed `YYYY-MM-DD`), Delete (`deleteDoc`) | `symptoms` map (`0..3`), `mood`/`stress`: `integer \| null`, `updatedAt` (`Timestamp`) | `backup.js` | **5** | ผ่าน |
+| `custom_foods` | `food.js` (`foodService.js`, Hiwpinto calc), `hiwpinto.js` | Create (`addDoc`), Update (`updateDoc`), Delete (`deleteDoc`), Batch (`commitChunkedOperations`) | `gramsPerUnit`: `number \| null`, `favorite` (`boolean`), `hiwpinto` map, `createdAt` (`Timestamp`), `updatedAt` (optional `Timestamp`) | `backup.js` | **18** | ผ่าน |
+| `skincare_products` | **0 active UI writers** (`inventory.js` อ่าน/ลบรายการเก่าเท่านั้น) | Delete legacy (`inventory.js` batch) | `openedDate`/`expiryDate`: `string \| null`, `paoMonths`: `integer \| null`, `createdAt` (`Timestamp`) | `backup.js` (Export/Restore legacy only) | **8** | ผ่าน (Legacy Only) |
+| `skin_records` | `symptoms.js` | Upsert (`setDoc` keyed `YYYY-MM-DD`), Delete (`deleteDoc`) | `symptoms` map (`0..3`), `result` (`string`), `updatedAt` (`Timestamp`) | `backup.js` | **4** | ผ่าน |
+| `ingredient_blacklist` | `inventory.js` | Upsert (`setDoc` doc `'list'`) | `ingredients` (`string`), `updatedAt` (`Timestamp`) | `backup.js` | **2** | ผ่าน |
+| `pet_profiles` | `care.js` | Create (`addDoc`), Update (`setDoc` merge), Delete (`deleteDoc`) | `birthDate`: `string \| null`, `weightHistory` (`[{date, weightKg}]`), `createdAt`/`updatedAt` (`Timestamp`) | `backup.js` | **8** | ผ่าน |
+| `pet_care_records` | `care.js`, `remindLog.js`, `reminders.js`, `services/aiAssistant.js` | Create (`addDoc`/`setDoc`), Update (`updateDoc`), Delete (`deleteDoc`), Batch (`commitChunkedOperations`) | `nextDate`/`dueTime`/`dismissedFor`/`value`: `nullable` หรือ conditional, `rule`/`symptoms` maps, `createdAt`/`updatedAt` (`Timestamp`) | `backup.js` | **22** | ผ่าน |
+| `pet_food_records` | `care.js` | Create (`addDoc`), Delete (`deleteDoc`), Batch (`commitChunkedOperations`) | `kcalPer100`: `number \| null`, `allergy`, `note`, `createdAt` (`Timestamp`) | `backup.js` | **8** | ผ่าน |
+| `tracked_products` | `inventory.js`, `remindLog.js`, `reminders.js`, `services/aiAssistant.js` | Create (`addDoc`), Update (`updateDoc`), Delete (`deleteDoc`), Batch (`commitChunkedOperations`) | `lowAt`/`paoMonths`/`openedDate`/`expiryDate`/`paoExpiry`/`nextDate`/`dismissedFor`: nullable/optional, `lowDismissed` (`boolean`), `createdAt`/`updatedAt` (`Timestamp`) | `backup.js` | **17** | ผ่าน |
+| `replacement_records` | `remindLog.js`, `reminders.js`, `services/aiAssistant.js` | Create (`addDoc`/`setDoc`), Update (`updateDoc`), Delete (`deleteDoc`), Batch (`commitChunkedOperations`) | `nextDate`/`dueTime`/`dismissedFor`/`repeatMonths`/`intervalDays`: nullable/optional, `rule` map, `createdAt`/`updatedAt` (`Timestamp`) | `backup.js` | **18** | ผ่าน |
+| `lab_records` | `lab.js` | Create (`addDoc`), Batch (`commitChunkedOperations`), Delete (`deleteDoc`) | `refLow`/`refHigh`: `number \| null`, `createdAt` (`Timestamp`) | `backup.js` | **8** | ผ่าน |
+| `workout_records` | `workout.js` (รวม session จาก `workoutActive.js`) | Create (`addDoc`), Update (`updateDoc`), Delete (`deleteDoc`) | `sections` map, `performedSets` (`repUnit`), `exerciseFeedback`, `nextDayRecovery*`, `createdAt`/`updatedAt` (`Timestamp`) | `backup.js` | **25** | ผ่าน (เฝ้าระวัง `>= 24`) |
+| `workout_templates` | `workout.js` | Create (`addDoc`), Update (`updateDoc`), Delete (`deleteDoc`) | `durationMin`: `number \| null`, `sections` map, `createdAt` (`Timestamp`), `updatedAt` (optional `Timestamp`) | `backup.js` | **7** | ผ่าน |
+| `expense_records` | `expense.js`, `services/aiAssistant.js`, `app.js` (ย้ายจาก `exp_YYYY-MM`) | Create/Upsert (`setDoc`), Batch (`commitChunkedOperations`), Delete (`deleteDoc`) | Optional `time`, `source` (`manual` \| `slip_ocr` \| `statement` \| `recurring`), `createdAt` (`ISO string` หรือ `Timestamp`) | `backup.js` | **9** | ผ่าน |
+| `settings` | `profile.js`, `onboarding.js` (`profile`), `planner.js` (`planner`), `expense.js` (`expense_*`, `exp_YYYY-MM` delete-sync), `app.js` (`exp_YYYY-MM` migration marker), `chatWidget.js` & `services/aiAssistant.js` (`note_*`, `feedback_*`), `push.js` & `scripts/daily-push.mjs` (`push`) | Upsert (`setDoc` / merge / Admin `.set` prune), Batch (`commitChunkedOperations`), Delete (`deleteDoc` on `expense_*`, `note_*`, `feedback_*`) | `profile`: nullable metrics (`birthYear`/`heightCm`/`weightKg`/`kcalOverride`/`proteinPerKg`/`fatPct`); `note_*` & `feedback_*`: `createdAt`/`updatedAt` เป็น `ISO string` จาก UI/AI หรือ `Timestamp`; `push` & `exp_YYYY-MM` ยกเว้นจาก `backup.js` | `backup.js` (`profile`, `planner`, `expense_rules`, `expense_rule_*`, `expense_budget_*`, `expense_recurring_*`, `note_*`, `feedback_*`) | **12** (`profile`) / **8** (`planner`) / **10** (`expense_recurring`) | ผ่าน (`push` & `exp_YYYY-MM` ยกเว้นจาก backup) |
+| `runtime_error_logs` | `app.js` (`flushRuntimeErrorMonitor` รับ payload จาก `runtimeErrorMonitor.js`) | Batch Create-Only (`commitChunkedOperations`; client อ่าน/แก้ไข/ลบไม่ได้) | `category`, `source`, `code`, `occurredAt`, `receivedAt` (`Timestamp` / `serverTimestamp`) | ไม่รวมใน `backup.js` | **5** (`<= 5` allowlist) | ผ่าน (กฎเฉพาะ create-only) |
+
+### หมายเหตุ Writer ย่อยและไฟล์ที่ไม่มี Firestore Writer โดยตรง
+- `src/workoutActive.js`, `src/settings.js`, `src/reports.js`, `src/summary.js`, `src/dashboard.js`, `src/weekly.js`, `src/home.js`, `src/overviewLogic.js`, `src/overviewCharts.js`: **ไม่มี** direct Firestore write (อ่าน/แสดงผล หรือส่งต่อ callback กลับไปยังโมดูลเจ้าของ เช่น `workout.js`)
+- `scripts/daily-push.mjs` (`L329`): ใช้ Firebase Admin SDK (`firestore.doc(...).set({ subscriptions: remaining, updatedAt }, { merge: true })`) เพื่อตัด push endpoint ที่ตอบ `404`/`410` เท่านั้น
+- `src/push.js`: อัปเดต `users/{uid}/settings/push` ด้วย `setDoc(..., { merge: true })` (ไม่อยู่ใน `backup.js`)
+- `src/app.js` (`L61-70`, `L710-740`): ทำ 2 หน้าที่เขียน คือ flush `runtime_error_logs` แบบ create-only และย้ายรายจ่ายเดิมจาก `settings/exp_YYYY-MM` ไป `expense_records` พร้อมทำเครื่องหมาย `migratedAt`/`migratedCount` ใน `settings/exp_YYYY-MM` (idempotent)
 
 ## การทดสอบ Rules และ Persistence Emulator
 
-รัน `npm run test:rules` (7 tests ใน `src/firestoreRules.test.js`) และ `npm run test:persistence` (6 tests ใน `src/persistenceIntegration.test.js`) เมื่อมี Node.js 24.12+ และ Java 21+ เพื่อเริ่ม Firestore Emulator และทดสอบสิทธิ์เจ้าของครบทั้ง 18 collections, ขอบเขต exact 30/31 keys ทั้ง create และ update, `period_records` authorization/type bounds, การปฏิเสธ cross-user/collection ที่ไม่รู้จัก, `validCommonFieldTypes`, legacy compatibility, `runtime_error_logs` แบบเขียนอย่างเดียว และ persistence round-trip ของ Workout/Planner การทดสอบนี้ใช้ project ID สำหรับ emulator เท่านั้นและไม่เชื่อมต่อ production การเปลี่ยนกฎใน repository ยังไม่ได้ deploy ขึ้น Production จนกว่าจะผ่านการตรวจ Parity (`QA-P2-03-02`) และได้รับอนุมัติแยกตาม `DEC-05`.
+รัน `npm run test:rules` (ใน `src/firestoreRules.test.js`, `7` cases) และ `npm run test:persistence` (ใน `src/persistenceIntegration.test.js`, `6` cases) เมื่อมี Node.js 24.12+ และ Java 21+ เพื่อเริ่ม Firestore Emulator และทดสอบสิทธิ์เจ้าของครบทั้ง 18 collections, ขอบเขต exact 30/31 keys ทั้ง create และ update, `period_records` authorization/type bounds, การปฏิเสธ cross-user/collection ที่ไม่รู้จัก, `validCommonFieldTypes`, legacy compatibility, การคุม `firestore.rules.migration` (`create/update` denied + `runtime_error_logs` write-only), `runtime_error_logs` แบบเขียนอย่างเดียว และ persistence round-trip ของ Workout/Planner การทดสอบนี้ใช้ project ID สำหรับ emulator เท่านั้นและไม่เชื่อมต่อ production การเปลี่ยนกฎใน repository ยังไม่ได้ deploy ขึ้น Production จนกว่าจะผ่านการตรวจ Parity (`QA-P2-03-02`) และได้รับอนุมัติแยกตาม `DEC-05`.
+

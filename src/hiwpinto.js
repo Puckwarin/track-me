@@ -2,7 +2,7 @@ import { doc, getDocs } from 'firebase/firestore';
 import { db, userCol } from './firestore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent } from './state.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
-import { openModal, toast, esc } from './util.js';
+import { openModal, toast, esc, isValidCalendarDate } from './util.js';
 import { iconSvg } from './icons.js';
 import { calculateRiceAdjustment, riceProfileFromName } from './foodCalculations.js';
 import {
@@ -63,17 +63,21 @@ function parseThaiDate(text) {
   if (!m) return null;
   const month = MONTHS[m[2]];
   if (month == null) return null;
+  const day = Number(m[1]);
   const y = +m[3] - (m[3].startsWith('25') ? 543 : 0);
-  const d = new Date(y, month, +m[1]);
-  return d.getFullYear()===y && d.getMonth()===month ? [y,String(month+1).padStart(2,'0'),String(+m[1]).padStart(2,'0')].join('-') : null;
+  const d = new Date(y, month, day);
+  if (d.getFullYear() !== y || d.getMonth() !== month || d.getDate() !== day) return null;
+  const iso = [y, String(month + 1).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
+  return isValidCalendarDate(iso) ? iso : null;
 }
 export function parseHiwpintoExport(data, now = new Date(), options = {}) {
   if (!data || data.source !== 'hiwpinto' || !Array.isArray(data.days)) throw new Error('ข้อมูลไม่ใช่ไฟล์ที่คัดลอกจาก Hiwpinto Sync Helper');
   const range = getHiwpintoWeekRange(options?.week || 'auto', now), entries = [];
   const matchedWeekSet = new Set();
   for (const day of data.days) {
-    const date = day.date || parseThaiDate(day.dateText);
-    if (!date || date < range.start || date > range.end) continue;
+    const rawDate = typeof day?.date === 'string' ? day.date.trim() : '';
+    const date = rawDate ? (isValidCalendarDate(rawDate) ? rawDate : null) : parseThaiDate(day?.dateText);
+    if (!date || !isValidCalendarDate(date) || date < range.start || date > range.end) continue;
     const weekBucket = classifyHiwpintoWeek(date, now);
     if (weekBucket) matchedWeekSet.add(weekBucket);
     for (const item of day.items || []) {

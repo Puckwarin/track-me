@@ -418,17 +418,14 @@ export function skipRoutineOccurrence(rawPlanner, { routineId, dateStr }) {
   };
 }
 
-async function savePlanner(next) {
-  if (!state.uid) return false;
-  const today = localDateStr();
+export function buildPlannerPayload(next = {}, curInput = null, today = localDateStr(), now = new Date()) {
   const minKeep = addDays(today, -60);
   const maxKeep = addDays(today, 90);
   const pruneObj = obj => Object.fromEntries(
     Object.entries(obj || {}).filter(([d]) => d >= minKeep && d <= maxKeep)
   );
-  const prevRaw = state.planner;
-  const cur = getPlanner();
-  const payload = {
+  const cur = curInput ? normalizePlannerState(curInput) : normalizePlannerState(next);
+  return {
     routines: (next.routines || []).slice(0, 80),
     doneMap: pruneObj(next.doneMap),
     recentDone: (Array.isArray(next.recentDone) ? next.recentDone : cur.recentDone).slice(0, 40),
@@ -440,8 +437,15 @@ async function savePlanner(next) {
       .slice(-160),
     altAnchor: isDateStr(next.altAnchor) ? next.altAnchor : cur.altAnchor,
     ...(cur.extras || next.extras ? { extras: pruneObj(next.extras || cur.extras) } : {}),
-    updatedAt: new Date()
+    updatedAt: now
   };
+}
+
+async function savePlanner(next) {
+  if (!state.uid) return false;
+  const prevRaw = state.planner;
+  const cur = getPlanner();
+  const payload = buildPlannerPayload(next, cur);
   state.planner = { id: 'planner', ...payload };
   renderPlanner();
   if (isPreviewMode()) {

@@ -497,13 +497,22 @@ async function onChange(e) {
     if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const [col, id] = single.dataset.ntRemind.split(':');
     const remindDays = Number(single.value);
-    try {
-      updateDoc(userDoc(uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() })
-        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-      toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
-    } catch (err) {
-      toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
-    }
+    const prevRemind = trackedSources().find(x => x.col === col && x.id === id)?.remindDays;
+    await remindersSubmitLock.run(`nt-remind:${col}:${id}`, async () => {
+      single.disabled = true;
+      try {
+        await updateDoc(userDoc(uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) {
+          if (single?.isConnected && prevRemind !== undefined) single.value = String(prevRemind);
+          toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+        }
+      } finally {
+        if (single?.isConnected) single.disabled = false;
+      }
+    });
   }
 }
 
@@ -592,32 +601,39 @@ async function onClick(e) {
     const next = computeNextScheduleDate(item, baseDate);
     const nowIso = new Date().toISOString();
     const nextCount = (Number(item.completedCount) || 0) + 1;
-    try {
-      if (next) {
-        updateDoc(userDoc(uid, item.col, item.id), {
-          date: today,
-          nextDate: next,
-          done: false,
-          dismissedFor: null,
-          lastDoneAt: nowIso,
-          completedCount: nextCount,
-          updatedAt: new Date()
-        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-        toast(`บันทึกเรียบร้อย · รอบถัดไป ${fmtDate(next)}`);
-      } else {
-        const nextDone = !item.done;
-        updateDoc(userDoc(uid, item.col, item.id), {
-          done: nextDone,
-          dismissedFor: item.nextDate || today,
-          ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
-          updatedAt: new Date()
-        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-        toast(nextDone ? 'ทำเครื่องหมายเสร็จสิ้นแล้ว' : 'เปิดรายการกลับมาอีกครั้งแล้ว');
+    await remindersSubmitLock.run(`nt-complete:${key}`, async () => {
+      completeBtn.disabled = true;
+      try {
+        if (next) {
+          await updateDoc(userDoc(uid, item.col, item.id), {
+            date: today,
+            nextDate: next,
+            done: false,
+            dismissedFor: null,
+            lastDoneAt: nowIso,
+            completedCount: nextCount,
+            updatedAt: new Date()
+          });
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          toast(`บันทึกเรียบร้อย · รอบถัดไป ${fmtDate(next)}`);
+        } else {
+          const nextDone = !item.done;
+          await updateDoc(userDoc(uid, item.col, item.id), {
+            done: nextDone,
+            dismissedFor: item.nextDate || today,
+            ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
+            updatedAt: new Date()
+          });
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          toast(nextDone ? 'ทำเครื่องหมายเสร็จสิ้นแล้ว' : 'เปิดรายการกลับมาอีกครั้งแล้ว');
+        }
+        renderReminders();
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (completeBtn?.isConnected) completeBtn.disabled = false;
       }
-      renderReminders();
-    } catch (err) {
-      toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
-    }
+    });
     return;
   }
 
@@ -639,18 +655,22 @@ async function onClick(e) {
     const uid = state.uid;
     const epoch = getAuthEpoch();
     if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
-    try {
-      if (r.kind === 'low') {
-        updateDoc(userDoc(uid, r.col, r.id), { lowDismissed: true, updatedAt: new Date() })
-          .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-      } else {
-        updateDoc(userDoc(uid, r.col, r.id), { dismissedFor: r.date, updatedAt: new Date() })
-          .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
+    await remindersSubmitLock.run(`nt-dismiss:${key}`, async () => {
+      dismiss.disabled = true;
+      try {
+        if (r.kind === 'low') {
+          await updateDoc(userDoc(uid, r.col, r.id), { lowDismissed: true, updatedAt: new Date() });
+        } else {
+          await updateDoc(userDoc(uid, r.col, r.id), { dismissedFor: r.date, updatedAt: new Date() });
+        }
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        toast('ปิดแจ้งเตือนรายการนี้สำหรับรอบนี้แล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (dismiss?.isConnected) dismiss.disabled = false;
       }
-      toast('ปิดแจ้งเตือนรายการนี้สำหรับรอบนี้แล้ว');
-    } catch (err) {
-      toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
-    }
+    });
   }
 }
 

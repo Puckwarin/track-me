@@ -6,6 +6,7 @@ import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows } from './ui.js';
 import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
+import { createSubmitLock } from './batch.js';
 import {
   getScopedPeriodDismissed,
   getScopedPeriodNotified,
@@ -14,6 +15,16 @@ import {
 } from './storageIsolation.js';
 
 export { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays };
+
+const periodSubmitLock = createSubmitLock();
+
+export function buildPeriodCreatePayload(record, now = new Date()) {
+  return { ...record, createdAt: now };
+}
+
+export function buildPeriodEndPatch(end, now = new Date()) {
+  return { end, updatedAt: now };
+}
 
 export const VALID_PERIOD_FLOWS = new Set(['', 'น้อย', 'ปานกลาง', 'มาก', 'light', 'medium', 'heavy', 'spotting']);
 
@@ -230,8 +241,18 @@ export function mountPeriod(el) {
       const candidateEnd = isValidCalendarDate(p.start) && d < p.start ? p.start : d;
       const checked = validatePeriodEndUpdate(p, candidateEnd);
       if (!checked.valid) return toast(checked.error, 'err');
-      updateDoc(userDoc(uid, 'period_records', p.id), { end: checked.end })
-        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+      await periodSubmitLock.run(`period-end:${p.id}`, async () => {
+        end.disabled = true;
+        try {
+          await updateDoc(userDoc(uid, 'period_records', p.id), buildPeriodEndPatch(checked.end));
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          toast('อัปเดตวันสิ้นสุดแล้ว');
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast(err?.message || 'อัปเดตไม่สำเร็จ', 'err');
+        } finally {
+          if (end.isConnected) end.disabled = false;
+        }
+      });
     }
     if (del) {
       if (guardPreviewWrite('การลบบันทึกรอบเดือน')) return;
@@ -247,8 +268,16 @@ export function mountPeriod(el) {
         danger: true
       });
       if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-      deleteDoc(userDoc(uid, 'period_records', delId))
-        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+      await periodSubmitLock.run(`period-del:${delId}`, async () => {
+        del.disabled = true;
+        try {
+          await deleteDoc(userDoc(uid, 'period_records', delId));
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast(err?.message || 'ลบไม่สำเร็จ', 'err');
+        } finally {
+          if (del.isConnected) del.disabled = false;
+        }
+      });
     }
   });
   setPeriodTab('main');
@@ -402,28 +431,39 @@ async function save() {
   if (guardPreviewWrite('การบันทึกรอบเดือน')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  if (!uid) return;
-  const start = $('#p-start', root).value, end = $('#p-end', root).value;
-  const flow = $('#p-flow', root).value, note = $('#p-note', root).value;
-  const checked = validatePeriodInput({ start, end, flow, note });
-  if (!checked.valid) return toast(checked.error, 'err');
-  const { record } = checked;
-  if (state.period.some(p => p.start === record.start)) {
-    const ok = await confirmDialog({
-      title: 'มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว',
-      message: 'มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว ต้องการเพิ่มซ้ำหรือไม่?',
-      confirmText: 'เพิ่มซ้ำ',
-      cancelText: 'ยกเลิก',
-      danger: false
-    });
-    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-  }
-  addDoc(userCol(uid, 'period_records'), { ...record, createdAt: new Date() })
-    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
-  ['p-end', 'p-note'].forEach(id => { $('#' + id, root).value = ''; });
-  $('#p-flow', root).value = '';
-  $('#p-start', root).value = localDateStr();
-  toast('บันทึกรอบเดือนแล้ว');
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+  await periodSubmitLock.run('period-save', async () => {
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+    const start = $('#p-start', root).value, end = $('#p-end', root).value;
+    const flow = $('#p-flow', root).value, note = $('#p-note', root).value;
+    const checked = validatePeriodInput({ start, end, flow, note });
+    if (!checked.valid) return toast(checked.error, 'err');
+    const { record } = checked;
+    if (state.period.some(p => p.start === record.start)) {
+      const ok = await confirmDialog({
+        title: 'มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว',
+        message: 'มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว ต้องการเพิ่มซ้ำหรือไม่?',
+        confirmText: 'เพิ่มซ้ำ',
+        cancelText: 'ยกเลิก',
+        danger: false
+      });
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    }
+    const saveBtn = $('#p-save', root);
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await addDoc(userCol(uid, 'period_records'), buildPeriodCreatePayload(record));
+      if (!isAuthEpochCurrent(epoch, uid) || !root?.isConnected) return;
+      ['p-end', 'p-note'].forEach(id => { $('#' + id, root).value = ''; });
+      $('#p-flow', root).value = '';
+      $('#p-start', root).value = localDateStr();
+      toast('บันทึกรอบเดือนแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + (e?.message || 'เกิดข้อผิดพลาด'), 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
 }
 
 // ---------- การแจ้งเตือน (ทำงานเมื่อเปิดแอป — ไม่มี server push เพราะต้องใช้แผนเสียเงิน) ----------

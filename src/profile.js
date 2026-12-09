@@ -969,8 +969,7 @@ async function save({ skipRenameConfirm = false } = {}) {
     if (saveBtn) saveBtn.disabled = true;
     try {
       const renamedPairs = impact.renamed.map(r => ({ id: r.id, prevName: r.prevName, nextName: r.nextName }));
-      const rec = { ...p, meals: nextMeals, updatedAt: new Date() };
-      for (const k of Object.keys(rec)) if (rec[k] === null || rec[k] === undefined) delete rec[k];
+      const rec = buildProfilePayload(p, nextMeals);
 
       const runtime = await loadFirestoreRuntime();
       if (!isAuthEpochCurrent(epoch, uid)) return;
@@ -1012,4 +1011,12 @@ async function save({ skipRenameConfirm = false } = {}) {
       if (saveBtn?.isConnected) saveBtn.disabled = false;
     }
   });
+}
+
+export function buildProfilePayload(p = {}, meals = DEFAULT_MEALS, now = new Date()) {
+  const rec = { ...p, meals, updatedAt: now };
+  for (const k of Object.keys(rec)) {
+    if (rec[k] === null || rec[k] === undefined) delete rec[k];
+  }
+  return rec;
 }

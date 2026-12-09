@@ -167,7 +167,17 @@ export function mountLab(el) {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'lab_records', delId)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+    await labSubmitLock.run(`del-lab:${delId}`, async () => {
+      d.disabled = true;
+      try {
+        await deleteDoc(userDoc(uid, 'lab_records', delId));
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบผลตรวจแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (d?.isConnected) d.disabled = false;
+      }
+    });
   });
   render();
 }
@@ -527,7 +537,20 @@ export function resetLabToToday() {
   if (d) d.value = localDateStr();
 }
 
-function save() {
+export function buildLabRecordPayload({ date, name, value, unit = '', refLow = null, refHigh = null, note = '', now = new Date() }) {
+  return {
+    date,
+    name: String(name || '').trim().slice(0, 80),
+    value,
+    unit: String(unit || '').trim().slice(0, 20),
+    refLow,
+    refHigh,
+    note: String(note || '').trim().slice(0, 200),
+    createdAt: now
+  };
+}
+
+async function save() {
   if (guardPreviewWrite('การบันทึกผลตรวจ')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
@@ -541,11 +564,24 @@ function save() {
     return toast('ค่าอ้างอิงต้องอยู่ระหว่าง 0 – 10,000,000', 'err');
   }
   if (low !== null && high !== null && low > high) return toast('ค่าอ้างอิงต่ำสุดต้องไม่มากกว่าสูงสุด', 'err');
-  addDoc(userCol(uid, 'lab_records'), { date, name: name.slice(0, 80), value, unit: $('#lb-unit', root).value.trim().slice(0, 20), refLow: low, refHigh: high, note: $('#lb-note', root).value.trim().slice(0, 200), createdAt: new Date() })
-    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
-  ['lb-name', 'lb-value', 'lb-unit', 'lb-low', 'lb-high', 'lb-note'].forEach(id => { $('#' + id, root).value = ''; });
-  $('#lb-date', root).value = localDateStr();
-  toast('บันทึกผลตรวจแล้ว');
+  const payload = buildLabRecordPayload({
+    date, name, value, unit: $('#lb-unit', root).value, refLow: low, refHigh: high, note: $('#lb-note', root).value
+  });
+  const saveBtn = $('#lb-save', root);
+  await labSubmitLock.run('lb-save', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await addDoc(userCol(uid, 'lab_records'), payload);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      ['lb-name', 'lb-value', 'lb-unit', 'lb-low', 'lb-high', 'lb-note'].forEach(id => { $('#' + id, root).value = ''; });
+      $('#lb-date', root).value = localDateStr();
+      toast('บันทึกผลตรวจแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
 }
 
 function spark(rows) {

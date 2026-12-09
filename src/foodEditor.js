@@ -1,10 +1,16 @@
 import { DEFAULT_PRESETS, categoryNames } from './foodConstants.js';
 import { addCustomFood, updateCustomFood } from './foodService.js';
-import { state } from './state.js';
+import { state, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
+import { createSubmitLock } from './batch.js';
 import { $, esc, openModal, round1, toast, toNum } from './util.js';
 import { guessFoodCategory } from './foodParser.js';
 import { validateFoodPreset } from './foodValidation.js';
 import { iconSvg } from './icons.js';
+
+const foodEditorSubmitLock = createSubmitLock();
+registerAccountResetHook(() => {
+  foodEditorSubmitLock.clear();
+});
 
 const EDIT_FIELDS = [['calories', 'แคลอรี่ (kcal)'], ['protein', 'โปรตีน (g)'], ['carbs', 'คาร์บ (g)'], ['fat', 'ไขมัน (g)'], ['sugar', 'น้ำตาล (g)'], ['sodium', 'โซเดียม (mg)']];
 
@@ -112,7 +118,9 @@ export function openFoodEditor({ id, prefill = {}, scan, onSaved }) {
     g('unit').value = scan.servingSizeText || `${scan.servingGrams} กรัม`; g('grams').value = scan.servingGrams;
     conv.remove();
   });
-  $('#e-save', m.el).addEventListener('click', () => {
+  const saveBtn = $('#e-save', m.el);
+  saveBtn.addEventListener('click', async () => {
+    if (!m.isSessionCurrent()) { m.close(); return; }
     const name = g('name').value.trim(), unit = g('unit').value.trim(), cal = toNum(g('calories').value);
     const gramsPerUnit = toNum(g('grams').value);
     const protein = toNum(g('protein').value), carbs = toNum(g('carbs').value), fat = toNum(g('fat').value);
@@ -126,11 +134,73 @@ export function openFoodEditor({ id, prefill = {}, scan, onSaved }) {
     const key = value => String(value).trim().toLocaleLowerCase('th').replace(/\s+/g, ' ');
     const duplicate = [...state.customFoods.filter(f => f.id !== id), ...DEFAULT_PRESETS].find(f => key(f.name) === key(name));
     if (duplicate) return toast(`มีเมนู “${duplicate.name}” อยู่ในคลังแล้ว`, 'err');
-    const rec = { name, brand: g('brand').value.trim(), unit, gramsPerUnit, category: g('category').value, ...(v.defaultQuantity ? { defaultQuantity: v.defaultQuantity } : {}), edibleFraction: Number.isFinite(v.edibleFraction) ? v.edibleFraction : null, favorite: isFav };
-    EDIT_FIELDS.forEach(([k]) => { rec[k] = toNum(g(k).value); });
-    const done = ref => { toast('บันทึกเมนูแล้ว'); if (onSaved) onSaved({ ...rec, id: ref?.id || id }); };
-    if (id) { updateCustomFood(state.uid, id, { ...rec, updatedAt: new Date() }).catch(e => toast(e.message, 'err')); done(); }
-    else { addCustomFood(state.uid, { ...rec, createdAt: new Date() }).catch(e => toast(e.message, 'err')); done(); }
-    m.close();
+    const rec = buildCustomFoodPayload({
+      name,
+      brand: g('brand').value.trim(),
+      unit,
+      gramsPerUnit,
+      category: g('category').value,
+      defaultQuantity: v.defaultQuantity ?? null,
+      edibleFraction: Number.isFinite(v.edibleFraction) ? v.edibleFraction : null,
+      favorite: isFav,
+      calories: toNum(g('calories').value),
+      protein,
+      carbs,
+      fat,
+      sugar,
+      sodium
+    });
+    await foodEditorSubmitLock.run(id ? `edit-custom-food:${id}` : 'add-custom-food', async () => {
+      saveBtn.disabled = true;
+      try {
+        const ref = id
+          ? await updateCustomFood(m.uid, id, { ...rec, updatedAt: new Date() })
+          : await addCustomFood(m.uid, { ...rec, createdAt: new Date() });
+        if (!m.isSessionCurrent()) return;
+        toast('บันทึกเมนูแล้ว');
+        if (onSaved) onSaved({ ...rec, id: ref?.id || id });
+        m.close();
+      } catch (e) {
+        if (isAuthEpochCurrent(m.epoch, m.uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+      } finally {
+        if (saveBtn.isConnected) saveBtn.disabled = false;
+      }
+    });
   });
+}
+
+export function buildCustomFoodPayload({
+  name,
+  brand = '',
+  unit,
+  gramsPerUnit = null,
+  category = '',
+  defaultQuantity = null,
+  edibleFraction = null,
+  favorite = false,
+  calories = null,
+  protein = null,
+  carbs = null,
+  fat = null,
+  sugar = null,
+  sodium = null,
+  now = null
+}) {
+  return {
+    name,
+    brand,
+    unit,
+    gramsPerUnit,
+    category,
+    ...(defaultQuantity ? { defaultQuantity } : {}),
+    edibleFraction,
+    favorite: Boolean(favorite),
+    calories,
+    protein,
+    carbs,
+    fat,
+    sugar,
+    sodium,
+    ...(now ? { createdAt: now } : {})
+  };
 }
