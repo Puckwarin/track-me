@@ -44,7 +44,7 @@
 ---
 
 ## 4. ข้อจำกัด ปัญหาที่ยังค้าง และสิ่งที่เจ้าของโปรเจกต์ต้องดำเนินการต่อ
-1. **GitHub branch / CI state:** Remediation อยู่บน `dev/implement-phase2` ที่ head `20e202058de2fbb571e73e26c10385802634e264`; CI run #238 ผ่าน Lint, Coverage, Rules 7/7, Persistence 6/6 และ Build. ไม่มี PR/merge เข้า `main`; Pages artifact upload และ deploy ถูก skip.
+1. **GitHub branch / CI state:** Remediation branch `dev/implement-phase2` is currently at documentation-sync head `a84278ac4e62c15948d67bfccb0947c85aa28f79`, atop tested source commit `20e202058de2fbb571e73e26c10385802634e264`; CI run #238 passed Lint, Coverage, Rules 7/7, Persistence 6/6 and Build. No PR/merge into `main`; Pages artifact upload and deploy were skipped.
 2. **Read-Only Production Rules Parity (`QA-P2-03-02` = `BLOCKED`):** ยังไม่มี snapshot Production Firestore Rules ลงวันที่/hash หรือสิทธิ์อ่าน Firebase Console สำหรับเทียบ Parity กับ `firestore.rules` ใน repo — **ห้าม Deploy `firestore.rules` หรือ `firestore.rules.migration` จนกว่าจะตรวจ Parity เสร็จและ Owner ออกคำสั่งอนุมัติแยกตาม `DEC-05`**
 3. **Live Browser QA & Phase Authorization Gates:** Live 2-Account Staging Browser QA ยัง `BLOCKED` (ไม่มีบัญชี staging); Phase 2 ยังรอ Owner Authorization/Acceptance และ Phase 3–6 ยัง `NOT AUTHORIZED`.
 4. **GitHub Governance:** `main` และ `dev/implement-phase2` ยังไม่มี branch protection/required status checks enforcement; แนะนำให้ Owner เปิด PR review + required CI checks ก่อน merge สู่ branch ที่ deploy Production.

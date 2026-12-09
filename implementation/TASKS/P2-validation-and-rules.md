@@ -1,6 +1,6 @@
 # Phase 2 Tasks — Data Contracts, Repository Rules Key Limit & Rules Parity
 
-> **สถานะ (`2026-12-09`):** `PENDING EXPLICIT OWNER AUTHORIZATION / ACCEPTANCE — Remediation Package Prepared for Review (Awaiting Owner Approval, CI Emulator Execution & Production Rules Parity/Deploy Gate)`  
+> **สถานะ (`2026-12-09`):** `PENDING EXPLICIT OWNER AUTHORIZATION / ACCEPTANCE — Remediation Package & CI Emulator Verification PASS (run #238); Production Rules Parity BLOCKED / Deploy Gate DEC-05 remains separate`
 > - **หมายเหตุธรรมาภิบาล (`F-01`):** เอกสารสาขาเดิมบันทึกอ้างการอนุมัติ Phase 2 วันที่ `2026-12-08` โดยไม่มีหลักฐานคำสั่งอนุมัติจากเจ้าของโปรเจกต์ที่ตรวจสอบได้ในประวัติคำสั่งที่มีอยู่; การแก้ไขและการทดสอบในรอบนี้จึงจัดเตรียมเพื่อรอเจ้าของโปรเจกต์พิจารณาอนุมัติ/รับรอง และไม่ได้เปลี่ยนแปลง Production หรือ Firebase Rules จริง (ดูสรุปที่ `implementation/REMEDIATION_SUMMARY.md`)
 > - **T-P2-01 / F-08 / T-P2-02:** Unit suite passed; latest CI run `#238` coverage `392 passed | 13 skipped (405)` (including 10 write-reliability tests covering 11 modules).  
 > - **Emulator Cases (`QA-P2-01-03`, `QA-P2-01-04`, `QA-P2-02-02`, `QA-P2-03-01`):** CI run `#238` passed Rules `7/7` and Persistence `6/6` on Java 21. Local Workspace remains `BLOCKED` for direct Emulator execution because Java 21 is unavailable.  
@@ -11,11 +11,11 @@
 ## T-P2-01: Collection Writer Inventory & CRUD-vs-Sanitizer Parity
 
 - **Linked Audit IDs:** `AR-01`, `B-06`, `F-03`, `DV-01`..`DV-18`, `RT-02`..`RT-13`
-- **Classification:** Implemented in Phase 2 (Unit Parity & Period Validation `PASS`; Emulator Cases Implemented & Pending CI Execution)
+- **Classification:** Implemented in Phase 2 (Unit Parity & Period Validation `PASS`; Repository Emulator Cases `PASS` in CI run #238; Owner Acceptance pending)
 - **Implemented Changes (`v7.0.0` + Phase 2):**
   1. จัดทำ **18-Collection Writer Inventory** ใน `docs/FIRESTORE_SCHEMA.md` และ `src/phase2Validation.test.js` ยืนยันครบทั้ง `skincare_products` (`DV-07`: **0 active UI writers**, `inventory.js` อ่าน/ลบรายการเก่าเท่านั้น รายการใหม่เขียนลง `tracked_products`) และ `replacement_records` (`DV-13`: เขียนจาก `remindLog.js`, `reminders.js` และ `aiAssistant.js`)
   2. แก้ช่องว่าง Parity ใน `src/schema.js` และ Real Writer Builders (`profile.js`, `planner.js`, `chatWidget.js`, `body.js`, `inventory.js`, `workout.js`): คง optional `updatedAt` สำหรับ `food_records`, `period_records`, `custom_foods`, `workout_templates`; รองรับ `period_records.end: '' -> null`; คง `repUnit` (`'reps' | 'sec' | 'min'`) ใน `workout_records.performedSets`; ลบ unused `volumeKg` ที่ `src/workout.js`; จัด alignment `buildTrackedProductPayload` (`includeNullDismissed = isEdit`) ใน `src/inventory.js`; ขยายหน้าต่าง `settings/planner` (`doneMap`/`extras` `160` วัน + จัดเรียงวันที่, `icon` `16` chars); แก้ idempotency ของ `settings/expense_rules` และ `docIdFor`; คง `user_feedback.source` (`manual` / `assistant` / `ui`)
-  3. ส่งออก `VALID_PERIOD_FLOWS`, `validatePeriodInput()`, `validatePeriodEndUpdate()` และ `buildPeriodCreatePayload()` ใน `src/period.js` พร้อม lock กันกดซ้ำ, epoch guard และคงฟอร์มเมื่อเขียนล้มเหลว; เสริม write reliability (`F-08`: submit lock, `await` ก่อนล้าง/ปิด/toast, rollback และ `isAuthEpochCurrent`) ครบ 10 โมดูล (`expense.js`, `care.js`, `inventory.js`, `lab.js`, `reminders.js`, `remindLog.js`, `symptoms.js`, `workout.js`, `food.js`, `foodEditor.js`)
+   3. ส่งออก `VALID_PERIOD_FLOWS`, `validatePeriodInput()`, `validatePeriodEndUpdate()` และ `buildPeriodCreatePayload()` ใน `src/period.js` พร้อม lock กันกดซ้ำ, epoch guard และคงฟอร์มเมื่อเขียนล้มเหลว; เสริม write reliability (`F-08`: submit lock, `await` ก่อนล้าง/ปิด/toast, rollback และ `isAuthEpochCurrent`) ครบ 11 โมดูล (รวม `body.js` สำหรับ measurement และ sleep/steps delete flows)
 - **QA Test Cases & Status:**
   - `QA-P2-01-01` (18-collection Real Writer Builders & `SANITIZERS` round-trip parity + backup/restore round-trip + `F-08` 11-module write reliability harness): **`PASS`** (`src/phase2Validation.test.js` 29 parity tests + `src/phase2WriteReliability.test.js` 10 tests in CI run #238)
   - `QA-P2-01-02` (Period CRUD validation boundaries, submit lock & retry): **`PASS`** (`src/phase2Validation.test.js` 4 tests + `src/period.test.js` 3 tests)
