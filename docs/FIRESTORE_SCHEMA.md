@@ -4,9 +4,23 @@
 
 ข้อมูลบัญชีอยู่ใต้ `users/{uid}/{collection}/{recordId}` โดยตรง ไม่มี subcollection ซ้อนในปัจจุบัน ผู้ใช้ที่ล็อกอินเข้าถึงได้เฉพาะเอกสารใต้ UID ของตนเองและ collection ที่ระบุใน `firestore.rules`; `runtime_error_logs` เป็น path พิเศษที่อนุญาตสร้างได้อย่างเดียว
 
-Production Rules อนุญาต read/delete เฉพาะเจ้าของใน collection ที่รู้จัก; create/update เฉพาะเจ้าของ, จำกัดเอกสารไม่เกิน 30 fields และตรวจชนิดข้อมูลของ common fields ระดับบนสุด เช่น วันที่/ชื่อ/หมวด/สถานะ, timestamp/string สำหรับเวลา, ตัวเลข, boolean และ map `uid` ถ้ามีต้องตรงกับ UID ใน path.
+**สถานะสำคัญ: เอกสารนี้อธิบายกฎใน Repository (`firestore.rules`) ไม่ใช่การยืนยันว่า Production deploy ใช้กฎชุดเดียวกัน**
 
-กฎนี้ไม่ใช่ allowlist ของทุกฟิลด์, ไม่ตรวจ required fields หรือโครงสร้างภายในของ map/list อย่างครบถ้วน และไม่ใช่การตรวจความถูกต้องเชิงธุรกิจ; `src/schema.js` sanitize และตรวจความถูกต้องของวันที่ตามปฏิทินจริง (`validCalendarDate`), ช่วงตัวเลข/จำนวนเงิน และโครงสร้างฟิลด์ตอน import/restore/migration. `runtime_error_logs` มีกฎแยกที่ตรวจ field allowlist, category/source/code และเวลา; client สร้างได้อย่างเดียว.
+### Production Rules snapshot (read-only)
+
+ตรวจอ่านกฎ Production ของ Firebase project `trackme-2829` เมื่อ 2026-12-09 13:50:29 UTC (20:50:29 เวลาไทย) ผ่าน Firebase read-only access; snapshot ไม่มี release version ID และมี SHA-256:
+
+`25a137f3d586063d45e749245b2803c96bbf14687f034831c4fb518b817c08c4`
+
+ณ เวลาที่ตรวจ Production อนุญาต read/delete เฉพาะเจ้าของใน 18 collections ที่ระบุ; create/update เฉพาะเจ้าของและจำกัดเอกสารไม่เกิน 30 fields. แต่ **Production snapshot ยังไม่มี** `validCommonFieldTypes` และ helper ตรวจชนิด common fields ใน Repository Rules และไม่มี matcher พิเศษสำหรับ `runtime_error_logs`; path ดังกล่าวจึงไม่อยู่ใน allowlist และ client write ถูกปฏิเสธตามกฎ Production snapshot. SHA-256 ของ `firestore.rules` ใน Repository ณ เวลาตรวจคือ `c132ba01f75aae39119306b6a90b0c85ff24df8b23cf1a52e34f26aa817c34e1`.
+
+ดังนั้นอย่าใช้คำว่า “Production Rules” แทนกฎในไฟล์ Repository และอย่า deploy กฎใหม่จนกว่าจะตรวจ compatibility ของเอกสาร Production เดิม โดยเฉพาะ `settings`, ทดสอบ Rules/Emulator และผ่านการอนุมัติจาก Project Owner. Snapshot นี้เป็นหลักฐาน ณ เวลาที่ระบุเท่านั้น; ต้องอ่าน Production ซ้ำก่อนการ deploy จริง.
+
+### Repository Rules (candidate; not evidence of Production deployment)
+
+กฎใน `firestore.rules` ของ branch นี้อนุญาต read/delete เฉพาะเจ้าของใน collection ที่รู้จัก; create/update เฉพาะเจ้าของ, จำกัดเอกสารไม่เกิน 30 fields และตรวจชนิดข้อมูล common fields ระดับบนสุด เช่น วันที่/ชื่อ/หมวด/สถานะ, timestamp/string สำหรับเวลา, ตัวเลข, boolean และ map; `uid` ถ้ามีต้องตรงกับ UID ใน path. `runtime_error_logs` มี matcher แยกที่ตรวจ field allowlist, category/source/code และเวลา; client สร้างได้อย่างเดียว.
+
+Repository Rules ไม่ใช่ allowlist ของทุกฟิลด์, ไม่ตรวจ required fields หรือโครงสร้างภายในของ map/list อย่างครบถ้วน และไม่ใช่การตรวจความถูกต้องเชิงธุรกิจ; `src/schema.js` sanitize และตรวจความถูกต้องของวันที่ตามปฏิทินจริง (`validCalendarDate`), ช่วงตัวเลข/จำนวนเงิน และโครงสร้างฟิลด์ตอน import/restore/migration.
 
 ## Collections และ field types
 
