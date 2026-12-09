@@ -19,7 +19,7 @@
 - **Phase 1 Implementation Authorization:** `AUTHORIZED` (Owner instruction recorded 2026-12-06; Phase 1 scope only)
 - **Phase 1 Execution Status (`T-P1-01`..`T-P1-04`):** `IMPLEMENTED & AUTOMATED-CI-VERIFIED WITH LIMITATIONS` (`2026-12-07`; latest account-session remediation head `ac090ff2c068e29ea7c056f79a17cfb5ff244375` passed CI run `#230`: Lint passed, Coverage 340 passed / 10 skipped, Rules Emulator 5/5, Persistence Emulator 5/5, Build passed; Deploy skipped. Live Browser QA remains `NOT EXECUTED — BLOCKED: No staging test accounts available`.)
 - **Targeted Remediation (`P1-R1`..`P1-R3`):** แก้ไขและตรวจสอบในเครื่องแล้วใน commit `18141bbe8999f03c67e00d185f338ba0331d621d`; [CI run `#198`](https://github.com/Puckwarin/track-me/actions/runs/47834761434) ผ่าน Coverage, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build. Follow-up account-session guards ใน commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน [CI run `#200`](https://github.com/Puckwarin/track-me/actions/runs/47845837227): Coverage 335/10 skipped, Rules Emulator 5/5, Persistence Emulator 5/5 และ Build; Deploy และ Pages artifact ถูก skip. การแก้ไขนี้ไม่ถือเป็นการรับรอง Phase 1; Live Browser QA ยัง Blocked.
-- **Gate Label:** **`PHASE 1 IMPLEMENTED & AUTOMATED-CI-VERIFIED (LIVE BROWSER QA BLOCKED); PHASE 2 REMEDIATION PREPARED FOR OWNER REVIEW (PENDING EXPLICIT OWNER AUTHORIZATION/ACCEPTANCE, CI JAVA 21 EMULATOR RUN & OWNER PRODUCTION RULES PARITY/DEPLOY GATE DEC-05); PHASE 3–6 NOT AUTHORIZED`**
+- **Gate Label:** **`PHASE 1 IMPLEMENTED & AUTOMATED-CI-VERIFIED (LIVE BROWSER QA BLOCKED); PHASE 2 REMEDIATION & CI VERIFIED (RUN #238) — PENDING EXPLICIT OWNER AUTHORIZATION/ACCEPTANCE + PRODUCTION RULES PARITY GATE DEC-05; PHASE 3–6 NOT AUTHORIZED`**
 
 ---
 
@@ -34,23 +34,24 @@
     - `src/profile.js`, `src/planner.js`, `src/chatWidget.js`, `src/body.js`, `src/inventory.js`, `src/workout.js`: ส่งออก payload builders จริงข้ามโมดูล, ลบ `volumeKg` ที่ไม่ได้ใช้ใน `workout.js`, จัด alignment `buildTrackedProductPayload` (`includeNullDismissed = isEdit`) ใน `inventory.js`.
     - `src/phase2Validation.test.js` (`34` tests): `QA-P2-01-01` (29 tests ครอบคลุม 18-collection Writer + Real Exported Builders + Backup/Restore round-trip parity & idempotency + planner 150-day retention + push/legacy exclusions), `QA-P2-01-02` (4 tests period validation boundaries), `QA-P2-02-01` (1 test static key-count audit <= 30 keys; ค่าสูงสุด `workout_records` 25, `food_records` 24 [manual 23], `pet_care_records` 22).
   - **Write Reliability, Submit Locks, Rollback & Epoch Guards (`F-08`):**
-    - ปรับปรุง 10 โมดูลโต้ตอบหลัก (`src/expense.js`, `src/care.js`, `src/inventory.js`, `src/lab.js`, `src/reminders.js`, `src/remindLog.js`, `src/symptoms.js`, `src/workout.js`, `src/food.js`, `src/foodEditor.js`) ให้มี submit locks, ปิดปุ่มระหว่าง pending (`disabled`), `await` Firestore writes ก่อนล้างฟอร์ม/ปิด Modal/ขึ้น toast สำเร็จ, rollback UI state เมื่อ write fail และตรวจ `isAuthEpochCurrent` (โดยคง optimistic rollback เดิมของ `savePetDailyCare`).
-    - เพิ่ม `src/phase2WriteReliability.test.js` (`9/9 PASS` ใช้ FakeElement harness + mocked Firestore).
+    - ปรับปรุง 11 โมดูลโต้ตอบหลัก (10 โมดูลเดิม + `src/body.js`) โดยแก้ Body measurement และ sleep/steps deletes ให้ใช้ shared submit lock, ปิดปุ่มระหว่าง pending, `await deleteDoc` ก่อนแสดงผล, error handling และ retry ได้โดยไม่ false success.
+    - เพิ่ม `src/phase2WriteReliability.test.js` เป็น `10/10 PASS` ใน CI run `#238` (FakeElement harness + mocked Firestore; ไม่ใช่ Live Browser QA).
   - **CI Workflow, Migration Rules & Emulator Suites (`F-06`, `F-07`, `F-09`):**
     - `.github/workflows/build.yml`: ขยาย `push.branches` เป็น `["**"]` เพื่อรัน CI checks (`lint`, `test:coverage`, `test:rules`, `test:persistence`, `build`) ทุก branch, เปลี่ยนชื่อ step เป็น `Firestore persistence integration tests`, และคง gate การ upload/deploy Pages ไว้เฉพาะ `github.event_name != 'pull_request' && github.ref == 'refs/heads/main'`.
-    - `firestore.rules.migration`: เพิ่มคำเตือน `⚠️ DEPRECATED / DO NOT USE IN PRODUCTION`, เพิ่ม `validRuntimeError` + `match /users/{uid}/runtime_error_logs/{logId}` + `&& collection != 'runtime_error_logs'`, และกำหนด `allow create, update: if false;` บน legacy `/{legacy}/{docId}`.
-    - `src/firestoreRules.test.js` (ขยายเป็น `7` tests): เพิ่ม `QA-P2-03-01` owner CRUD ครบ 18 collections, unauth/cross-user/unknown-collection denial (`expense_records`, `settings`), `QA-P2-02-02` exact 30/31-key create & update boundary, `QA-P2-01-03` period Rules bounds, `validCommonFieldTypes` rejections, legacy compatibility, `runtime_error_logs`, และการคุม `firestore.rules.migration`.
-    - `src/persistenceIntegration.test.js` (ขยายเป็น `6` tests): เพิ่ม `QA-P2-01-04 (RT-09)` Workout & Planner round-trip บน Emulator.
-  - Documentation updates (ภาษาไทย): `implementation/REMEDIATION_SUMMARY.md`, `docs/FIRESTORE_SCHEMA.md` (Writer Inventory 18 collections & hardened migration rules), `docs/SETUP.md`, `docs/TESTING.md`, `docs/CHANGELOG.md` (`[Unreleased]`), และเอกสารกำกับ Phase 2 ใน `implementation/`.
-- **Verified Local Results (`2026-12-09`, No `.git/` & No Java Runtime in Local Workspace):**
+    - `firestore.rules.migration`: เพิ่มคำเตือน `DEPRECATED / DO NOT USE IN PRODUCTION`, คง `runtime_error_logs` create-only parity และเปลี่ยน legacy `/{legacy}/{docId}` เป็น `allow read, write: if false;` ทั้งหมด เพื่อปิดช่องอ่าน/ลบข้ามผู้ใช้; current Room Code UI ถูกนำออกแล้ว และ `src/migrate.js` ระบุเป็น legacy/inactive.
+    - `src/firestoreRules.test.js` (`7` tests): CI run `#238` ผ่านครบ; ครอบคลุม owner CRUD 18 collections, unauth/cross-user/unknown-collection denial, 30/31-key create/update, Period Rules bounds, common field-type validation, legacy compatibility, runtime error create-only และ migration rules ที่ deny legacy read/delete.
+    - `src/persistenceIntegration.test.js` (`6` tests): CI run `#238` ผ่านครบ; รวม `QA-P2-01-04 (RT-09)` Workout & Planner round-trip และ legacy migration planning ที่อ่าน source ผ่าน Emulator admin context เท่านั้น.
+  - Documentation updates (ภาษาไทย): `implementation/REMEDIATION_SUMMARY.md`, `docs/FIRESTORE_SCHEMA.md`, `docs/SETUP.md`, `docs/DEPLOYMENT.md`, `docs/PROJECT_STRUCTURE.md`, `README.md`, `docs/TESTING.md` และเอกสารกำกับ Phase 2.
+- **Follow-up commits / CI evidence:** `e828674e005e3c2ea424b554232991e3fd48d5dc` (migration rules hardening + Body delete reliability), `6fa56b3bd01e03279b7763b94f2b16f00d19d77a` (test assertion correction), `20e202058de2fbb571e73e26c10385802634e264` (admin-only legacy source fixture); [GitHub Actions run `#238`](https://github.com/Puckwarin/track-me/actions/runs/48303127477) passed Lint, Coverage `392 passed / 13 skipped`, Rules Emulator `7/7`, Persistence Emulator `6/6`, and Build; Pages artifact upload and deploy were skipped.
+- **Owner-Reported Local Results (`2026-12-09`, pre-follow-up; Local Workspace has no Java 21):**
   - `npm run lock:check`: `PASS` (`1,234` entries, `0` missing optionalDependencies).
   - `npm run lint`: `PASS` (`eslint src`, `0 errors, 0 warnings`).
   - `npm test`: `PASS` *(with local Emulator limitation)* — **`391 passed | 13 skipped (404)`** (`57 passed | 2 skipped (59)` files); Emulator suites (`src/firestoreRules.test.js` 7 tests และ `src/persistenceIntegration.test.js` 6 tests) ถูก skip ในเครื่องเพราะไม่มี Java 21 Runtime.
   - `npm run build`: `PASS` (`vite v6.4.6`, `262 modules transformed`, Entry `561.60 kB` / `154.26 kB` gz, Firestore `698.58 kB` / `182.43 kB` gz, CSS `175.79 kB` / `33.00 kB` gz, PWA precache `68 entries`, `3096.28 KiB`).
 - **Remaining Gates / Blockers:**
-  1. รอคำสั่งอนุมัติและตรวจรับ **Phase 2** อย่างชัดแจ้งจากเจ้าของโปรเจกต์ พร้อมผลรัน CI workflow บน GitHub Actions (Java 21 + Firestore Emulator) เมื่อนำไฟล์ขึ้น branch (ใน Workspace นี้ไม่มี `.git/` และไม่มี Java 21).
-  2. `QA-P2-03-02` (Read-only Production Rules Parity) ยัง `BLOCKED` รอ dated Production Rules snapshot/hash หรือสิทธิ์อ่าน Firebase Console; **การ Deploy Production Rules ยัง `NOT AUTHORIZED` ตาม `DEC-05`**.
-  3. Live 2-Account Staging Browser QA ของ Phase 1 ยัง `BLOCKED` (ไม่มี staging test accounts).
+  1. CI code verification is complete on branch `dev/implement-phase2` (run `#238`); Phase 2 still requires explicit Owner Authorization/Acceptance. No PR/merge into `main` has been created by this work.
+  2. `QA-P2-03-02` (Read-only Production Rules Parity) remains `BLOCKED` pending a dated Production Rules snapshot/hash or authorized read-only Console access; Production Rules deployment remains `NOT AUTHORIZED` under `DEC-05`.
+  3. Live 2-Account Staging Browser QA remains `BLOCKED` (no staging test accounts).
 
 ---
 

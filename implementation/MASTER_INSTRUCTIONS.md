@@ -1,10 +1,10 @@
 # MASTER INSTRUCTIONS — Track Me Remediation Program
 
-**สถานะเอกสาร:** `Revision 7 merged into main via PR #31 (Phase 1 Implemented; Phase 2 Remediation Prepared for Owner Review)`  
+**สถานะเอกสาร:** `Revision 7 baseline merged into main via PR #31; Phase 2 remediation CI-verified on dev/implement-phase2 (Owner Acceptance pending)`
 **สถานะ Phase 0 Handoff:** `ACCEPTED` (Owner Acceptance ประกาศเมื่อ 2026-12-06 หลัง Final Cross-Document Review: PASS, 0 Blocking Findings)  
 **สถานะการอนุมัติและดำเนินการ Phase 1:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04 — Unit/FakeElement & CI Emulator Verified; Live Browser QA BLOCKED)` (อัปเดตรุ่น `v7.0.0`; Live Browser QA ยัง `NOT RUN / BLOCKED: No staging test accounts available`)  
-**สถานะการอนุมัติและดำเนินการ Phase 2:** `PENDING EXPLICIT OWNER AUTHORIZATION / ACCEPTANCE — Remediation & Verification Package Prepared for Review (T-P2-01..T-P2-03 + Hiwpinto Multi-Week Sync)` (หมายเหตุธรรมาภิบาล: เอกสารสาขาเดิมบันทึกอ้างการอนุมัติ Phase 2 วันที่ 2026-12-08 แต่ประวัติคำสั่งอนุมัติของเจ้าของโปรเจกต์ที่มีอยู่ไม่ได้ยืนยันการอนุมัติดังกล่าวอย่างเป็นอิสระ; ชุดแก้ไขและการตรวจสอบรอบนี้จึงจัดทำเพื่อส่งให้เจ้าของโปรเจกต์พิจารณาอนุมัติ/รับรอง; Emulator tests รอ CI Java 21 execution; Production Rules Parity `QA-P2-03-02` `BLOCKED` และ Production Rules Deploy ยัง `NOT AUTHORIZED` ตาม `DEC-05`; Phase 3–6 ยัง `NOT AUTHORIZED`)  
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-09 (Phase 2 Remediation & Verification Package on `v7.0.0`, ดู `implementation/REMEDIATION_SUMMARY.md`; Local Workspace ไม่มี `.git/` และไม่มี Java 21 Runtime จึงข้าม 13 Emulator tests ใน `npm test`)  
+**สถานะการอนุมัติและดำเนินการ Phase 2:** `PENDING EXPLICIT OWNER AUTHORIZATION / ACCEPTANCE — Code, Unit and CI Emulator Verification Completed (T-P2-01..T-P2-03 + Hiwpinto Multi-Week Sync)` (CI run `#238` at `20e202058de2fbb571e73e26c10385802634e264`: coverage `392 passed / 13 skipped`, Rules `7/7 PASS`, Persistence `6/6 PASS`, lint/build PASS; Local Workspace ยังไม่มี Java 21 จึง skip 13 Emulator tests ใน `npm test`; Production Rules Parity `QA-P2-03-02` ยัง `BLOCKED`; Production Rules Deploy ยัง `NOT AUTHORIZED` ตาม `DEC-05`; Live Browser QA ยัง `BLOCKED`; Phase 3–6 ยัง `NOT AUTHORIZED`)
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-09 (Phase 2 follow-up remediation on `dev/implement-phase2`; CI run `#238` passed; see `implementation/REMEDIATION_SUMMARY.md`)
 **Current App Version / Historical Pinned Source Baseline:** ปัจจุบัน `v7.0.0` (Phase 0 Historical Baseline เดิมคือ `v6.10.2` commit `0fde16c05d58bd8f018c58ff441f35229c528086`)  
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
 
@@ -81,7 +81,7 @@
 2. `npm run lint` — ESLint ผ่าน (`0 errors`, `0 warnings`)
 3. `npm test` — Vitest ผ่านทั้งหมด (ระบุจำนวน `passed` / `skipped` ตามจริง)
 4. `npm run build` — Vite build ผ่านไม่มี error
-5. `npm run test:rules` & `npm run test:persistence` (External/CI Gate) — Phase 1 baseline 5/5 + 5/5 ผ่านใน CI [run `#230`](https://github.com/Puckwarin/track-me/actions/runs/47859317056); ใน Phase 2 ขยายเป็น `7` Rules tests + `6` Persistence tests (รอ CI Java 21 run; Local Workspace ไม่มี Java Runtime จึงข้าม 13 tests ใน `npm test`); Live Browser QA ยัง `NOT EXECUTED — BLOCKED: No staging test accounts available`; การ Deploy Production Rules ยังต้องรอ `QA-P2-03-02` และอนุมัติแยกตาม `DEC-05`
+ 5. `npm run test:rules` & `npm run test:persistence` (External/CI Gate) — Phase 2 CI run `#238` passed Rules Emulator `7/7` and Persistence Emulator `6/6` on Java 21; Coverage `392 passed / 13 skipped`, lint and build passed; Deploy and Pages artifact were skipped. Local Workspace ไม่มี Java 21 จึงยังข้าม 13 Emulator tests; Live Browser QA ยัง `BLOCKED` (ไม่มี staging test accounts); Production Rules parity `QA-P2-03-02` ยัง `BLOCKED` และ Production Rules Deploy ต้องอนุมัติแยกตาม `DEC-05`.
 6. อัปเดต `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md` และเอกสาร `docs/` ที่เกี่ยวข้องเป็นภาษาไทยให้ตรงกับพฤติกรรมที่ Implement จริง
 
 ---
