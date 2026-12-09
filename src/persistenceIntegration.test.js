@@ -437,9 +437,10 @@ emuTest('Legacy Room Migration Collision Planning (admin-seeded source; client s
 
     const aliceDb = migrationEnv.authenticatedContext('alice').firestore();
     // Legacy source is read only by the Emulator admin context: client rules intentionally deny it.
-    const legacySnap = await migrationEnv.withSecurityRulesDisabled(context =>
-      getDocs(query(collection(context.firestore(), 'food_records'), where('room', '==', 'ROOM-EMU')))
-    );
+    let legacySnap;
+    await migrationEnv.withSecurityRulesDisabled(async context => {
+      legacySnap = await getDocs(query(collection(context.firestore(), 'food_records'), where('room', '==', 'ROOM-EMU')));
+    });
     const destSnap = await assertSucceeds(getDocs(collection(aliceDb, 'users/alice/food_records')));
 
     const rows = legacySnap.docs.map(d => ({
