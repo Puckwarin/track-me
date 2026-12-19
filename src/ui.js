@@ -149,16 +149,221 @@ export function sectionHeader({ title = '', icon = '', subtitle = '' } = {}) {
 }
 
 /* ---- Tabs ---- */
-export function tabs({ items = [], activeIndex = 0, containerId = '' } = {}) {
-  const buttons = items.map((item, i) => {
+const tabBindings = new WeakMap();
+
+export function tabs({
+  items = [],
+  activeIndex = 0,
+  containerId = '',
+  ariaLabel = '',
+  orientation = 'horizontal'
+} = {}) {
+  const list = Array.isArray(items) ? items : [];
+  const requested = Number(activeIndex);
+  const firstEnabled = list.findIndex(item => !item?.disabled);
+  const resolvedActiveIndex = Number.isInteger(requested) && requested >= 0 && requested < list.length && !list[requested]?.disabled
+    ? requested
+    : firstEnabled;
+
+  const buttons = list.map((item, i) => {
+    const disabled = Boolean(item?.disabled);
+    const isActive = i === resolvedActiveIndex && !disabled;
     const cls = ['tm-tab'];
-    if (i === activeIndex) cls.push('is-active');
-    const icon = renderIcon(item.icon, 16);
-    return `<button type="button" class="${cls.join(' ')}" data-tab-index="${i}">${icon}${esc(item.label)}</button>`;
+    if (isActive) cls.push('is-active');
+    const attrs = [
+      'type="button"',
+      'role="tab"',
+      `class="${cls.join(' ')}"`,
+      `aria-selected="${isActive ? 'true' : 'false'}"`,
+      `tabindex="${isActive ? '0' : '-1'}"`,
+      `data-tab-index="${i}"`
+    ];
+    const tabId = item?.id || (containerId ? `${containerId}-tab-${i}` : '');
+    if (tabId) attrs.push(`id="${esc(tabId)}"`);
+    if (item?.panelId) attrs.push(`aria-controls="${esc(item.panelId)}"`);
+    if (disabled) attrs.push('disabled', 'aria-disabled="true"');
+    const icon = renderIcon(item?.icon, 16);
+    return `<button ${attrs.join(' ')}>${icon}${esc(item?.label)}</button>`;
   }).join('');
-  const attrs = ['class="tm-tabs"'];
+
+  const attrs = ['class="tm-tabs"', 'role="tablist"'];
   if (containerId) attrs.push(`id="${esc(containerId)}"`);
+  if (ariaLabel) attrs.push(`aria-label="${esc(ariaLabel)}"`);
+  if (orientation === 'vertical') attrs.push('aria-orientation="vertical"');
   return `<div ${attrs.join(' ')}>${buttons}</div>`;
+}
+
+export function bindTabs(container, {
+  panels = null,
+  onChange = null,
+  activateOnFocus = true,
+  orientation = null
+} = {}) {
+  const noop = { destroy() {}, selectIndex() {}, getActiveIndex: () => -1 };
+  if (!container) return noop;
+  const tablist = container.matches?.('[role="tablist"]')
+    ? container
+    : container.querySelector?.('[role="tablist"]');
+  if (!tablist) return noop;
+
+  const prevBinding = tabBindings.get(tablist);
+  if (prevBinding) prevBinding.destroy();
+
+  const getTabs = () => [...tablist.querySelectorAll('[role="tab"]')];
+  const isTabDisabled = tab => Boolean(tab?.disabled || tab?.getAttribute?.('aria-disabled') === 'true');
+  const escapeSel = val => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(val)
+    : String(val).replace(/["\\]/g, '\\$&'));
+
+  const resolvePanels = tabEls => {
+    if (panels) {
+      if (typeof panels === 'string') return [...container.querySelectorAll(panels)];
+      return [...panels];
+    }
+    const hasAriaControls = tabEls.some(tab => Boolean(tab.getAttribute?.('aria-controls')));
+    if (hasAriaControls) {
+      return tabEls.map(tab => {
+        const panelId = tab.getAttribute?.('aria-controls');
+        if (!panelId) return null;
+        return container.querySelector?.(`#${escapeSel(panelId)}`)
+          || (typeof document !== 'undefined' ? document.getElementById?.(panelId) : null)
+          || null;
+      });
+    }
+    if (container !== tablist) {
+      return [...container.querySelectorAll('[role="tabpanel"]')];
+    }
+    return [];
+  };
+
+  let activeIndex = -1;
+
+  const syncSelection = (nextIdx, { focus = false, emit = true } = {}) => {
+    const tabEls = getTabs();
+    if (!tabEls.length) {
+      activeIndex = -1;
+      return -1;
+    }
+    const targetTab = tabEls[nextIdx];
+    if (!targetTab || isTabDisabled(targetTab)) return activeIndex;
+
+    const prevIdx = activeIndex;
+    activeIndex = nextIdx;
+    const panelEls = resolvePanels(tabEls);
+
+    tabEls.forEach((tab, i) => {
+      const selected = i === nextIdx;
+      tab.classList.toggle('is-active', selected);
+      tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+      tab.setAttribute('tabindex', selected && !isTabDisabled(tab) ? '0' : '-1');
+    });
+
+    panelEls.forEach((panel, i) => {
+      if (!panel) return;
+      const tab = tabEls[i];
+      const selected = i === nextIdx;
+      if (!panel.hasAttribute?.('role')) panel.setAttribute?.('role', 'tabpanel');
+      if (tab) {
+        if (!tab.id && typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+          tab.id = `tm-tab-${crypto.randomUUID()}`;
+        }
+        if (tab.id && !panel.hasAttribute?.('aria-labelledby')) {
+          panel.setAttribute?.('aria-labelledby', tab.id);
+        }
+        if (panel.id && !tab.hasAttribute?.('aria-controls')) {
+          tab.setAttribute?.('aria-controls', panel.id);
+        }
+      }
+      panel.classList?.toggle?.('hidden', !selected);
+      panel.hidden = !selected;
+      if (selected) panel.removeAttribute?.('hidden');
+      else panel.setAttribute?.('hidden', '');
+    });
+
+    if (focus) targetTab.focus?.();
+    if (emit && prevIdx !== nextIdx && typeof onChange === 'function') {
+      onChange({ index: nextIdx, tab: targetTab, panel: panelEls[nextIdx] || null, previousIndex: prevIdx });
+    }
+    return nextIdx;
+  };
+
+  const initialTabs = getTabs();
+  if (initialTabs.length) {
+    let initIdx = initialTabs.findIndex(t => !isTabDisabled(t) && (t.getAttribute('aria-selected') === 'true' || t.classList.contains('is-active')));
+    if (initIdx < 0) initIdx = initialTabs.findIndex(t => !isTabDisabled(t));
+    if (initIdx >= 0) syncSelection(initIdx, { focus: false, emit: false });
+  }
+
+  const onClick = e => {
+    const tab = e.target.closest?.('[role="tab"]');
+    if (!tab || !tablist.contains(tab) || isTabDisabled(tab)) return;
+    const idx = getTabs().indexOf(tab);
+    if (idx >= 0) syncSelection(idx, { focus: false, emit: true });
+  };
+
+  const onKeyDown = e => {
+    const currentTab = e.target.closest?.('[role="tab"]');
+    if (!currentTab || !tablist.contains(currentTab)) return;
+    const tabEls = getTabs();
+    const enabledIndices = tabEls.map((t, i) => (isTabDisabled(t) ? -1 : i)).filter(i => i >= 0);
+    if (!enabledIndices.length) return;
+
+    const currentIdx = tabEls.indexOf(currentTab);
+    const resolvedOrientation = orientation || tablist.getAttribute('aria-orientation') || 'horizontal';
+    const nextKey = resolvedOrientation === 'vertical' ? 'ArrowDown' : 'ArrowRight';
+    const prevKey = resolvedOrientation === 'vertical' ? 'ArrowUp' : 'ArrowLeft';
+
+    let targetIdx = null;
+    if (e.key === nextKey) {
+      const pos = enabledIndices.indexOf(currentIdx);
+      targetIdx = pos < 0 ? enabledIndices[0] : enabledIndices[(pos + 1) % enabledIndices.length];
+    } else if (e.key === prevKey) {
+      const pos = enabledIndices.indexOf(currentIdx);
+      targetIdx = pos < 0 ? enabledIndices[enabledIndices.length - 1] : enabledIndices[(pos - 1 + enabledIndices.length) % enabledIndices.length];
+    } else if (e.key === 'Home') {
+      targetIdx = enabledIndices[0];
+    } else if (e.key === 'End') {
+      targetIdx = enabledIndices[enabledIndices.length - 1];
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      if (!isTabDisabled(currentTab) && currentIdx >= 0) {
+        e.preventDefault();
+        syncSelection(currentIdx, { focus: false, emit: true });
+      }
+      return;
+    } else {
+      return;
+    }
+
+    e.preventDefault();
+    const targetTab = tabEls[targetIdx];
+    if (!targetTab) return;
+    if (activateOnFocus) {
+      syncSelection(targetIdx, { focus: true, emit: true });
+    } else {
+      tabEls.forEach((t, i) => t.setAttribute('tabindex', i === targetIdx ? '0' : '-1'));
+      targetTab.focus?.();
+    }
+  };
+
+  tablist.addEventListener('click', onClick);
+  tablist.addEventListener('keydown', onKeyDown);
+
+  const api = {
+    destroy() {
+      tablist.removeEventListener('click', onClick);
+      tablist.removeEventListener('keydown', onKeyDown);
+      if (tabBindings.get(tablist) === api) tabBindings.delete(tablist);
+    },
+    selectIndex(idx, { focus = false, emit = true } = {}) {
+      return syncSelection(idx, { focus, emit });
+    },
+    getActiveIndex() {
+      return activeIndex;
+    }
+  };
+
+  tabBindings.set(tablist, api);
+  return api;
 }
 
 /* ---- Empty State ---- */

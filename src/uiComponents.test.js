@@ -4,6 +4,7 @@ import {
   badge,
   bindChartInspector,
   bindSwipeRows,
+  bindTabs,
   button,
   card,
   chartContainer,
@@ -200,6 +201,12 @@ function createDomHarness({ reducedMotion = false, viewport = { width: 390, heig
         const camel = key.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
         delete this.dataset[camel];
       }
+    }
+
+    getAttributeNames() {
+      const names = new Set(Object.keys(this.attrs));
+      if (this._className) names.add('class');
+      return [...names];
     }
 
     appendChild(node) {
@@ -691,15 +698,29 @@ describe('Shared UI Accessibility Regression Tests (src/ui.js)', () => {
 
       const tabHost = parse(tabs({
         containerId: 'main-tabs',
+        ariaLabel: 'หมวดหมู่หลัก',
         activeIndex: 1,
-        items: [{ label: 'ภาพรวม', icon: 'home' }, { label: 'สถิติ <ใหม่>', icon: 'health' }]
+        items: [
+          { label: 'ภาพรวม', icon: 'home', panelId: 'panel-overview' },
+          { label: 'สถิติ <ใหม่>', icon: 'health', panelId: 'panel-stats' }
+        ]
       }));
+      const tabList = tabHost.querySelector('#main-tabs');
       const tabBtns = tabHost.querySelectorAll('.tm-tab');
-      expect(tabHost.querySelector('#main-tabs')).not.toBeNull();
+      expect(tabList).not.toBeNull();
+      expect(tabList.getAttribute('role')).toBe('tablist');
+      expect(tabList.getAttribute('aria-label')).toBe('หมวดหมู่หลัก');
       expect(tabBtns).toHaveLength(2);
       expect(tabBtns.every(b => b.getAttribute('type') === 'button')).toBe(true);
+      expect(tabBtns.every(b => b.getAttribute('role') === 'tab')).toBe(true);
       expect(tabBtns[0].classList.contains('is-active')).toBe(false);
+      expect(tabBtns[0].getAttribute('aria-selected')).toBe('false');
+      expect(tabBtns[0].getAttribute('tabindex')).toBe('-1');
+      expect(tabBtns[0].getAttribute('aria-controls')).toBe('panel-overview');
       expect(tabBtns[1].classList.contains('is-active')).toBe(true);
+      expect(tabBtns[1].getAttribute('aria-selected')).toBe('true');
+      expect(tabBtns[1].getAttribute('tabindex')).toBe('0');
+      expect(tabBtns[1].getAttribute('aria-controls')).toBe('panel-stats');
       expect(tabBtns[1].querySelector('svg').getAttribute('aria-hidden')).toBe('true');
 
       const miscHtml = [
@@ -1120,6 +1141,204 @@ describe('Shared UI Accessibility Regression Tests (src/ui.js)', () => {
         getStyle
       })).toBe(true);
       expect(area.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+    });
+  });
+
+  describe('7. Accessible Tabs Semantics, Keyboard Navigation & Panel Sync (tabs / bindTabs)', () => {
+    it('renders fallback active tab when activeIndex is out of range or disabled and sets aria-disabled cleanly', () => {
+      const { parse } = createDomHarness();
+
+      const host = parse(tabs({
+        containerId: 'fallback-tabs',
+        activeIndex: 0,
+        items: [
+          { label: 'ปิดใช้งาน', disabled: true, panelId: 'fp-0' },
+          { label: 'พร้อมใช้ 1', panelId: 'fp-1' },
+          { label: 'พร้อมใช้ 2', panelId: 'fp-2' }
+        ]
+      }));
+
+      const btns = host.querySelectorAll('[role="tab"]');
+      expect(btns).toHaveLength(3);
+      expect(btns[0].disabled).toBe(true);
+      expect(btns[0].getAttribute('aria-disabled')).toBe('true');
+      expect(btns[0].getAttribute('aria-selected')).toBe('false');
+      expect(btns[0].getAttribute('tabindex')).toBe('-1');
+      expect(btns[1].classList.contains('is-active')).toBe(true);
+      expect(btns[1].getAttribute('aria-selected')).toBe('true');
+      expect(btns[1].getAttribute('tabindex')).toBe('0');
+
+      const oobHost = parse(tabs({
+        activeIndex: 99,
+        items: [{ label: 'แท็บแรก' }, { label: 'แท็บสอง' }]
+      }));
+      const oobBtns = oobHost.querySelectorAll('[role="tab"]');
+      expect(oobBtns[0].getAttribute('aria-selected')).toBe('true');
+      expect(oobBtns[0].getAttribute('tabindex')).toBe('0');
+      expect(oobBtns[1].getAttribute('aria-selected')).toBe('false');
+      expect(oobBtns[1].getAttribute('tabindex')).toBe('-1');
+    });
+
+    it('synchronizes initial panels and supports ArrowLeft/Right wrap, Home/End, disabled skip, click, and focus movement', () => {
+      const { doc, parse } = createDomHarness();
+      const onChange = vi.fn();
+      const host = parse(`
+        <div>
+          ${tabs({
+            containerId: 'nav-tabs',
+            ariaLabel: 'แท็บสรุปข้อมูล',
+            activeIndex: 1,
+            items: [
+              { label: 'ห้ามเลือก', disabled: true, panelId: 'p-0' },
+              { label: 'รายวัน', icon: 'home', panelId: 'p-1' },
+              { label: 'รายสัปดาห์', icon: 'weekly', panelId: 'p-2' },
+              { label: 'รายเดือน', icon: 'overview', panelId: 'p-3' }
+            ]
+          })}
+          <section id="p-0" role="tabpanel">เนื้อหา 0</section>
+          <section id="p-1" role="tabpanel" class="hidden" hidden>เนื้อหา 1</section>
+          <section id="p-2" role="tabpanel">เนื้อหา 2</section>
+          <section id="p-3" role="tabpanel">เนื้อหา 3</section>
+        </div>
+      `);
+
+      const binding = bindTabs(host, { onChange });
+      const btns = host.querySelectorAll('[role="tab"]');
+      const panels = ['#p-0', '#p-1', '#p-2', '#p-3'].map(s => host.querySelector(s));
+
+      // Initial mount syncs panels and aria-labelledby without firing onChange
+      expect(onChange).not.toHaveBeenCalled();
+      expect(binding.getActiveIndex()).toBe(1);
+      expect(panels[0].classList.contains('hidden')).toBe(true);
+      expect(panels[1].classList.contains('hidden')).toBe(false);
+      expect(panels[1].hasAttribute('hidden')).toBe(false);
+      expect(panels[1].getAttribute('aria-labelledby')).toBe('nav-tabs-tab-1');
+      expect(panels[2].classList.contains('hidden')).toBe(true);
+      expect(panels[2].hasAttribute('hidden')).toBe(true);
+
+      // ArrowRight moves focus & active tab to index 2
+      btns[1].focus();
+      const r1 = btns[1].dispatch('keydown', { key: 'ArrowRight' });
+      expect(r1.defaultPrevented).toBe(true);
+      expect(doc.activeElement).toBe(btns[2]);
+      expect(btns[2].getAttribute('aria-selected')).toBe('true');
+      expect(btns[2].getAttribute('tabindex')).toBe('0');
+      expect(btns[1].getAttribute('aria-selected')).toBe('false');
+      expect(btns[1].getAttribute('tabindex')).toBe('-1');
+      expect(panels[2].classList.contains('hidden')).toBe(false);
+      expect(panels[1].classList.contains('hidden')).toBe(true);
+      expect(onChange).toHaveBeenLastCalledWith({ index: 2, tab: btns[2], panel: panels[2], previousIndex: 1 });
+
+      // ArrowRight at index 3 wraps around disabled index 0 -> index 1
+      btns[2].dispatch('keydown', { key: 'ArrowRight' });
+      expect(doc.activeElement).toBe(btns[3]);
+      btns[3].dispatch('keydown', { key: 'ArrowRight' });
+      expect(doc.activeElement).toBe(btns[1]);
+      expect(binding.getActiveIndex()).toBe(1);
+
+      // ArrowLeft from index 1 wraps around disabled index 0 -> index 3
+      const l1 = btns[1].dispatch('keydown', { key: 'ArrowLeft' });
+      expect(l1.defaultPrevented).toBe(true);
+      expect(doc.activeElement).toBe(btns[3]);
+      expect(btns[3].getAttribute('aria-selected')).toBe('true');
+      expect(panels[3].classList.contains('hidden')).toBe(false);
+
+      // Home skips disabled tab 0 and selects first enabled tab (index 1); End jumps to index 3
+      btns[3].dispatch('keydown', { key: 'Home' });
+      expect(doc.activeElement).toBe(btns[1]);
+      expect(binding.getActiveIndex()).toBe(1);
+
+      btns[1].dispatch('keydown', { key: 'End' });
+      expect(doc.activeElement).toBe(btns[3]);
+      expect(binding.getActiveIndex()).toBe(3);
+
+      // Clicking disabled tab is ignored; clicking child SVG inside enabled tab selects it
+      btns[0].dispatch('click');
+      expect(binding.getActiveIndex()).toBe(3);
+
+      btns[2].querySelector('svg').dispatch('click');
+      expect(binding.getActiveIndex()).toBe(2);
+      expect(panels[2].classList.contains('hidden')).toBe(false);
+      expect(panels[3].classList.contains('hidden')).toBe(true);
+
+      // Re-binding replaces previous listeners cleanly (no duplicate onChange invocations)
+      const onChange2 = vi.fn();
+      const rebound = bindTabs(host, { onChange: onChange2 });
+      btns[1].dispatch('click');
+      expect(onChange2).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledTimes(7);
+
+      rebound.selectIndex(3, { focus: true });
+      expect(doc.activeElement).toBe(btns[3]);
+      expect(rebound.getActiveIndex()).toBe(3);
+      rebound.destroy();
+    });
+
+    it('supports vertical orientation (ArrowUp/ArrowDown) and manual activation mode (activateOnFocus: false)', () => {
+      const { doc, parse } = createDomHarness();
+      const onChange = vi.fn();
+      const host = parse(`
+        <div>
+          ${tabs({
+            containerId: 'vert-tabs',
+            orientation: 'vertical',
+            activeIndex: 0,
+            items: [
+              { label: 'ขั้นตอน 1', panelId: 'vp-0' },
+              { label: 'ขั้นตอน 2', panelId: 'vp-1' },
+              { label: 'ขั้นตอน 3', panelId: 'vp-2' }
+            ]
+          })}
+          <div id="vp-0">1</div>
+          <div id="vp-1">2</div>
+          <div id="vp-2">3</div>
+        </div>
+      `);
+
+      const tablist = host.querySelector('#vert-tabs');
+      expect(tablist.getAttribute('aria-orientation')).toBe('vertical');
+
+      const binding = bindTabs(host, { activateOnFocus: false, onChange });
+      const btns = host.querySelectorAll('[role="tab"]');
+      const panels = ['#vp-0', '#vp-1', '#vp-2'].map(s => host.querySelector(s));
+
+      // Horizontal arrows do not intercept vertical tablist
+      btns[0].focus();
+      const horiz = btns[0].dispatch('keydown', { key: 'ArrowRight' });
+      expect(horiz.defaultPrevented).toBe(false);
+      expect(doc.activeElement).toBe(btns[0]);
+
+      // ArrowDown moves focus and roving tabindex without activating panel yet
+      const down = btns[0].dispatch('keydown', { key: 'ArrowDown' });
+      expect(down.defaultPrevented).toBe(true);
+      expect(doc.activeElement).toBe(btns[1]);
+      expect(btns[1].getAttribute('tabindex')).toBe('0');
+      expect(btns[0].getAttribute('tabindex')).toBe('-1');
+      expect(btns[0].getAttribute('aria-selected')).toBe('true');
+      expect(btns[1].getAttribute('aria-selected')).toBe('false');
+      expect(panels[0].classList.contains('hidden')).toBe(false);
+      expect(panels[1].classList.contains('hidden')).toBe(true);
+      expect(onChange).not.toHaveBeenCalled();
+
+      // Enter activates the focused tab and synchronizes panels
+      const enter = btns[1].dispatch('keydown', { key: 'Enter' });
+      expect(enter.defaultPrevented).toBe(true);
+      expect(binding.getActiveIndex()).toBe(1);
+      expect(btns[1].getAttribute('aria-selected')).toBe('true');
+      expect(panels[1].classList.contains('hidden')).toBe(false);
+      expect(panels[0].classList.contains('hidden')).toBe(true);
+      expect(onChange).toHaveBeenCalledTimes(1);
+
+      // ArrowUp wraps to last tab (index 2) and Space activates it
+      btns[1].dispatch('keydown', { key: 'ArrowUp' });
+      expect(doc.activeElement).toBe(btns[0]);
+      btns[0].dispatch('keydown', { key: 'ArrowUp' });
+      // From 1 -> 0 -> 2
+      expect(doc.activeElement).toBe(btns[2]);
+      const space = btns[2].dispatch('keydown', { key: ' ' });
+      expect(space.defaultPrevented).toBe(true);
+      expect(binding.getActiveIndex()).toBe(2);
+      expect(panels[2].classList.contains('hidden')).toBe(false);
     });
   });
 });
