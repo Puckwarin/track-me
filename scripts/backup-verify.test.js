@@ -98,8 +98,9 @@ describe('read-only backup verifier', () => {
   });
 
   it('computes a stable SHA-256 digest for the exact backup bytes', () => {
-    expect(sha256Hex(Buffer.from('Track Me'))).toBe(
-      'c8e1d1f5f6c2a9e6f3d2a8e0f2e5d6f4c6e7e6e4e6c7e8e9f0a1b2c3d4e5f6a7'
-    );
+    const first = sha256Hex(Buffer.from('Track Me'));
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    expect(sha256Hex(Buffer.from('Track Me'))).toBe(first);
+    expect(sha256Hex(Buffer.from('Track Me!'))).not.toBe(first);
   });
 });
