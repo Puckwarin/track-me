@@ -74,3 +74,28 @@ The target schema version is `1.0`. Migration modules declare explicit source an
 ## Legacy fields
 
 Recognized fields are mapped explicitly. Unknown or unsupported fields are retained under `legacyFields` by migrations that support preservation. Legacy fields are never silently dropped. A migration must define an explicit rule before deleting or coercing data.
+
+## Collection coverage report
+
+| Collection | Canonical schema | Legacy migration | Status / unresolved ambiguity |
+|---|---|---|---|
+| `food_records` | Supported | Yes | Supported; legacy aliases evidenced by current sanitizer. |
+| `period_records` | Supported | Yes | Supported. |
+| `body_records` | Supported | Yes | Supported; body source requires at least one evidenced measurement. |
+| `symptom_records` | Supported | Yes | Supported. |
+| `custom_foods` | Unsupported | No | No migration foundation schema added; source evidence exists but canonical migration/field contract remains unresolved for this work package. |
+| `skincare_products` | Supported | Yes | Supported. |
+| `skin_records` | Supported | Yes | Supported. |
+| `ingredient_blacklist` | Unsupported | No | Not represented canonically; legacy structure/requirements not established sufficiently for restore eligibility. |
+| `pet_profiles` | Supported | Yes | Supported. |
+| `pet_care_records` | Supported | Yes | Supported. |
+| `pet_food_records` | Supported | Yes | Supported. |
+| `tracked_products` | Unsupported | No | Canonical migration/schema intentionally omitted pending documented source contract. |
+| `replacement_records` | Unsupported | No | Canonical migration/schema intentionally omitted pending documented source contract. |
+| `workout_records` | Supported | No | Canonical entity in v1 schema; no legacy-to-v1 migration module. |
+| `workout_templates` | Supported | No | Canonical entity in v1 schema; no legacy-to-v1 migration module. |
+| `expense_records` | Supported | No | Canonical entity in v1 schema; no legacy-to-v1 migration module. |
+| `settings` | Supported | No | Heterogeneous settings documents; no universal migration added. |
+| `lab_records` | Unsupported | No | Canonical entity intentionally omitted; source format requires further evidence before restore eligibility. |
+
+`SCHEMA_V1.entities` and `src/collections.js` must be compared during restore preview. Unsupported canonical entities or payload collections block `canRestore`; unsupported records are preserved for inspection where safe and are never silently discarded.

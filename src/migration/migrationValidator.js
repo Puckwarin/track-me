@@ -70,6 +70,35 @@ export function validateRecord(record, collection, phase) {
   return { valid: true };
 }
 
+export function validateRecordDetailed(record, collection, requireRecordSchemaVersion = false) {
+  if (!isRecord(record)) return [{ field: null, reason: 'record_must_be_object' }];
+  const entity = SCHEMA_V1.entities[collection];
+  if (!entity) return [{ field: null, reason: 'unsupported_collection' }];
+
+  if (requireRecordSchemaVersion) {
+    if (!Object.hasOwn(record, 'schemaVersion')) return [{ field: 'schemaVersion', reason: 'missing_record_schema_version' }];
+    if (record.schemaVersion !== SCHEMA_V1.version) return [{ field: 'schemaVersion', reason: 'invalid_record_schema_version' }];
+  }
+
+  const errors = [];
+  for (const field of entity.required ?? []) {
+    if (!Object.hasOwn(record, field)) errors.push({ field, reason: 'missing_required_field' });
+    else if (record[field] === null) errors.push({ field, reason: 'explicit_null_required_field' });
+  }
+
+  for (const [field, schemaType] of Object.entries(entity.fields)) {
+    if (!Object.hasOwn(record, field)) continue;
+    const result = validateType(record[field], schemaType);
+    if (!result.valid) {
+      if (result.error === 'explicit_null') errors.push({ field, reason: 'explicit_null_optional_field' });
+      else if (result.error === 'invalid_type') errors.push({ field, reason: `invalid_type:${schemaType}` });
+      else if (result.error === 'invalid_value') errors.push({ field, reason: 'invalid_value' });
+      else errors.push({ field, reason: result.error });
+    }
+  }
+  return errors;
+}
+
 export function validateRecordInput(record, collection) {
   return validateRecord(record, collection, 'input');
 }

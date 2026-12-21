@@ -216,4 +216,15 @@ describe('migration foundation', () => {
     const care = migrate('pet_care_records', [{ id: 'care-ts', date: '2026-12-21', type: 'Synthetic', timestamp: '2026-12-21T00:00:00Z' }]);
     expect(care.records[0].createdAt).toBe('2026-12-21T00:00:00Z');
   });
+
+  it('handles low years and leap years without Date.UTC normalization', async () => {
+    const { timestamp, calendarDate } = await import('./migrations/legacyUtils.js');
+    expect(timestamp('0096-02-29T00:00:00Z')).toBe(true);
+    expect(timestamp('0099-02-29T00:00:00Z')).toBe(false);
+    expect(timestamp('0000-02-29T00:00:00Z')).toBe(true);
+    expect(timestamp('2000-02-29T23:59:59.123Z')).toBe(true);
+    expect(timestamp('1900-02-29T00:00:00Z')).toBe(false);
+    expect(calendarDate('0096-02-29')).toBe(true);
+    expect(calendarDate('0099-02-29')).toBe(false);
+  });
 });
