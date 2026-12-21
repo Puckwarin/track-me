@@ -58,6 +58,7 @@ describe('backup export, restore planning, and batched commit', () => {
     expect(payload).toMatchObject({
       app: BACKUP_APP,
       version: BACKUP_VERSION,
+      schemaVersion: '1.0',
       exportDate: '2026-11-17',
       backupScope: { type: 'full' },
     });

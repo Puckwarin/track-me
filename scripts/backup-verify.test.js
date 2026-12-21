@@ -10,6 +10,7 @@ import {
 const completePayload = () => ({
   app: BACKUP_APP,
   version: '4.8.0',
+  schemaVersion: '1.0',
   exportDate: '2026-12-21',
   data: Object.fromEntries(COLLECTIONS.map(collection => [collection, []]))
 });
@@ -37,6 +38,7 @@ describe('read-only backup verifier', () => {
     const payload = {
       app: BACKUP_APP,
       version: '4.8.0',
+      schemaVersion: '1.0',
       exportDate: '2026-12-21',
       backupScope: { type: 'partial', collections: ['food_records'] },
       data: { food_records: [] }

@@ -186,4 +186,34 @@ describe('migration foundation', () => {
     expect(both.records[0].createdAt).toBe('2026-12-20T00:00:00.000Z');
     expect(both.records[0].legacyFields.timestamp).toBe('2026-12-21T00:00:00.000Z');
   });
+
+  it('strictly validates UTC ISO timestamps and rejects timezone-less or impossible values', () => {
+    for (const value of [
+      '2026-12-21T00:00:00',
+      '2026-12-21T00:00:00+07:00',
+      '2026-02-30T00:00:00Z',
+      '2026-12-21T24:00:00Z',
+      '2026-12-21T00:60:00Z',
+      '2026-12-21T00:00:60Z'
+    ]) {
+      expect(migrate('body_records', [{ id: 'body-ts', date: '2026-12-21', weight: 55, createdAt: value }]).failures[0].reason).toContain('invalid_timestamp');
+    }
+    const valid = migrate('body_records', [{ id: 'body-ts', date: '2026-12-21', weight: 55, createdAt: '2026-12-21T00:00:00.123Z' }]);
+    expect(valid.records).toHaveLength(1);
+    expect(valid.records[0].createdAt).toBe('2026-12-21T00:00:00.123Z');
+  });
+
+  it('applies timestamp mapping consistently across period, symptom, skin and pet migrations', () => {
+    const period = migrate('period_records', [{ id: 'period-ts', start: '2026-12-21', timestamp: '2026-12-21T00:00:00Z' }]);
+    expect(period.records[0].createdAt).toBe('2026-12-21T00:00:00Z');
+
+    const symptom = migrate('symptom_records', [{ id: 'symptom-ts', date: '2026-12-21', timestamp: '2026-12-21T00:00:00Z' }]);
+    expect(symptom.records[0].updatedAt).toBe('2026-12-21T00:00:00Z');
+
+    const skin = migrate('skin_records', [{ id: 'skin-ts', date: '2026-12-21', timestamp: '2026-12-21T00:00:00Z' }]);
+    expect(skin.records[0].updatedAt).toBe('2026-12-21T00:00:00Z');
+
+    const care = migrate('pet_care_records', [{ id: 'care-ts', date: '2026-12-21', type: 'Synthetic', timestamp: '2026-12-21T00:00:00Z' }]);
+    expect(care.records[0].createdAt).toBe('2026-12-21T00:00:00Z');
+  });
 });

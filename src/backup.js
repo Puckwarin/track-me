@@ -70,6 +70,7 @@ export function buildBackupPayload(data, exportDate = localDateStr()) {
   return {
     app: BACKUP_APP,
     version: BACKUP_VERSION,
+    schemaVersion: '1.0',
     exportDate,
     backupScope: { type: 'full', collections: Object.freeze([...Object.keys(SANITIZERS)]) },
     data

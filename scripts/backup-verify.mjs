@@ -141,6 +141,7 @@ export function inspectBackup(payload) {
   const warnings = [];
   if (scope.kind === 'invalid') warnings.push('backup_metadata_invalid');
   if (typeof payload.version !== 'string' || !payload.version.trim()) warnings.push('backup_metadata_invalid');
+  if (payload.schemaVersion !== '1.0') warnings.push('schema_version_missing_or_incompatible');
   if (!validExportDate(payload.exportDate)) warnings.push('backup_metadata_invalid');
   if (scope.kind !== 'partial' && missingCollections.length) warnings.push('backup_incomplete_missing_collections');
   if (scope.kind === 'partial' && missingCollections.length) warnings.push('partial_scope_missing_collections');
@@ -161,6 +162,7 @@ export function inspectBackup(payload) {
     backupScope: scope.kind,
     declaredScopeCollections: scope.kind === 'partial' ? [...scope.collections] : null,
     backupVersion: typeof payload.version === 'string' ? payload.version : null,
+    schemaVersion: typeof payload.schemaVersion === 'string' ? payload.schemaVersion : null,
     exportDate: typeof payload.exportDate === 'string' ? payload.exportDate : null,
     status: warnings.length ? 'REVIEW_REQUIRED' : 'STRUCTURE_VALID',
     completeForKnownCollections: scope.kind !== 'invalid'

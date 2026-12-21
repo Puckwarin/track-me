@@ -38,6 +38,18 @@ Historical-format evidence is limited to aliases visibly used by the current san
 - If both forms are present, both source values are preserved: the canonical field remains in the migrated record and legacy `timestamp` is retained in `legacyFields.timestamp`.
 - `timestamp`, `createdAt`, and `updatedAt` must be ISO timestamps; calendar dates remain `YYYY-MM-DD`.
 
+## UTC timestamp rule
+
+Canonical timestamps must be ISO-8601 strings with an explicit UTC marker: `Z`, `+00:00`, or `-00:00`. Timezone-less strings and offset timestamps are rejected. Calendar components and time components are checked rather than normalized; valid source strings are preserved exactly.
+
+## Additional canonical domains
+
+The schema 1.0 foundation also records canonical structures for `expense_records`, `workout_records`, `workout_templates`, and settings/preferences. These definitions are broader source-derived structures, not new migrations. Constraints not established by the existing sanitizers are intentionally omitted; settings documents are heterogeneous and require collection-specific legacy rules rather than a universal speculative shape.
+
+## Backup and restore preview
+
+Backups carry `schemaVersion: "1.0"` and an explicit full or partial scope. `previewBackupRestore` is a non-destructive dry-run: it performs no writes, reports duplicate/conflicting/malformed records and unknown fields, and always returns an empty operation list. Restore execution is intentionally not implemented in this foundation. Unknown fields may be present in preview records but unsupported canonical collections are reported rather than silently converted.
+
 Relationships are represented by existing identifier fields, including `petId` on pet care records and optional application-defined identifiers on other records. This schema does not add inferred database-specific foreign-key constraints.
 
 ## Types and validation
