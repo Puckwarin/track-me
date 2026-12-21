@@ -14,6 +14,23 @@ This schema is an initial migration target derived from Track Me features that a
 - `pet_care_records`: dated pet care events.
 - `settings`: account/application settings documents.
 
+## Supported legacy-to-1.0 migrations
+
+The migration registry currently includes source-version `legacy` mappings for:
+
+- `body_records`: source fields come from `SANITIZERS.body_records`. Required legacy fields are `id` and `date`, plus at least one recognized measurement. Optional measurements and metadata are copied when present; malformed present values fail rather than being coerced.
+- `period_records`: source fields come from `SANITIZERS.period_records`; `start` is required and `end`, if present, must be a valid later-or-equal calendar date. Legacy `timestamp` is mapped to `createdAt`.
+- `symptom_records`: source fields come from `SANITIZERS.symptom_records`; `id` and `date` are required. `symptoms`, when present, must be an object.
+- `skincare_products`: source fields come from `SANITIZERS.skincare_products`; `id` and non-empty `name` are required. Optional calendar dates and PAO months are validated.
+- `skin_records`: source fields come from `SANITIZERS.skin_records`; `id` and `date` are required and `symptoms`, when present, must be an object.
+- `pet_profiles`: source fields come from `SANITIZERS.pet_profiles`; `id`, non-empty `name`, and positive numeric `weightKg` are required.
+- `pet_care_records`: source fields come from `SANITIZERS.pet_care_records`; `id`, `date`, and non-empty `type` are required. Legacy `timestamp` is mapped to `createdAt`.
+- `pet_food_records`: source fields come from `SANITIZERS.pet_food_records`; `id`, `date`, non-empty `name`, and positive numeric `grams` are required.
+
+Known fields are mapped explicitly. Unknown fields are preserved in `legacyFields`, where the migration implementation considers preservation safe. Duplicate IDs are reported and are not silently deduplicated. Conflicting duplicate records are migrated independently.
+
+Historical-format evidence is limited to aliases visibly used by the current sanitizer (for example `timestamp` -> `createdAt`). No additional undocumented historical formats are inferred.
+
 Relationships are represented by existing identifier fields, including `petId` on pet care records and optional application-defined identifiers on other records. This schema does not add inferred database-specific foreign-key constraints.
 
 ## Types and validation

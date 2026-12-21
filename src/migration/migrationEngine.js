@@ -50,8 +50,8 @@ export function migrateCollection({
         return;
       }
       migrated.push(output);
-    } catch {
-      failures.push({ index, reason: 'transformation_failed' });
+    } catch (error) {
+      failures.push({ index, reason: error?.code || 'transformation_failed' });
     }
   });
 

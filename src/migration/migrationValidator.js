@@ -1,4 +1,5 @@
 import { SCHEMA_V1 } from './schema/v1.js';
+import { calendarDate } from './migrations/legacyUtils.js';
 
 export function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -20,6 +21,8 @@ export function validateRecordInput(record, collection) {
       return { valid: false, error: `missing_required_field:${field}` };
     }
   }
+  if (Object.hasOwn(record, 'date') && !calendarDate(record.date)) return { valid: false, error: 'invalid_calendar_date' };
+  if (Object.hasOwn(record, 'start') && !calendarDate(record.start)) return { valid: false, error: 'invalid_calendar_date' };
   return { valid: true };
 }
 
@@ -36,5 +39,7 @@ export function validateRecordOutput(record, collection) {
       return { valid: false, error: `missing_required_field:${field}` };
     }
   }
+  if (Object.hasOwn(record, 'date') && !calendarDate(record.date)) return { valid: false, error: 'invalid_calendar_date' };
+  if (Object.hasOwn(record, 'start') && !calendarDate(record.start)) return { valid: false, error: 'invalid_calendar_date' };
   return { valid: true };
 }

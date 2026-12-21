@@ -1,4 +1,9 @@
 import { LEGACY_TO_V1_FOOD } from './migrations/legacy-to-v1.js';
+import { LEGACY_TO_V1_BODY } from './migrations/body-v1.js';
+import { LEGACY_TO_V1_PERIOD } from './migrations/period-v1.js';
+import { LEGACY_TO_V1_SYMPTOM } from './migrations/symptom-v1.js';
+import { LEGACY_TO_V1_SKINCARE_PRODUCT, LEGACY_TO_V1_SKIN_RECORD } from './migrations/skincare-v1.js';
+import { LEGACY_TO_V1_PET_PROFILE, LEGACY_TO_V1_PET_CARE, LEGACY_TO_V1_PET_FOOD } from './migrations/pet-v1.js';
 
 export function createMigrationRegistry() {
   const migrations = new Map();
@@ -23,3 +28,13 @@ export function createMigrationRegistry() {
 export const migrationRegistry = createMigrationRegistry();
 
 migrationRegistry.register(LEGACY_TO_V1_FOOD);
+for (const migration of [
+  LEGACY_TO_V1_BODY,
+  LEGACY_TO_V1_PERIOD,
+  LEGACY_TO_V1_SYMPTOM,
+  LEGACY_TO_V1_SKINCARE_PRODUCT,
+  LEGACY_TO_V1_SKIN_RECORD,
+  LEGACY_TO_V1_PET_PROFILE,
+  LEGACY_TO_V1_PET_CARE,
+  LEGACY_TO_V1_PET_FOOD
+]) migrationRegistry.register(migration);
