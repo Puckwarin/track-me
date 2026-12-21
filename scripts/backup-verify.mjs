@@ -19,6 +19,49 @@ export const EXPECTED_COLLECTIONS = Object.freeze([...COLLECTIONS]);
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+function validExportDate(value) {
+  if (typeof value !== 'string' || !value) return false;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year
+      && date.getUTCMonth() === month - 1
+      && date.getUTCDate() === day;
+  }
+  return /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+function normalizeScope(payload) {
+  const raw = payload.backupScope ?? payload.scope ?? payload.metadata?.backupScope ?? payload.metadata?.scope;
+  if (raw == null) return { kind: 'legacy', declared: false };
+
+  const scope = typeof raw === 'string' ? { type: raw } : raw;
+  if (!isRecord(scope)) return { kind: 'invalid', declared: true };
+
+  const type = scope.type ?? scope.kind;
+  if (type === 'full') {
+    const collections = scope.collections ?? scope.collectionNames;
+    if (collections != null && (
+      !Array.isArray(collections)
+      || collections.length !== EXPECTED_COLLECTIONS.length
+      || collections.some(collection => typeof collection !== 'string' || !EXPECTED_COLLECTIONS.includes(collection))
+      || new Set(collections).size !== collections.length
+    )) {
+      return { kind: 'invalid', declared: true };
+    }
+    return { kind: 'full', declared: true };
+  }
+  if (type !== 'partial') return { kind: 'invalid', declared: true };
+
+  const collections = scope.collections ?? scope.collectionNames;
+  if (!Array.isArray(collections) || collections.length === 0
+    || collections.some(collection => typeof collection !== 'string' || !EXPECTED_COLLECTIONS.includes(collection))
+    || new Set(collections).size !== collections.length) {
+    return { kind: 'invalid', declared: true };
+  }
+  return { kind: 'partial', declared: true, collections: [...collections] };
+}
+
 export function parseBackupText(rawText) {
   let payload;
   try {
@@ -41,7 +84,16 @@ export function inspectBackup(payload) {
 
   const expected = new Set(EXPECTED_COLLECTIONS);
   const present = Object.keys(payload.data);
-  const missingCollections = EXPECTED_COLLECTIONS.filter(name => !Object.hasOwn(payload.data, name));
+  const scope = normalizeScope(payload);
+  const scopedCollections = scope.kind === 'partial'
+    ? scope.collections
+    : scope.kind === 'full'
+      ? EXPECTED_COLLECTIONS
+      : EXPECTED_COLLECTIONS;
+  const missingCollections = scopedCollections.filter(name => !Object.hasOwn(payload.data, name));
+  const outOfScopeCollections = scope.kind === 'partial'
+    ? present.filter(name => expected.has(name) && !scope.collections.includes(name))
+    : [];
   const unknownCollections = present.filter(name => !expected.has(name));
   const invalidCollections = [];
   const duplicateIds = [];
@@ -50,6 +102,7 @@ export function inspectBackup(payload) {
   const counts = {};
 
   for (const collection of present) {
+    if (scope.kind === 'partial' && !scope.collections.includes(collection)) continue;
     const rows = payload.data[collection];
     if (!Array.isArray(rows)) {
       invalidCollections.push(collection);
@@ -86,7 +139,12 @@ export function inspectBackup(payload) {
   }
 
   const warnings = [];
-  if (missingCollections.length) warnings.push('backup_incomplete_missing_collections');
+  if (scope.kind === 'invalid') warnings.push('backup_metadata_invalid');
+  if (typeof payload.version !== 'string' || !payload.version.trim()) warnings.push('backup_metadata_invalid');
+  if (!validExportDate(payload.exportDate)) warnings.push('backup_metadata_invalid');
+  if (scope.kind !== 'partial' && missingCollections.length) warnings.push('backup_incomplete_missing_collections');
+  if (scope.kind === 'partial' && missingCollections.length) warnings.push('partial_scope_missing_collections');
+  if (outOfScopeCollections.length) warnings.push('partial_scope_collections_outside_declared_scope');
   if (unknownCollections.length) warnings.push('unknown_collections_present');
   if (invalidCollections.length) warnings.push('collection_value_is_not_array');
   if (duplicateIds.length) warnings.push('duplicate_document_ids');
@@ -100,19 +158,28 @@ export function inspectBackup(payload) {
 
   return {
     app: BACKUP_APP,
+    backupScope: scope.kind,
+    declaredScopeCollections: scope.kind === 'partial' ? [...scope.collections] : null,
     backupVersion: typeof payload.version === 'string' ? payload.version : null,
     exportDate: typeof payload.exportDate === 'string' ? payload.exportDate : null,
     status: warnings.length ? 'REVIEW_REQUIRED' : 'STRUCTURE_VALID',
-    completeForKnownCollections: missingCollections.length === 0
+    completeForKnownCollections: scope.kind !== 'invalid'
+      && missingCollections.length === 0
       && invalidCollections.length === 0
       && duplicateIds.length === 0
       && missingIds.length === 0
-      && sensitiveSettings.length === 0,
+      && sensitiveSettings.length === 0
+      && outOfScopeCollections.length === 0,
     expectedCollectionCount: EXPECTED_COLLECTIONS.length,
-    presentCollectionCount: present.filter(name => expected.has(name) && Array.isArray(payload.data[name])).length,
+    presentCollectionCount: present.filter(name =>
+      expected.has(name)
+      && (scope.kind !== 'partial' || scope.collections.includes(name))
+      && Array.isArray(payload.data[name])
+    ).length,
     totalDocuments,
     collectionCounts: counts,
     missingCollections,
+    outOfScopeCollections,
     unknownCollections,
     invalidCollections,
     duplicateIdCollections: [...new Set(duplicateIds)],

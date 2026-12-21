@@ -9,6 +9,7 @@ import {
   filterRestoreRows,
   markExistingRestoreItems
 } from './backup.js';
+import { SANITIZERS } from './schema.js';
 
 const snapOf = rows => ({
   docs: rows.map(({ id, ...rest }) => ({
@@ -54,12 +55,14 @@ describe('backup export, restore planning, and batched commit', () => {
     expect(data.expense_records.find(r => r.id === 'lg1')?.amount).toBe(55);
 
     const payload = buildBackupPayload(data, '2026-11-17');
-    expect(payload).toEqual({
+    expect(payload).toMatchObject({
       app: BACKUP_APP,
       version: BACKUP_VERSION,
       exportDate: '2026-11-17',
-      data
+      backupScope: { type: 'full' },
     });
+    expect(payload.backupScope.collections).toEqual(Object.keys(SANITIZERS));
+    expect(payload.data).toBe(data);
   });
 
   it('rejects oversized, malformed, or non-TrackMe backup files', () => {

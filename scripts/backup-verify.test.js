@@ -37,15 +37,48 @@ describe('read-only backup verifier', () => {
     const payload = {
       app: BACKUP_APP,
       version: '4.8.0',
+      exportDate: '2026-12-21',
+      backupScope: { type: 'partial', collections: ['food_records'] },
       data: { food_records: [] }
     };
 
     const result = inspectBackup(payload);
 
+    expect(result.status).toBe('STRUCTURE_VALID');
+    expect(result.backupScope).toBe('partial');
+    expect(result.completeForKnownCollections).toBe(true);
+    expect(result.missingCollections).toEqual([]);
+  });
+
+  it('requires all collections for an explicit full backup', () => {
+    const payload = completePayload();
+    payload.backupScope = { type: 'full', collections: [...COLLECTIONS] };
+    delete payload.data.settings;
+
+    const result = inspectBackup(payload);
+
+    expect(result.backupScope).toBe('full');
     expect(result.status).toBe('REVIEW_REQUIRED');
-    expect(result.completeForKnownCollections).toBe(false);
     expect(result.missingCollections).toContain('settings');
-    expect(result.warnings).toContain('backup_incomplete_missing_collections');
+  });
+
+  it('does not treat collections outside a declared partial scope as corruption', () => {
+    const payload = completePayload();
+    payload.backupScope = { type: 'partial', collections: ['food_records'] };
+    payload.data = { food_records: [{ id: 'synthetic-food', name: 'synthetic', calories: 1 }] };
+
+    expect(inspectBackup(payload).status).toBe('STRUCTURE_VALID');
+  });
+
+  it('rejects invalid backup metadata and partial scope declarations', () => {
+    const payload = completePayload();
+    payload.exportDate = '2026-02-30';
+    payload.backupScope = { type: 'partial', collections: ['not_a_collection'] };
+
+    const result = inspectBackup(payload);
+
+    expect(result.status).toBe('REVIEW_REQUIRED');
+    expect(result.warnings).toContain('backup_metadata_invalid');
   });
 
   it('flags duplicate IDs, malformed collection values, and records without IDs', () => {

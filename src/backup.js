@@ -67,7 +67,13 @@ export async function collectBackupData(uid, cols, fetchCollectionDocs = c => ge
 }
 
 export function buildBackupPayload(data, exportDate = localDateStr()) {
-  return { app: BACKUP_APP, version: BACKUP_VERSION, exportDate, data };
+  return {
+    app: BACKUP_APP,
+    version: BACKUP_VERSION,
+    exportDate,
+    backupScope: { type: 'full', collections: Object.freeze([...Object.keys(SANITIZERS)]) },
+    data
+  };
 }
 
 export function buildRestorePlan(rawText, fileSize = 0) {
