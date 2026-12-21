@@ -1,6 +1,6 @@
 import { calendarDate, fail, finiteNumber, withLegacyFields } from './legacyUtils.js';
 
-const KNOWN = ['id','date','weight','bust','waist','hip','arm','thigh','sleepHours','sleepMinutes','deepSleepMin','lightSleepMin','remSleepMin','bedTime','wakeTime','steps','distanceKm','activeKcal','source','note','createdAt','updatedAt','timestamp'];
+const KNOWN = ['id','date','weight','bust','waist','hip','arm','thigh','sleepHours','sleepMinutes','deepSleepMin','lightSleepMin','remSleepMin','bedTime','wakeTime','steps','distanceKm','activeKcal','source','note','createdAt','updatedAt'];
 const OPTIONAL_NUMBERS = ['weight','bust','waist','hip','arm','thigh','sleepHours','sleepMinutes','deepSleepMin','lightSleepMin','remSleepMin','steps','distanceKm','activeKcal'];
 
 export const LEGACY_TO_V1_BODY = {

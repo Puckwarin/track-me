@@ -7,7 +7,7 @@ export const LEGACY_TO_V1_FOOD = Object.freeze({
       'id', 'date', 'meal', 'meal_type', 'mealId', 'name', 'calories', 'protein', 'carbs', 'fat',
       'sugar', 'sodium', 'quantity', 'portionUnit', 'gramsPerUnit', 'unitNutrition', 'weighedGrams',
       'edibleFraction', 'edibleGrams', 'edibleUnitGrams', 'edibleFractionSource', 'customFoodId',
-      'copiedFrom', 'createdAt', 'updatedAt', 'timestamp'
+      'copiedFrom', 'createdAt', 'updatedAt'
     ]);
     const legacyFields = Object.fromEntries(
       Object.entries(record).filter(([key]) => !known.has(key))
@@ -21,7 +21,9 @@ export const LEGACY_TO_V1_FOOD = Object.freeze({
       ...(Object.hasOwn(record, 'protein') && { protein: record.protein }),
       ...(Object.hasOwn(record, 'carbs') && { carbs: record.carbs }),
       ...(Object.hasOwn(record, 'fat') && { fat: record.fat }),
-      ...(Object.hasOwn(record, 'createdAt') && { createdAt: record.createdAt }),
+      ...(Object.hasOwn(record, 'createdAt')
+        ? { createdAt: record.createdAt }
+        : Object.hasOwn(record, 'timestamp') ? { createdAt: record.timestamp } : {}),
       ...(Object.hasOwn(record, 'updatedAt') && { updatedAt: record.updatedAt }),
       ...(Object.keys(legacyFields).length > 0 && { legacyFields }),
       schemaVersion: '1.0'

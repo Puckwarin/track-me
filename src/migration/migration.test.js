@@ -3,6 +3,7 @@ import { migrateCollection } from './migrationEngine.js';
 import { migrationRegistry } from './migrationRegistry.js';
 import { buildMigrationReport, summarizeFailures } from './migrationReporter.js';
 import { SCHEMA_V1 } from './schema/v1.js';
+import { validateRecordOutput } from './migrationValidator.js';
 
 const migrateFood = records => migrateCollection({
   collection: 'food_records',
@@ -32,7 +33,7 @@ describe('migration foundation', () => {
     ]);
 
     expect(result.records).toHaveLength(1);
-    expect(result.failures).toEqual([{ index: 1, reason: 'missing_required_field:date' }]);
+    expect(result.failures).toEqual([{ index: 1, reason: 'invalid_calendar_date:date' }]);
     expect(JSON.stringify(summarizeFailures(result.failures))).not.toContain('synthetic');
   });
 
@@ -109,8 +110,8 @@ describe('migration foundation', () => {
 
     expect(result.records).toHaveLength(1);
     expect(result.failures.map(failure => failure.reason)).toEqual([
-      'invalid_calendar_date',
-      'invalid_field_type:weight',
+      'invalid_calendar_date:date',
+      'invalid_type:weight:number|null',
       'missing_measurement'
     ]);
     expect(source).toEqual(snapshot);
@@ -128,5 +129,61 @@ describe('migration foundation', () => {
     expect(first.records).toEqual(second.records);
     expect(first.records).toHaveLength(2);
     expect(first.duplicateIndexes).toEqual([1]);
+  });
+
+  it('reports missing required fields across supported collections without values or IDs', () => {
+    const cases = [
+      ['food_records', { date: '2026-12-21', name: 'Synthetic' }],
+      ['body_records', { date: '2026-12-21' }],
+      ['period_records', { id: 'synthetic-period' }],
+      ['symptom_records', { date: '2026-12-21' }],
+      ['skincare_products', { name: 'Synthetic' }],
+      ['skin_records', { date: '2026-12-21' }],
+      ['pet_profiles', { name: 'Synthetic', weightKg: 8 }],
+      ['pet_care_records', { date: '2026-12-21', type: 'Synthetic' }],
+      ['pet_food_records', { date: '2026-12-21', name: 'Synthetic', grams: 100 }]
+    ];
+    for (const [collection, record] of cases) {
+      const result = migrate(collection, [record]);
+      expect(result.failures[0].reason).toMatch(/missing_required_field/);
+    }
+  });
+
+  it('rejects invalid types, nested objects, arrays, dates and timestamps', () => {
+    expect(migrate('body_records', [{ id: 'b', date: '2026-12-21', weight: 'heavy' }]).failures[0].reason).toContain('invalid_type');
+    expect(migrate('symptom_records', [{ id: 's', date: '2026-12-21', symptoms: [] }]).failures[0].reason).toContain('invalid_type');
+    expect(migrate('pet_profiles', [{ id: 'p', name: 'Synthetic', weightKg: 8, weightHistory: {} }]).failures[0].reason).toContain('invalid_type');
+    expect(migrate('period_records', [{ id: 'p', start: '2026-02-30' }]).failures[0].reason).toContain('invalid_calendar_date');
+    expect(migrate('body_records', [{ id: 'b', date: '2026-12-21', weight: 55, createdAt: 'not-a-timestamp' }]).failures[0].reason).toContain('invalid_timestamp');
+  });
+
+  it('distinguishes explicit null optional fields and preserves unexpected fields', () => {
+    const nullable = migrate('period_records', [{ id: 'period-null', start: '2026-12-21', end: null }]);
+    expect(nullable.records).toHaveLength(1);
+
+    const explicit = migrate('period_records', [{ id: 'period-explicit', start: '2026-12-21', flow: null }]);
+    expect(explicit.records).toHaveLength(0);
+    expect(explicit.failures[0].reason).toContain('explicit_null_optional_field');
+
+    const unexpected = migrate('body_records', [{ id: 'body-unexpected', date: '2026-12-21', weight: 55, future: { safe: true } }]);
+    expect(unexpected.records[0].legacyFields).toEqual({ future: { safe: true } });
+  });
+
+  it('validates output shape and privacy-safe report contents', () => {
+    const invalidOutput = validateRecordOutput({ id: 'synthetic-output', date: '2026-12-21', name: 'Synthetic', schemaVersion: '1.0' }, 'food_records');
+    expect(invalidOutput.valid).toBe(true);
+
+    const report = buildMigrationReport({ collection: 'body_records', sourceVersion: 'legacy', targetVersion: '1.0', migratedCount: 0, failedCount: 1, duplicateCount: 0 });
+    expect(JSON.stringify(report)).not.toContain('synthetic');
+  });
+
+  it('maps legacy timestamp only when canonical timestamp is absent and preserves both sources otherwise', () => {
+    const mapped = migrate('body_records', [{ id: 'body-ts', date: '2026-12-21', weight: 55, timestamp: '2026-12-21T00:00:00.000Z' }]);
+    expect(mapped.records[0].createdAt).toBe('2026-12-21T00:00:00.000Z');
+    expect(mapped.records[0].legacyFields.timestamp).toBe('2026-12-21T00:00:00.000Z');
+
+    const both = migrate('body_records', [{ id: 'body-both', date: '2026-12-21', weight: 55, createdAt: '2026-12-20T00:00:00.000Z', timestamp: '2026-12-21T00:00:00.000Z' }]);
+    expect(both.records[0].createdAt).toBe('2026-12-20T00:00:00.000Z');
+    expect(both.records[0].legacyFields.timestamp).toBe('2026-12-21T00:00:00.000Z');
   });
 });

@@ -17,6 +17,11 @@ export function finiteNumber(value) {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+export function timestamp(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return false;
+  return !Number.isNaN(Date.parse(value));
+}
+
 export function preservedLegacyFields(record, knownFields) {
   const known = new Set(knownFields);
   return Object.fromEntries(Object.entries(record).filter(([key]) => !known.has(key)));

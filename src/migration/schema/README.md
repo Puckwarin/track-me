@@ -31,6 +31,13 @@ Known fields are mapped explicitly. Unknown fields are preserved in `legacyField
 
 Historical-format evidence is limited to aliases visibly used by the current sanitizer (for example `timestamp` -> `createdAt`). No additional undocumented historical formats are inferred.
 
+## Timestamp hardening
+
+- `timestamp` is a legacy instant alias evidenced in the application sanitizers.
+- If `createdAt`/`updatedAt` is absent, a valid legacy `timestamp` is mapped to `createdAt` (or `updatedAt` for symptom/skin records whose source sanitizer uses timestamp for updates).
+- If both forms are present, both source values are preserved: the canonical field remains in the migrated record and legacy `timestamp` is retained in `legacyFields.timestamp`.
+- `timestamp`, `createdAt`, and `updatedAt` must be ISO timestamps; calendar dates remain `YYYY-MM-DD`.
+
 Relationships are represented by existing identifier fields, including `petId` on pet care records and optional application-defined identifiers on other records. This schema does not add inferred database-specific foreign-key constraints.
 
 ## Types and validation

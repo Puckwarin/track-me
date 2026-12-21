@@ -1,6 +1,6 @@
 import { calendarDate, fail, withLegacyFields } from './legacyUtils.js';
 
-const KNOWN = ['id','start','end','flow','note','createdAt','updatedAt','timestamp'];
+const KNOWN = ['id','start','end','flow','note','createdAt','updatedAt'];
 
 export const LEGACY_TO_V1_PERIOD = {
   collection: 'period_records', sourceVersion: 'legacy', targetVersion: '1.0',

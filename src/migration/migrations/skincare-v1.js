@@ -16,7 +16,7 @@ export const LEGACY_TO_V1_SKINCARE_PRODUCT = {
   }
 };
 
-const SKIN_KNOWN = ['id','date','symptoms','result','updatedAt','timestamp'];
+const SKIN_KNOWN = ['id','date','symptoms','result','updatedAt'];
 export const LEGACY_TO_V1_SKIN_RECORD = {
   collection: 'skin_records', sourceVersion: 'legacy', targetVersion: '1.0',
   transform(record) {
@@ -24,7 +24,8 @@ export const LEGACY_TO_V1_SKIN_RECORD = {
     if (record.symptoms != null && (typeof record.symptoms !== 'object' || Array.isArray(record.symptoms))) fail('invalid_symptoms');
     const output = { id: record.id, date: record.date, schemaVersion: '1.0' };
     if (record.symptoms != null) output.symptoms = record.symptoms;
-    for (const field of ['result','updatedAt','timestamp']) if (Object.hasOwn(record, field)) output[field] = record[field];
+    for (const field of ['result','updatedAt']) if (Object.hasOwn(record, field)) output[field] = record[field];
+    if (!Object.hasOwn(record, 'updatedAt') && Object.hasOwn(record, 'timestamp')) output.updatedAt = record.timestamp;
     return withLegacyFields(output, record, SKIN_KNOWN);
   }
 };
