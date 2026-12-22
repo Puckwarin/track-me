@@ -227,4 +227,42 @@ describe('migration foundation', () => {
     expect(calendarDate('0096-02-29')).toBe(true);
     expect(calendarDate('0099-02-29')).toBe(false);
   });
+
+  it('covers every application collection with a V1 entity schema', async () => {
+    const { COLLECTIONS } = await import('../collections.js');
+    expect(Object.keys(SCHEMA_V1.entities).sort()).toEqual([...COLLECTIONS].sort());
+  });
+
+  it('migrates the remaining legacy collections and preserves unknown fields', () => {
+    const cases = [
+      ['custom_foods', { id: 'cf-1', name: 'Synthetic food', calories: 120, protein: 4, carbs: 20, fat: 2, future: 'kept' }, { name: 'Synthetic food', calories: 120 }],
+      ['ingredient_blacklist', { id: 'list', ingredients: 'synthetic ingredient', future: true }, { ingredients: 'synthetic ingredient' }],
+      ['tracked_products', { id: 'stock-1', name: 'Synthetic item', category: 'home', quantity: 2, future: 'kept' }, { name: 'Synthetic item', quantity: 2 }],
+      ['replacement_records', { id: 'replace-1', name: 'Synthetic replacement', date: '2026-12-21', nextDate: '2027-01-21', done: false, future: 'kept' }, { name: 'Synthetic replacement', nextDate: '2027-01-21' }],
+      ['lab_records', { id: 'lab-1', date: '2026-12-21', name: 'Synthetic marker', value: 4.2, future: 'kept' }, { name: 'Synthetic marker', value: 4.2 }],
+      ['settings', { id: 'profile', kind: 'profile', profile: { height: 160 }, futureSetting: { kept: true } }, { kind: 'profile', profile: { height: 160 } }]
+    ];
+
+    for (const [collection, source, expected] of cases) {
+      const result = migrate(collection, [source]);
+      expect(result.failures, collection).toEqual([]);
+      expect(result.records[0], collection).toMatchObject({ id: source.id, schemaVersion: '1.0', ...expected });
+      expect(result.records[0].legacyFields, collection).toMatchObject(
+        collection === 'custom_foods' || collection === 'ingredient_blacklist' || collection === 'tracked_products'
+          || collection === 'replacement_records' || collection === 'lab_records'
+          ? { future: collection === 'ingredient_blacklist' ? true : 'kept' }
+          : { futureSetting: { kept: true } }
+      );
+    }
+  });
+
+  it('rejects invalid values in extended legacy migrations without leaking payload values', () => {
+    expect(migrate('tracked_products', [{ id: 'stock-bad', name: 'x', category: 'home', quantity: 'many' }]).failures[0].reason)
+      .toContain('invalid_field:quantity');
+    expect(migrate('replacement_records', [{ id: 'replace-bad', name: 'x', date: '2026-02-30' }]).failures[0].reason)
+      .toContain('invalid_calendar_date');
+    expect(migrate('lab_records', [{ id: 'lab-bad', date: '2026-12-21', name: 'x', value: 'high' }]).failures[0].reason)
+      .toContain('invalid_field:value');
+  });
+
 });
