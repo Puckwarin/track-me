@@ -3,6 +3,13 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [Unreleased] - 2026-12-22
+
+### D+E+F V1 continuation (ยังไม่ใช่การรับรอง Functional V1)
+- Preview food watcher รองรับหลาย subscription และ disposer แยกต่อผู้ฟัง; reset/init จะยกเลิก watcher เก่าเพื่อป้องกัน callback ค้างจากหน้าจอก่อนหน้า
+- CSV export เติม apostrophe ให้ข้อความที่ spreadsheet อาจตีความเป็นสูตรหลัง whitespace/control characters; ค่า numeric ติดลบยังส่งออกตามเดิม
+- เพิ่ม unit coverage สำหรับ watcher teardown และ CSV formula injection; Firestore Emulator integration ยัง `BLOCKED` จาก Firebase CLI unexpected error/การเชื่อมต่อ remote config
+
 ## [Unreleased] - 2026-12-09
 
 ### Phase 2 Audit Remediation, Write Reliability & Hiwpinto Multi-Week Sync (ยังคงรุ่น `v7.0.0` · รอ Owner Authorization/Acceptance)

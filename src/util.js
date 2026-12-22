@@ -71,7 +71,11 @@ export function downloadFile(name, text, mime = 'text/plain') {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 export const csvCell = v => {
-  const s = v == null ? '' : String(v);
+  const isNumber = typeof v === 'number' && Number.isFinite(v);
+  let s = v == null ? '' : String(v);
+  // Preserve real numeric values (including negatives); neutralize text that
+  // spreadsheet applications may interpret as a formula after whitespace.
+  if (!isNumber && /^[\s\u0000-\u001f]*[=+@-]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 };
 // BOM ให้ Excel อ่านภาษาไทย (UTF-8) ถูกต้อง

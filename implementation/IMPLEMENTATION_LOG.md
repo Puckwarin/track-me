@@ -6,6 +6,8 @@
 
 ## Current Gate Status
 
+- **Track Me V1 D+E+F Continuation:** `IMPLEMENTED — PARTIAL; NOT V1 ACCEPTED` (2026-12-22, branch `work/d-e-f-v1-2026-12-22`; starting HEAD `1b66e101a2ddea18a8b2613ee56b99b57845685f`). Added preview watcher teardown/multiple-subscriber support and CSV formula-text neutralization while preserving numeric negatives. Local unit suite: 466 passed / 13 skipped; lint, lockfile and build passed. Firestore Emulator command was attempted but Firebase CLI exited with an unexpected error after reporting remote config/MOTD network unavailability; emulator evidence is `BLOCKED`. Repository workflow wiring and full V1 end-to-end/browser QA remain incomplete.
+
 - **Phase 0 Documentation Preparation:** Completed (`2026-12-04`)
 - **Phase 0 Documentation Revision 1:** Completed (`2026-12-05`)
 - **Phase 0 Documentation Revision 2:** Completed (`2026-12-05`)

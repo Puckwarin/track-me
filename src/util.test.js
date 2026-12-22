@@ -3,6 +3,7 @@ import { state, bumpAuthEpoch, runAccountResetHooks } from './state.js';
 import {
   addDays,
   addMonthsLocal,
+  csvCell,
   confirmDialog,
   daysBetween,
   isValidCalendarDate,
@@ -10,8 +11,20 @@ import {
   mondayOf,
   monthEndDate,
   openModal,
-  shiftMonth
+  shiftMonth,
+  toCsv
 } from './util.js';
+
+describe('CSV export safety', () => {
+  it('neutralizes formula-like text and preserves numeric negatives', () => {
+    expect(csvCell('=HYPERLINK("https://example.test")')).toContain("'=HYPERLINK(");
+    expect(csvCell('=HYPERLINK("https://example.test")')).toContain('""https://example.test""');
+    expect(csvCell('\t+SUM(1,2)')).toContain("'\t+SUM(1,2)");
+    expect(csvCell(-12.5)).toBe('-12.5');
+    expect(csvCell(0)).toBe('0');
+    expect(toCsv([['amount', 'note'], [-12.5, '@cmd']])).toContain("-12.5,'@cmd");
+  });
+});
 
 function stubModalDom() {
   class FakeElement {

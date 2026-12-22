@@ -168,6 +168,34 @@ describe('preview in-memory food and custom food mutations', () => {
     expect(watchedSnapshots.at(-1).length).toBe(initialCount);
   });
 
+  it('supports independent watcher teardown and clears watchers when the store resets', async () => {
+    const today = '2026-11-18';
+    initPreviewStore(today);
+    const first = vi.fn();
+    const second = vi.fn();
+    const stopFirst = registerPreviewFoodWatcher(today, first);
+    const stopSecond = registerPreviewFoodWatcher(today, second);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    stopFirst();
+    stopFirst();
+    await previewAddFood({ date: today, name: 'ข้าวต้ม', calories: 180 });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
+
+    resetPreviewStore();
+    stopSecond();
+    initPreviewStore(today);
+    await previewAddFood({ date: today, name: 'ไข่ต้ม', calories: 70 });
+    expect(second).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns a no-op disposer for invalid preview watchers', () => {
+    expect(() => registerPreviewFoodWatcher('', vi.fn())()).not.toThrow();
+    expect(() => registerPreviewFoodWatcher('2026-11-18', null)()).not.toThrow();
+  });
+
   it('supports custom food CRUD and updates state.customFoods', async () => {
     initPreviewStore('2026-11-18');
     const events = [];

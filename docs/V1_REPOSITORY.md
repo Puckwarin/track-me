@@ -26,3 +26,10 @@ Repository รองรับ `list`, `get`, `create`, `update` และ `delet
 ## ขอบเขตที่ยังไม่ปิด
 
 การเพิ่ม adapter ไม่ได้หมายความว่า UI ทุก feature ถูกย้ายมาใช้ Repository แล้ว และไม่ได้ยืนยันว่า end-to-end migration หรือ browser QA ผ่าน ต้องปิด feature wiring, atomic delete/transactional workflows และ integration tests ก่อนรับรอง Functional V1.
+
+## State และ CSV continuation (2026-12-22)
+
+- Preview food watchers รองรับผู้ฟังหลายรายและคืน disposer แยกต่อ subscription; `initPreviewStore()`/`resetPreviewStore()` ปิด watcher เก่าทั้งหมดเพื่อไม่ให้ callback ของหน้าจอเดิมทำงานต่อ
+- `csvCell()` neutralizes ค่า text ที่เริ่มด้วย whitespace/control characters แล้วตามด้วย `=`, `+`, `-` หรือ `@`; ค่าตัวเลข JavaScript (รวมค่าติดลบ) ยังคงเป็นตัวเลขเดิม
+- Unit tests ครอบคลุม teardown ของ watcher และ formula-like CSV text
+- Functional V1 ยังไม่รับรอง: UI workflows ยังไม่ได้ย้ายเข้า repository อย่างเป็นระบบ และ Firestore Emulator integration ต้องรันให้ผ่านก่อนใช้เป็นหลักฐาน

@@ -13,8 +13,7 @@ export const PREVIEW_USER = Object.freeze({
 });
 
 let previewStore = null;
-let watchedFoodDate = null;
-let watchedFoodCallback = null;
+const foodWatchers = new Set();
 
 export function isPreviewMode() {
   return Boolean(state.isPreview);
@@ -359,15 +358,13 @@ export function createPreviewDataset(today = localDateStr()) {
 
 export function initPreviewStore(today = localDateStr()) {
   previewStore = createPreviewDataset(today);
-  watchedFoodDate = null;
-  watchedFoodCallback = null;
+  foodWatchers.clear();
   return previewStore;
 }
 
 export function resetPreviewStore() {
   previewStore = null;
-  watchedFoodDate = null;
-  watchedFoodCallback = null;
+  foodWatchers.clear();
 }
 
 export function clearPreviewStorage() {
@@ -397,18 +394,23 @@ export function getPreviewFoodByDate(date) {
 }
 
 export function registerPreviewFoodWatcher(date, cb) {
-  watchedFoodDate = date;
-  watchedFoodCallback = cb;
+  if (typeof date !== 'string' || !date || typeof cb !== 'function') return () => {};
+  const watcher = { date, cb };
+  foodWatchers.add(watcher);
   cb(getPreviewFoodByDate(date));
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    foodWatchers.delete(watcher);
+  };
 }
 
 function syncFoodLiveState() {
   const today = localDateStr();
   state.todayFood = getPreviewFoodByDate(today);
   state.loaded = { ...(state.loaded || {}), todayFood: true };
-  if (watchedFoodCallback && watchedFoodDate) {
-    watchedFoodCallback(getPreviewFoodByDate(watchedFoodDate));
-  }
+  for (const { date, cb } of foodWatchers) cb(getPreviewFoodByDate(date));
   window.dispatchEvent(new Event('trackme:data-change'));
 }
 
