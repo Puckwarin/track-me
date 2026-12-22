@@ -69,9 +69,21 @@ export function createRecordRepository(store) {
       if (Object.hasOwn(patch, 'schemaVersion') && patch.schemaVersion !== SCHEMA_V1.version) {
         throw new RecordRepositoryError('schema_version_immutable');
       }
+      const applyPatch = current => assertValidRecord(
+        { ...current, ...patch, id, schemaVersion: SCHEMA_V1.version },
+        collection
+      );
+      if (typeof store.update === 'function') {
+        try {
+          return await store.update(uid, collection, id, applyPatch);
+        } catch (error) {
+          if (error?.code === 'record_not_found') throw new RecordRepositoryError('record_not_found');
+          throw error;
+        }
+      }
       const current = await store.get(uid, collection, id);
       if (current == null) throw new RecordRepositoryError('record_not_found');
-      const next = assertValidRecord({ ...current, ...patch, id, schemaVersion: SCHEMA_V1.version }, collection);
+      const next = applyPatch(current);
       await store.set(uid, collection, id, next);
       return next;
     },
