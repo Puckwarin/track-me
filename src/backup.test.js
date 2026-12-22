@@ -203,4 +203,28 @@ describe('backup export, restore planning, and batched commit', () => {
     expect(batches[2].b.commit).toHaveBeenCalledTimes(1);
     expect(batches[2].ops[4].ref).toBe('uid-1/food_records/item_804');
   });
+
+  it('reports partial batch failure counts without claiming success', async () => {
+    let commitCount = 0;
+    const createBatch = vi.fn(() => ({
+      set: vi.fn(),
+      commit: vi.fn(async () => {
+        commitCount += 1;
+        if (commitCount === 2) throw new Error('synthetic batch failure');
+      })
+    }));
+    const rows = Array.from({ length: 805 }, (_, i) => ({ c: 'food_records', id: `item_${i}`, data: {} }));
+
+    await expect(commitRestoreRows('uid-1', rows, {
+      firestore: {},
+      createBatch,
+      docRef: vi.fn((uid, c, id) => `${uid}/${c}/${id}`),
+      batchSize: 400
+    })).rejects.toMatchObject({
+      code: 'RESTORE_BATCH_FAILED',
+      committedBatches: 1,
+      committedRecords: 400,
+      failedBatchIndex: 1
+    });
+  });
 });

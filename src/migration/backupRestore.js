@@ -101,7 +101,15 @@ export function previewBackupRestore(payload, options = {}) {
       records.push(clone(row));
     });
     recordErrors.sort(errorSort);
-    collections[collectionName] = { recordCount: records.length, duplicateCount, unknownFieldCount, invalidRecordCount, records, recordErrors };
+    collections[collectionName] = {
+      recordCount: records.length,
+      duplicateCount,
+      unknownFieldCount,
+      invalidRecordCount,
+      records,
+      recordErrors,
+      eligible: invalidRecordCount === 0 && duplicateCount === 0 && !isMalformedCollection(rows)
+    };
   }
 
   for (const name of COLLECTIONS) {
@@ -158,4 +166,8 @@ function previewResult(errors, collections, conflicts, data) {
 
 function errorSort(a, b) {
   return `${a.collection}:${a.index}:${a.field ?? ''}:${a.reason}`.localeCompare(`${b.collection}:${b.index}:${b.field ?? ''}:${b.reason}`);
+}
+
+function isMalformedCollection(rows) {
+  return !Array.isArray(rows);
 }

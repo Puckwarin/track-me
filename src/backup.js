@@ -7,6 +7,7 @@ import { SANITIZERS, COLLECTION_LABELS, docIdFor, isSensitivePushSettingsDoc, is
 import { iconSvg } from './icons.js';
 import { SessionTransitionError, isSessionTransitionError, createSubmitLock } from './batch.js';
 import { COLLECTIONS } from './collections.js';
+import { previewBackupRestore } from './migration/backupRestore.js';
 
 const backupSubmitLock = createSubmitLock();
 
@@ -157,13 +158,27 @@ export async function commitRestoreRows(uid, rows, {
   batchSize = RESTORE_BATCH_LIMIT,
   isCurrent = null
 } = {}) {
+  let committedRecords = 0;
+  let committedBatches = 0;
   for (let i = 0; i < rows.length; i += batchSize) {
     if (typeof isCurrent === 'function' && !isCurrent()) {
       throw new SessionTransitionError();
     }
     const b = createBatch(firestore);
     rows.slice(i, i + batchSize).forEach(r => b.set(docRef(uid, r.c, r.id), r.data));
-    await b.commit();
+    try {
+      await b.commit();
+      committedBatches += 1;
+      committedRecords += rows.slice(i, i + batchSize).length;
+    } catch (error) {
+      const failed = new Error('restore_batch_failed');
+      failed.code = 'RESTORE_BATCH_FAILED';
+      failed.committedBatches = committedBatches;
+      failed.committedRecords = committedRecords;
+      failed.failedBatchIndex = i / batchSize;
+      failed.cause = error;
+      throw failed;
+    }
   }
 }
 
@@ -212,18 +227,37 @@ async function readFile(file, el) {
   try {
     const rawText = await file.text();
     if (!isAuthEpochCurrent(epoch, uid)) return;
-    const { exportDate, version, plan, bad } = buildRestorePlan(rawText, file.size);
-    // ตรวจว่ามีอยู่แล้วกี่รายการ (กันนำเข้าซ้ำ)
-    await markExistingRestoreItems(plan, uid);
+    if (file.size > MAX_BACKUP_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกินไป');
+    const payload = JSON.parse(rawText);
+    const existingByCollection = {};
+    for (const collectionName of Object.keys(payload?.data || {})) {
+      if (!COLLECTIONS.includes(collectionName)) continue;
+      existingByCollection[collectionName] = (await getDocs(userCol(uid, collectionName))).docs.map(doc => ({ id: doc.id }));
+    }
+    const preview = previewBackupRestore(payload, { existingByCollection });
     if (!isAuthEpochCurrent(epoch, uid)) return;
-    parsed = plan;
-    box.innerHTML = `<p class="font-semibold">ไฟล์สำรองวันที่ ${esc(exportDate)} (v${esc(version)})</p>
-      <table class="text-xs"><tbody>${Object.entries(plan).filter(([, l]) => l.length).map(([c, l]) => `<tr><td class="pr-4">${COLLECTION_LABELS[c]}</td><td class="pr-4">ทั้งหมด ${l.length}</td><td class="pr-4 text-green-700">ใหม่ ${l.filter(r => !r.exists).length}</td><td class="text-amber-700">มีอยู่แล้ว ${l.filter(r => r.exists).length}</td></tr>`).join('') || '<tr><td>ไม่พบข้อมูลที่นำเข้าได้</td></tr>'}</tbody></table>
-      ${bad ? `<p class="text-xs text-amber-700">ข้าม ${bad} รายการที่รูปแบบไม่ถูกต้อง</p>` : ''}
+    parsed = preview;
+    const collectionRows = Object.entries(preview.collections).map(([c, summary]) => {
+      const conflicts = preview.conflicts.filter(conflict => conflict.collection === c).length;
+      const status = summary.unsupported ? 'ไม่รองรับ Schema'
+        : summary.malformed ? 'โครงสร้างเสียหาย'
+        : summary.invalidRecordCount ? 'มีรายการไม่ถูกต้อง'
+        : summary.duplicateCount ? 'มี ID ซ้ำ'
+        : summary.eligible ? 'พร้อมกู้คืน' : 'ไม่พร้อมกู้คืน';
+      return `<tr><td class="pr-4">${esc(COLLECTION_LABELS[c] || c)}</td><td class="pr-4">ทั้งหมด ${summary.recordCount}</td><td class="pr-4 text-amber-700">ชน ${conflicts}</td><td>${esc(status)}</td></tr>`;
+    }).join('');
+    box.innerHTML = `<p class="font-semibold">ไฟล์สำรองวันที่ ${esc(payload.exportDate || '-')} (v${esc(payload.version || '?')}) — Schema ${esc(payload.schemaVersion || '-')}</p>
+      <table class="text-xs"><tbody>${collectionRows || '<tr><td>ไม่พบข้อมูล</td></tr>'}</tbody></table>
+      ${preview.errors.length ? `<p class="text-xs text-amber-700">รายการที่บล็อก: ${preview.errors.map(esc).join(', ')}</p>` : ''}
       <label class="flex items-center gap-2 min-h-[44px] text-xs cursor-pointer"><input type="radio" class="w-4 h-4 accent-brand shrink-0" name="bk-mode" value="skip" checked><span>เพิ่มเฉพาะรายการใหม่ (แนะนำ — ไม่ทับของเดิม)</span></label>
       <label class="flex items-center gap-2 min-h-[44px] text-xs cursor-pointer"><input type="radio" class="w-4 h-4 accent-brand shrink-0" name="bk-mode" value="overwrite"><span>เขียนทับรายการที่มีอยู่ด้วยข้อมูลในไฟล์</span></label>
-      <p class="text-xs text-slate-500">จะนำเข้าเฉพาะหมวดที่ติ๊กไว้ด้านบน</p>
-      <button id="bk-go" class="btn btn-primary">${iconSvg('upload', { size: 15 })} เริ่มกู้คืน</button>`;
+      <p class="text-xs text-slate-500">จะนำเข้าเฉพาะหมวดที่พร้อมกู้คืนและผู้ใช้เลือกไว้ด้านบน; หมวดไม่รองรับจะไม่ถูกเขียน</p>
+      <button id="bk-go" class="btn btn-primary"${preview.collections && Object.values(preview.collections).some(summary => summary.eligible) ? '' : ' disabled'}>${iconSvg('upload', { size: 15 })} เริ่มกู้คืน</button>`;
+    [...el.querySelectorAll('#bk-cols input')].forEach(input => {
+      const summary = preview.collections[input.value];
+      input.disabled = !summary?.eligible;
+      input.checked = Boolean(summary?.eligible);
+    });
     $('#bk-go', box).addEventListener('click', () => restore(el, box));
   } catch (e) {
     if (isSessionTransitionError(e)) return;
@@ -238,8 +272,17 @@ async function restore(el, box) {
   const uid = state.uid;
   const epoch = getAuthEpoch();
   const mode = box.querySelector('input[name="bk-mode"]:checked').value;
-  const cols = selected(el);
-  const rows = filterRestoreRows(parsed, cols, mode);
+  const cols = selected(el).filter(c => parsed?.collections?.[c]?.eligible);
+  const rows = cols.flatMap(c => {
+    const summary = parsed.collections[c];
+    const conflictingIndexes = new Set(parsed.conflicts
+      .filter(conflict => conflict.collection === c && conflict.reason === 'existing_record_conflict')
+      .map(conflict => conflict.index));
+    return summary.records
+      .map((record, index) => ({ record, index }))
+      .filter(({ index }) => mode === 'overwrite' || !conflictingIndexes.has(index))
+      .map(({ record }) => ({ c, id: record.id, data: record }));
+  });
   if (!rows.length) return toast('ไม่มีรายการที่ต้องนำเข้า');
   const goBtn = $('#bk-go', box);
   await backupSubmitLock.run('restore', async () => {
@@ -262,7 +305,11 @@ async function restore(el, box) {
       parsed = null;
     } catch (e) {
       if (isSessionTransitionError(e)) return;
-      toast('กู้คืนไม่สำเร็จ: ' + e.message, 'err');
+      if (e?.code === 'RESTORE_BATCH_FAILED') {
+        toast(`กู้คืนบางส่วนอาจเกิดขึ้น: สำเร็จ ${e.committedRecords} รายการใน ${e.committedBatches} batch`, 'err');
+      } else {
+        toast('กู้คืนไม่สำเร็จ: ' + e.message, 'err');
+      }
     } finally {
       if (goBtn?.isConnected) goBtn.disabled = false;
     }
