@@ -263,7 +263,7 @@ describe('migration foundation', () => {
 
   it('rejects invalid values in extended legacy migrations without leaking payload values', () => {
     expect(migrate('tracked_products', [{ id: 'stock-bad', name: 'x', category: 'home', quantity: 'many' }]).failures[0].reason)
-      .toContain('invalid_field:quantity');
+      .toContain('invalid_type:quantity:number');
     expect(migrate('replacement_records', [{ id: 'replace-bad', name: 'x', date: '2026-02-30' }]).failures[0].reason)
       .toContain('invalid_calendar_date');
     expect(migrate('lab_records', [{ id: 'lab-bad', date: '2026-12-21', name: 'x', value: 'high' }]).failures[0].reason)
