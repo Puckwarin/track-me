@@ -267,7 +267,7 @@ describe('migration foundation', () => {
     expect(migrate('replacement_records', [{ id: 'replace-bad', name: 'x', date: '2026-02-30' }]).failures[0].reason)
       .toContain('invalid_calendar_date');
     expect(migrate('lab_records', [{ id: 'lab-bad', date: '2026-12-21', name: 'x', value: 'high' }]).failures[0].reason)
-      .toContain('invalid_field:value');
+      .toContain('invalid_type:value:number');
   });
 
 });
