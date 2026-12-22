@@ -33,6 +33,9 @@ export function previewBackupRestore(payload, options = {}) {
       || COLLECTIONS.some(name => !declared.includes(name))
       || declared.some(name => !COLLECTIONS.includes(name))) errors.push('invalid_full_scope');
     for (const name of COLLECTIONS) if (!Object.hasOwn(payload.data, name)) errors.push(`missing_full_collection:${name}`);
+    if (payloadCollections.length !== COLLECTIONS.length
+      || payloadCollections.some(name => !COLLECTIONS.includes(name))
+      || COLLECTIONS.some(name => !Object.hasOwn(payload.data, name))) errors.push('invalid_full_payload_scope');
   } else {
     const declared = scope.collections;
     if (!Array.isArray(declared) || declared.length === 0) errors.push('invalid_partial_scope');
@@ -41,6 +44,8 @@ export function previewBackupRestore(payload, options = {}) {
     if (Array.isArray(declared)) {
       for (const name of declared) if (!Object.hasOwn(payload.data, name)) errors.push(`missing_declared_collection:${name}`);
       for (const name of payloadCollections) if (COLLECTIONS.includes(name) && !declared.includes(name)) errors.push(`undeclared_payload_collection:${name}`);
+      if (payloadCollections.length > 0 && payloadCollections.length === COLLECTIONS.length
+        && COLLECTIONS.every(name => Object.hasOwn(payload.data, name))) errors.push('full_payload_declared_partial');
     }
   }
   undeclared.forEach(name => errors.push(`undeclared_payload_collection:${name}`));

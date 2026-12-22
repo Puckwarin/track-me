@@ -6,6 +6,7 @@ import { $, esc, localDateStr, downloadFile, toast, confirmDialog } from './util
 import { SANITIZERS, COLLECTION_LABELS, docIdFor, isSensitivePushSettingsDoc, isLegacyExpenseMonthDoc } from './schema.js';
 import { iconSvg } from './icons.js';
 import { SessionTransitionError, isSessionTransitionError, createSubmitLock } from './batch.js';
+import { COLLECTIONS } from './collections.js';
 
 const backupSubmitLock = createSubmitLock();
 
@@ -67,15 +68,27 @@ export async function collectBackupData(uid, cols, fetchCollectionDocs = c => ge
 }
 
 export function buildBackupPayload(data, exportDate = localDateStr()) {
+  if (!isRecordData(data) || Object.keys(data).length === 0) {
+    throw new Error('backup_data_must_be_non_empty_object');
+  }
+  const exportCollections = Object.keys(data).filter(collection => Object.hasOwn(data, collection)).sort();
+  const expectedCollections = [...COLLECTIONS].sort();
+  const isComplete = exportCollections.length === expectedCollections.length
+    && expectedCollections.every(collection => exportCollections.includes(collection));
+  const backupScope = isComplete
+    ? { type: 'full', collections: Object.freeze([...COLLECTIONS]) }
+    : { type: 'partial', collections: Object.freeze([...exportCollections]) };
   return {
     app: BACKUP_APP,
     version: BACKUP_VERSION,
     schemaVersion: '1.0',
     exportDate,
-    backupScope: { type: 'full', collections: Object.freeze([...Object.keys(SANITIZERS)]) },
+    backupScope,
     data
   };
 }
+
+const isRecordData = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function buildRestorePlan(rawText, fileSize = 0) {
   if (fileSize > MAX_BACKUP_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกินไป');

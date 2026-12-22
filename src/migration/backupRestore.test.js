@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { previewBackupRestore } from './backupRestore.js';
 import { buildBackupPayload, collectBackupData } from '../backup.js';
+import { COLLECTIONS } from '../collections.js';
 
 const payload = (data = { food_records: [{ id: 'synthetic-food', date: '2026-12-21', name: 'Synthetic', schemaVersion: '1.0', unknownFutureField: 'kept in preview' }] }) => ({
   app: 'Track Me',
@@ -20,9 +21,9 @@ describe('backup restore preview foundation', () => {
       }] : []
     }));
     const payload = buildBackupPayload(data, '2026-12-21');
-    payload.backupScope = { type: 'partial', collections: ['food_records'] };
 
     const result = previewBackupRestore(payload);
+    expect(payload.backupScope).toEqual({ type: 'partial', collections: ['food_records'] });
     expect(payload.data.food_records[0]).not.toHaveProperty('schemaVersion');
     expect(result.canRestore).toBe(true);
   });
@@ -37,6 +38,19 @@ describe('backup restore preview foundation', () => {
     const result = previewBackupRestore(incompatible);
     expect(result.collections.food_records.recordErrors).toContainEqual(expect.objectContaining({ field: 'schemaVersion', reason: 'invalid_record_schema_version' }));
     expect(result.canRestore).toBe(false);
+  });
+
+  it('generates and previews an actual complete pipeline full backup', async () => {
+    const data = await collectBackupData('synthetic-full', COLLECTIONS, async () => ({ docs: [] }));
+    const fullPayload = buildBackupPayload(data, '2026-12-22');
+
+    expect(fullPayload.backupScope.type).toBe('full');
+    expect(fullPayload.backupScope.collections).toEqual(COLLECTIONS);
+    expect(Object.keys(fullPayload.data).sort()).toEqual([...COLLECTIONS].sort());
+
+    const preview = previewBackupRestore(fullPayload);
+    expect(preview.compatible).toBe(false);
+    expect(preview.canRestore).toBe(false);
   });
 
   it('rejects missing and incompatible backup envelope schema versions', () => {
@@ -110,6 +124,15 @@ describe('backup restore preview foundation', () => {
     expect(previewBackupRestore({ ...payload(), backupScope: { type: 'full', collections: ['food_records'] } }).errors).toContain('invalid_full_scope');
     expect(previewBackupRestore({ ...payload(), backupScope: { type: 'partial', collections: [] } }).errors).toContain('invalid_partial_scope');
     expect(previewBackupRestore({ ...payload(), backupScope: { type: 'partial', collections: ['food_records', 'food_records'] } }).errors).toContain('duplicate_partial_scope');
+
+    const partialData = payload();
+    partialData.backupScope = { type: 'full', collections: ['food_records'] };
+    expect(previewBackupRestore(partialData).errors).toContain('invalid_full_scope');
+
+    const fullData = payload({ food_records: [], period_records: [] });
+    fullData.data = Object.fromEntries(COLLECTIONS.map(name => [name, []]));
+    fullData.backupScope = { type: 'partial', collections: COLLECTIONS };
+    expect(previewBackupRestore(fullData).errors).toContain('full_payload_declared_partial');
   });
 
   it('detects undeclared payload collections and missing declared collections', () => {

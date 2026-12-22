@@ -99,3 +99,7 @@ Recognized fields are mapped explicitly. Unknown or unsupported fields are retai
 | `lab_records` | Unsupported | No | Canonical entity intentionally omitted; source format requires further evidence before restore eligibility. |
 
 `SCHEMA_V1.entities` and `src/collections.js` must be compared during restore preview. Unsupported canonical entities or payload collections block `canRestore`; unsupported records are preserved for inspection where safe and are never silently discarded.
+
+## Backup export scope
+
+The application export's complete scope is `src/collections.js` (`COLLECTIONS`), the 18 collection names shared with the application's sanitizer/export contract. `SANITIZERS` currently has the same collection-name set. `buildBackupPayload()` uses `COLLECTIONS` as the explicit full-scope source of truth, ordered deterministically; partial scope is derived exactly from the non-empty data keys and sorted. The preview compares full scope declarations and payload keys against that same 18-name export contract. Unsupported canonical entities can still make a structurally complete full backup incompatible for restore.

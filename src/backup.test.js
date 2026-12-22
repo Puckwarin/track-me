@@ -9,7 +9,7 @@ import {
   filterRestoreRows,
   markExistingRestoreItems
 } from './backup.js';
-import { SANITIZERS } from './schema.js';
+import { COLLECTIONS } from './collections.js';
 
 const snapOf = rows => ({
   docs: rows.map(({ id, ...rest }) => ({
@@ -19,6 +19,33 @@ const snapOf = rows => ({
 });
 
 describe('backup export, restore planning, and batched commit', () => {
+  it('generates full scope from the complete actual application collection set', async () => {
+    const data = await collectBackupData(
+      'uid-full',
+      COLLECTIONS,
+      async collection => snapOf([])
+    );
+    const payload = buildBackupPayload(data, '2026-12-22');
+
+    expect(payload.backupScope.type).toBe('full');
+    expect(payload.backupScope.collections).toEqual(COLLECTIONS);
+  });
+
+  it('does not add collections or mislabel partial export data', () => {
+    const payload = buildBackupPayload({
+      food_records: [{ id: 'synthetic-food', date: '2026-12-22', name: 'Synthetic' }],
+      body_records: []
+    }, '2026-12-22');
+
+    expect(payload.backupScope.type).toBe('partial');
+    expect(payload.backupScope.collections).toEqual(['body_records', 'food_records']);
+  });
+
+  it('rejects empty or malformed backup data rather than generating a scope', () => {
+    expect(() => buildBackupPayload({}, '2026-12-22')).toThrow('backup_data_must_be_non_empty_object');
+    expect(() => buildBackupPayload([], '2026-12-22')).toThrow('backup_data_must_be_non_empty_object');
+  });
+
   it('excludes settings/push, converts timestamps, and flattens legacy expense_month docs during export', async () => {
     const fakeTimestamp = { toDate: () => new Date('2026-11-17T05:15:00.000Z') };
     const collections = {
@@ -60,9 +87,9 @@ describe('backup export, restore planning, and batched commit', () => {
       version: BACKUP_VERSION,
       schemaVersion: '1.0',
       exportDate: '2026-11-17',
-      backupScope: { type: 'full' },
+      backupScope: { type: 'partial' },
     });
-    expect(payload.backupScope.collections).toEqual(Object.keys(SANITIZERS));
+    expect(payload.backupScope.collections).toEqual(['expense_records', 'food_records', 'settings']);
     expect(payload.data).toBe(data);
   });
 
