@@ -25,4 +25,4 @@ Repository รองรับ `list`, `get`, `create`, `update` และ `delet
 
 ## ขอบเขตที่ยังไม่ปิด
 
-การเพิ่ม adapter ไม่ได้หมายความว่า UI ทุก feature ถูกย้ายมาใช้ Repository แล้ว และไม่ได้ยืนยันว่าทุก collection มี V1 schema/migration mapping ครบถ้วน ต้องปิด collection coverage, atomic update/delete, migration integration และ feature wiring ก่อนรับรอง Functional V1.
+การเพิ่ม adapter ไม่ได้หมายความว่า UI ทุก feature ถูกย้ายมาใช้ Repository แล้ว และไม่ได้ยืนยันว่า end-to-end migration หรือ browser QA ผ่าน ต้องปิด feature wiring, atomic delete/transactional workflows และ integration tests ก่อนรับรอง Functional V1.
