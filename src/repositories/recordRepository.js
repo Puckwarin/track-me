@@ -21,8 +21,8 @@ function assertValidRecord(record, collection) {
 }
 
 /**
- * Versioned V1 repository. The injected store must scope every operation to
- * the supplied UID and implement list/get/set/delete without changing IDs.
+ * V1 repository. The injected store must scope every operation to the supplied
+ * UID. Firestore adapters should implement create() transactionally.
  */
 export function createRecordRepository(store) {
   for (const method of ['list', 'get', 'set', 'delete']) {
@@ -47,8 +47,17 @@ export function createRecordRepository(store) {
     async create(uid, collection, record) {
       assertScope(uid, collection);
       assertValidRecord(record, collection);
-      if (await store.get(uid, collection, record.id)) throw new RecordRepositoryError('record_already_exists');
-      await store.set(uid, collection, record.id, record);
+      try {
+        if (typeof store.create === 'function') {
+          await store.create(uid, collection, record);
+        } else {
+          if (await store.get(uid, collection, record.id)) throw new RecordRepositoryError('record_already_exists');
+          await store.set(uid, collection, record.id, record);
+        }
+      } catch (error) {
+        if (error?.code === 'record_already_exists') throw new RecordRepositoryError('record_already_exists');
+        throw error;
+      }
       return record;
     },
 
