@@ -15,6 +15,7 @@ function makeStore(seed = []) {
       }
       data.set(value.id, structuredClone(value));
     }),
+    replace: vi.fn(async (_uid, _collection, value) => data.set(value.id, structuredClone(value))),
     update: vi.fn(async (_uid, _collection, id, transform) => {
       if (!data.has(id)) {
         const error = new Error('record_not_found');
@@ -60,6 +61,16 @@ describe('V1 record repository', () => {
     const store = makeStore();
     delete store.create;
     expect(() => createRecordRepository(store)).toThrowError(RecordRepositoryError);
+  });
+
+  it('validates before replacing a deterministic record ID', async () => {
+    const store = makeStore();
+    const repository = createRecordRepository(store);
+    const record = { id: '2026-12-22', date: '2026-12-22', symptoms: { cramps: 1 }, schemaVersion: '1.0' };
+    await expect(repository.replace('uid-1', 'symptom_records', record)).resolves.toEqual(record);
+    expect(store.replace).toHaveBeenCalledWith('uid-1', 'symptom_records', record);
+    await expect(repository.replace('uid-1', 'symptom_records', { ...record, date: 'bad-date' }))
+      .rejects.toMatchObject({ code: 'invalid_calendar_date:date' });
   });
 
   it('allows only one concurrent create for the same document ID', async () => {
