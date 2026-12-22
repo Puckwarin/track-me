@@ -10,10 +10,17 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('firebase/firestore', () => ({
-  addDoc: (...args) => mocks.addDocMock(...args),
-  updateDoc: (...args) => mocks.updateDocMock(...args),
-  deleteDoc: (...args) => mocks.deleteDocMock(...args)
+  doc: () => ({ id: 'synthetic-period-id' })
 }));
+
+vi.mock('./repositories/recordRepository.js', () => ({
+  createRecordRepository: () => ({
+    create: (...args) => mocks.addDocMock(...args),
+    update: (...args) => mocks.updateDocMock(...args),
+    delete: (...args) => mocks.deleteDocMock(...args)
+  })
+}));
+vi.mock('./repositories/firestoreRecordStore.js', () => ({ firestoreRecordStore: {} }));
 
 vi.mock('./firestore.js', () => ({
   userCol: vi.fn((uid, col) => ({ kind: 'col', uid, col })),

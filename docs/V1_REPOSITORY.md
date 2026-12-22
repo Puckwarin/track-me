@@ -11,9 +11,9 @@
 
 ## Contract
 
-Repository รองรับ `list`, `get`, `create`, `replace`, `update` และ `delete`. Adapter ต้อง scope ทุก reference ด้วย UID ที่ได้รับเป็น argument และไม่อ่าน UID จาก payload
+Repository รองรับ `list`, `get`, `create`, `replace`, `upsert`, `update` และ `delete`. Adapter ต้อง scope ทุก reference ด้วย UID ที่ได้รับเป็น argument และไม่อ่าน UID จาก payload
 
-Create และ update ผ่าน Firestore adapter ใช้ transaction; update อ่าน record ปัจจุบันและตรวจ merged result ก่อนเขียนใน transaction เดียวกัน การลบตรวจ existence และลบใน transaction เดียวกัน Repository ปฏิเสธ adapter ที่ไม่มี atomic create/update/delete contract และไม่มี read-then-write fallback
+Create และ update ผ่าน Firestore adapter ใช้ transaction; create/update/replace normalize `Date` และ Firestore Timestamp เป็น UTC ISO string ตาม V1 contract ก่อนตรวจ schema, update อ่าน record ปัจจุบันและตรวจ merged result ก่อนเขียนใน transaction เดียวกัน การลบตรวจ existence และลบใน transaction เดียวกัน Repository ปฏิเสธ adapter ที่ไม่มี atomic create/update/delete contract และไม่มี read-then-write fallback
 
 ## Data safety
 
@@ -21,6 +21,7 @@ Create และ update ผ่าน Firestore adapter ใช้ transaction; up
 - Update ทำ merge/validation ใน transaction กับ record ปัจจุบันและไม่อนุญาตให้เปลี่ยน `id` หรือ `schemaVersion`
 - Delete ใช้ transaction คืน `true` เมื่อพบและลบ record; คืน `false` เมื่อไม่มี record
 - Replace ตรวจ V1 schema ก่อนแทนที่ document ด้วย record เต็ม เหมาะกับฟอร์มรายวันที่ใช้ document ID เดิมและบันทึกซ้ำแบบ replace
+- Upsert merge patch กับ V1/legacy record ภายใน transaction; ใช้กับ sleep/steps document ที่รวมหลายชนิดข้อมูลใน document ID ตามวัน
 - Read ตรวจ schema ก่อนส่งข้อมูลกลับ
 - Error code ไม่บรรจุ record payload หรือข้อมูลส่วนบุคคล
 - Adapter ยังคงอยู่หลัง Firestore Security Rules; client-side validation ไม่ได้แทน Rules
@@ -39,7 +40,7 @@ Create และ update ผ่าน Firestore adapter ใช้ transaction; up
 ## Food workflow integration (2026-12-22)
 
 - **จากเดิม:** Food date-range read และ food record create/update/delete เรียก Firestore SDK โดยตรง; Hiwpinto custom-food save ก็เขียน Firestore โดยตรง
-- **เป็นแบบใหม่:** Food date-range read, live snapshot decode, food/custom-food create/update/delete, daily symptom/skin replace/delete และ Reports range reads (อาหาร/อาการ/ออกกำลังกาย) ผ่าน V1 Repository; live listeners ยังใช้ `sync.watch()` เพื่อคง auth-epoch cancellation และ lifecycle เดิม แล้วส่ง snapshot เข้า repository decoder เพื่อ validate/แปลง legacy record
+- **เป็นแบบใหม่:** Food date-range read, live snapshot decode, food/custom-food create/update/delete, Period create/end-update/delete, daily symptom/skin replace/delete, body measurement create, sleep/steps upsert/delete และ Reports range reads (อาหาร/อาการ/ออกกำลังกาย) ผ่าน V1 Repository; live listeners ยังใช้ `sync.watch()` เพื่อคง auth-epoch cancellation และ lifecycle เดิม แล้วส่ง snapshot เข้า repository decoder เพื่อ validate/แปลง legacy record
 - Firestore record ID เป็นแหล่งอ้างอิงหลักเมื่ออ่าน แม้ document payload จะมี `id` ที่ไม่ตรงกัน; legacy food nutrients ที่รองรับคงอยู่ และ unknown fields เก็บใน `legacyFields`
 - ทดสอบ `foodService → repository → synthetic store` ด้วย synthetic UID/records; Emulator repository CRUD, concurrent update, duplicate create และ cross-account access มี coverage แยก
 - **ยังไม่ครอบคลุม:** UI writes แบบ batch/import/combined food+library paths และ feature modules อื่นยังมี direct Firestore calls; การย้าย UI เข้าสู่ V1 Repository จึงยังไม่เสร็จ

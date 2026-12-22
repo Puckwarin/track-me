@@ -376,7 +376,7 @@ const {
 } = vi.hoisted(() => {
   const firestoreMocks = {
     collection: vi.fn((_db, ...segments) => segments.join('/')),
-    doc: vi.fn((...args) => args.join('/')),
+    doc: vi.fn((...args) => args.length === 1 ? { id: 'doc-1', path: args[0] } : args.join('/')),
     query: vi.fn((colRef, ...rest) => ({ colRef, rest })),
     where: vi.fn((field, op, val) => ({ field, op, val })),
     orderBy: vi.fn((...args) => args),
@@ -436,6 +436,16 @@ vi.mock('./firestore.js', () => ({
   userCol: vi.fn((uid, col) => `users/${uid}/${col}`),
   userDoc: vi.fn((uid, col, id) => `users/${uid}/${col}/${id}`)
 }));
+vi.mock('./repositories/recordRepository.js', () => ({
+  createRecordRepository: () => ({
+    create: (uid, collectionName, record) => firestoreMocks.addDoc(`users/${uid}/${collectionName}`, record),
+    replace: (uid, collectionName, record) => firestoreMocks.setDoc(`users/${uid}/${collectionName}/${record.id}`, record),
+    upsert: (uid, collectionName, id, patch) => firestoreMocks.setDoc(`users/${uid}/${collectionName}/${id}`, patch, { merge: true }),
+    update: (uid, collectionName, id, patch) => firestoreMocks.updateDoc(`users/${uid}/${collectionName}/${id}`, patch),
+    delete: (uid, collectionName, id) => firestoreMocks.deleteDoc(`users/${uid}/${collectionName}/${id}`)
+  })
+}));
+vi.mock('./repositories/firestoreRecordStore.js', () => ({ firestoreRecordStore: {} }));
 vi.mock('./sync.js', async importOriginal => {
   const actual = await importOriginal();
   return {

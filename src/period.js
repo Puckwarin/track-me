@@ -1,5 +1,7 @@
-import { addDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { userCol, userDoc } from './firestore.js';
+import { doc } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, daysBetween, addDays, toast, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
@@ -16,6 +18,7 @@ import {
 
 export { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays };
 
+const recordRepository = createRecordRepository(firestoreRecordStore);
 const periodSubmitLock = createSubmitLock();
 
 export function buildPeriodCreatePayload(record, now = new Date()) {
@@ -244,7 +247,7 @@ export function mountPeriod(el) {
       await periodSubmitLock.run(`period-end:${p.id}`, async () => {
         end.disabled = true;
         try {
-          await updateDoc(userDoc(uid, 'period_records', p.id), buildPeriodEndPatch(checked.end));
+          await recordRepository.update(uid, 'period_records', p.id, buildPeriodEndPatch(checked.end));
           if (!isAuthEpochCurrent(epoch, uid)) return;
           toast('อัปเดตวันสิ้นสุดแล้ว');
         } catch (err) {
@@ -271,7 +274,7 @@ export function mountPeriod(el) {
       await periodSubmitLock.run(`period-del:${delId}`, async () => {
         del.disabled = true;
         try {
-          await deleteDoc(userDoc(uid, 'period_records', delId));
+          await recordRepository.delete(uid, 'period_records', delId);
         } catch (err) {
           if (isAuthEpochCurrent(epoch, uid)) toast(err?.message || 'ลบไม่สำเร็จ', 'err');
         } finally {
@@ -452,7 +455,8 @@ async function save() {
     const saveBtn = $('#p-save', root);
     if (saveBtn) saveBtn.disabled = true;
     try {
-      await addDoc(userCol(uid, 'period_records'), buildPeriodCreatePayload(record));
+      const id = doc(userCol(uid, 'period_records')).id;
+      await recordRepository.create(uid, 'period_records', { ...buildPeriodCreatePayload(record), id, schemaVersion: '1.0' });
       if (!isAuthEpochCurrent(epoch, uid) || !root?.isConnected) return;
       ['p-end', 'p-note'].forEach(id => { $('#' + id, root).value = ''; });
       $('#p-flow', root).value = '';

@@ -1,5 +1,7 @@
-import { addDoc, deleteDoc, setDoc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, parseLocal, numField, openModal, round1, toast, confirmDialog } from './util.js';
 import { parseZeppCsv, mergeZeppDayRecords } from './zeppParser.js';
@@ -9,6 +11,8 @@ import { bindChartInspector, bindSwipeRows } from './ui.js';
 import { BODY_MEASUREMENT_KEYS, bodyLatest, resolvedSleepHours, sortBodyDesc } from './bodyStats.js';
 import { getChartPalette, lineChartSvg } from './chartPrimitives.js';
 import { createSubmitLock, commitChunkedOperations, isSessionTransitionError } from './batch.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export { bodyLatest, sortBodyDesc };
 
@@ -245,7 +249,7 @@ export function mountBody(el) {
     await bodySubmitLock.run(`body-delete:${delId}`, async () => {
       b.disabled = true;
       try {
-        await deleteDoc(userDoc(uid, 'body_records', delId));
+        await recordRepository.delete(uid, 'body_records', delId);
         if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลน้ำหนักและสัดส่วนแล้ว');
       } catch (err) {
         if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลไม่สำเร็จ: ' + err.message, 'err');
@@ -279,7 +283,7 @@ export function mountBody(el) {
     await bodySubmitLock.run(`body-delete:${delId}`, async () => {
       b.disabled = true;
       try {
-        await deleteDoc(userDoc(uid, 'body_records', delId));
+        await recordRepository.delete(uid, 'body_records', delId);
         if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลการนอน/ก้าวเดินแล้ว');
       } catch (err) {
         if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลไม่สำเร็จ: ' + err.message, 'err');
@@ -991,7 +995,7 @@ async function saveSleepSteps(container = root, prefix = 'bz', onDone = null) {
       }, 'manual');
       if (!existing) payload.createdAt = new Date();
 
-      await setDoc(userDoc(uid, 'body_records', docId), payload, { merge: true });
+      await recordRepository.upsert(uid, 'body_records', docId, { ...payload, id: docId, schemaVersion: '1.0' });
       if (!isAuthEpochCurrent(epoch, uid)) return;
 
       toast('บันทึกการนอน & ก้าวเดินแล้ว');
@@ -1026,7 +1030,10 @@ async function save() {
   await bodySubmitLock.run('body-save', async () => {
     if (saveBtn) saveBtn.disabled = true;
     try {
-      await addDoc(userCol(uid, 'body_records'), buildBodyMeasurementPayload({ date, rec, note }));
+      const id = doc(userCol(uid, 'body_records')).id;
+      await recordRepository.create(uid, 'body_records', {
+        ...buildBodyMeasurementPayload({ date, rec, note }), id, schemaVersion: '1.0'
+      });
       if (!isAuthEpochCurrent(epoch, uid)) return;
       ['b-weight', 'b-bust', 'b-waist', 'b-hip', 'b-arm', 'b-thigh', 'b-note'].forEach(id => {
         const inp = $('#' + id, root);

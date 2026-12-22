@@ -76,14 +76,15 @@ export function createRecordRepository(store) {
 
     async create(uid, collection, record) {
       assertScope(uid, collection);
-      assertValidRecord(record, collection);
+      const normalized = normalizePersistenceValues(record);
+      assertValidRecord(normalized, collection);
       try {
-        await store.create(uid, collection, record);
+        await store.create(uid, collection, normalized);
       } catch (error) {
         if (error?.code === 'record_already_exists') throw new RecordRepositoryError('record_already_exists');
         throw error;
       }
-      return record;
+      return normalized;
     },
 
     async replace(uid, collection, record) {
@@ -93,6 +94,24 @@ export function createRecordRepository(store) {
       assertValidRecord(normalized, collection);
       await store.replace(uid, collection, normalized);
       return normalized;
+    },
+
+    async upsert(uid, collection, id, patch) {
+      assertScope(uid, collection);
+      if (typeof store.upsert !== 'function') throw new RecordRepositoryError('atomic_upsert_unavailable');
+      if (typeof id !== 'string' || !id.trim()) throw new RecordRepositoryError('invalid_record_id');
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new RecordRepositoryError('invalid_patch');
+      if (Object.hasOwn(patch, 'id') && patch.id !== id) throw new RecordRepositoryError('record_id_immutable');
+      if (Object.hasOwn(patch, 'schemaVersion') && patch.schemaVersion !== SCHEMA_V1.version) {
+        throw new RecordRepositoryError('schema_version_immutable');
+      }
+      const normalizedPatch = normalizePersistenceValues(patch);
+      return store.upsert(uid, collection, id, current => {
+        const base = current == null
+          ? { id, schemaVersion: SCHEMA_V1.version }
+          : toV1Record(current, collection);
+        return assertValidRecord({ ...base, ...normalizedPatch, id, schemaVersion: SCHEMA_V1.version }, collection);
+      });
     },
 
     async update(uid, collection, id, patch) {

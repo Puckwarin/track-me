@@ -75,6 +75,25 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
     const symptoms = { id: '2026-12-22', schemaVersion: '1.0', date: '2026-12-22', symptoms: { cramps: 1 }, mood: 3 };
     await repository.replace('alice', 'symptom_records', symptoms);
     await expect(repository.get('alice', 'symptom_records', symptoms.id)).resolves.toEqual(symptoms);
+
+    const period = {
+      id: 'v1-period', schemaVersion: '1.0', start: '2026-12-01', end: null,
+      flow: 'light', note: '', createdAt: new Date('2026-12-01T09:00:00Z')
+    };
+    await repository.create('alice', 'period_records', period);
+    await repository.update('alice', 'period_records', period.id, { end: '2026-12-05' });
+    await expect(repository.get('alice', 'period_records', period.id)).resolves.toMatchObject({
+      end: '2026-12-05', createdAt: '2026-12-01T09:00:00.000Z'
+    });
+    await expect(repository.delete('alice', 'period_records', period.id)).resolves.toBe(true);
+
+    await repository.upsert('alice', 'body_records', 'zepp_2026-12-22', {
+      date: '2026-12-22', steps: 8200, schemaVersion: '1.0'
+    });
+    await repository.upsert('alice', 'body_records', 'zepp_2026-12-22', { sleepHours: 7.5 });
+    await expect(repository.get('alice', 'body_records', 'zepp_2026-12-22')).resolves.toMatchObject({
+      date: '2026-12-22', steps: 8200, sleepHours: 7.5
+    });
   });
 
   afterAll(async () => {

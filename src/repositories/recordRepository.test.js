@@ -26,6 +26,11 @@ function makeStore(seed = []) {
       data.set(id, structuredClone(next));
       return next;
     }),
+    upsert: vi.fn(async (_uid, _collection, id, transform) => {
+      const next = transform(data.has(id) ? structuredClone(data.get(id)) : null);
+      data.set(id, structuredClone(next));
+      return next;
+    }),
     delete: vi.fn(async (_uid, _collection, id) => data.delete(id)),
     data
   };
@@ -51,6 +56,14 @@ describe('V1 record repository', () => {
       .rejects.toBeInstanceOf(RecordRepositoryError);
   });
 
+  it('normalizes Date values to V1 UTC timestamps before create persistence', async () => {
+    const store = makeStore();
+    const repository = createRecordRepository(store);
+    const record = { ...food('food-timestamp'), createdAt: new Date('2026-12-22T10:00:00Z') };
+    await repository.create('uid-1', 'food_records', record);
+    expect(store.data.get(record.id).createdAt).toBe('2026-12-22T10:00:00.000Z');
+  });
+
   it('rejects duplicate IDs through the adapter create contract', async () => {
     const store = makeStore([food()]);
     const repository = createRecordRepository(store);
@@ -71,6 +84,20 @@ describe('V1 record repository', () => {
     expect(store.replace).toHaveBeenCalledWith('uid-1', 'symptom_records', record);
     await expect(repository.replace('uid-1', 'symptom_records', { ...record, date: 'bad-date' }))
       .rejects.toMatchObject({ code: 'invalid_calendar_date:date' });
+  });
+
+  it('atomically upserts validated fields while preserving an existing legacy record', async () => {
+    const store = makeStore([{ id: 'zepp_2026-12-22', date: '2026-12-22', weight: 55, note: 'keep' }]);
+    const repository = createRecordRepository(store);
+    const updated = await repository.upsert('uid-1', 'body_records', 'zepp_2026-12-22', {
+      steps: 8200, sleepHours: 7.5, schemaVersion: '1.0'
+    });
+    expect(updated).toMatchObject({ id: 'zepp_2026-12-22', schemaVersion: '1.0', weight: 55, note: 'keep', steps: 8200 });
+
+    const created = await repository.upsert('uid-1', 'body_records', 'zepp_2026-12-23', {
+      date: '2026-12-23', steps: 9000
+    });
+    expect(created).toMatchObject({ id: 'zepp_2026-12-23', schemaVersion: '1.0', date: '2026-12-23', steps: 9000 });
   });
 
   it('allows only one concurrent create for the same document ID', async () => {

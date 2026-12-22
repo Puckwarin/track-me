@@ -53,6 +53,17 @@ export function createFirestoreRecordStore(database = db) {
       return record;
     },
 
+    async upsert(uid, collectionName, id, transform) {
+      const ref = recordRef(uid, collectionName, id);
+      return runTransaction(database, async transaction => {
+        const snapshot = await transaction.get(ref);
+        const current = snapshot.exists() ? { ...snapshot.data(), id: snapshot.id } : null;
+        const next = transform(current);
+        transaction.set(ref, next);
+        return next;
+      });
+    },
+
     async update(uid, collectionName, id, transform) {
       const ref = recordRef(uid, collectionName, id);
       return runTransaction(database, async transaction => {

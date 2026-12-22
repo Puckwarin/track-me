@@ -10,9 +10,11 @@
 - CSV export เติม apostrophe ให้ข้อความที่ spreadsheet อาจตีความเป็นสูตรหลัง whitespace/control characters; ค่า numeric ติดลบยังส่งออกตามเดิม
 - Food range/live reads, food/custom-food CRUD, daily symptom/skin CRUD และ Reports range reads (อาหาร/อาการ/ออกกำลังกาย) ใช้ V1 Repository พร้อม legacy record decode; UI batch/import paths และ feature modules อื่นยังไม่ได้ย้าย
 - Repository บังคับ atomic create/update/delete, เพิ่ม transactional delete และ migration reads; planner routine fallback IDs เป็น deterministic
+- Repository แปลง `Date`/Firestore Timestamp เป็น UTC ISO strings ก่อนตรวจและ persist V1 records
 - daily symptom/skin create/update/delete ก็ใช้ V1 Repository; เพิ่ม repository replace และ Emulator coverage สำหรับ replace
+- Body measurement create และ sleep/steps atomic upsert/delete ย้ายเข้าระบบเดียวกัน; เพิ่ม Emulator coverage สำหรับ merge upsert
 - เพิ่ม unit coverage สำหรับ food service → repository → store; emulator test command ทำ sequential พร้อม 30s timeout เพื่อแยก shared-project tests และรองรับ 405-record fixture; Rules + Persistence Emulator ผ่าน `14/14` หลังตั้งค่า OpenJDK 21 และเปิด localhost port ให้ emulator
-- Quality checks ล่าสุด: Unit `475 PASS / 14 SKIPPED / 0 FAIL` (14 skipped คือ Rules/Persistence Emulator tests ที่ต้องเปิด emulator แยก), Emulator `14 PASS / 0 SKIPPED / 0 FAIL`, Lint/Lockfile/Build ผ่าน
+- Quality checks ล่าสุด: Unit `477 PASS / 14 SKIPPED / 0 FAIL` (14 skipped คือ Rules/Persistence Emulator tests ที่ต้องเปิด emulator แยก), Emulator `14 PASS / 0 SKIPPED / 0 FAIL`, Lint/Lockfile/Build ผ่าน
 
 ## [Unreleased] - 2026-12-09
 
