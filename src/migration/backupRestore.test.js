@@ -49,8 +49,8 @@ describe('backup restore preview foundation', () => {
     expect(Object.keys(fullPayload.data).sort()).toEqual([...COLLECTIONS].sort());
 
     const preview = previewBackupRestore(fullPayload);
-    expect(preview.compatible).toBe(false);
-    expect(preview.canRestore).toBe(false);
+    expect(preview.compatible).toBe(true);
+    expect(preview.canRestore).toBe(true);
   });
 
   it('rejects missing and incompatible backup envelope schema versions', () => {
@@ -112,7 +112,7 @@ describe('backup restore preview foundation', () => {
     source.data = data;
     const result = previewBackupRestore(source);
     expect(result.collections.food_records.records).toEqual(source.data.food_records);
-    expect(result.canRestore).toBe(false);
+    expect(result.canRestore).toBe(true);
   });
 
   it('rejects invalid envelope metadata and export dates', () => {
@@ -153,7 +153,8 @@ describe('backup restore preview foundation', () => {
     const unsupported = payload({ custom_foods: [{ id: 'synthetic' }] });
     unsupported.backupScope = { type: 'partial', collections: ['custom_foods'] };
     const result = previewBackupRestore(unsupported);
-    expect(result.errors).toContain('unsupported_collection:custom_foods');
+    expect(result.errors).toContain('invalid_records');
+    expect(result.collections.custom_foods.recordErrors).toContainEqual(expect.objectContaining({ field: 'name', reason: 'missing_required_field' }));
     expect(result.canRestore).toBe(false);
   });
 
@@ -184,15 +185,15 @@ describe('backup restore preview foundation', () => {
     expect(previewBackupRestore(invalidNull).collections.period_records.recordErrors).toContainEqual(expect.objectContaining({ field: 'flow', reason: 'explicit_null_optional_field' }));
   });
 
-  it('handles empty collections and a structurally valid full scope with explicit unsupported entities', () => {
+  it('handles empty collections across the complete supported V1 scope', () => {
     const allCollections = [
       'food_records','period_records','body_records','symptom_records','custom_foods','skincare_products','skin_records','ingredient_blacklist','pet_profiles','pet_care_records','pet_food_records','tracked_products','replacement_records','workout_records','workout_templates','expense_records','settings','lab_records'
     ];
     const data = Object.fromEntries(allCollections.map(name => [name, []]));
     const full = { app: 'Track Me', version: '4.8.0', schemaVersion: '1.0', exportDate: '2026-12-21', backupScope: { type: 'full', collections: allCollections }, data };
     const result = previewBackupRestore(full);
-    expect(result.errors).toContain('unsupported_collection:custom_foods');
-    expect(result.canRestore).toBe(false);
+    expect(result.errors).toEqual([]);
+    expect(result.canRestore).toBe(true);
 
     const emptyPartial = payload({ period_records: [] });
     emptyPartial.backupScope = { type: 'partial', collections: ['period_records'] };
