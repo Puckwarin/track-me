@@ -7,6 +7,14 @@ function makeStore(seed = []) {
     list: vi.fn(async () => [...data.values()].map(value => structuredClone(value))),
     get: vi.fn(async (_uid, _collection, id) => data.has(id) ? structuredClone(data.get(id)) : null),
     set: vi.fn(async (_uid, _collection, id, value) => data.set(id, structuredClone(value))),
+    create: vi.fn(async (_uid, _collection, value) => {
+      if (data.has(value.id)) {
+        const error = new Error('record_already_exists');
+        error.code = 'record_already_exists';
+        throw error;
+      }
+      data.set(value.id, structuredClone(value));
+    }),
     delete: vi.fn(async (_uid, _collection, id) => data.delete(id)),
     data
   };
@@ -27,12 +35,12 @@ describe('V1 record repository', () => {
     const store = makeStore();
     const repository = createRecordRepository(store);
     await repository.create('uid-1', 'food_records', food());
-    expect(store.set).toHaveBeenCalledWith('uid-1', 'food_records', 'food-1', food());
+    expect(store.create).toHaveBeenCalledWith('uid-1', 'food_records', food());
     await expect(repository.create('uid-1', 'food_records', { ...food('bad'), date: '2026-02-30' }))
       .rejects.toBeInstanceOf(RecordRepositoryError);
   });
 
-  it('rejects duplicate IDs instead of silently overwriting records', async () => {
+  it('rejects duplicate IDs through the adapter create contract', async () => {
     const store = makeStore([food()]);
     const repository = createRecordRepository(store);
     await expect(repository.create('uid-1', 'food_records', food())).rejects.toMatchObject({ code: 'record_already_exists' });
