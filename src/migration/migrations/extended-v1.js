@@ -62,3 +62,13 @@ export const LEGACY_TO_V1_LAB = {
     return withLegacyFields(output, record, LAB);
   }
 };
+
+const SETTINGS = ['id','kind','profile','routines','doneMap','extras','moves','skips','recentDone','updatedAt'];
+export const LEGACY_TO_V1_SETTINGS = {
+  collection: 'settings', sourceVersion: 'legacy', targetVersion: '1.0',
+  transform(record) {
+    const output = { id: record.id, schemaVersion: '1.0' };
+    for (const field of SETTINGS.slice(1)) if (Object.hasOwn(record, field)) output[field] = record[field];
+    return withLegacyFields(output, record, SETTINGS);
+  }
+};
