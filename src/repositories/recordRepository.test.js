@@ -1,0 +1,62 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createRecordRepository, RecordRepositoryError } from './recordRepository.js';
+
+function makeStore(seed = []) {
+  const data = new Map(seed.map(record => [record.id, structuredClone(record)]));
+  return {
+    list: vi.fn(async () => [...data.values()].map(value => structuredClone(value))),
+    get: vi.fn(async (_uid, _collection, id) => data.has(id) ? structuredClone(data.get(id)) : null),
+    set: vi.fn(async (_uid, _collection, id, value) => data.set(id, structuredClone(value))),
+    delete: vi.fn(async (_uid, _collection, id) => data.delete(id)),
+    data
+  };
+}
+
+const food = (id = 'food-1') => ({
+  id, date: '2026-12-22', name: 'Synthetic meal', calories: 120, schemaVersion: '1.0'
+});
+
+describe('V1 record repository', () => {
+  it('requires an authenticated UID and supported V1 collection', async () => {
+    const repository = createRecordRepository(makeStore());
+    await expect(repository.list('', 'food_records')).rejects.toMatchObject({ code: 'auth_required' });
+    await expect(repository.list('uid-1', 'unknown')).rejects.toMatchObject({ code: 'unsupported_collection' });
+  });
+
+  it('validates records before create and scopes the store call by UID', async () => {
+    const store = makeStore();
+    const repository = createRecordRepository(store);
+    await repository.create('uid-1', 'food_records', food());
+    expect(store.set).toHaveBeenCalledWith('uid-1', 'food_records', 'food-1', food());
+    await expect(repository.create('uid-1', 'food_records', { ...food('bad'), date: '2026-02-30' }))
+      .rejects.toBeInstanceOf(RecordRepositoryError);
+  });
+
+  it('rejects duplicate IDs instead of silently overwriting records', async () => {
+    const store = makeStore([food()]);
+    const repository = createRecordRepository(store);
+    await expect(repository.create('uid-1', 'food_records', food())).rejects.toMatchObject({ code: 'record_already_exists' });
+  });
+
+  it('updates through a validated merge and keeps record identity immutable', async () => {
+    const store = makeStore([food()]);
+    const repository = createRecordRepository(store);
+    const updated = await repository.update('uid-1', 'food_records', 'food-1', { calories: 150 });
+    expect(updated.calories).toBe(150);
+    await expect(repository.update('uid-1', 'food_records', 'food-1', { id: 'food-2' }))
+      .rejects.toMatchObject({ code: 'record_id_immutable' });
+  });
+
+  it('returns null for missing reads and false for missing deletes', async () => {
+    const repository = createRecordRepository(makeStore());
+    await expect(repository.get('uid-1', 'food_records', 'missing')).resolves.toBeNull();
+    await expect(repository.delete('uid-1', 'food_records', 'missing')).resolves.toBe(false);
+  });
+
+  it('validates records returned by the persistence adapter', async () => {
+    const store = makeStore();
+    store.list.mockResolvedValue([{ ...food(), date: 'invalid' }]);
+    const repository = createRecordRepository(store);
+    await expect(repository.list('uid-1', 'food_records')).rejects.toMatchObject({ code: 'invalid_calendar_date:date' });
+  });
+});
