@@ -15,6 +15,16 @@ function makeStore(seed = []) {
       }
       data.set(value.id, structuredClone(value));
     }),
+    update: vi.fn(async (_uid, _collection, id, transform) => {
+      if (!data.has(id)) {
+        const error = new Error('record_not_found');
+        error.code = 'record_not_found';
+        throw error;
+      }
+      const next = transform(structuredClone(data.get(id)));
+      data.set(id, structuredClone(next));
+      return next;
+    }),
     delete: vi.fn(async (_uid, _collection, id) => data.delete(id)),
     data
   };
@@ -51,6 +61,7 @@ describe('V1 record repository', () => {
     const repository = createRecordRepository(store);
     const updated = await repository.update('uid-1', 'food_records', 'food-1', { calories: 150 });
     expect(updated.calories).toBe(150);
+    expect(store.update).toHaveBeenCalledOnce();
     await expect(repository.update('uid-1', 'food_records', 'food-1', { id: 'food-2' }))
       .rejects.toMatchObject({ code: 'record_id_immutable' });
   });
