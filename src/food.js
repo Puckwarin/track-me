@@ -1,4 +1,4 @@
-import { addDoc, updateDoc, doc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
 import { state, on, emit, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, isValidCalendarDate, localDateStr, numField, round1, toast, openModal, toNum, confirmDialog } from './util.js';
@@ -547,11 +547,11 @@ function openHiwpintoCalculator(saved = null) {
       if (saveBtn) saveBtn.disabled = true;
       try {
         if (saved?.id) {
-          await updateDoc(userDoc(m.uid, 'custom_foods', saved.id), { ...rec, updatedAt: new Date() });
+          await updateCustomFood(m.uid, saved.id, { ...rec, updatedAt: new Date() });
           if (!m.isSessionCurrent()) return;
           toast('ปรับปรุงเมนูไว้ใช้ซ้ำแล้ว');
         } else {
-          await addDoc(userCol(m.uid, 'custom_foods'), { ...rec, createdAt: new Date() });
+          await addCustomFood(m.uid, { ...rec, createdAt: new Date() });
           if (!m.isSessionCurrent()) return;
           toast('บันทึกเมนู Hiwpinto ไว้ใช้ซ้ำแล้ว');
         }

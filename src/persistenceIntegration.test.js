@@ -8,6 +8,8 @@ import {
   planSafeImportWrites
 } from './batch.js';
 import { planLegacyRoomMigration } from './migrate.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { createFirestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { SANITIZERS } from './schema.js';
 
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
@@ -42,6 +44,37 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
 
   beforeEach(async () => {
     await productionEnv.clearFirestore();
+  });
+
+  it('uses atomic V1 repository CRUD and isolates account paths', async () => {
+    const db = productionEnv.authenticatedContext('alice').firestore();
+    const repository = createRecordRepository(createFirestoreRecordStore(db));
+    const record = {
+      id: 'v1-food-atomic', schemaVersion: '1.0', date: '2026-12-22', name: 'Synthetic meal',
+      calories: 100, protein: 8, carbs: 12, fat: 3, createdAt: '2026-12-22T10:00:00.000Z'
+    };
+
+    await repository.create('alice', 'food_records', record);
+    const listed = await repository.list('alice', 'food_records', { from: '2026-12-22', to: '2026-12-22' });
+    expect(listed).toEqual([record]);
+
+    const concurrentUpdates = await Promise.allSettled([
+      repository.update('alice', 'food_records', record.id, { calories: 150 }),
+      repository.update('alice', 'food_records', record.id, { protein: 12 })
+    ]);
+    expect(concurrentUpdates).toEqual([
+      { status: 'fulfilled', value: expect.any(Object) },
+      { status: 'fulfilled', value: expect.any(Object) }
+    ]);
+    await expect(repository.create('alice', 'food_records', record)).rejects.toMatchObject({ code: 'record_already_exists' });
+    await expect(repository.get('alice', 'food_records', record.id)).resolves.toMatchObject({ calories: 150, protein: 12 });
+    await expect(repository.get('bob', 'food_records', record.id)).rejects.toMatchObject({ code: 'permission-denied' });
+    await expect(repository.delete('alice', 'food_records', record.id)).resolves.toBe(true);
+    await expect(repository.delete('alice', 'food_records', record.id)).resolves.toBe(false);
+
+    const symptoms = { id: '2026-12-22', schemaVersion: '1.0', date: '2026-12-22', symptoms: { cramps: 1 }, mood: 3 };
+    await repository.replace('alice', 'symptom_records', symptoms);
+    await expect(repository.get('alice', 'symptom_records', symptoms.id)).resolves.toEqual(symptoms);
   });
 
   afterAll(async () => {

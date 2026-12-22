@@ -1,6 +1,6 @@
-import { getDocs, query, where } from 'firebase/firestore';
-import { userCol } from './firestore.js';
 import { auth } from './firebase.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { getPreviewRecordsInRange, isPreviewMode } from './preview.js';
 import { SessionTransitionError, isSessionTransitionError } from './batch.js';
@@ -30,6 +30,8 @@ import { iconSvg } from './icons.js';
 import { errorState, loadingState } from './ui.js';
 import { getMeals } from './profile.js';
 import { resolveRecordMealName } from './foodCalculations.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 let root, data = null;
 
@@ -184,8 +186,7 @@ async function load({ uid = state.uid, epoch = getAuthEpoch() } = {}) {
   if (!from || !to || from > to) throw new Error('ช่วงวันที่ไม่ถูกต้อง');
   const range = name => isPreviewMode()
     ? Promise.resolve(getPreviewRecordsInRange(name, from, to))
-    : getDocs(query(userCol(uid, name), where('date', '>=', from), where('date', '<=', to)))
-        .then(s => s.docs.map(d => ({ id: d.id, ...d.data() })));
+    : recordRepository.list(uid, name, { from, to });
   const [food, symptoms, workouts] = isPreviewMode()
     ? [
       (state.demoFoodRecords || []).filter(item => item.date >= from && item.date <= to),

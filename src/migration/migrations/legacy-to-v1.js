@@ -7,20 +7,16 @@ export const LEGACY_TO_V1_FOOD = Object.freeze({
       'id', 'date', 'meal', 'meal_type', 'mealId', 'name', 'calories', 'protein', 'carbs', 'fat',
       'sugar', 'sodium', 'quantity', 'portionUnit', 'gramsPerUnit', 'unitNutrition', 'weighedGrams',
       'edibleFraction', 'edibleGrams', 'edibleUnitGrams', 'edibleFractionSource', 'customFoodId',
-      'copiedFrom', 'createdAt', 'updatedAt'
+      'copiedFrom', 'createdAt', 'updatedAt', 'timestamp'
     ]);
     const legacyFields = Object.fromEntries(
       Object.entries(record).filter(([key]) => !known.has(key))
     );
     return {
+      ...Object.fromEntries([...known].filter(key => Object.hasOwn(record, key) && !['createdAt', 'updatedAt', 'timestamp'].includes(key)).map(key => [key, record[key]])),
       id: record.id,
       date: record.date,
       name: record.name,
-      ...(Object.hasOwn(record, 'meal') && { meal: record.meal }),
-      ...(Object.hasOwn(record, 'calories') && { calories: record.calories }),
-      ...(Object.hasOwn(record, 'protein') && { protein: record.protein }),
-      ...(Object.hasOwn(record, 'carbs') && { carbs: record.carbs }),
-      ...(Object.hasOwn(record, 'fat') && { fat: record.fat }),
       ...(Object.hasOwn(record, 'createdAt')
         ? { createdAt: record.createdAt }
         : Object.hasOwn(record, 'timestamp') ? { createdAt: record.timestamp } : {}),

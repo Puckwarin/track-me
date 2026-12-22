@@ -1,11 +1,13 @@
-import { setDoc, deleteDoc } from 'firebase/firestore';
-import { userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, toast, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows } from './ui.js';
 import { createSubmitLock } from './batch.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export const SYMPTOMS = [
   ['cramps', 'ปวดท้อง'], ['backache', 'ปวดหลัง'], ['headache', 'ปวดหัว'],
@@ -216,7 +218,7 @@ export function mountSymptoms(el) {
       await symptomsSubmitLock.run(`del-sx:${delId}`, async () => {
         delBtn.disabled = true;
         try {
-          await deleteDoc(userDoc(uid, 'symptom_records', delId));
+          await recordRepository.delete(uid, 'symptom_records', delId);
           if (isAuthEpochCurrent(epoch, uid)) toast('ลบบันทึกอาการแล้ว');
         } catch (err) {
           if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
@@ -248,7 +250,7 @@ export function mountSymptoms(el) {
       await symptomsSubmitLock.run(`del-skin:${delId}`, async () => {
         delBtn.disabled = true;
         try {
-          await deleteDoc(userDoc(uid, 'skin_records', delId));
+          await recordRepository.delete(uid, 'skin_records', delId);
           if (isAuthEpochCurrent(epoch, uid)) toast('ลบบันทึกผิวแล้ว');
         } catch (err) {
           if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
@@ -410,7 +412,7 @@ async function save() {
     if (saveBtn) saveBtn.disabled = true;
     try {
       // ใช้วันที่เป็น id → 1 วัน = 1 บันทึก บันทึกซ้ำคือแก้ไขของเดิม
-      await setDoc(userDoc(uid, 'symptom_records', date), payload);
+      await recordRepository.replace(uid, 'symptom_records', { ...payload, id: date, schemaVersion: '1.0' });
       if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกอาการแล้ว');
     } catch (e) {
       if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
@@ -438,7 +440,7 @@ async function del() {
   await symptomsSubmitLock.run('sx-del', async () => {
     if (delBtn) delBtn.disabled = true;
     try {
-      await deleteDoc(userDoc(uid, 'symptom_records', date));
+      await recordRepository.delete(uid, 'symptom_records', date);
       if (isAuthEpochCurrent(epoch, uid)) toast('ลบบันทึกอาการแล้ว');
     } catch (e) {
       if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + e.message, 'err');
@@ -461,7 +463,7 @@ async function saveSkin() {
   await symptomsSubmitLock.run('skin-save', async () => {
     if (saveBtn) saveBtn.disabled = true;
     try {
-      await setDoc(userDoc(uid, 'skin_records', date), payload);
+      await recordRepository.replace(uid, 'skin_records', { ...payload, id: date, schemaVersion: '1.0' });
       if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกอาการผิวแล้ว');
     } catch (e) {
       if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกอาการผิวไม่สำเร็จ: ' + e.message, 'err');
@@ -489,7 +491,7 @@ async function delSkin() {
   await symptomsSubmitLock.run('skin-del', async () => {
     if (delBtn) delBtn.disabled = true;
     try {
-      await deleteDoc(userDoc(uid, 'skin_records', date));
+      await recordRepository.delete(uid, 'skin_records', date);
       if (isAuthEpochCurrent(epoch, uid)) toast('ลบบันทึกผิวแล้ว');
     } catch (e) {
       if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + e.message, 'err');

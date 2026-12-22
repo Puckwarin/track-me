@@ -218,7 +218,7 @@ export function watch(key, q, cb) {
       if (!isCurrent()) { cancel(); return; }
       unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, snap => {
         if (!isCurrent()) { cancel(); return; }
-        cb(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        cb(snap.docs.map(d => ({ ...d.data(), id: d.id })));
         reportSnapshot(key, snap);
       }, err => {
         if (!isCurrent()) { cancel(); return; }

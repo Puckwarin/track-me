@@ -3,8 +3,10 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   runTransaction,
-  setDoc
+  setDoc,
+  where
 } from 'firebase/firestore';
 import { db } from '../firestore.js';
 
@@ -17,14 +19,19 @@ export function createFirestoreRecordStore(database = db) {
   const collectionRef = (uid, collectionName) => collection(database, 'users', uid, collectionName);
 
   return Object.freeze({
-    async list(uid, collectionName) {
-      const snapshot = await getDocs(collectionRef(uid, collectionName));
-      return snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+    async list(uid, collectionName, options = {}) {
+      const ref = collectionRef(uid, collectionName);
+      const filters = [];
+      if (typeof options.date === 'string' && options.date) filters.push(where('date', '==', options.date));
+      if (typeof options.from === 'string' && options.from) filters.push(where('date', '>=', options.from));
+      if (typeof options.to === 'string' && options.to) filters.push(where('date', '<=', options.to));
+      const snapshot = await getDocs(filters.length ? query(ref, ...filters) : ref);
+      return snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
     },
 
     async get(uid, collectionName, id) {
       const snapshot = await getDoc(recordRef(uid, collectionName, id));
-      return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
+      return snapshot.exists() ? { ...snapshot.data(), id: snapshot.id } : null;
     },
 
     async create(uid, collectionName, record) {
@@ -41,6 +48,11 @@ export function createFirestoreRecordStore(database = db) {
       return record;
     },
 
+    async replace(uid, collectionName, record) {
+      await setDoc(recordRef(uid, collectionName, record.id), record);
+      return record;
+    },
+
     async update(uid, collectionName, id, transform) {
       const ref = recordRef(uid, collectionName, id);
       return runTransaction(database, async transaction => {
@@ -50,7 +62,7 @@ export function createFirestoreRecordStore(database = db) {
           error.code = 'record_not_found';
           throw error;
         }
-        const current = { id: snapshot.id, ...snapshot.data() };
+        const current = { ...snapshot.data(), id: snapshot.id };
         const next = transform(current);
         transaction.set(ref, next);
         return next;

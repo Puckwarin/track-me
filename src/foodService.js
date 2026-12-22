@@ -1,5 +1,7 @@
-import { addDoc, deleteDoc, getDocs, query, updateDoc, where } from 'firebase/firestore';
-import { userCol, userDoc } from './firestore.js';
+import { doc, query, where } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { watch } from './sync.js';
 import { clearOverviewCacheForUid } from './overviewLogic.js';
 import {
@@ -8,12 +10,32 @@ import {
   registerPreviewFoodWatcher
 } from './preview.js';
 
+const recordRepository = createRecordRepository(firestoreRecordStore);
+const V1_SCHEMA_VERSION = '1.0';
+
+function isoTimestamp(value) {
+  if (value instanceof Date) return value.toISOString();
+  if (value && typeof value.toDate === 'function') return value.toDate().toISOString();
+  return value;
+}
+
+function toV1Payload(id, record) {
+  const payload = { ...record, id, schemaVersion: V1_SCHEMA_VERSION };
+  for (const field of ['createdAt', 'updatedAt']) {
+    if (Object.hasOwn(payload, field)) payload[field] = isoTimestamp(payload[field]);
+  }
+  return payload;
+}
+
 export function watchFoodRecords(uid, date, onRecords) {
   if (isPreviewMode()) {
-    registerPreviewFoodWatcher(date, onRecords);
-    return;
+    return registerPreviewFoodWatcher(date, onRecords);
   }
-  watch('food', query(userCol(uid, 'food_records'), where('date', '==', date)), onRecords);
+  return watch(
+    'food',
+    query(userCol(uid, 'food_records'), where('date', '==', date)),
+    records => onRecords(records.map(record => recordRepository.decode(uid, 'food_records', record)))
+  );
 }
 
 export async function getFoodRecordsInRange(uid, from, to) {
@@ -21,7 +43,8 @@ export async function getFoodRecordsInRange(uid, from, to) {
     const rows = getPreviewRecordsInRange('food_records', from, to);
     return { docs: rows.map(r => ({ id: r.id, data: () => ({ ...r }) })) };
   }
-  return getDocs(query(userCol(uid, 'food_records'), where('date', '>=', from), where('date', '<=', to)));
+  const rows = await recordRepository.list(uid, 'food_records', { from, to });
+  return { docs: rows.map(record => ({ id: record.id, data: () => ({ ...record }) })) };
 }
 
 function notifyFoodOverviewChanged() {
@@ -31,31 +54,35 @@ function notifyFoodOverviewChanged() {
 export const addFoodRecord = async (uid, record) => {
   if (isPreviewMode()) return previewAddFood(record);
   clearOverviewCacheForUid(uid);
-  const res = await addDoc(userCol(uid, 'food_records'), record);
+  const id = doc(userCol(uid, 'food_records')).id;
+  await recordRepository.create(uid, 'food_records', toV1Payload(id, record));
   notifyFoodOverviewChanged();
-  return res;
+  return { id };
 };
 export const updateFoodRecord = async (uid, id, updates) => {
   if (isPreviewMode()) return previewUpdateFood(id, updates);
   clearOverviewCacheForUid(uid);
-  const res = await updateDoc(userDoc(uid, 'food_records', id), updates);
+  const res = await recordRepository.update(uid, 'food_records', id, toV1Payload(id, updates));
   notifyFoodOverviewChanged();
   return res;
 };
 export const deleteFoodRecord = async (uid, id) => {
   if (isPreviewMode()) return previewDeleteFood(id);
   clearOverviewCacheForUid(uid);
-  const res = await deleteDoc(userDoc(uid, 'food_records', id));
+  const res = await recordRepository.delete(uid, 'food_records', id);
   notifyFoodOverviewChanged();
   return res;
 };
 
-export const addCustomFood = (uid, record) => isPreviewMode()
-  ? previewAddCustomFood(record)
-  : addDoc(userCol(uid, 'custom_foods'), record);
+export const addCustomFood = async (uid, record) => {
+  if (isPreviewMode()) return previewAddCustomFood(record);
+  const id = doc(userCol(uid, 'custom_foods')).id;
+  await recordRepository.create(uid, 'custom_foods', toV1Payload(id, record));
+  return { id };
+};
 export const updateCustomFood = (uid, id, updates) => isPreviewMode()
   ? previewUpdateCustomFood(id, updates)
-  : updateDoc(userDoc(uid, 'custom_foods', id), updates);
+  : recordRepository.update(uid, 'custom_foods', id, toV1Payload(id, updates));
 export const deleteCustomFood = (uid, id) => isPreviewMode()
   ? previewDeleteCustomFood(id)
-  : deleteDoc(userDoc(uid, 'custom_foods', id));
+  : recordRepository.delete(uid, 'custom_foods', id);

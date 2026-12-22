@@ -1,5 +1,6 @@
 import { SCHEMA_V1 } from '../migration/schema/v1.js';
 import { validateRecordOutput } from '../migration/migrationValidator.js';
+import { migrationRegistry } from '../migration/migrationRegistry.js';
 
 export class RecordRepositoryError extends Error {
   constructor(code) {
@@ -20,6 +21,30 @@ function assertValidRecord(record, collection) {
   return record;
 }
 
+function normalizePersistenceValues(value) {
+  if (value instanceof Date) return value.toISOString();
+  if (value && typeof value.toDate === 'function') return value.toDate().toISOString();
+  if (Array.isArray(value)) return value.map(normalizePersistenceValues);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalizePersistenceValues(item)]));
+  }
+  return value;
+}
+
+function toV1Record(record, collection) {
+  const normalized = normalizePersistenceValues(record);
+  if (normalized?.schemaVersion === SCHEMA_V1.version) return assertValidRecord(normalized, collection);
+  if (normalized?.schemaVersion) throw new RecordRepositoryError('invalid_output_schema');
+  const migration = migrationRegistry.get(collection, 'legacy', SCHEMA_V1.version);
+  if (!migration) throw new RecordRepositoryError('migration_not_registered');
+  try {
+    return assertValidRecord(migration.transform(normalized), collection);
+  } catch (error) {
+    if (error instanceof RecordRepositoryError) throw error;
+    throw new RecordRepositoryError('invalid_legacy_record');
+  }
+}
+
 /**
  * V1 repository. The injected store must scope every operation to the supplied
  * UID. Firestore adapters should implement create() transactionally.
@@ -30,18 +55,23 @@ export function createRecordRepository(store) {
   }
 
   return Object.freeze({
-    async list(uid, collection) {
+    decode(uid, collection, record) {
       assertScope(uid, collection);
-      const records = await store.list(uid, collection);
+      return toV1Record(record, collection);
+    },
+
+    async list(uid, collection, options) {
+      assertScope(uid, collection);
+      const records = await store.list(uid, collection, options);
       if (!Array.isArray(records)) throw new RecordRepositoryError('invalid_store_response');
-      return records.map(record => assertValidRecord(record, collection));
+      return records.map(record => toV1Record(record, collection));
     },
 
     async get(uid, collection, id) {
       assertScope(uid, collection);
       if (typeof id !== 'string' || !id.trim()) throw new RecordRepositoryError('invalid_record_id');
       const record = await store.get(uid, collection, id);
-      return record == null ? null : assertValidRecord(record, collection);
+      return record == null ? null : toV1Record(record, collection);
     },
 
     async create(uid, collection, record) {
@@ -56,6 +86,15 @@ export function createRecordRepository(store) {
       return record;
     },
 
+    async replace(uid, collection, record) {
+      assertScope(uid, collection);
+      if (typeof store.replace !== 'function') throw new RecordRepositoryError('atomic_replace_unavailable');
+      const normalized = normalizePersistenceValues(record);
+      assertValidRecord(normalized, collection);
+      await store.replace(uid, collection, normalized);
+      return normalized;
+    },
+
     async update(uid, collection, id, patch) {
       assertScope(uid, collection);
       if (typeof id !== 'string' || !id.trim()) throw new RecordRepositoryError('invalid_record_id');
@@ -64,10 +103,13 @@ export function createRecordRepository(store) {
       if (Object.hasOwn(patch, 'schemaVersion') && patch.schemaVersion !== SCHEMA_V1.version) {
         throw new RecordRepositoryError('schema_version_immutable');
       }
-      const applyPatch = current => assertValidRecord(
-        { ...current, ...patch, id, schemaVersion: SCHEMA_V1.version },
-        collection
-      );
+      const applyPatch = storedCurrent => {
+        const current = toV1Record(storedCurrent, collection);
+        return assertValidRecord(
+          { ...current, ...normalizePersistenceValues(patch), id, schemaVersion: SCHEMA_V1.version },
+          collection
+        );
+      };
       try {
         return await store.update(uid, collection, id, applyPatch);
       } catch (error) {
