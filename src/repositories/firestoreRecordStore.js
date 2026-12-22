@@ -42,6 +42,22 @@ export function createFirestoreRecordStore(database = db) {
       return record;
     },
 
+    async update(uid, collectionName, id, transform) {
+      const ref = recordRef(uid, collectionName, id);
+      return runTransaction(database, async transaction => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists()) {
+          const error = new Error('record_not_found');
+          error.code = 'record_not_found';
+          throw error;
+        }
+        const current = { id: snapshot.id, ...snapshot.data() };
+        const next = transform(current);
+        transaction.set(ref, next);
+        return next;
+      });
+    },
+
     async set(uid, collectionName, id, record) {
       await setDoc(recordRef(uid, collectionName, id), record);
     },
