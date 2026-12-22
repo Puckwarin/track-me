@@ -1,6 +1,5 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -63,7 +62,13 @@ export function createFirestoreRecordStore(database = db) {
     },
 
     async delete(uid, collectionName, id) {
-      await deleteDoc(recordRef(uid, collectionName, id));
+      const ref = recordRef(uid, collectionName, id);
+      return runTransaction(database, async transaction => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists()) return false;
+        transaction.delete(ref);
+        return true;
+      });
     }
   });
 }

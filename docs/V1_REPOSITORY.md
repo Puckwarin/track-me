@@ -13,12 +13,13 @@
 
 Repository รองรับ `list`, `get`, `create`, `update` และ `delete`. Adapter ต้อง scope ทุก reference ด้วย UID ที่ได้รับเป็น argument และไม่อ่าน UID จาก payload
 
-การสร้างเอกสารผ่าน Firestore adapter ใช้ transaction เพื่อตรวจ ID ซ้ำและเขียนใน transaction เดียวกัน ส่วน update ปัจจุบันเป็น read-validate-write แบบแยกคำสั่ง จึงยังไม่ใช่ atomic compare-and-set และต้องเพิ่ม transaction update ก่อนนำไปใช้กับ workflow ที่มี concurrent writers
+Create และ update ผ่าน Firestore adapter ใช้ transaction; update อ่าน record ปัจจุบันและตรวจ merged result ก่อนเขียนใน transaction เดียวกัน การลบตรวจ existence และลบใน transaction เดียวกัน Repository ปฏิเสธ adapter ที่ไม่มี atomic create/update/delete contract และไม่มี read-then-write fallback
 
 ## Data safety
 
 - Create ตรวจ V1 schema และ Firestore transaction ป้องกัน ID ซ้ำ
-- Update ทำ merge กับ record ปัจจุบันและไม่อนุญาตให้เปลี่ยน `id` หรือ `schemaVersion`
+- Update ทำ merge/validation ใน transaction กับ record ปัจจุบันและไม่อนุญาตให้เปลี่ยน `id` หรือ `schemaVersion`
+- Delete ใช้ transaction คืน `true` เมื่อพบและลบ record; คืน `false` เมื่อไม่มี record
 - Read ตรวจ schema ก่อนส่งข้อมูลกลับ
 - Error code ไม่บรรจุ record payload หรือข้อมูลส่วนบุคคล
 - Adapter ยังคงอยู่หลัง Firestore Security Rules; client-side validation ไม่ได้แทน Rules

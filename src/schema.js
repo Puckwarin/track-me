@@ -23,6 +23,15 @@ const sanitizeReminderRule = r => ({
   ...(str(r.summary, 160) && { summary: str(r.summary, 160) })
 });
 
+function stableRoutineId(title, index) {
+  let hash = 2166136261;
+  for (const char of title) {
+    hash ^= char.codePointAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `r${index.toString(36)}_${(hash >>> 0).toString(36)}`;
+}
+
 export const SANITIZERS = {
   food_records: o => validCalendarDate(o.date) && str(o.name) ? {
     date: o.date, meal: str(o.meal || o.meal_type, 40),
@@ -175,8 +184,8 @@ export const SANITIZERS = {
     }
     if (Array.isArray(o?.routines) || (o?.doneMap && typeof o.doneMap === 'object') || (o?.extras && typeof o.extras === 'object') || Array.isArray(o?.moves) || Array.isArray(o?.skips)) {
       return {
-        routines: (Array.isArray(o.routines) ? o.routines : []).slice(0, 80).filter(r => r && str(r.title, 80)).map(r => ({
-          id: /^[\w-]{1,40}$/.test(r.id || '') ? r.id : 'r' + Math.random().toString(36).slice(2, 9),
+        routines: (Array.isArray(o.routines) ? o.routines : []).slice(0, 80).map((r, index) => ({ r, index })).filter(({ r }) => r && str(r.title, 80)).map(({ r, index }) => ({
+          id: /^[\w-]{1,40}$/.test(r.id || '') ? r.id : stableRoutineId(str(r.title, 80), index),
           title: str(r.title, 80),
           days: (Array.isArray(r.days) ? r.days : []).filter(d => Number.isInteger(d) && d >= 0 && d <= 6),
           ...(validCalendarDate(r.weekStart) && { weekStart: r.weekStart }),

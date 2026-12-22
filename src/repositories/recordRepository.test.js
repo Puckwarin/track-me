@@ -56,6 +56,24 @@ describe('V1 record repository', () => {
     await expect(repository.create('uid-1', 'food_records', food())).rejects.toMatchObject({ code: 'record_already_exists' });
   });
 
+  it('rejects adapters that cannot guarantee atomic mutations', () => {
+    const store = makeStore();
+    delete store.create;
+    expect(() => createRecordRepository(store)).toThrowError(RecordRepositoryError);
+  });
+
+  it('allows only one concurrent create for the same document ID', async () => {
+    const store = makeStore();
+    const repository = createRecordRepository(store);
+    const results = await Promise.allSettled([
+      repository.create('uid-1', 'food_records', food()),
+      repository.create('uid-1', 'food_records', food())
+    ]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter(result => result.status === 'rejected')).toHaveLength(1);
+    expect(results.find(result => result.status === 'rejected').reason.code).toBe('record_already_exists');
+  });
+
   it('updates through a validated merge and keeps record identity immutable', async () => {
     const store = makeStore([food()]);
     const repository = createRecordRepository(store);
@@ -67,9 +85,13 @@ describe('V1 record repository', () => {
   });
 
   it('returns null for missing reads and false for missing deletes', async () => {
-    const repository = createRecordRepository(makeStore());
+    const store = makeStore();
+    const repository = createRecordRepository(store);
     await expect(repository.get('uid-1', 'food_records', 'missing')).resolves.toBeNull();
     await expect(repository.delete('uid-1', 'food_records', 'missing')).resolves.toBe(false);
+    await repository.create('uid-1', 'food_records', food());
+    await expect(repository.delete('uid-1', 'food_records', 'food-1')).resolves.toBe(true);
+    expect(store.delete).toHaveBeenCalledTimes(2);
   });
 
   it('validates records returned by the persistence adapter', async () => {

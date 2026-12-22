@@ -25,7 +25,7 @@ function assertValidRecord(record, collection) {
  * UID. Firestore adapters should implement create() transactionally.
  */
 export function createRecordRepository(store) {
-  for (const method of ['list', 'get', 'set', 'delete']) {
+  for (const method of ['list', 'get', 'create', 'update', 'delete']) {
     if (typeof store?.[method] !== 'function') throw new RecordRepositoryError('invalid_store_adapter');
   }
 
@@ -48,12 +48,7 @@ export function createRecordRepository(store) {
       assertScope(uid, collection);
       assertValidRecord(record, collection);
       try {
-        if (typeof store.create === 'function') {
-          await store.create(uid, collection, record);
-        } else {
-          if (await store.get(uid, collection, record.id)) throw new RecordRepositoryError('record_already_exists');
-          await store.set(uid, collection, record.id, record);
-        }
+        await store.create(uid, collection, record);
       } catch (error) {
         if (error?.code === 'record_already_exists') throw new RecordRepositoryError('record_already_exists');
         throw error;
@@ -73,28 +68,18 @@ export function createRecordRepository(store) {
         { ...current, ...patch, id, schemaVersion: SCHEMA_V1.version },
         collection
       );
-      if (typeof store.update === 'function') {
-        try {
-          return await store.update(uid, collection, id, applyPatch);
-        } catch (error) {
-          if (error?.code === 'record_not_found') throw new RecordRepositoryError('record_not_found');
-          throw error;
-        }
+      try {
+        return await store.update(uid, collection, id, applyPatch);
+      } catch (error) {
+        if (error?.code === 'record_not_found') throw new RecordRepositoryError('record_not_found');
+        throw error;
       }
-      const current = await store.get(uid, collection, id);
-      if (current == null) throw new RecordRepositoryError('record_not_found');
-      const next = applyPatch(current);
-      await store.set(uid, collection, id, next);
-      return next;
     },
 
     async delete(uid, collection, id) {
       assertScope(uid, collection);
       if (typeof id !== 'string' || !id.trim()) throw new RecordRepositoryError('invalid_record_id');
-      const current = await store.get(uid, collection, id);
-      if (current == null) return false;
-      await store.delete(uid, collection, id);
-      return true;
+      return store.delete(uid, collection, id);
     }
   });
 }

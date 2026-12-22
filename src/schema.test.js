@@ -127,6 +127,14 @@ describe('schema sanitizers', () => {
     expect(planner.recentDone).toEqual([{ id: 'r1', title: 'ล้างจาน', icon: '🍽️', date: '2026-11-15' }]);
   });
 
+  it('assigns deterministic IDs to planner routines missing a valid legacy ID', () => {
+    const input = { routines: [{ title: 'เดินเล่น' }, { id: 'bad id', title: 'อ่านหนังสือ' }] };
+    const first = SANITIZERS.settings(input);
+    const second = SANITIZERS.settings(input);
+    expect(first.routines.map(item => item.id)).toEqual(second.routines.map(item => item.id));
+    expect(first.routines.every(item => /^[\w-]{1,40}$/.test(item.id))).toBe(true);
+  });
+
   it('sanitizes Zepp sleep/steps, dog symptom logs, assistant notes, and user feedback', () => {
     const zeppBody = SANITIZERS.body_records({
       date: '2026-11-10',
