@@ -76,7 +76,7 @@ export function previewBackupRestore(payload, options = {}) {
         recordErrors.push({ collection: collectionName, index, field: null, reason: 'record_must_be_object' });
         return;
       }
-      const details = validateRecordDetailed(row, collectionName, true);
+      const details = validateRecordDetailed(row, collectionName, false, payload.schemaVersion);
       if (details.length) {
         invalidRecordCount += 1;
         details.forEach(detail => recordErrors.push({ collection: collectionName, index, field: detail.field, reason: detail.reason }));

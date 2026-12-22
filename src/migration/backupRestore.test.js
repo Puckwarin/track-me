@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { previewBackupRestore } from './backupRestore.js';
+import { buildBackupPayload, collectBackupData } from '../backup.js';
 
 const payload = (data = { food_records: [{ id: 'synthetic-food', date: '2026-12-21', name: 'Synthetic', schemaVersion: '1.0', unknownFutureField: 'kept in preview' }] }) => ({
   app: 'Track Me',
@@ -11,6 +12,43 @@ const payload = (data = { food_records: [{ id: 'synthetic-food', date: '2026-12-
 });
 
 describe('backup restore preview foundation', () => {
+  it('accepts records from the actual backup pipeline without record-level schemaVersion', async () => {
+    const data = await collectBackupData('synthetic-user', ['food_records'], async collection => ({
+      docs: collection === 'food_records' ? [{
+        id: 'pipeline-food',
+        data: () => ({ date: '2026-12-21', name: 'Synthetic pipeline food', calories: 100 })
+      }] : []
+    }));
+    const payload = buildBackupPayload(data, '2026-12-21');
+    payload.backupScope = { type: 'partial', collections: ['food_records'] };
+
+    const result = previewBackupRestore(payload);
+    expect(payload.data.food_records[0]).not.toHaveProperty('schemaVersion');
+    expect(result.canRestore).toBe(true);
+  });
+
+  it('accepts matching record-level schemaVersion and rejects incompatible present versions', () => {
+    const matching = payload();
+    matching.data.food_records[0].schemaVersion = '1.0';
+    expect(previewBackupRestore(matching).canRestore).toBe(true);
+
+    const incompatible = payload();
+    incompatible.data.food_records[0].schemaVersion = '0.9';
+    const result = previewBackupRestore(incompatible);
+    expect(result.collections.food_records.recordErrors).toContainEqual(expect.objectContaining({ field: 'schemaVersion', reason: 'invalid_record_schema_version' }));
+    expect(result.canRestore).toBe(false);
+  });
+
+  it('rejects missing and incompatible backup envelope schema versions', () => {
+    const missing = payload();
+    delete missing.schemaVersion;
+    expect(previewBackupRestore(missing).errors).toContain('missing_or_incompatible_schema_version');
+
+    const incompatible = payload();
+    incompatible.schemaVersion = '2.0';
+    expect(previewBackupRestore(incompatible).errors).toContain('missing_or_incompatible_schema_version');
+  });
+
   it('previews a valid partial synthetic backup without destructive operations', () => {
     const result = previewBackupRestore(payload());
     expect(result.compatible).toBe(true);
@@ -96,9 +134,8 @@ describe('backup restore preview foundation', () => {
     expect(result.canRestore).toBe(false);
   });
 
-  it('reports missing record schema, invalid fields, invalid dates and timestamps', () => {
+  it('reports invalid fields, invalid dates and timestamps', () => {
     const cases = [
-      [{ id: 'x', date: '2026-12-21', name: 'Synthetic' }, 'schemaVersion', 'missing_record_schema_version'],
       [{ id: 'x', date: '2026-12-21', name: 'Synthetic', schemaVersion: '1.0', calories: 'many' }, 'calories', 'invalid_type:number'],
       [{ id: 'x', date: '2026-02-30', name: 'Synthetic', schemaVersion: '1.0' }, 'date', 'invalid_calendar_date'],
       [{ id: 'x', date: '2026-12-21', name: 'Synthetic', schemaVersion: '1.0', createdAt: '2026-12-21T00:00:00' }, 'createdAt', 'invalid_timestamp']

@@ -70,14 +70,17 @@ export function validateRecord(record, collection, phase) {
   return { valid: true };
 }
 
-export function validateRecordDetailed(record, collection, requireRecordSchemaVersion = false) {
+export function validateRecordDetailed(record, collection, requireRecordSchemaVersion = false, envelopeSchemaVersion = SCHEMA_V1.version) {
   if (!isRecord(record)) return [{ field: null, reason: 'record_must_be_object' }];
   const entity = SCHEMA_V1.entities[collection];
   if (!entity) return [{ field: null, reason: 'unsupported_collection' }];
 
   if (requireRecordSchemaVersion) {
     if (!Object.hasOwn(record, 'schemaVersion')) return [{ field: 'schemaVersion', reason: 'missing_record_schema_version' }];
-    if (record.schemaVersion !== SCHEMA_V1.version) return [{ field: 'schemaVersion', reason: 'invalid_record_schema_version' }];
+    if (record.schemaVersion !== envelopeSchemaVersion) return [{ field: 'schemaVersion', reason: 'invalid_record_schema_version' }];
+  }
+  if (!requireRecordSchemaVersion && Object.hasOwn(record, 'schemaVersion') && record.schemaVersion !== envelopeSchemaVersion) {
+    return [{ field: 'schemaVersion', reason: 'invalid_record_schema_version' }];
   }
 
   const errors = [];
