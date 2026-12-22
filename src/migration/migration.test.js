@@ -250,12 +250,14 @@ describe('migration foundation', () => {
       const result = migrate(collection, [source]);
       expect(result.failures, collection).toEqual([]);
       expect(result.records[0], collection).toMatchObject({ id: source.id, schemaVersion: '1.0', ...expected });
-      expect(result.records[0].legacyFields, collection).toMatchObject(
-        collection === 'custom_foods' || collection === 'ingredient_blacklist' || collection === 'tracked_products'
-          || collection === 'replacement_records' || collection === 'lab_records'
-          ? { future: collection === 'ingredient_blacklist' ? true : 'kept' }
-          : collection === 'settings' ? { futureSetting: { kept: true } } : {}
-      );
+      if (Object.hasOwn(source, 'future')) {
+        expect(result.records[0].legacyFields, collection).toMatchObject({
+          future: collection === 'ingredient_blacklist' ? true : 'kept'
+        });
+      }
+      if (Object.hasOwn(source, 'futureSetting')) {
+        expect(result.records[0].legacyFields, collection).toMatchObject({ futureSetting: { kept: true } });
+      }
     }
   });
 
