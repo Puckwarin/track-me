@@ -240,7 +240,10 @@ describe('migration foundation', () => {
       ['tracked_products', { id: 'stock-1', name: 'Synthetic item', category: 'home', quantity: 2, future: 'kept' }, { name: 'Synthetic item', quantity: 2 }],
       ['replacement_records', { id: 'replace-1', name: 'Synthetic replacement', date: '2026-12-21', nextDate: '2027-01-21', done: false, future: 'kept' }, { name: 'Synthetic replacement', nextDate: '2027-01-21' }],
       ['lab_records', { id: 'lab-1', date: '2026-12-21', name: 'Synthetic marker', value: 4.2, future: 'kept' }, { name: 'Synthetic marker', value: 4.2 }],
-      ['settings', { id: 'profile', kind: 'profile', profile: { height: 160 }, futureSetting: { kept: true } }, { kind: 'profile', profile: { height: 160 } }]
+      ['settings', { id: 'profile', kind: 'profile', profile: { height: 160 }, futureSetting: { kept: true } }, { kind: 'profile', profile: { height: 160 } }],
+      ['expense_records', { id: 'expense-1', date: '2026-12-21', amount: 120, type: 'expense', category: 'food' }, { date: '2026-12-21', amount: 120 }],
+      ['workout_records', { id: 'workout-1', date: '2026-12-21', type: 'strength', sections: {}, performedSets: [] }, { date: '2026-12-21', type: 'strength' }],
+      ['workout_templates', { id: 'template-1', name: 'Synthetic plan', type: 'strength', sections: {} }, { name: 'Synthetic plan', type: 'strength' }]
     ];
 
     for (const [collection, source, expected] of cases) {
@@ -251,7 +254,7 @@ describe('migration foundation', () => {
         collection === 'custom_foods' || collection === 'ingredient_blacklist' || collection === 'tracked_products'
           || collection === 'replacement_records' || collection === 'lab_records'
           ? { future: collection === 'ingredient_blacklist' ? true : 'kept' }
-          : { futureSetting: { kept: true } }
+          : collection === 'settings' ? { futureSetting: { kept: true } } : {}
       );
     }
   });
