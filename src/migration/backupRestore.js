@@ -120,9 +120,11 @@ export function previewBackupRestore(payload, options = {}) {
   if (isRecord(existing)) {
     for (const [name, rows] of Object.entries(existing)) {
       if (!Array.isArray(rows)) continue;
-      const incomingIds = new Set((collections[name]?.records ?? []).map(record => record?.id).filter(Boolean));
-      rows.forEach((row, index) => {
-        if (isRecord(row) && incomingIds.has(row.id)) conflicts.push({ collection: name, reason: 'existing_record_conflict', index });
+      const existingIds = new Set(rows.filter(isRecord).map(record => record.id).filter(Boolean));
+      (collections[name]?.records ?? []).forEach((record, incomingIndex) => {
+        if (record && existingIds.has(record.id)) {
+          conflicts.push({ collection: name, reason: 'existing_record_conflict', index: incomingIndex, id: record.id });
+        }
       });
     }
   }
@@ -149,15 +151,29 @@ function unsupportedSummary(rows, reason) {
 function previewResult(errors, collections, conflicts, data) {
   errors = [...new Set(errors)].sort();
   const unsupported = Object.values(collections).some(summary => summary.unsupported);
+  const structuralErrors = new Set([
+    'invalid_backup_envelope', 'invalid_backup_version', 'missing_or_incompatible_schema_version',
+    'invalid_export_date', 'missing_or_invalid_backup_scope', 'invalid_full_scope',
+    'invalid_full_payload_scope', 'invalid_partial_scope', 'duplicate_partial_scope',
+    'invalid_partial_scope_collection'
+  ]);
+  const backupValid = !errors.some(error =>
+    structuralErrors.has(error)
+    || error.startsWith('missing_full_collection:')
+    || error.startsWith('missing_declared_collection:')
+    || error.startsWith('undeclared_payload_collection:')
+    || error.startsWith('malformed_collection:')
+  ) && !payloadCollectionsAreUnknown(collections);
   const compatible = errors.length === 0 && !unsupported;
   return {
     mode: 'preview',
     destructive: false,
     compatible,
-    canRestore: compatible && conflicts.length === 0,
+    backupValid,
+    canRestore: compatible && backupValid && conflicts.length === 0,
     errors,
     collections,
-    conflicts: [...conflicts].sort((a, b) => `${a.collection}:${a.reason}:${a.index ?? ''}`.localeCompare(`${b.collection}:${b.reason}:${b.index ?? ''}`)),
+    conflicts: [...conflicts].sort((a, b) => `${a.collection}:${a.reason}:${a.id ?? ''}:${a.index ?? ''}`.localeCompare(`${b.collection}:${b.reason}:${b.id ?? ''}:${b.index ?? ''}`)),
     operations: [],
     safety: 'Restore execution is disabled; preview is non-destructive.',
     sourceCollectionCount: data && typeof data === 'object' ? Object.keys(data).length : 0
@@ -170,4 +186,8 @@ function errorSort(a, b) {
 
 function isMalformedCollection(rows) {
   return !Array.isArray(rows);
+}
+
+function payloadCollectionsAreUnknown(collections) {
+  return Object.keys(collections).some(name => !COLLECTIONS.includes(name));
 }
