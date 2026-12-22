@@ -154,15 +154,17 @@ function previewResult(errors, collections, conflicts, data) {
   const structuralErrors = new Set([
     'invalid_backup_envelope', 'invalid_backup_version', 'missing_or_incompatible_schema_version',
     'invalid_export_date', 'missing_or_invalid_backup_scope', 'invalid_full_scope',
-    'invalid_full_payload_scope', 'invalid_partial_scope', 'duplicate_partial_scope',
-    'invalid_partial_scope_collection'
+    'full_payload_declared_partial', 'invalid_full_payload_scope', 'invalid_partial_scope',
+    'duplicate_partial_scope',     'invalid_partial_scope_collection'
   ]);
   const backupValid = !errors.some(error =>
     structuralErrors.has(error)
+    || error === 'full_payload_declared_partial'
     || error.startsWith('missing_full_collection:')
     || error.startsWith('missing_declared_collection:')
     || error.startsWith('undeclared_payload_collection:')
     || error.startsWith('malformed_collection:')
+    || error.startsWith('invalid_collection_type:')
   ) && !payloadCollectionsAreUnknown(collections);
   const compatible = errors.length === 0 && !unsupported;
   return {

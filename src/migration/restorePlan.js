@@ -1,8 +1,9 @@
 import { SCHEMA_V1 } from './schema/v1.js';
 import { previewBackupRestore } from './backupRestore.js';
+import { validateRecordDetailed } from './migrationValidator.js';
 
 const approvedPlans = new WeakMap();
-const submittedPlans = new WeakSet();
+const executionStates = new WeakMap();
 const privilegedFields = new Set(['uid', 'ownerUid', 'ownerId', 'userId', 'documentPath', 'collection', 'path']);
 
 function deepClone(value) {
@@ -22,15 +23,49 @@ function canonicalData(collection, record) {
   if (!entity) return null;
   const output = {};
   for (const field of Object.keys(entity.fields)) {
-    if (Object.hasOwn(record, field) && field !== 'id' && field !== 'schemaVersion' && !privilegedFields.has(field)) output[field] = deepClone(record[field]);
+    if (Object.hasOwn(record, field) && field !== 'id' && field !== 'schemaVersion' && !privilegedFields.has(field)) output[field] = sanitizeValue(deepClone(record[field]));
   }
   for (const field of privilegedFields) if (Object.hasOwn(output, field)) delete output[field];
   return output;
 }
 
-export function createApprovedRestorePlan(preview, { uid, epoch, selectedCollections, mode, payload }) {
+function sanitizeValue(value) {
+  if (Array.isArray(value)) return value.map(sanitizeValue);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).filter(([key]) => !privilegedFields.has(key)).map(([key, nested]) => [key, sanitizeValue(nested)]));
+  }
+  return value;
+}
+
+export function createApprovedRestorePlan(preview, { uid, epoch, selectedCollections, mode, payload, existingByCollection }) {
   if (typeof uid !== 'string' || !uid.trim()) return { ok: false, reason: 'invalid_session_uid' };
-  if (!preview?.backupValid) return { ok: false, reason: 'backup_invalid' };
+  if (!preview || !payload) return { ok: false, reason: 'preview_payload_missing' };
+  let snapshot;
+  try { snapshot = deepClone(payload); } catch { return { ok: false, reason: 'payload_not_cloneable' }; }
+  const authoritative = previewBackupRestore(snapshot, { existingByCollection });
+  if (!authoritative.backupValid) return { ok: false, reason: 'backup_invalid' };
+  if (!preview?.backupValid) return { ok: false, reason: 'preview_backup_invalid' };
+  const previewFingerprint = JSON.stringify({
+    backupValid: preview.backupValid,
+    compatible: preview.compatible,
+    errors: preview.errors,
+    collections: preview.collections && Object.fromEntries(Object.entries(preview.collections).map(([name, summary]) => [name, {
+      eligible: summary.eligible, recordCount: summary.recordCount,
+      records: summary.records
+    }])),
+    conflicts: preview.conflicts
+  });
+  const authoritativeFingerprint = JSON.stringify({
+    backupValid: authoritative.backupValid,
+    compatible: authoritative.compatible,
+    errors: authoritative.errors,
+    collections: authoritative.collections && Object.fromEntries(Object.entries(authoritative.collections).map(([name, summary]) => [name, {
+      eligible: summary.eligible, recordCount: summary.recordCount,
+      records: summary.records
+    }])),
+    conflicts: authoritative.conflicts
+  });
+  if (previewFingerprint !== authoritativeFingerprint) return { ok: false, reason: 'preview_payload_mismatch' };
   if (!['skip', 'overwrite'].includes(mode)) return { ok: false, reason: 'invalid_mode' };
   if (!Array.isArray(selectedCollections) || selectedCollections.length === 0) return { ok: false, reason: 'no_collections_selected' };
   if (new Set(selectedCollections).size !== selectedCollections.length) return { ok: false, reason: 'duplicate_collection_selection' };
@@ -49,6 +84,8 @@ export function createApprovedRestorePlan(preview, { uid, epoch, selectedCollect
     if (!summary?.eligible || summary.unsupported || summary.malformed) return { ok: false, reason: `collection_not_eligible:${collection}` };
     for (const record of summary.records) {
       if (!record || typeof record.id !== 'string' || !/^[\w-]{1,80}$/.test(record.id)) return { ok: false, reason: `invalid_record_id:${collection}` };
+      const validation = validateRecordDetailed(record, collection, false, snapshot.schemaVersion);
+      if (validation.length) return { ok: false, reason: `record_validation_failed:${collection}` };
       const conflicts = existingIds.get(collection)?.has(record.id);
       if (mode === 'skip' && conflicts) continue;
       const data = canonicalData(collection, record);
@@ -79,7 +116,8 @@ export async function executeApprovedRestorePlan(plan, context) {
   if (!plan || typeof plan !== 'object' || !approvedPlans.has(plan)) {
     return { status: 'failure_before_write', reason: 'unapproved_plan', committedBatches: 0, committedRecords: 0 };
   }
-  if (submittedPlans.has(plan)) {
+  const state = executionStates.get(plan);
+  if (state?.phase === 'inflight' || state?.phase === 'submitted') {
     return { status: 'duplicate_submission', reason: 'plan_already_submitted', committedBatches: 0, committedRecords: 0 };
   }
   const metadata = approvedPlans.get(plan);
@@ -90,12 +128,26 @@ export async function executeApprovedRestorePlan(plan, context) {
     return { status: 'stale_plan', reason: 'plan_integrity_changed', committedBatches: 0, committedRecords: 0 };
   }
   if (typeof context.fetchExisting !== 'function') return { status: 'stale_plan', reason: 'missing_existing_state_check', committedBatches: 0, committedRecords: 0 };
-  const existingByCollection = {};
-  for (const collection of plan.selectedCollections) {
-    existingByCollection[collection] = await context.fetchExisting(collection);
+  executionStates.set(plan, { phase: 'inflight' });
+  let existingByCollection;
+  try {
+    existingByCollection = {};
+    for (const collection of plan.selectedCollections) {
+      existingByCollection[collection] = await context.fetchExisting(collection);
+      if (typeof context.isCurrent !== 'function' || !context.isCurrent()) {
+        executionStates.set(plan, { phase: 'rejected', reason: 'session_changed_during_preflight' });
+        return { status: 'session_interruption', reason: 'session_changed_during_preflight', committedBatches: 0, committedRecords: 0 };
+      }
+    }
+  } catch {
+    executionStates.set(plan, { phase: 'rejected', reason: 'existing_state_fetch_failed' });
+    return { status: 'failure_before_write', reason: 'existing_state_fetch_failed', committedBatches: 0, committedRecords: 0 };
   }
   const freshPreview = previewBackupRestore(metadata.payload, { existingByCollection });
-  if (!freshPreview.backupValid) return { status: 'stale_plan', reason: 'backup_no_longer_valid', committedBatches: 0, committedRecords: 0 };
+  if (!freshPreview.backupValid) {
+    executionStates.set(plan, { phase: 'rejected', reason: 'backup_no_longer_valid' });
+    return { status: 'stale_plan', reason: 'backup_no_longer_valid', committedBatches: 0, committedRecords: 0 };
+  }
   const freshConflicts = new Map();
   freshPreview.conflicts.forEach(conflict => {
     if (conflict.reason !== 'existing_record_conflict') return;
@@ -103,8 +155,11 @@ export async function executeApprovedRestorePlan(plan, context) {
     freshConflicts.get(conflict.collection).add(conflict.id);
   });
   const freshConflictJson = JSON.stringify([...freshConflicts.entries()].map(([collection, ids]) => [collection, [...ids].sort()]).sort());
-  if (freshConflictJson !== metadata.existingConflictIds) return { status: 'stale_plan', reason: 'existing_state_changed', committedBatches: 0, committedRecords: 0 };
-  submittedPlans.add(plan);
+  if (freshConflictJson !== metadata.existingConflictIds) {
+    executionStates.set(plan, { phase: 'rejected', reason: 'existing_state_changed' });
+    return { status: 'stale_plan', reason: 'existing_state_changed', committedBatches: 0, committedRecords: 0 };
+  }
+  executionStates.set(plan, { phase: 'submitted' });
   return { ok: true, plan };
 }
 

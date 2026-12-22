@@ -29,3 +29,16 @@ Skip เป็นค่าเริ่มต้น Conflict ระบุตา�
 ## Legacy
 
 Legacy restore เดิมแยกและไม่อนุญาตให้ UI unified ใหม่ bypass ไปใช้ sanitizer path โดยตรง Compatibility ที่ไม่มี migration/validation ที่ชัดเจนไม่ถือว่ารองรับ
+
+# C2: Integrity และ Execution Hardening
+
+- จากไฟล์สำรอง → ตรวจ Preview จาก payload snapshot → ตรวจความตรงกับ caller preview → สร้าง approved plan → preflight/stale state → batch execution
+- `createApprovedRestorePlan()` จะ recompute authoritative preview จาก defensive snapshot; preview จาก payload อื่นและ forged/mutated preview จะถูกปฏิเสธ
+- Plan เป็น opaque object ผ่าน WeakMap/deep freeze/integrity JSON ไม่ใช่ cryptographic hostile-tamper-proof boundary
+- Execution reserve plan state แบบ synchronous; concurrent invocation ครั้งที่สองจะถูก duplicate submission
+- Preflight ดึง existing state ใหม่และตรวจ session ระหว่าง reads; ถ้าสถานะ conflict เปลี่ยน จะ stale_plan
+- Batch commit ตรวจ session ก่อนและหลัง commit; หาก session เปลี่ยนระหว่าง batch จะหยุด batch ถัดไปและไม่ claim rollback
+- Race window ระหว่าง preflight กับ batch commit ยังคงมี; implementation ไม่ claim atomic stale-state protection และยังไม่ได้ใช้ Firestore transaction หากต้องการจะทดแทน batch architecture ทั้งหมดหรือรัน precondition เพิ่ม
+- Unknown/privileged ownership fields ไม่ถูก canonical write; destination derive จาก UID/session + collection/ID ที่อนุมัติ
+- Skip/Overwrite ใช้ Document ID matching; Overwrite ต้อง explicit และตรวจ stale state
+- Batch partial failure รายงาน completed batches/records ตามที่ทราบ และไม่ claim success แบบสมบูรณ์

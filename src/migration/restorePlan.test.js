@@ -23,11 +23,12 @@ describe('approved restore plans', () => {
       { collection: 'food_records', reason: 'existing_record_conflict', index: 1, id: 'a' }
     ]);
 
-    const skip = createApprovedRestorePlan(preview, { uid: 'uid-1', epoch: 1, selectedCollections: ['food_records'], mode: 'skip', payload: source });
+    const existingByCollection = { food_records: [{ id: 'unrelated' }, { id: 'a' }, { id: 'other' }] };
+    const skip = createApprovedRestorePlan(preview, { uid: 'uid-1', epoch: 1, selectedCollections: ['food_records'], mode: 'skip', payload: source, existingByCollection });
     expect(skip.ok).toBe(true);
     expect(skip.plan.rows.map(row => row.id)).toEqual(['b', 'c']);
 
-    const overwrite = createApprovedRestorePlan(preview, { uid: 'uid-1', epoch: 1, selectedCollections: ['food_records'], mode: 'overwrite', payload: source });
+    const overwrite = createApprovedRestorePlan(preview, { uid: 'uid-1', epoch: 1, selectedCollections: ['food_records'], mode: 'overwrite', payload: source, existingByCollection });
     expect(overwrite.plan.rows.map(row => row.id)).toEqual(['b', 'a', 'c']);
   });
 
@@ -72,5 +73,22 @@ describe('approved restore plans', () => {
       fetchExisting: async () => []
     });
     expect(session.status).toBe('session_interruption');
+  });
+
+  it('reserves a plan synchronously so concurrent executions cannot both authorize', async () => {
+    let resolveFetch;
+    const fetchGate = new Promise(resolve => { resolveFetch = resolve; });
+    const source = payload([{ id: 'a', date: '2026-12-22', name: 'A' }]);
+    const preview = previewBackupRestore(source);
+    const created = createApprovedRestorePlan(preview, { uid: 'uid-1', epoch: 1, selectedCollections: ['food_records'], mode: 'skip', payload: source });
+    const context = { uid: 'uid-1', epoch: 1, isCurrent: () => true, fetchExisting: () => fetchGate };
+
+    const first = executeApprovedRestorePlan(created.plan, context);
+    const second = executeApprovedRestorePlan(created.plan, context);
+    const secondResult = await second;
+    expect(secondResult.status).toBe('duplicate_submission');
+    resolveFetch([]);
+    const firstResult = await first;
+    expect(firstResult.ok).toBe(true);
   });
 });

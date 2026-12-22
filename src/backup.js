@@ -168,13 +168,30 @@ export async function commitRestoreRows(uid, rows, {
       interrupted.committedRecords = committedRecords;
       throw interrupted;
     }
-    const b = createBatch(firestore);
-    rows.slice(i, i + batchSize).forEach(r => b.set(docRef(uid, r.c, r.id), r.data));
+    let b;
+    try {
+      b = createBatch(firestore);
+      rows.slice(i, i + batchSize).forEach(r => b.set(docRef(uid, r.c, r.id), r.data));
+    } catch (error) {
+      const failed = new Error('restore_prewrite_failed');
+      failed.code = 'RESTORE_PREWRITE_FAILED';
+      failed.committedBatches = committedBatches;
+      failed.committedRecords = committedRecords;
+      failed.cause = error;
+      throw failed;
+    }
     try {
       await b.commit();
+      if (typeof isCurrent === 'function' && !isCurrent()) {
+        const interrupted = new SessionTransitionError();
+        interrupted.committedBatches = committedBatches + 1;
+        interrupted.committedRecords = committedRecords + rows.slice(i, i + batchSize).length;
+        throw interrupted;
+      }
       committedBatches += 1;
       committedRecords += rows.slice(i, i + batchSize).length;
     } catch (error) {
+      if (error instanceof SessionTransitionError) throw error;
       const failed = new Error('restore_batch_failed');
       failed.code = 'RESTORE_BATCH_FAILED';
       failed.committedBatches = committedBatches;
@@ -266,7 +283,7 @@ async function readFile(file, el) {
     }
     const preview = previewBackupRestore(payload, { existingByCollection });
     if (!isAuthEpochCurrent(epoch, uid)) return;
-    parsed = { preview, payload, uid, epoch };
+    parsed = { preview, payload, uid, epoch, existingByCollection };
     const collectionRows = Object.entries(preview.collections).map(([c, summary]) => {
       const conflicts = preview.conflicts.filter(conflict => conflict.collection === c).length;
       const status = summary.unsupported ? 'ไม่รองรับ Schema'
@@ -322,7 +339,8 @@ async function restore(el, box) {
       epoch,
       selectedCollections: cols,
       mode,
-      payload: parsed.payload
+      payload: parsed.payload,
+      existingByCollection: parsed.existingByCollection
     });
     if (!approval.ok) return toast('แผนกู้คืนไม่ผ่านการตรวจสอบ', 'err');
     const ok = await confirmDialog({
