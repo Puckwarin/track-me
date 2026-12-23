@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { migrateCollection } from './migrationEngine.js';
 import { migrationRegistry } from './migrationRegistry.js';
 import { buildMigrationReport, summarizeFailures } from './migrationReporter.js';
@@ -258,6 +261,65 @@ describe('migration foundation', () => {
       if (Object.hasOwn(source, 'futureSetting')) {
         expect(result.records[0].legacyFields, collection).toMatchObject({ futureSetting: { kept: true } });
       }
+    }
+  });
+
+  it('covers representative legacy fixtures for every V1 collection', async () => {
+    const fixtures = [
+      ['food_records', { id: 'legacy-food', date: '2026-12-21', name: 'Synthetic meal', meal_type: 'มื้อเช้า', calories: 120, timestamp: '2026-12-21T01:00:00Z', unmappedLegacyField: { retained: true } }, { name: 'Synthetic meal', calories: 120, meal_type: 'มื้อเช้า' }],
+      ['period_records', { id: 'legacy-period', start: '2026-12-01', end: null, flow: 'light', timestamp: '2026-12-01T01:00:00Z', unmappedLegacyField: { retained: true } }, { start: '2026-12-01', end: null, flow: 'light' }],
+      ['body_records', { id: 'legacy-body', date: '2026-12-21', weight: 55, steps: 3000, timestamp: '2026-12-21T01:00:00Z', unmappedLegacyField: { retained: true } }, { date: '2026-12-21', weight: 55, steps: 3000 }],
+      ['symptom_records', { id: 'legacy-symptom', date: '2026-12-21', symptoms: { cramps: 1 }, mood: 3, timestamp: '2026-12-21T01:00:00Z', unmappedLegacyField: { retained: true } }, { date: '2026-12-21', symptoms: { cramps: 1 }, mood: 3 }],
+      ['custom_foods', { id: 'legacy-custom-food', name: 'Synthetic snack', brand: '', calories: 90, protein: 2, carbs: 12, fat: 3, unmappedLegacyField: { retained: true } }, { name: 'Synthetic snack', brand: '', calories: 90 }],
+      ['skincare_products', { id: 'legacy-skincare', name: 'Synthetic cream', openedDate: '2026-12-01', paoMonths: 6, ingredients: 'water', unmappedLegacyField: { retained: true } }, { name: 'Synthetic cream', openedDate: '2026-12-01', paoMonths: 6 }],
+      ['skin_records', { id: 'legacy-skin', date: '2026-12-21', symptoms: { redness: 1 }, result: '', timestamp: '2026-12-21T01:00:00Z', unmappedLegacyField: { retained: true } }, { date: '2026-12-21', symptoms: { redness: 1 }, result: '' }],
+      ['ingredient_blacklist', { id: 'legacy-blacklist', ingredients: 'fragrance, alcohol', updatedAt: '2026-12-21T01:00:00Z', unmappedLegacyField: { retained: true } }, { ingredients: 'fragrance, alcohol' }],
+      ['pet_profiles', { id: 'legacy-pet', name: 'Synthetic cat', weightKg: 4.2, weightHistory: [], timestamp: '2026-12-21T01:00:00Z', unmappedLegacyField: { retained: true } }, { name: 'Synthetic cat', weightKg: 4.2, weightHistory: [] }],
+      ['pet_care_records', { id: 'legacy-pet-care', petId: 'legacy-pet', date: '2026-12-21', type: 'vaccine', dueTime: '', timestamp: '2026-12-21T01:00:00Z', unmappedLegacyField: { retained: true } }, { petId: 'legacy-pet', date: '2026-12-21', type: 'vaccine' }],
+      ['pet_food_records', { id: 'legacy-pet-food', petId: 'legacy-pet', date: '2026-12-21', name: 'Synthetic food', grams: 100, unmappedLegacyField: { retained: true } }, { petId: 'legacy-pet', name: 'Synthetic food', grams: 100 }],
+      ['tracked_products', { id: 'legacy-product', name: 'Synthetic shampoo', category: 'skincare', quantity: 1, expiryDate: null, openedDate: null, unmappedLegacyField: { retained: true } }, { name: 'Synthetic shampoo', category: 'skincare', quantity: 1 }],
+      ['replacement_records', { id: 'legacy-replacement', name: 'Filter', date: '2026-12-21', nextDate: null, done: false, unmappedLegacyField: { retained: true } }, { name: 'Filter', date: '2026-12-21', nextDate: null, done: false }],
+      ['workout_records', { id: 'legacy-workout', date: '2026-12-21', type: 'strength', sections: {}, performedSets: [], unmappedLegacyField: { retained: true } }, { date: '2026-12-21', type: 'strength', sections: {}, performedSets: [] }],
+      ['workout_templates', { id: 'legacy-template', name: 'Synthetic plan', type: 'strength', sections: {}, unmappedLegacyField: { retained: true } }, { name: 'Synthetic plan', type: 'strength', sections: {} }],
+      ['expense_records', { id: 'legacy-expense', date: '2026-12-21', amount: 120, category: 'food', type: 'expense', unmappedLegacyField: { retained: true } }, { date: '2026-12-21', amount: 120, category: 'food' }],
+      ['settings', { id: 'profile', sex: 'female', birthYear: 1990, heightCm: 165, weightKg: 60, activity: 'light', adjust: 0, meals: [{ id: 'breakfast', name: 'เช้า' }], updatedAt: '2026-12-21T01:00:00Z', unmappedLegacyField: { retained: true } }, { profile: { sex: 'female', birthYear: 1990, heightCm: 165, weightKg: 60, activity: 'light', adjust: 0, meals: [{ id: 'breakfast', name: 'เช้า' }] } }],
+      ['lab_records', { id: 'legacy-lab', date: '2026-12-21', name: 'Synthetic marker', value: 4.2, unit: '', unmappedLegacyField: { retained: true } }, { date: '2026-12-21', name: 'Synthetic marker', value: 4.2 }]
+    ];
+    const { COLLECTIONS } = await import('../collections.js');
+    expect(fixtures.map(([collection]) => collection).sort()).toEqual([...COLLECTIONS].sort());
+
+    for (const [collection, fixture, preserved] of fixtures) {
+      const first = migrate(collection, [fixture]);
+      const repeat = migrate(collection, [fixture]);
+      expect(first.failures, `${collection} fixture should migrate`).toEqual([]);
+      expect(first.records, `${collection} fixture should be deterministic`).toEqual(repeat.records);
+      expect(validateRecordOutput(first.records[0], collection), `${collection} output schema`).toMatchObject({ valid: true });
+      expect(first.records[0], `${collection} known data should be preserved`).toMatchObject({ id: fixture.id, schemaVersion: '1.0', ...preserved });
+      expect(first.records[0].legacyFields?.unmappedLegacyField, `${collection} unknown data should be preserved`).toEqual({ retained: true });
+
+      const malformed = migrate(collection, [{ ...fixture, id: '' }]);
+      expect(malformed.records, `${collection} malformed ID should not migrate`).toEqual([]);
+      expect(malformed.failures, `${collection} malformed ID should be reported`).toHaveLength(1);
+
+      const duplicate = migrate(collection, [fixture, fixture]);
+      expect(duplicate.duplicateIndexes, `${collection} duplicate IDs should be reported`).toEqual([1]);
+    }
+  });
+
+  it('keeps the archived Room Code migration UI unreachable from application modules', () => {
+    const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
+    const applicationFiles = [];
+    const visit = directory => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) visit(path);
+        else if (entry.isFile() && entry.name.endsWith('.js') && !entry.name.endsWith('.test.js') && !path.endsWith('/migrate.js')) applicationFiles.push(path);
+      }
+    };
+    visit(sourceRoot);
+    for (const path of applicationFiles) {
+      const source = readFileSync(path, 'utf8');
+      expect(source, `${path} must not load the archived migration UI`).not.toMatch(/(?:import\s*\(|from\s*)['"][^'"]*migrate\.js['"]|\bmountMigrate\s*\(/);
     }
   });
 

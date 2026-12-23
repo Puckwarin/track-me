@@ -169,6 +169,27 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
     await expect(repository.get('alice', 'expense_records', 'combined-rollback')).resolves.toBeNull();
   });
 
+  it('enforces the 450-operation transaction limit and supports safe chunk recovery', async () => {
+    const db = productionEnv.authenticatedContext('alice').firestore();
+    const repository = createRecordRepository(createFirestoreRecordStore(db));
+    const target = Array.from({ length: 451 }, (_, index) => ({
+      type: 'create', collection: 'settings',
+      record: { id: `bulk-${String(index).padStart(3, '0')}`, schemaVersion: '1.0' }
+    }));
+    await repository.create('alice', 'settings', {
+      id: 'bulk-450', schemaVersion: '1.0', kind: 'preexisting_synthetic'
+    });
+
+    await expect(repository.mutateMany('alice', target)).rejects.toMatchObject({ code: 'invalid_record_batch' });
+    await repository.mutateMany('alice', target.slice(0, 450));
+    await expect(repository.mutateMany('alice', target.slice(450))).rejects.toMatchObject({ code: 'record_already_exists' });
+
+    const existing = new Set((await repository.list('alice', 'settings')).map(record => record.id));
+    const pending = target.filter(operation => !existing.has(operation.record.id));
+    expect(pending).toEqual([]);
+    await expect(repository.list('alice', 'settings')).resolves.toHaveLength(451);
+  });
+
   afterAll(async () => {
     await productionEnv?.cleanup();
   });

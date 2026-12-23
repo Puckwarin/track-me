@@ -189,7 +189,7 @@ describe('Phase 2 confirmDialog behavior & migration contracts', () => {
     }
   });
 
-  it('migrates all 16 modules (28 confirmation flows) to confirmDialog() from util.js', () => {
+  it('migrates active confirmation flows to confirmDialog() from util.js', () => {
     const expectations = [
       ['src/food.js', 4],
       ['src/symptoms.js', 4],
@@ -202,7 +202,6 @@ describe('Phase 2 confirmDialog behavior & migration contracts', () => {
       ['src/inventory.js', 1],
       ['src/remindLog.js', 1],
       ['src/backup.js', 1],
-      ['src/migrate.js', 1],
       ['src/homeWidgetSettings.js', 1],
       ['src/navigationSettings.js', 1],
       ['src/auth.js', 1],

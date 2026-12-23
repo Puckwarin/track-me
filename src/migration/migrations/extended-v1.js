@@ -63,12 +63,22 @@ export const LEGACY_TO_V1_LAB = {
   }
 };
 
+const PROFILE_SETTINGS = ['sex','birthYear','heightCm','weightKg','activity','adjust','kcalOverride','proteinPerKg','fatPct','meals'];
 const SETTINGS = ['id','kind','profile','routines','doneMap','extras','moves','skips','recentDone','altAnchor','enabled','hideDetails','periodRemindDays','subscriptions','name','category','note','date','source','status','type','value','createdAt','updatedAt'];
 export const LEGACY_TO_V1_SETTINGS = {
   collection: 'settings', sourceVersion: 'legacy', targetVersion: '1.0',
   transform(record) {
     const output = { id: record.id, schemaVersion: '1.0' };
     for (const field of SETTINGS.slice(1)) if (Object.hasOwn(record, field)) output[field] = record[field];
-    return withLegacyFields(output, record, SETTINGS);
+    const isProfile = record.id === 'profile' || record.kind === 'profile';
+    if (isProfile) {
+      const profile = record.profile && typeof record.profile === 'object' && !Array.isArray(record.profile)
+        ? { ...record.profile }
+        : {};
+      for (const field of PROFILE_SETTINGS) if (Object.hasOwn(record, field)) profile[field] = record[field];
+      if (Object.keys(profile).length) output.profile = profile;
+    }
+    const known = isProfile ? [...SETTINGS, ...PROFILE_SETTINGS] : SETTINGS;
+    return withLegacyFields(output, record, known);
   }
 };

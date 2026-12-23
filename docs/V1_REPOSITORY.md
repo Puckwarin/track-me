@@ -40,8 +40,40 @@ Create และ update ผ่าน Firestore adapter ใช้ transaction; cr
 - การยืนยัน recurring expense สร้าง `expense_records` และอัปเดต `settings` ใน transaction เดียว ส่วนการทำเครื่องหมาย migrated legacy expense ทำหลังสร้างรายการและใช้ upsert แยกต่อเอกสารเพื่อให้ retry ได้
 - AI Assistant, Assistant Notes, reminders และ onboarding/profile persistence ใช้ Repository; runtime error reports ถูกจัดเก็บเป็น `settings` records ภายใต้ schema เดียวกัน
 - direct Firestore access ที่ยังมีใช้กับ real-time subscriptions ใน `sync.js`, UI watchers ใน `app.js`, และ export/backup queries ซึ่งยังถูกจำกัดด้วย UID ของ session; `migrate.js` เป็นหน้าประวัติที่ไม่ถูก mount และ Rules ปฏิเสธการอ่าน legacy root collections
+- `migrate.js` ถูกย้ายเป็น archived planning module ที่ mount หน้าระงับเท่านั้น โดยไม่มี legacy-root read/write หรือ commit operation ให้ application invoke; การ import จาก tests เหลือเฉพาะ planning helpers และ regression ที่ยืนยันไม่มี writes
 
-การย้าย persistence ยังไม่ใช่หลักฐาน Functional V1 ครบถ้วน: browser E2E, accessibility audit แบบ browser, Emulator หลังติดตั้ง Java และ fixture compatibility matrix สำหรับทุก collection ยังต้องมีผลรันทดสอบก่อนประกาศสถานะ V1.
+Functional V1 ยังไม่ถือว่าครบจากเอกสารส่วนนี้เพียงอย่างเดียว; work package นี้ปิดเฉพาะ persistence audit, Emulator และ legacy fixture coverage ตามขอบเขตที่ระบุ
+
+## Legacy fixture matrix (อัปเดต 2026-12-23)
+
+`src/migration/migration.test.js` ทดสอบ synthetic fixtures ครบทั้ง 18 collections จาก `src/collections.js` โดยใช้ mappings ใน migration registry และ field models ที่มีอยู่ใน sanitizer/feature code ก่อนหน้า ทุกแถวทดสอบ deterministic repeat, V1 output validation, preservation ของ mapped fields, unknown field ที่ย้ายเข้า `legacyFields`, malformed ID reporting และ duplicate ID reporting เพิ่มเติมมี test สำหรับ null/empty values, nested objects/arrays, malformed dates/timestamps และ timestamp mapping ใน collection ที่รองรับ
+
+Firestore Emulator บน OpenJDK 21 `21.0.13.1` ผ่าน 15 tests ด้วย emulator exec ของ `src/firestoreRules.test.js` และ `src/persistenceIntegration.test.js` โดยใช้ project `track-me-rules-test` และข้อมูล synthetic เท่านั้น; การรันครั้งล่าสุดหลังปิด legacy write path นี้ผ่าน emulator เดิม 15/15
+
+ผล unit ล่าสุด: `npm test` ผ่าน 479 tests และ skipped 15; `npm run lint`, `npm run lock:check` และ `npm run build` ผ่าน
+
+| Collection | Fixture | ผลทดสอบ |
+|---|---|---|
+| `food_records` | วันที่, `meal_type`, nutrition, legacy timestamp | ผ่าน |
+| `period_records` | start, null end, flow, timestamp | ผ่าน |
+| `body_records` | date, weight, steps, timestamp | ผ่าน |
+| `symptom_records` | date, nested symptoms, mood, timestamp | ผ่าน |
+| `custom_foods` | name, brand, nutrition | ผ่าน |
+| `skincare_products` | opened date, PAO, text ingredients | ผ่าน |
+| `skin_records` | date, nested symptoms, result | ผ่าน |
+| `ingredient_blacklist` | text ingredients, updatedAt | ผ่าน |
+| `pet_profiles` | weight, history array, timestamp | ผ่าน |
+| `pet_care_records` | pet reference, date, type, due-time | ผ่าน |
+| `pet_food_records` | pet reference, date, grams | ผ่าน |
+| `tracked_products` | category, quantity, null dates | ผ่าน |
+| `replacement_records` | date, null nextDate, done flag | ผ่าน |
+| `workout_records` | date, type, sections object, sets array | ผ่าน |
+| `workout_templates` | name, type, sections object | ผ่าน |
+| `expense_records` | date, amount, category, type | ผ่าน |
+| `settings` | รูปแบบ profile แบบ flat เดิม ถูกย้ายเข้า `profile` object | ผ่าน |
+| `lab_records` | date, marker, numeric value | ผ่าน |
+
+ข้อจำกัด: fixtures เป็น synthetic records ที่อิง transformation, previous sanitizer และ field usage ใน repository history; ไม่ได้ตรวจเทียบกับชุดข้อมูล Production/ผู้ใช้จริง และไม่ใช่หลักฐานว่าทุกรูปแบบที่เคยถูกใช้ในทุก installation มี mapping แล้ว.
 
 ## State และ CSV continuation (2026-12-22)
 

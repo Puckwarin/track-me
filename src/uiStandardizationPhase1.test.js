@@ -52,7 +52,7 @@ describe('Phase 1 UI & control standardization', () => {
     expect(expenseSrc).toContain("iconSvg('plus', { size: 14 })} ตั้งเป็นประจำ");
   });
 
-  it('adds standard icons to primary, secondary, and cancel actions in expense, hiwpinto, lab, backup, migrate, onboarding, and settings', () => {
+  it('adds standard icons to primary, secondary, and cancel actions in expense, hiwpinto, lab, backup, onboarding, settings, and keeps migrate archived', () => {
     const expenseSrc = readSrc('src/expense.js');
     expect(expenseSrc).toMatch(/id="ex-cancel"[^>]*>.*iconSvg\('close'/s);
     expect(expenseSrc).toMatch(/id="ex-statement-parse"[^>]*>.*iconSvg\('list-checks'/s);
@@ -77,9 +77,8 @@ describe('Phase 1 UI & control standardization', () => {
     expect(backupSrc).toMatch(/id="bk-go"[^>]*>.*iconSvg\('upload'/);
 
     const migrateSrc = readSrc('src/migrate.js');
-    expect(migrateSrc).toMatch(/id="mg-scan"[^>]*>.*iconSvg\('search'/);
-    expect(migrateSrc).toMatch(/id="mg-go"[^>]*>.*iconSvg\('check'/);
-    expect(migrateSrc).toMatch(/id="mg-del"[^>]*>.*iconSvg\('trash'/);
+    expect(migrateSrc).toContain('การย้ายข้อมูลแบบ Room Code ถูกระงับ');
+    expect(migrateSrc).not.toMatch(/id="mg-(?:scan|go|del)"/);
 
     const onboardingSrc = readSrc('src/onboarding.js');
     expect(onboardingSrc).toMatch(/id="onb-ai-save"[^>]*>.*iconSvg\('save'/);
