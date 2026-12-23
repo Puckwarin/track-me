@@ -5,6 +5,10 @@ import { iconSvg } from './icons.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { resolveRecordMealName } from './foodCalculations.js';
 import { createSubmitLock, commitChunkedOperations } from './batch.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export const ACTIVITY = [
   ['sedentary', 'นั่งทำงานเป็นหลัก แทบไม่ออกกำลังกาย', 1.2],
@@ -971,9 +975,8 @@ async function save({ skipRenameConfirm = false } = {}) {
       const renamedPairs = impact.renamed.map(r => ({ id: r.id, prevName: r.prevName, nextName: r.nextName }));
       const rec = buildProfilePayload(p, nextMeals);
 
-      const runtime = await loadFirestoreRuntime();
       if (!isAuthEpochCurrent(epoch, uid)) return;
-      await runtime.setDoc(runtime.userDoc(uid, 'settings', 'profile'), rec);
+      await recordRepository.upsert(uid, 'settings', 'profile', { profile: rec, updatedAt: new Date() });
       if (!isAuthEpochCurrent(epoch, uid)) return;
 
       state.profile = { ...(state.profile || {}), ...rec };

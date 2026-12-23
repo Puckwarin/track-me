@@ -36,6 +36,13 @@ import { getFrequentExpenses, getFrequentFoods } from './quickCapture.js';
 
 let firestoreRuntimePromise = null;
 let firestoreRuntime = null;
+function unwrapProfileSetting(record) {
+  if (!record) return null;
+  return record.profile && typeof record.profile === 'object'
+    ? { ...record.profile, id: record.id, schemaVersion: record.schemaVersion, updatedAt: record.updatedAt ?? record.profile.updatedAt }
+    : record;
+}
+
 function loadFirestoreRuntime() {
   if (!firestoreRuntimePromise) {
     firestoreRuntimePromise = Promise.all([
@@ -767,7 +774,7 @@ function hydratePreviewState() {
   state.expenseRecords = getPreviewCollection('expense_records');
   expenseRecordsLoaded = true;
   state.expenseSettings = getPreviewCollection('settings');
-  state.profile = state.expenseSettings.find(x => x.id === 'profile') || null;
+  state.profile = unwrapProfileSetting(state.expenseSettings.find(x => x.id === 'profile'));
   state.planner = state.expenseSettings.find(x => x.id === 'planner') || null;
   state.pushSettings = null;
   state.assistantNotes = state.expenseSettings
@@ -903,7 +910,7 @@ async function startData() {
   watch('settings', userCol(uid, 'settings'), list => {
     if (!isCurrent()) return;
     state.expenseSettings = list;
-    state.profile = list.find(x => x.id === 'profile') || null;
+    state.profile = unwrapProfileSetting(list.find(x => x.id === 'profile'));
     state.planner = list.find(x => x.id === 'planner') || null;
     state.pushSettings = list.find(x => x.id === 'push') || null;
     state.assistantNotes = list

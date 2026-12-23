@@ -1,5 +1,5 @@
-import { setDoc } from 'firebase/firestore';
-import { userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state } from './state.js';
 import { isPreviewMode } from './preview.js';
 import { $, toast, trapFocus } from './util.js';
@@ -18,6 +18,8 @@ import {
   shouldShowOnboarding,
   validateOnboardingProfile
 } from './onboardingState.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 const storage = {
   getItem: key => localStorage.getItem(key),
@@ -295,7 +297,7 @@ function handleNext() {
       const profile = { ...result.profile, updatedAt: new Date() };
       state.profile = { ...(state.profile || {}), ...profile };
       refreshProfile();
-      setDoc(userDoc(activeUid, 'settings', 'profile'), profile, { merge: true })
+      recordRepository.upsert(activeUid, 'settings', 'profile', { profile, updatedAt: profile.updatedAt })
         .catch(error => toast('บันทึกโปรไฟล์ไม่สำเร็จ: ' + error.message, 'err'));
     }
     advance();
