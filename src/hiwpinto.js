@@ -1,5 +1,7 @@
-import { doc, getDocs } from 'firebase/firestore';
-import { db, userCol } from './firestore.js';
+import { getDocs } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent } from './state.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { openModal, toast, esc, isValidCalendarDate } from './util.js';
@@ -7,13 +9,13 @@ import { iconSvg } from './icons.js';
 import { calculateRiceAdjustment, riceProfileFromName } from './foodCalculations.js';
 import {
   createSubmitLock,
-  commitChunkedOperations,
   planSafeImportWrites,
   canonicalImportValue,
   isSessionTransitionError
 } from './batch.js';
 
 const hiwpintoSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 const MONTHS = { 'ม.ค.':0,'มกราคม':0,'ก.พ.':1,'กุมภาพันธ์':1,'มี.ค.':2,'มีนาคม':2,'เม.ย.':3,'เมษายน':3,'พ.ค.':4,'พฤษภาคม':4,'มิ.ย.':5,'มิถุนายน':5,'ก.ค.':6,'กรกฎาคม':6,'ส.ค.':7,'สิงหาคม':7,'ก.ย.':8,'กันยายน':8,'ต.ค.':9,'ตุลาคม':9,'พ.ย.':10,'พฤศจิกายน':10,'ธ.ค.':11,'ธันวาคม':11 };
 export const cleanHiwpintoName = name => String(name || '').replace(/\s*\((?=[^()]*)(?:[^()]*(?:ข้าว|ขาว|ไรซ์|กล้อง|rice|brown)[^()]*)\)/gi, '').replace(/\s+/g, ' ').trim();
@@ -202,19 +204,14 @@ export function openHiwpintoSync() {
             }),
             existingDocs:library
           });
-          const colRef=userCol(uid,'custom_foods');
-          const ops=plan.toWrite.map(entry=>({
-            apply:batch=>batch.set(doc(colRef, entry.id), entry.record)
-          }));
-          if(ops.length){
-            await commitChunkedOperations(ops,{
-              dbInstance:db,
-              isCurrent:()=>isAuthEpochCurrent(epoch, uid)
-            });
+          const writes=plan.toWrite.map(entry=>({ ...entry.record, id: entry.id, schemaVersion: '1.0' }));
+          for(let start=0;start<writes.length;start+=450){
+            if(!isAuthEpochCurrent(epoch,uid))throw new Error('session_changed');
+            await recordRepository.createMany(uid,'custom_foods',writes.slice(start,start+450));
           }
           if(!uid || !isAuthEpochCurrent(epoch, uid)){m.close();return;}
           const skipped=plan.toSkipExisting.length+plan.toSkipLegacy.length+plan.collisions.length;
-          toast(skipped?`เพิ่ม ${ops.length} เมนู Hiwpinto แล้ว (ข้ามซ้ำ ${skipped})`:`เพิ่ม ${ops.length} เมนู Hiwpinto แล้ว`);
+          toast(skipped?`เพิ่ม ${writes.length} เมนู Hiwpinto แล้ว (ข้ามซ้ำ ${skipped})`:`เพิ่ม ${writes.length} เมนู Hiwpinto แล้ว`);
           m.close();
         }catch(err){
           if(isSessionTransitionError(err) || !isAuthEpochCurrent(epoch, uid)){m.close();return;}

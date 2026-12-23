@@ -140,6 +140,33 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
     await expect(repository.get('alice', 'settings', 'push')).resolves.toMatchObject({
       id: 'push', enabled: true, hideDetails: true, periodRemindDays: -1, subscriptions: []
     });
+    await repository.mutateMany('alice', [
+      { type: 'create', collection: 'expense_records', record: {
+        id: 'combined-expense', schemaVersion: '1.0', date: '2026-12-22', amount: 10, type: 'expense'
+      } },
+      { type: 'update', collection: 'settings', id: 'push', patch: { hideDetails: false } }
+    ]);
+    await expect(repository.get('alice', 'expense_records', 'combined-expense')).resolves.toMatchObject({ amount: 10 });
+    await expect(repository.get('alice', 'settings', 'push')).resolves.toMatchObject({ hideDetails: false });
+    await repository.create('alice', 'settings', {
+      id: 'note_synthetic', schemaVersion: '1.0', kind: 'assistant_note', name: 'Synthetic note',
+      category: 'ทั่วไป', note: 'Synthetic content', date: '2026-12-22', source: 'manual',
+      createdAt: '2026-12-22T10:00:00.000Z', updatedAt: '2026-12-22T10:00:00.000Z'
+    });
+    await repository.create('alice', 'settings', {
+      id: 'feedback_synthetic', schemaVersion: '1.0', kind: 'user_feedback', category: 'other',
+      note: 'Synthetic feedback', type: 'emulator', value: 5, date: '2026-12-22', status: 'new',
+      source: 'manual', createdAt: '2026-12-22T10:00:00.000Z', updatedAt: '2026-12-22T10:00:00.000Z'
+    });
+    await expect(repository.delete('alice', 'settings', 'note_synthetic')).resolves.toBe(true);
+    await expect(repository.delete('alice', 'settings', 'feedback_synthetic')).resolves.toBe(true);
+    await expect(repository.mutateMany('alice', [
+      { type: 'create', collection: 'expense_records', record: {
+        id: 'combined-rollback', schemaVersion: '1.0', date: '2026-12-22', amount: 20
+      } },
+      { type: 'update', collection: 'settings', id: 'settings-missing', patch: { hideDetails: true } }
+    ])).rejects.toMatchObject({ code: 'record_not_found' });
+    await expect(repository.get('alice', 'expense_records', 'combined-rollback')).resolves.toBeNull();
   });
 
   afterAll(async () => {

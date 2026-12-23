@@ -534,11 +534,7 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
       });
 
       const commitDeferred = deferred();
-      const batchMock = {
-        set: vi.fn(),
-        commit: vi.fn(() => commitDeferred.promise)
-      };
-      mocks.writeBatch.mockReturnValue(batchMock);
+      mocks.addDoc.mockReturnValueOnce(commitDeferred.promise);
 
       openFoodHistorySearch();
       // Let initial async search resolve and renderGroups execute
@@ -553,14 +549,14 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
 
       // First click starts copy and disables all copy buttons
       resEl.dispatch('click', { target: mealBtn });
-      expect(mocks.writeBatch).toHaveBeenCalledTimes(1);
+      expect(mocks.addDoc).toHaveBeenCalledTimes(1);
       expect(mealBtn.disabled).toBe(true);
       expect(itemBtn.disabled).toBe(true);
       expect(mealBtn.textContent).toBe('กำลังบันทึก...');
 
       // Concurrent click on another copy button must be ignored
       resEl.dispatch('click', { target: itemBtn });
-      expect(mocks.writeBatch).toHaveBeenCalledTimes(1);
+      expect(mocks.addDoc).toHaveBeenCalledTimes(1);
 
       // Failure shows error toast and restores buttons cleanly
       commitDeferred.reject(new Error('permission denied'));

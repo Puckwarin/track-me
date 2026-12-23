@@ -1,5 +1,7 @@
-import { addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { doc } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, daysBetween, toast, confirmDialog, noticeDialog } from './util.js';
 import { REMIND_OPTIONS, remindLabel } from './periodStats.js';
@@ -15,7 +17,7 @@ import { readQuickDefaults, saveQuickDefaults } from './quickCapture.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows, detailsToggleHtml } from './ui.js';
-import { commitChunkedOperations, createSubmitLock, isSessionTransitionError } from './batch.js';
+import { createSubmitLock, isSessionTransitionError } from './batch.js';
 
 const KINDS = [
   ['สัตว์เลี้ยง', 'สัตว์เลี้ยง'],
@@ -49,6 +51,7 @@ let manualOverrides = {};
 let statusFilter = 'all';
 const selectedKeys = new Set();
 const remindSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export function resetRemindLogState() {
   editing = null;
@@ -492,14 +495,15 @@ async function saveForm() {
       let depSuccessMsg = '';
 
       if (editing && editing.col === targetCol) {
-        await updateDoc(userDoc(uid, targetCol, editing.id), { ...payload, updatedAt: new Date() });
+        await recordRepository.update(uid, targetCol, editing.id, { ...payload, updatedAt: new Date() });
         successMsg = 'อัปเดตรายการแล้ว';
       } else if (editing && editing.col !== targetCol) {
         const now = new Date();
         const newDocRef = doc(userCol(uid, targetCol));
-        const moveOps = [
-          { type: 'set', ref: newDocRef, data: { ...payload, createdAt: now } }
-        ];
+        const moveOps = [{
+          type: 'create', collection: targetCol,
+          record: { ...payload, id: newDocRef.id, schemaVersion: '1.0', createdAt: now }
+        }];
         dependentsToSync.forEach(dep => {
           const nextRule = {
             ...(dep.rule || {}),
@@ -508,19 +512,16 @@ async function saveForm() {
             linkedQuery: title,
             ...(dep.rule?.summary && prevEdit?.prevTitle ? { summary: dep.rule.summary.replaceAll(prevEdit.prevTitle, title) } : {})
           };
-          moveOps.push({ type: 'update', ref: userDoc(uid, dep.col, dep.id), data: { rule: nextRule, updatedAt: now } });
+          moveOps.push({ type: 'update', collection: dep.col, id: dep.id, patch: { rule: nextRule, updatedAt: now } });
         });
-        // Place delete last so if a multi-batch move fails before completion, the original doc is retained.
-        moveOps.push({ type: 'delete', ref: userDoc(uid, editing.col, editing.id) });
-        await commitChunkedOperations(moveOps, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid)
-        });
+        moveOps.push({ type: 'delete', collection: editing.col, id: editing.id });
+        await recordRepository.mutateMany(uid, moveOps);
         successMsg = dependentsToSync.length
           ? `ย้ายหมวดและอัปเดตเงื่อนไขเชื่อมโยงใน ${dependentsToSync.length} รายการแล้ว`
           : 'ย้ายหมวดและบันทึกแล้ว';
       } else {
-        await addDoc(userCol(uid, targetCol), { ...payload, createdAt: new Date() });
+        const id = doc(userCol(uid, targetCol)).id;
+        await recordRepository.create(uid, targetCol, { ...payload, id, schemaVersion: '1.0', createdAt: new Date() });
       }
 
       if (!isAuthEpochCurrent(epoch, uid)) return;
@@ -535,12 +536,9 @@ async function saveForm() {
             linkedQuery: title,
             ...(dep.rule?.summary ? { summary: dep.rule.summary.replaceAll(prevEdit.prevTitle, title) } : {})
           };
-          return { type: 'update', ref: userDoc(uid, dep.col, dep.id), data: { rule: nextRule, updatedAt: now } };
+          return { type: 'update', collection: dep.col, id: dep.id, patch: { rule: nextRule, updatedAt: now } };
         });
-        await commitChunkedOperations(depOps, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid)
-        });
+        await recordRepository.mutateMany(uid, depOps);
         if (!isAuthEpochCurrent(epoch, uid)) return;
         depSuccessMsg = `อัปเดตเงื่อนไขเชื่อมโยงใน ${dependentsToSync.length} รายการที่ผูกไว้ด้วยแล้ว`;
       }
@@ -571,15 +569,13 @@ async function applyBulkRemind() {
     if (applyBtn) applyBtn.disabled = true;
     try {
       const now = new Date();
-      const ops = items.map(x => ({
-        type: 'update',
-        ref: userDoc(uid, x.col, x.id),
-        data: { remindDays, dismissedFor: null, updatedAt: now }
-      }));
-      await commitChunkedOperations(ops, {
-        dbInstance: db,
-        isCurrent: () => isAuthEpochCurrent(epoch, uid)
-      });
+      for (let start = 0; start < items.length; start += 450) {
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        await recordRepository.mutateMany(uid, items.slice(start, start + 450).map(item => ({
+          type: 'update', collection: item.col, id: item.id,
+          patch: { remindDays, dismissedFor: null, updatedAt: now }
+        })));
+      }
       if (!isAuthEpochCurrent(epoch, uid)) return;
       selectedKeys.clear();
       toast(`ตั้งเตือน ${items.length} รายการเป็น “${remindLabel(remindDays)}” แล้ว`);
@@ -616,7 +612,7 @@ async function onListChange(e) {
     await remindSubmitLock.run(`rm-remind:${col}:${id}`, async () => {
       rem.disabled = true;
       try {
-        await updateDoc(userDoc(uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() });
+        await recordRepository.update(uid, col, id, { remindDays, dismissedFor: null, updatedAt: new Date() });
         if (!isAuthEpochCurrent(epoch, uid)) return;
         toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
       } catch (err) {
@@ -674,7 +670,7 @@ async function onListClick(e) {
     await remindSubmitLock.run(`rm-pause:${item.uidKey}`, async () => {
       btn.disabled = true;
       try {
-        await updateDoc(userDoc(uid, item.col, item.id), { paused: nextPaused, updatedAt: new Date() });
+        await recordRepository.update(uid, item.col, item.id, { paused: nextPaused, updatedAt: new Date() });
         if (!isAuthEpochCurrent(epoch, uid)) return;
         toast(nextPaused ? 'พักรอบแจ้งเตือนชั่วคราวแล้ว' : 'เปิดใช้งานรอบแจ้งเตือนต่อแล้ว');
       } catch (err) {
@@ -700,7 +696,7 @@ async function onListClick(e) {
       btn.disabled = true;
       try {
         if (next) {
-          await updateDoc(userDoc(uid, item.col, item.id), {
+          await recordRepository.update(uid, item.col, item.id, {
             date: today,
             nextDate: next,
             done: false,
@@ -713,7 +709,7 @@ async function onListClick(e) {
           toast(`บันทึกเรียบร้อย · เลื่อนรอบถัดไปเป็น ${fmtDate(next)}`);
         } else {
           const nextDone = !item.done;
-          await updateDoc(userDoc(uid, item.col, item.id), {
+          await recordRepository.update(uid, item.col, item.id, {
             done: nextDone,
             dismissedFor: item.nextDate || today,
             ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
@@ -763,7 +759,7 @@ async function onListClick(e) {
     await remindSubmitLock.run(`rm-del:${item.uidKey}`, async () => {
       btn.disabled = true;
       try {
-        await deleteDoc(userDoc(uid, item.col, item.id));
+        await recordRepository.delete(uid, item.col, item.id);
         if (!isAuthEpochCurrent(epoch, uid)) return;
         selectedKeys.delete(item.uidKey);
         if (editing?.id === item.id) resetForm();

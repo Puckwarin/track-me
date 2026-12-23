@@ -1,5 +1,7 @@
-import { deleteDoc, doc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
-import { userCol, userDoc } from '../firestore.js';
+import { getDocs, query, where } from 'firebase/firestore';
+import { userCol } from '../firestore.js';
+import { createRecordRepository } from '../repositories/recordRepository.js';
+import { firestoreRecordStore } from '../repositories/firestoreRecordStore.js';
 import { state } from '../state.js';
 import { getPreviewRecordsInRange, isPreviewMode } from '../preview.js';
 import { addDays, daysBetween, fmtDate, isDateStr, localDateStr, round1 } from '../util.js';
@@ -8,6 +10,8 @@ import {
   discoverOpenRouterModels, getModelCooldownMs, getProviderKey, requestProviderApi,
   runProviderFallback, selectGeminiModels, selectGroqModels
 } from './aiService.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 import { getMeals, getTargets } from '../profile.js';
 import { getPresets } from '../food.js';
 import { EXPENSE_CATEGORIES } from '../expense.js';
@@ -1288,7 +1292,7 @@ export async function executeConfirmedAction(prepared, options = {}) {
 
   if (wp.kind === 'expense') {
     const writeRes = await awaitFirestoreWrite(
-      setDoc(userDoc(uid, 'expense_records', wp.docId), wp.record),
+      recordRepository.create(uid, 'expense_records', { ...wp.record, id: wp.docId, schemaVersion: '1.0' }),
       options
     );
     return buildWriteActionOutcome(
@@ -1300,13 +1304,15 @@ export async function executeConfirmedAction(prepared, options = {}) {
   }
 
   if (wp.kind === 'food') {
-    const ref = doc(userCol(uid, 'food_records'));
-    const writeRes = await awaitFirestoreWrite(setDoc(ref, wp.rec), options);
+    const docId = prepared.id;
+    const writeRes = await awaitFirestoreWrite(
+      recordRepository.create(uid, 'food_records', { ...wp.rec, id: docId, schemaVersion: '1.0' }), options
+    );
     return buildWriteActionOutcome(
       prepared,
       writeRes,
       {
-        docId: ref.id,
+        docId,
         foodName: wp.rec.name,
         meal: wp.rec.meal,
         date: wp.rec.date,
@@ -1316,13 +1322,13 @@ export async function executeConfirmedAction(prepared, options = {}) {
         fat: wp.rec.fat,
         nutritionSource: wp.nutritionSource
       },
-      { kind: 'food', docId: ref.id, label: wp.rec.name }
+      { kind: 'food', docId, label: wp.rec.name }
     );
   }
 
   if (wp.kind === 'inventory') {
     const writeRes = await awaitFirestoreWrite(
-      updateDoc(userDoc(uid, 'tracked_products', wp.docId), {
+      recordRepository.update(uid, 'tracked_products', wp.docId, {
         quantity: wp.nextQty,
         lowDismissed: wp.lowDismissed,
         updatedAt: new Date()
@@ -1344,8 +1350,10 @@ export async function executeConfirmedAction(prepared, options = {}) {
   }
 
   if (wp.kind === 'reminder') {
-    const ref = doc(userCol(uid, wp.targetCol));
-    const writeRes = await awaitFirestoreWrite(setDoc(ref, wp.payload), {
+    const docId = prepared.id;
+    const writeRes = await awaitFirestoreWrite(recordRepository.create(uid, wp.targetCol, {
+      ...wp.payload, id: docId, schemaVersion: '1.0'
+    }), {
       ...options,
       onSuccess: () => window.dispatchEvent(new Event('trackme:data-change'))
     });
@@ -1354,14 +1362,14 @@ export async function executeConfirmedAction(prepared, options = {}) {
       writeRes,
       {
         col: wp.targetCol,
-        docId: ref.id,
+        docId,
         title: wp.title,
         category: wp.category,
         nextDate: wp.resolvedDate,
         dueTime: wp.dueTime,
         remindDays: wp.remindDays
       },
-      { kind: 'reminder', col: wp.targetCol, docId: ref.id, label: wp.title }
+      { kind: 'reminder', col: wp.targetCol, docId, label: wp.title }
     );
   }
 
@@ -1370,7 +1378,7 @@ export async function executeConfirmedAction(prepared, options = {}) {
     state.assistantNotes = [{ id: wp.docId, ...wp.record }, ...(state.assistantNotes || []).filter(x => x.id !== wp.docId)];
     window.dispatchEvent(new Event('trackme:notes-change'));
     const writeRes = await awaitFirestoreWrite(
-      setDoc(userDoc(uid, 'settings', wp.docId), wp.record),
+      recordRepository.create(uid, 'settings', { ...wp.record, id: wp.docId, schemaVersion: '1.0' }),
       {
         ...options,
         onFailure: () => {
@@ -1393,7 +1401,7 @@ export async function executeConfirmedAction(prepared, options = {}) {
     state.userFeedback = [{ id: wp.docId, ...wp.record }, ...(state.userFeedback || []).filter(x => x.id !== wp.docId)];
     window.dispatchEvent(new Event('trackme:notes-change'));
     const writeRes = await awaitFirestoreWrite(
-      setDoc(userDoc(uid, 'settings', wp.docId), wp.record),
+      recordRepository.create(uid, 'settings', { ...wp.record, id: wp.docId, schemaVersion: '1.0' }),
       {
         ...options,
         onFailure: () => {
@@ -1485,14 +1493,14 @@ export async function undoAssistantAction(undo, options = {}) {
   if (isPreviewMode()) throw new Error('โหมดดูตัวอย่าง: ไม่สามารถแก้ไขข้อมูลจริงได้');
 
   if (undo.kind === 'expense') {
-    return awaitFirestoreWrite(deleteDoc(userDoc(uid, 'expense_records', undo.id)), options);
+    return awaitFirestoreWrite(recordRepository.delete(uid, 'expense_records', undo.id), options);
   }
   if (undo.kind === 'food') {
-    return awaitFirestoreWrite(deleteDoc(userDoc(uid, 'food_records', undo.docId)), options);
+    return awaitFirestoreWrite(recordRepository.delete(uid, 'food_records', undo.docId), options);
   }
   if (undo.kind === 'inventory') {
     return awaitFirestoreWrite(
-      updateDoc(userDoc(uid, 'tracked_products', undo.docId), {
+      recordRepository.update(uid, 'tracked_products', undo.docId, {
         quantity: undo.prevQty,
         lowDismissed: undo.prevLowDismissed ?? false,
         updatedAt: new Date()
@@ -1501,7 +1509,7 @@ export async function undoAssistantAction(undo, options = {}) {
     );
   }
   if (undo.kind === 'reminder') {
-    return awaitFirestoreWrite(deleteDoc(userDoc(uid, undo.col, undo.docId)), {
+    return awaitFirestoreWrite(recordRepository.delete(uid, undo.col, undo.docId), {
       ...options,
       onSuccess: () => window.dispatchEvent(new Event('trackme:data-change'))
     });
@@ -1512,7 +1520,7 @@ export async function undoAssistantAction(undo, options = {}) {
     const prevEntry = prevIdx >= 0 ? list[prevIdx] : null;
     state.assistantNotes = list.filter(x => x.id !== undo.docId);
     window.dispatchEvent(new Event('trackme:notes-change'));
-    return awaitFirestoreWrite(deleteDoc(userDoc(uid, 'settings', undo.docId)), {
+    return awaitFirestoreWrite(recordRepository.delete(uid, 'settings', undo.docId), {
       ...options,
       onFailure: () => {
         if (!prevEntry) return;
@@ -1530,7 +1538,7 @@ export async function undoAssistantAction(undo, options = {}) {
     const prevEntry = prevIdx >= 0 ? list[prevIdx] : null;
     state.userFeedback = list.filter(x => x.id !== undo.docId);
     window.dispatchEvent(new Event('trackme:notes-change'));
-    return awaitFirestoreWrite(deleteDoc(userDoc(uid, 'settings', undo.docId)), {
+    return awaitFirestoreWrite(recordRepository.delete(uid, 'settings', undo.docId), {
       ...options,
       onFailure: () => {
         if (!prevEntry) return;

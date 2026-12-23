@@ -1,8 +1,10 @@
-import { deleteDoc, setDoc } from 'firebase/firestore';
-import { userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state } from './state.js';
 import { $, esc, fmtDate, localDateStr, openModal, toast, trapFocus, confirmDialog } from './util.js';
 import { getGeminiKey, getGroqKey, getOpenRouterKey, explainGeminiError } from './nutrition.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 import { CHAT_ROLES, LOCAL_ROLE, LOCAL_HELP_TEXT, getAnyChatRole } from './services/chatRoles.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
@@ -1067,7 +1069,7 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
           updatedAt: nowIso
         });
         try {
-          await setDoc(userDoc(state.uid, 'settings', docId), payload);
+          await recordRepository.replace(state.uid, 'settings', { ...payload, id: docId, schemaVersion: '1.0' });
           state.assistantNotes = [{ id: docId, ...payload }, ...notes.filter(x => x.id !== docId)];
           editNoteId = null;
           window.dispatchEvent(new Event('trackme:notes-change'));
@@ -1093,7 +1095,7 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
           if (!ok) return;
           const id = btn.dataset.noteDel;
           try {
-            await deleteDoc(userDoc(state.uid, 'settings', id));
+            await recordRepository.delete(state.uid, 'settings', id);
             state.assistantNotes = (state.assistantNotes || []).filter(x => x.id !== id);
             if (editNoteId === id) editNoteId = null;
             window.dispatchEvent(new Event('trackme:notes-change'));
@@ -1169,7 +1171,7 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
           updatedAt: nowIso
         });
         try {
-          await setDoc(userDoc(state.uid, 'settings', docId), payload);
+          await recordRepository.replace(state.uid, 'settings', { ...payload, id: docId, schemaVersion: '1.0' });
           state.userFeedback = [{ id: docId, ...payload }, ...(state.userFeedback || []).filter(x => x.id !== docId)];
           window.dispatchEvent(new Event('trackme:notes-change'));
           toast('บันทึก Feedback ขอบคุณสำหรับความคิดเห็นค่ะ 💬');
@@ -1191,7 +1193,7 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
           if (!ok) return;
           const id = btn.dataset.fbDel;
           try {
-            await deleteDoc(userDoc(state.uid, 'settings', id));
+            await recordRepository.delete(state.uid, 'settings', id);
             state.userFeedback = (state.userFeedback || []).filter(x => x.id !== id);
             window.dispatchEvent(new Event('trackme:notes-change'));
             toast('ลบ Feedback แล้ว');

@@ -23,6 +23,35 @@ function makeStore(seed = []) {
       }
       records.forEach(record => data.set(record.id, structuredClone(record)));
     }),
+    mutateMany: vi.fn(async (_uid, operations) => {
+      const nextData = new Map([...data].map(([id, record]) => [id, structuredClone(record)]));
+      const results = [];
+      for (const operation of operations) {
+        const current = nextData.get(operation.id);
+        if (operation.type === 'create' && current) {
+          const error = new Error('record_already_exists');
+          error.code = error.message;
+          throw error;
+        }
+        if (operation.type !== 'create' && operation.type !== 'replace' && !current) {
+          const error = new Error('record_not_found');
+          error.code = error.message;
+          throw error;
+        }
+        if (operation.type === 'delete') { nextData.delete(operation.id); results.push(null); }
+        else if (operation.type === 'update') {
+          const next = operation.transform(structuredClone(current));
+          nextData.set(operation.id, structuredClone(next));
+          results.push(next);
+        } else {
+          nextData.set(operation.id, structuredClone(operation.record));
+          results.push(operation.record);
+        }
+      }
+      data.clear();
+      nextData.forEach((record, id) => data.set(id, record));
+      return results;
+    }),
     replace: vi.fn(async (_uid, _collection, value) => data.set(value.id, structuredClone(value))),
     update: vi.fn(async (_uid, _collection, id, transform) => {
       if (!data.has(id)) {
@@ -81,6 +110,25 @@ describe('V1 record repository', () => {
     await expect(repository.createMany('uid-1', 'food_records', [food('food-c'), food('food-a')]))
       .rejects.toMatchObject({ code: 'record_already_exists' });
     expect(store.data.has('food-c')).toBe(false);
+  });
+
+  it('validates a combined mutation before atomically applying create, update and delete operations', async () => {
+    const store = makeStore([food('food-old'), food('food-delete')]);
+    const repository = createRecordRepository(store);
+    await repository.mutateMany('uid-1', [
+      { type: 'create', collection: 'food_records', record: food('food-new') },
+      { type: 'update', collection: 'food_records', id: 'food-old', patch: { calories: 200 } },
+      { type: 'delete', collection: 'food_records', id: 'food-delete' }
+    ]);
+    expect(store.data.get('food-old').calories).toBe(200);
+    expect(store.data.has('food-new')).toBe(true);
+    expect(store.data.has('food-delete')).toBe(false);
+
+    await expect(repository.mutateMany('uid-1', [
+      { type: 'create', collection: 'food_records', record: food('food-atomic') },
+      { type: 'update', collection: 'food_records', id: 'missing', patch: { calories: 50 } }
+    ])).rejects.toMatchObject({ code: 'record_not_found' });
+    expect(store.data.has('food-atomic')).toBe(false);
   });
 
   it('rejects duplicate IDs through the adapter create contract', async () => {

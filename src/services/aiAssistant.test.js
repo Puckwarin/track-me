@@ -50,6 +50,14 @@ vi.mock('firebase/firestore', async () => {
     deleteDoc: firestoreMocks.deleteDoc
   };
 });
+vi.mock('../repositories/firestoreRecordStore.js', () => ({ firestoreRecordStore: {} }));
+vi.mock('../repositories/recordRepository.js', () => ({
+  createRecordRepository: () => ({
+    create: (uid, collection, record) => firestoreMocks.setDoc(`users/${uid}/${collection}/${record.id}`, record),
+    update: (uid, collection, id, patch) => firestoreMocks.updateDoc(`users/${uid}/${collection}/${id}`, patch),
+    delete: (uid, collection, id) => firestoreMocks.deleteDoc(`users/${uid}/${collection}/${id}`)
+  })
+}));
 
 import { state } from '../state.js';
 import { clearProviderCooldown, getModelCooldownMs, getProviderCooldownMs } from './aiService.js';

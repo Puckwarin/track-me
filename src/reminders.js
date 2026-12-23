@@ -1,5 +1,5 @@
-import { updateDoc } from 'firebase/firestore';
-import { db, userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, localDateStr, addDays, daysBetween, toast, addMonthsLocal } from './util.js';
 import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
@@ -14,13 +14,14 @@ import {
 import { advanceRecurringDate, estimateMonthlyRecurringTotal, expenseSettingDocId } from './expenseLogic.js';
 import { iconBubble, iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
-import { commitChunkedOperations, createSubmitLock, isSessionTransitionError } from './batch.js';
+import { createSubmitLock } from './batch.js';
 import { getScopedPeriodDismissed, setScopedPeriodDismissed } from './storageIsolation.js';
 
 let root;
 let statusFilter = 'all';
 const selectedKeys = new Set();
 const remindersSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export function resetRemindersState() {
   statusFilter = 'all';
@@ -434,21 +435,15 @@ async function confirmRecurringBill(plan, triggerBtn = null) {
   await remindersSubmitLock.run(`recurring:${plan.planId}`, async () => {
     if (triggerBtn) triggerBtn.disabled = true;
     try {
-      await commitChunkedOperations(
-        [
-          { type: 'set', ref: userDoc(uid, 'expense_records', recordId), data: recordData },
-          { type: 'set', ref: userDoc(uid, 'settings', settingId), data: updatedPlanData }
-        ],
-        {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid)
-        }
-      );
+      await recordRepository.mutateMany(uid, [
+        { type: 'create', collection: 'expense_records', record: { ...recordData, id: recordId, schemaVersion: '1.0' } },
+        { type: 'replace', collection: 'settings', record: { ...updatedPlanData, id: settingId, schemaVersion: '1.0' } }
+      ]);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       toast(`ยืนยันรายจ่าย ${plan.merchant} และเลื่อนรอบถัดไปเป็น ${fmtDate(nextDate)} แล้ว`);
       renderReminders();
     } catch (err) {
-      if (isSessionTransitionError(err) || !isAuthEpochCurrent(epoch, uid)) return;
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       toast('บันทึกรายจ่ายประจำไม่สำเร็จ: ' + err.message, 'err');
     } finally {
       if (triggerBtn?.isConnected) triggerBtn.disabled = false;
@@ -501,7 +496,7 @@ async function onChange(e) {
     await remindersSubmitLock.run(`nt-remind:${col}:${id}`, async () => {
       single.disabled = true;
       try {
-        await updateDoc(userDoc(uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() });
+        await recordRepository.update(uid, col, id, { remindDays, dismissedFor: null, updatedAt: new Date() });
         if (!isAuthEpochCurrent(epoch, uid)) return;
         toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
       } catch (err) {
@@ -560,21 +555,19 @@ async function onClick(e) {
       bulkApplyBtn.disabled = true;
       try {
         const now = new Date();
-        const ops = targets.map(x => ({
-          type: 'update',
-          ref: userDoc(uid, x.col, x.id),
-          data: { remindDays, dismissedFor: null, updatedAt: now }
-        }));
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid)
-        });
+        for (let start = 0; start < targets.length; start += 450) {
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          await recordRepository.mutateMany(uid, targets.slice(start, start + 450).map(item => ({
+            type: 'update', collection: item.col, id: item.id,
+            patch: { remindDays, dismissedFor: null, updatedAt: now }
+          })));
+        }
         if (!isAuthEpochCurrent(epoch, uid)) return;
         selectedKeys.clear();
         toast(`ตั้งเตือน ${targets.length} รายการเป็น “${remindLabel(remindDays)}” แล้ว`);
         renderReminders();
       } catch (err) {
-        if (isSessionTransitionError(err) || !isAuthEpochCurrent(epoch, uid)) return;
+        if (!isAuthEpochCurrent(epoch, uid)) return;
         toast('ตั้งเตือนไม่สำเร็จ: ' + err.message, 'err');
       } finally {
         if (bulkApplyBtn?.isConnected) bulkApplyBtn.disabled = false;
@@ -605,7 +598,7 @@ async function onClick(e) {
       completeBtn.disabled = true;
       try {
         if (next) {
-          await updateDoc(userDoc(uid, item.col, item.id), {
+          await recordRepository.update(uid, item.col, item.id, {
             date: today,
             nextDate: next,
             done: false,
@@ -618,7 +611,7 @@ async function onClick(e) {
           toast(`บันทึกเรียบร้อย · รอบถัดไป ${fmtDate(next)}`);
         } else {
           const nextDone = !item.done;
-          await updateDoc(userDoc(uid, item.col, item.id), {
+          await recordRepository.update(uid, item.col, item.id, {
             done: nextDone,
             dismissedFor: item.nextDate || today,
             ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
@@ -659,9 +652,9 @@ async function onClick(e) {
       dismiss.disabled = true;
       try {
         if (r.kind === 'low') {
-          await updateDoc(userDoc(uid, r.col, r.id), { lowDismissed: true, updatedAt: new Date() });
+          await recordRepository.update(uid, r.col, r.id, { lowDismissed: true, updatedAt: new Date() });
         } else {
-          await updateDoc(userDoc(uid, r.col, r.id), { dismissedFor: r.date, updatedAt: new Date() });
+          await recordRepository.update(uid, r.col, r.id, { dismissedFor: r.date, updatedAt: new Date() });
         }
         if (!isAuthEpochCurrent(epoch, uid)) return;
         toast('ปิดแจ้งเตือนรายการนี้สำหรับรอบนี้แล้ว');

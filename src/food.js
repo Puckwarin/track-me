@@ -1,5 +1,5 @@
-import { doc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, on, emit, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, isValidCalendarDate, localDateStr, numField, round1, toast, openModal, toNum, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
@@ -39,14 +39,22 @@ import { openFoodHistorySearch } from './foodHistory.js';
 import { getFrequentFoods, readQuickDefaults, saveQuickDefaults, suggestDefaultMealId } from './quickCapture.js';
 import {
   assignDeterministicImportIds,
-  commitChunkedOperations,
   createSubmitLock,
   isSessionTransitionError,
+  SessionTransitionError,
   planSafeImportWrites
 } from './batch.js';
 export { guessFoodCategory };
 export { openFoodEditor, openFoodHistorySearch };
 export { getPresets } from './foodConstants.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
+async function mutateFoodChunks(uid, operations, epoch) {
+  for (let start = 0; start < operations.length; start += 450) {
+    if (!isAuthEpochCurrent(epoch, uid)) throw new SessionTransitionError();
+    await recordRepository.mutateMany(uid, operations.slice(start, start + 450));
+  }
+}
 
 let root, items = [], base = null;   // base = ค่าต่อ 1 หน่วยของเมนูที่เลือกจากคลัง
 let lastCustomFoodsSnapshot = new Map();
@@ -797,14 +805,9 @@ function handleCustomFoodsUpdate() {
   }
 
   const ops = pendingUpdates.map(({ id, updates }) => ({
-    type: 'update',
-    ref: userDoc(uid, 'food_records', id),
-    data: { ...updates, updatedAt: now }
+    type: 'update', collection: 'food_records', id, patch: { ...updates, updatedAt: now }
   }));
-  void commitChunkedOperations(ops, {
-    dbInstance: db,
-    isCurrent: () => isAuthEpochCurrent(epoch, uid)
-  })
+  void mutateFoodChunks(uid, ops, epoch)
     .then(() => {
       if (isAuthEpochCurrent(epoch, uid)) {
         toast(`อัปเดตรายการอาหารที่เลือกไว้ ${pendingUpdates.length} รายการตามคลังแล้ว`);
@@ -1794,19 +1797,15 @@ async function bulkMoveFoodMeal() {
     try {
       const now = new Date();
       const ops = targets.map(item => ({
-        type: 'update',
-        ref: userDoc(uid, 'food_records', item.id),
-        data: {
+        type: 'update', collection: 'food_records', id: item.id,
+        patch: {
           mealId,
           meal,
           ...(Object.hasOwn(item, 'meal_type') && { meal_type: meal }),
           updatedAt: now
         }
       }));
-      await commitChunkedOperations(ops, {
-        dbInstance: db,
-        isCurrent: () => isAuthEpochCurrent(epoch, uid)
-      });
+      await mutateFoodChunks(uid, ops, epoch);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       selectedFoodIds.clear();
       toast(`ย้าย ${targets.length} รายการไป${meal}แล้ว`);
@@ -2045,18 +2044,13 @@ function openBatchFoodScanModal(results, errors, onCleanup = null) {
       btn.textContent = 'กำลังบันทึก…';
       try {
         const now = new Date();
-        const foodCol = userCol(uid, 'food_records');
         const foodRecords = itemsToSave.map(rec => ({ date, mealId, meal, ...rec, createdAt: now }));
         const plan = planSafeImportWrites(foodRecords, {
           prefix: 'fd',
           sourceIdentity: `food_scan:${date}:${mealId}`,
           existingDocs: items.filter(x => x.date === date && x.mealId === mealId)
         });
-        const recordOps = plan.toWrite.map(entry => ({
-          type: 'set',
-          ref: doc(foodCol, entry.id),
-          data: entry.record
-        }));
+        const recordOps = plan.toWrite.map(entry => ({ type: 'create', collection: 'food_records', record: { ...entry.record, id: entry.id, schemaVersion: '1.0' } }));
         const skippedExisting = plan.toSkipExisting.length + plan.toSkipLegacy.length + plan.collisions.length;
 
         let libOps = [];
@@ -2064,7 +2058,6 @@ function openBatchFoodScanModal(results, errors, onCleanup = null) {
           const identity = n => String(n).trim().toLocaleLowerCase('th').replace(/\s+/g, ' ');
           const existingNames = new Set([...state.customFoods, ...DEFAULT_PRESETS].map(x => identity(x.name)));
           const seen = new Set();
-          const libRef = userCol(uid, 'custom_foods');
           const libPayloads = [];
           itemsToSave.forEach(item => {
             const k = identity(item.name);
@@ -2091,19 +2084,12 @@ function openBatchFoodScanModal(results, errors, onCleanup = null) {
           libOps = assignDeterministicImportIds(libPayloads, {
             prefix: 'cfd',
             sourceIdentity: 'food_scan_library'
-          }).map(entry => ({
-            type: 'set',
-            ref: doc(libRef, entry.id),
-            data: entry.record
-          }));
+          }).map(entry => ({ type: 'create', collection: 'custom_foods', record: { ...entry.record, id: entry.id, schemaVersion: '1.0' } }));
         }
 
         const allOps = [...recordOps, ...libOps];
         if (allOps.length > 0) {
-          await commitChunkedOperations(allOps, {
-            dbInstance: db,
-            isCurrent: () => isAuthEpochCurrent(epoch, uid)
-          });
+          await mutateFoodChunks(uid, allOps, epoch);
         }
         if (!isAuthEpochCurrent(epoch, uid)) return;
 
@@ -2305,7 +2291,6 @@ export function openLibrary(onPick) {
       btn.disabled = true;
       try {
         const now = new Date();
-        const colRef = userCol(uid, 'food_records');
         const ops = picked.map(p => {
           const qty = p.defaultQuantity ?? 1;
           const unitNutrition = {
@@ -2334,12 +2319,9 @@ export function openLibrary(onPick) {
           };
           if (unitNutrition.sugar !== null) rec.sugar = round1(unitNutrition.sugar * qty);
           if (unitNutrition.sodium !== null) rec.sodium = Math.round(unitNutrition.sodium * qty);
-          return { type: 'set', ref: doc(colRef), data: rec };
+          return { type: 'create', collection: 'food_records', record: { ...rec, id: crypto.randomUUID(), schemaVersion: '1.0' } };
         });
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid)
-        });
+        await mutateFoodChunks(uid, ops, epoch);
         if (!isAuthEpochCurrent(epoch, uid)) return;
         if ($('#f-meal', root) && mealId) $('#f-meal', root).value = mealId;
         m.close();
@@ -2376,15 +2358,8 @@ export function openLibrary(onPick) {
     await foodSubmitLock.run('lib-change-category', async () => {
       if (catBtn) catBtn.disabled = true;
       try {
-        const ops = foods.map(f => ({
-          type: 'update',
-          ref: userDoc(uid, 'custom_foods', f.id),
-          data: { category }
-        }));
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid)
-        });
+        const ops = foods.map(f => ({ type: 'update', collection: 'custom_foods', id: f.id, patch: { category } }));
+        await mutateFoodChunks(uid, ops, epoch);
         if (!isAuthEpochCurrent(epoch, uid)) return;
         selected.clear();
         $('#lib-bulk-category', m.el).value = '';
@@ -2425,14 +2400,8 @@ export function openLibrary(onPick) {
     await foodSubmitLock.run('lib-delete-selected', async () => {
       if (delBtn) delBtn.disabled = true;
       try {
-        const ops = foods.map(f => ({
-          type: 'delete',
-          ref: userDoc(uid, 'custom_foods', f.id)
-        }));
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid)
-        });
+        const ops = foods.map(f => ({ type: 'delete', collection: 'custom_foods', id: f.id }));
+        await mutateFoodChunks(uid, ops, epoch);
         if (!isAuthEpochCurrent(epoch, uid)) return;
         foods.forEach(f => selected.delete(f.id));
         toast(`ลบ ${foods.length} เมนูแล้ว`);
@@ -2648,17 +2617,12 @@ function openQuickBulkFoodLog() {
           createdAt: now
         }));
 
-        const foodCol = userCol(uid, 'food_records');
         const plan = planSafeImportWrites(foodPayloads, {
           prefix: 'fd',
           sourceIdentity: `food_quick_bulk:${date}:${mealId}`,
           existingDocs: items.filter(x => x.date === date && x.mealId === mealId)
         });
-        const recordOps = plan.toWrite.map(entry => ({
-          type: 'set',
-          ref: doc(foodCol, entry.id),
-          data: entry.record
-        }));
+        const recordOps = plan.toWrite.map(entry => ({ type: 'create', collection: 'food_records', record: { ...entry.record, id: entry.id, schemaVersion: '1.0' } }));
         const skippedExisting = plan.toSkipExisting.length + plan.toSkipLegacy.length + plan.collisions.length;
 
         let libOps = [];
@@ -2666,7 +2630,6 @@ function openQuickBulkFoodLog() {
           const identity = n => String(n).trim().toLocaleLowerCase('th').replace(/\s+/g, ' ');
           const existingNames = new Set([...state.customFoods, ...DEFAULT_PRESETS].map(x => identity(x.name)));
           const seen = new Set();
-          const libRef = userCol(uid, 'custom_foods');
           const libPayloads = [];
           parsed.items.forEach(item => {
             const key = identity(item.name);
@@ -2678,19 +2641,12 @@ function openQuickBulkFoodLog() {
           libOps = assignDeterministicImportIds(libPayloads, {
             prefix: 'cfd',
             sourceIdentity: 'food_quick_bulk_library'
-          }).map(entry => ({
-            type: 'set',
-            ref: doc(libRef, entry.id),
-            data: entry.record
-          }));
+          }).map(entry => ({ type: 'create', collection: 'custom_foods', record: { ...entry.record, id: entry.id, schemaVersion: '1.0' } }));
         }
 
         const allOps = [...recordOps, ...libOps];
         if (allOps.length > 0) {
-          await commitChunkedOperations(allOps, {
-            dbInstance: db,
-            isCurrent: () => isAuthEpochCurrent(epoch, uid)
-          });
+          await mutateFoodChunks(uid, allOps, epoch);
         }
         if (!isAuthEpochCurrent(epoch, uid)) return;
 

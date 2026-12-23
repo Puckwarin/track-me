@@ -37,6 +37,7 @@ vi.hoisted(() => {
 
 const firestoreMocks = vi.hoisted(() => ({
   setDoc: vi.fn(async () => {}),
+  addDoc: vi.fn(async () => {}),
   updateDoc: vi.fn(async () => {}),
   deleteDoc: vi.fn(async () => {})
 }));
@@ -46,10 +47,20 @@ vi.mock('firebase/firestore', async () => {
   return {
     ...actual,
     setDoc: firestoreMocks.setDoc,
+    addDoc: firestoreMocks.addDoc,
     updateDoc: firestoreMocks.updateDoc,
     deleteDoc: firestoreMocks.deleteDoc
   };
 });
+
+vi.mock('../repositories/firestoreRecordStore.js', () => ({ firestoreRecordStore: {} }));
+vi.mock('../repositories/recordRepository.js', () => ({
+  createRecordRepository: () => ({
+    create: (uid, collection, record) => firestoreMocks.setDoc({ uid, collection, id: record.id }, record),
+    update: (uid, collection, id, patch) => firestoreMocks.updateDoc({ uid, collection, id }, patch),
+    delete: (uid, collection, id) => firestoreMocks.deleteDoc({ uid, collection, id })
+  })
+}));
 
 import { state } from '../state.js';
 import { getAnyChatRole } from './chatRoles.js';
@@ -70,6 +81,7 @@ describe('0-token Local Pattern Assistant & AI tool-gating', () => {
   beforeEach(() => {
     localStorage.clear();
     firestoreMocks.setDoc.mockReset().mockResolvedValue(undefined);
+    firestoreMocks.addDoc.mockReset().mockResolvedValue(undefined);
     firestoreMocks.updateDoc.mockReset().mockResolvedValue(undefined);
     firestoreMocks.deleteDoc.mockReset().mockResolvedValue(undefined);
     state.uid = 'user-1';

@@ -1,5 +1,5 @@
-import { doc, writeBatch } from 'firebase/firestore';
-import { db, userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent } from './state.js';
 import { $, addDays, esc, fmtDate, localDateStr, openModal, round1, toast } from './util.js';
 import { getFoodRecordsInRange } from './foodService.js';
@@ -9,7 +9,9 @@ import { MEAL_ICONS, MEAL_ORDER } from './foodConstants.js';
 import { foodLogName, foodLogPortion, resolveRecordMealName } from './foodCalculations.js';
 import { getMeals } from './profile.js';
 import { guardPreviewWrite } from './preview.js';
-import { commitChunkedOperations, isSessionTransitionError } from './batch.js';
+import { isSessionTransitionError } from './batch.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export function openFoodHistorySearch() {
   const today = localDateStr();
@@ -96,8 +98,7 @@ export function openFoodHistorySearch() {
     const meals = getMeals();
     const fallbackMeal = meals[0] || { id: 'breakfast', name: MEAL_ORDER[0] };
     const now = new Date();
-    const colRef = userCol(modalUid, 'food_records');
-    const ops = records.map(src => {
+    const copies = records.map(src => {
       const rest = { ...src };
       delete rest.id;
       delete rest.createdAt;
@@ -112,17 +113,15 @@ export function openFoodHistorySearch() {
         createdAt: now,
         copiedFrom: src.date || destDate
       };
-      return {
-        apply: batch => batch.set(doc(colRef), payload)
-      };
+      return { ...payload, id: crypto.randomUUID(), schemaVersion: '1.0' };
     });
     isCopying = true;
     setCopyBusy(true, triggerBtn);
     try {
-      await commitChunkedOperations(ops, {
-        createBatch: () => writeBatch(db),
-        isCurrent: () => isAuthEpochCurrent(modalEpoch, modalUid)
-      });
+      for (let start = 0; start < copies.length; start += 450) {
+        if (!isAuthEpochCurrent(modalEpoch, modalUid)) throw new Error('session_changed');
+        await recordRepository.createMany(modalUid, 'food_records', copies.slice(start, start + 450));
+      }
       if (!isAuthEpochCurrent(modalEpoch, modalUid)) {
         m.close();
         return;

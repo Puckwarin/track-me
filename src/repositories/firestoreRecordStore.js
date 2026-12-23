@@ -64,6 +64,44 @@ export function createFirestoreRecordStore(database = db) {
       });
     },
 
+    async mutateMany(uid, operations) {
+      if (!Array.isArray(operations) || !operations.length || operations.length > 450) throw new Error('invalid_record_batch');
+      const refs = operations.map(operation => recordRef(uid, operation.collection, operation.id));
+      const keys = operations.map(operation => `${operation.collection}/${operation.id}`);
+      if (new Set(keys).size !== keys.length) throw new Error('duplicate_record_id');
+      return runTransaction(database, async transaction => {
+        const reads = operations.map((operation, index) => ({ operation, index }))
+          .filter(({ operation }) => operation.type !== 'replace');
+        const snapshots = await Promise.all(reads.map(({ index }) => transaction.get(refs[index])));
+        const byIndex = new Map(reads.map(({ index }, readIndex) => [index, snapshots[readIndex]]));
+        const nextRecords = operations.map((operation, index) => {
+          const snapshot = byIndex.get(index);
+          if (operation.type === 'create') {
+            if (snapshot.exists()) {
+              const error = new Error('record_already_exists');
+              error.code = error.message;
+              throw error;
+            }
+            return operation.record;
+          }
+          if (operation.type === 'replace') return operation.record;
+          if (!snapshot?.exists()) {
+            const error = new Error('record_not_found');
+            error.code = error.message;
+            throw error;
+          }
+          return operation.type === 'update'
+            ? operation.transform({ ...snapshot.data(), id: snapshot.id })
+            : null;
+        });
+        operations.forEach((operation, index) => {
+          if (operation.type === 'delete') transaction.delete(refs[index]);
+          else transaction.set(refs[index], nextRecords[index]);
+        });
+        return nextRecords;
+      });
+    },
+
     async replace(uid, collectionName, record) {
       await setDoc(recordRef(uid, collectionName, record.id), record);
       return record;

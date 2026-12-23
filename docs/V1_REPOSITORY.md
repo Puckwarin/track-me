@@ -11,7 +11,7 @@
 
 ## Contract
 
-Repository รองรับ `list`, `get`, `create`, `createMany`, `replace`, `upsert`, `update` และ `delete`. Adapter ต้อง scope ทุก reference ด้วย UID ที่ได้รับเป็น argument และไม่อ่าน UID จาก payload
+Repository รองรับ `list`, `get`, `create`, `createMany`, `mutateMany`, `replace`, `upsert`, `update` และ `delete`. Adapter ต้อง scope ทุก reference ด้วย UID ที่ได้รับเป็น argument และไม่อ่าน UID จาก payload
 
 Create และ update ผ่าน Firestore adapter ใช้ transaction; create/update/replace normalize `Date` และ Firestore Timestamp เป็น UTC ISO string ตาม V1 contract ก่อนตรวจ schema, update อ่าน record ปัจจุบันและตรวจ merged result ก่อนเขียนใน transaction เดียวกัน การลบตรวจ existence และลบใน transaction เดียวกัน Repository ปฏิเสธ adapter ที่ไม่มี atomic create/update/delete contract และไม่มี read-then-write fallback
 
@@ -23,6 +23,7 @@ Create และ update ผ่าน Firestore adapter ใช้ transaction; cr
 - Replace ตรวจ V1 schema ก่อนแทนที่ document ด้วย record เต็ม เหมาะกับฟอร์มรายวันที่ใช้ document ID เดิมและบันทึกซ้ำแบบ replace
 - Upsert merge patch กับ V1/legacy record ภายใน transaction; ใช้กับ sleep/steps document ที่รวมหลายชนิดข้อมูลใน document ID ตามวัน
 - CreateMany ตรวจ V1 schema และ ID ซ้ำก่อนใช้ transaction อ่าน ID ทุกตัวแล้วเขียนทั้งชุด; จำกัดไม่เกิน 450 records ต่อ transaction เพื่อเว้นพื้นที่จาก Firestore limit
+- MutateMany ตรวจ schema ของ create/replace/update ทุก operation ก่อนเริ่ม transaction แล้วอ่าน create/update/delete targets ก่อนเขียน; operation ไม่เกิน 450 รายการต่อ transaction และล้มเหลวทั้งชุดหาก ID ซ้ำ, create ชน ID หรือ update/delete target หาย
 - Read ตรวจ schema ก่อนส่งข้อมูลกลับ
 - Error code ไม่บรรจุ record payload หรือข้อมูลส่วนบุคคล
 - Adapter ยังคงอยู่หลัง Firestore Security Rules; client-side validation ไม่ได้แทน Rules

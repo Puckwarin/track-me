@@ -20,6 +20,7 @@
 - Pet profile, pet food/care CRUD และ pet food scan import ใช้ Repository; Emulator CRUD fixtures เพิ่มครบสาม collection
 - Planner settings replace และ workout status/date updates ใช้ Repository; schema/migration settings เพิ่มการรองรับ `altAnchor`
 - Push settings ใช้ Repository atomic upsert; เพิ่ม schema/migration coverage ของ subscriptions และ preference fields
+- เพิ่ม transaction `mutateMany` สำหรับ combined writes ข้าม V1 collections; Reminder log category moves และ bulk reminder updates ใช้ Repository contract แล้ว
 - เพิ่ม unit coverage สำหรับ food service → repository → store; emulator test command ทำ sequential พร้อม 30s timeout เพื่อแยก shared-project tests และรองรับ 405-record fixture; Rules + Persistence Emulator ผ่าน `14/14` หลังตั้งค่า OpenJDK 21 และเปิด localhost port ให้ emulator
 - Quality checks ล่าสุด: Unit `478 PASS / 14 SKIPPED / 0 FAIL` (14 skipped คือ Rules/Persistence Emulator tests ที่ต้องเปิด emulator แยก), Emulator `14 PASS / 0 SKIPPED / 0 FAIL`, Lint/Lockfile/Build ผ่าน
 

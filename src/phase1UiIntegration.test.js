@@ -514,6 +514,23 @@ vi.mock('./repositories/recordRepository.js', () => ({
       } finally {
         batchControl.inflight -= 1;
       }
+    },
+    mutateMany: async (_uid, operations) => {
+      batchControl.commitCalls += 1;
+      batchControl.inflight += 1;
+      batchControl.maxInflight = Math.max(batchControl.maxInflight, batchControl.inflight);
+      try {
+        if (batchControl.pendingGate) await batchControl.pendingGate;
+        if (batchControl.shouldFail) throw new Error(batchControl.failErrorMessage);
+        operations.forEach(operation => {
+          const target = `/${operation.collection}/${operation.id}`;
+          if (operation.type === 'delete') batchControl.deleteCalls.push([target]);
+          else if (operation.type === 'update') batchControl.updateCalls.push([target, operation.patch]);
+          else batchControl.setCalls.push([target, operation.record]);
+        });
+      } finally {
+        batchControl.inflight -= 1;
+      }
     }
   })
 }));

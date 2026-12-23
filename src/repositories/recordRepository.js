@@ -107,6 +107,51 @@ export function createRecordRepository(store) {
       return normalized;
     },
 
+    async mutateMany(uid, operations) {
+      if (typeof store.mutateMany !== 'function') throw new RecordRepositoryError('atomic_mutate_many_unavailable');
+      if (!Array.isArray(operations) || !operations.length || operations.length > 450) {
+        throw new RecordRepositoryError('invalid_record_batch');
+      }
+      const ids = new Set();
+      const prepared = operations.map(operation => {
+        const collection = operation?.collection;
+        assertScope(uid, collection);
+        const type = operation?.type;
+        if (!['create', 'replace', 'update', 'delete'].includes(type)) throw new RecordRepositoryError('invalid_mutation_type');
+        const record = type === 'create' || type === 'replace' ? normalizePersistenceValues(operation.record) : null;
+        const id = type === 'create' || type === 'replace' ? record?.id : operation?.id;
+        if (typeof id !== 'string' || !id.trim()) throw new RecordRepositoryError('invalid_record_id');
+        const key = `${collection}/${id}`;
+        if (ids.has(key)) throw new RecordRepositoryError('duplicate_record_id');
+        ids.add(key);
+        if (type === 'create' || type === 'replace') assertValidRecord(record, collection);
+        if (type === 'update') {
+          const patch = operation.patch;
+          if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new RecordRepositoryError('invalid_patch');
+          if (Object.hasOwn(patch, 'id') && patch.id !== id) throw new RecordRepositoryError('record_id_immutable');
+          if (Object.hasOwn(patch, 'schemaVersion') && patch.schemaVersion !== SCHEMA_V1.version) {
+            throw new RecordRepositoryError('schema_version_immutable');
+          }
+          const normalizedPatch = normalizePersistenceValues(patch);
+          return {
+            type, collection, id,
+            transform: current => assertValidRecord({
+              ...toV1Record(current, collection), ...normalizedPatch, id, schemaVersion: SCHEMA_V1.version
+            }, collection)
+          };
+        }
+        return type === 'delete' ? { type, collection, id } : { type, collection, id, record };
+      });
+      try {
+        return await store.mutateMany(uid, prepared);
+      } catch (error) {
+        if (error?.code === 'record_already_exists' || error?.code === 'record_not_found') {
+          throw new RecordRepositoryError(error.code);
+        }
+        throw error;
+      }
+    },
+
     async replace(uid, collection, record) {
       assertScope(uid, collection);
       if (typeof store.replace !== 'function') throw new RecordRepositoryError('atomic_replace_unavailable');
