@@ -848,12 +848,12 @@ describe('Phase 2 F-08 Write Reliability, Submit Locks, Rollback & Epoch Isolati
     const saveBtn = root.querySelector('#w-save');
 
     const gate = deferred();
-    firestoreMocks.addDoc.mockImplementationOnce(() => gate.promise);
+    firestoreMocks.setDoc.mockImplementationOnce(() => gate.promise);
 
     const p1 = saveBtn.click();
     const p2 = saveBtn.click();
     expect(saveBtn.disabled).toBe(true);
-    expect(firestoreMocks.addDoc).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
 
     gate.reject(new Error('workout fail'));
     await p1;
@@ -867,7 +867,7 @@ describe('Phase 2 F-08 Write Reliability, Submit Locks, Rollback & Epoch Isolati
     expect(toastCalls.some(t => t.tone === 'err')).toBe(true);
 
     toastCalls.length = 0;
-    firestoreMocks.addDoc.mockResolvedValueOnce({ id: 'w-new' });
+    firestoreMocks.setDoc.mockResolvedValueOnce({ id: 'w-new' });
     await saveBtn.click();
     await flushAsync();
 

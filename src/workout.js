@@ -1,5 +1,7 @@
-import { addDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { userCol, userDoc } from './firestore.js';
+import { doc } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { createSubmitLock } from './batch.js';
 import { bodyLatest } from './bodyStats.js';
@@ -292,6 +294,12 @@ let recoveryFeedbackTimer = 0;
 let flashRecoveryBox = false;
 const savingRecoveryIds = new Map();
 const workoutSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
+
+async function createWorkoutRecord(uid, collection, record) {
+  const id = doc(userCol(uid, collection)).id;
+  return recordRepository.create(uid, collection, { ...record, id, schemaVersion: '1.0' });
+}
 const manuallyEditedImageRows = new WeakSet();
 const manuallyEditedImportRows = new WeakSet();
 const expandedRowMore = new WeakSet();
@@ -1137,7 +1145,7 @@ export function mountWorkout(el) {
       await workoutSubmitLock.run(`del-tpl:${tplId}`, async () => {
         delBtn.disabled = true;
         try {
-          await deleteDoc(userDoc(uid, 'workout_templates', tplId));
+          await recordRepository.delete(uid, 'workout_templates', tplId);
           if (!isAuthEpochCurrent(epoch, uid)) return;
           if (editingTemplateId === tplId) exitTemplateEdit();
           toast('ลบเทมเพลตแล้ว');
@@ -1208,7 +1216,7 @@ async function saveNextDayRecovery(workoutId, recoveryId, recoveryDate) {
   const lockToken = {};
   savingRecoveryIds.set(workoutId, lockToken);
   try {
-    await updateDoc(userDoc(uid, 'workout_records', workoutId), {
+    await recordRepository.update(uid, 'workout_records', workoutId, {
       nextDayRecovery: nextVal || null,
       nextDayRecoveryDate: nextVal ? nextDateVal : null,
       updatedAt: new Date()
@@ -1278,7 +1286,7 @@ async function handleRecordAction(e) {
     await workoutSubmitLock.run(`done-workout:${doneId}`, async () => {
       doneBtn.disabled = true;
       try {
-        await updateDoc(userDoc(uid, 'workout_records', doneId), { status: 'done', updatedAt: new Date() });
+        await recordRepository.update(uid, 'workout_records', doneId, { status: 'done', updatedAt: new Date() });
         if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตเป็นทำเสร็จแล้ว 💪');
       } catch (err) {
         if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err');
@@ -1326,7 +1334,7 @@ async function handleRecordAction(e) {
     await workoutSubmitLock.run(`del-workout:${delId}`, async () => {
       delBtn.disabled = true;
       try {
-        await deleteDoc(userDoc(uid, 'workout_records', delId));
+        await recordRepository.delete(uid, 'workout_records', delId);
         if (!isAuthEpochCurrent(epoch, uid)) return;
         if (editingId === delId) clearForm();
         toast(isPlan ? 'ลบแผนที่วางไว้แล้ว' : 'ลบบันทึกแล้ว');
@@ -1479,7 +1487,7 @@ async function saveEditedTemplate() {
   await workoutSubmitLock.run('save-template-edit', async () => {
     if (btn) btn.disabled = true;
     try {
-      await updateDoc(userDoc(uid, 'workout_templates', editingTemplateId), payload);
+      await recordRepository.update(uid, 'workout_templates', editingTemplateId, payload);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       toast('บันทึกการแก้ไขเทมเพลตแล้ว');
       clearForm();
@@ -1976,7 +1984,7 @@ async function saveImportAsWorkout() {
   await workoutSubmitLock.run('save-import-workout', async () => {
     if (btn) btn.disabled = true;
     try {
-      await addDoc(userCol(uid, 'workout_records'), {
+      await createWorkoutRecord(uid, 'workout_records', {
         date,
         type,
         typeLabel: TYPES[type],
@@ -2022,7 +2030,7 @@ async function saveImportAsTemplate() {
     await workoutSubmitLock.run('save-import-template', async () => {
       if (btn) btn.disabled = true;
       try {
-        await addDoc(userCol(uid, 'workout_templates'), {
+        await createWorkoutRecord(uid, 'workout_templates', {
           name: tplName,
           ...(p.muscleGroup && { muscleGroup: p.muscleGroup.trim().slice(0, 100) }),
           ...(p.durationMin && { durationMin: p.durationMin }),
@@ -2263,9 +2271,9 @@ async function launchActiveWorkoutSession({ rows, sections, type, intensity, tit
       if (guardPreviewWrite('การบันทึกผลออกกำลังกาย')) return;
       await workoutSubmitLock.run(recordId ? `active-workout:${recordId}` : 'active-workout:new', async () => {
         if (recordId) {
-          await updateDoc(userDoc(uid, 'workout_records', recordId), { ...payload, updatedAt: new Date() });
+          await recordRepository.update(uid, 'workout_records', recordId, { ...payload, updatedAt: new Date() });
         } else {
-          await addDoc(userCol(uid, 'workout_records'), { ...payload, createdAt: new Date() });
+          await createWorkoutRecord(uid, 'workout_records', { ...payload, createdAt: new Date() });
         }
         if (!isAuthEpochCurrent(epoch, uid)) return;
         const nextSummary = summarizeSessionNextStep(feedback?.exerciseFeedback);
@@ -2347,11 +2355,11 @@ async function save() {
     if (saveBtn) saveBtn.disabled = true;
     try {
       if (targetEditingId) {
-        await updateDoc(userDoc(uid, 'workout_records', targetEditingId), { ...payload, updatedAt: new Date() });
+        await recordRepository.update(uid, 'workout_records', targetEditingId, { ...payload, updatedAt: new Date() });
         if (!isAuthEpochCurrent(epoch, uid)) return;
         toast('อัปเดตบันทึกการออกกำลังกายแล้ว 💪');
       } else {
-        await addDoc(userCol(uid, 'workout_records'), { ...payload, createdAt: new Date() });
+        await createWorkoutRecord(uid, 'workout_records', { ...payload, createdAt: new Date() });
         if (!isAuthEpochCurrent(epoch, uid)) return;
         toast(status === 'planned' ? 'บันทึกแผนออกกำลังกายแล้ว 📅' : 'บันทึกการออกกำลังกายแล้ว 💪');
       }
@@ -2400,7 +2408,7 @@ function saveTemplatePrompt() {
     await workoutSubmitLock.run('save-template-prompt', async () => {
       if (okBtn) okBtn.disabled = true;
       try {
-        await addDoc(userCol(uid, 'workout_templates'), buildWorkoutTemplatePayload({
+        await createWorkoutRecord(uid, 'workout_templates', buildWorkoutTemplatePayload({
           name,
           muscleGroup,
           durationMin,

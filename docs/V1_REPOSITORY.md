@@ -45,6 +45,7 @@ Create และ update ผ่าน Firestore adapter ใช้ transaction; cr
 - Laboratory record create/delete และ bulk scan/paste imports ใช้ V1 Repository; bulk import ตรวจ schema และ duplicate IDs ภายใน Firestore transaction ต่อชุดไม่เกิน 450 records
 - Inventory stock create/update/delete, scan import และ ingredient blacklist replace ใช้ V1 Repository; scan import validate records ก่อน persistence โดย bulk create ใช้ transaction ส่วนการ merge กับรายการเดิมทำ update ผ่าน Repository ทีละ record
 - Expense record create/update/delete และ statement/import bulk creates ใช้ V1 Repository; settings สำหรับ recurring plans และ legacy monthly documents ยังมี direct settings writes แยกอยู่
+- Workout record/template create/update/delete และ imported workout/template creates ใช้ V1 Repository; active workout and history UI retain their existing auth epoch checks and submit locks
 - Firestore record ID เป็นแหล่งอ้างอิงหลักเมื่ออ่าน แม้ document payload จะมี `id` ที่ไม่ตรงกัน; legacy food nutrients ที่รองรับคงอยู่ และ unknown fields เก็บใน `legacyFields`
 - ทดสอบ `foodService → repository → synthetic store` ด้วย synthetic UID/records; Emulator repository CRUD, concurrent update, duplicate create และ cross-account access มี coverage แยก
 - **ยังไม่ครอบคลุม:** UI writes แบบ batch/import/combined food+library paths และ feature modules อื่นยังมี direct Firestore calls; การย้าย UI เข้าสู่ V1 Repository จึงยังไม่เสร็จ

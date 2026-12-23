@@ -104,6 +104,15 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
       { id: 'lab-batch-a', schemaVersion: '1.0', date: '2026-12-22', name: 'Duplicate', value: 4 }
     ])).rejects.toMatchObject({ code: 'record_already_exists' });
     await expect(repository.get('alice', 'lab_records', 'lab-batch-c')).resolves.toBeNull();
+
+    const workout = {
+      id: 'v1-workout', schemaVersion: '1.0', date: '2026-12-22', type: 'walk',
+      title: 'Synthetic walk', status: 'planned', durationMin: 30, sections: {}
+    };
+    await repository.create('alice', 'workout_records', workout);
+    await repository.update('alice', 'workout_records', workout.id, { status: 'done' });
+    await expect(repository.get('alice', 'workout_records', workout.id)).resolves.toMatchObject({ status: 'done' });
+    await expect(repository.delete('alice', 'workout_records', workout.id)).resolves.toBe(true);
   });
 
   afterAll(async () => {
