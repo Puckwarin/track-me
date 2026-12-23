@@ -1,5 +1,7 @@
-import { addDoc, deleteDoc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import { db, userCol, userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, localDateStr, isValidCalendarDate, toNum, toast, openModal, confirmDialog } from './util.js';
 import { readLabReportFromPhoto, explainGeminiError, runImageBatch, formatImageProgress } from './nutrition.js';
@@ -11,6 +13,7 @@ import { getChartPalette, sparklineSvg } from './chartPrimitives.js';
 import { commitChunkedOperations, createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
 
 const labSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
 registerAccountResetHook(() => {
   labSubmitLock.clear();
   if (root?.isConnected) {
@@ -170,7 +173,7 @@ export function mountLab(el) {
     await labSubmitLock.run(`del-lab:${delId}`, async () => {
       d.disabled = true;
       try {
-        await deleteDoc(userDoc(uid, 'lab_records', delId));
+        await recordRepository.delete(uid, 'lab_records', delId);
         if (isAuthEpochCurrent(epoch, uid)) toast('ลบผลตรวจแล้ว');
       } catch (err) {
         if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
@@ -571,7 +574,8 @@ async function save() {
   await labSubmitLock.run('lb-save', async () => {
     if (saveBtn) saveBtn.disabled = true;
     try {
-      await addDoc(userCol(uid, 'lab_records'), payload);
+      const id = doc(userCol(uid, 'lab_records')).id;
+      await recordRepository.create(uid, 'lab_records', { ...payload, id, schemaVersion: '1.0' });
       if (!isAuthEpochCurrent(epoch, uid)) return;
       ['lb-name', 'lb-value', 'lb-unit', 'lb-low', 'lb-high', 'lb-note'].forEach(id => { $('#' + id, root).value = ''; });
       $('#lb-date', root).value = localDateStr();
