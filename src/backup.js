@@ -1,5 +1,7 @@
-import { getDocs, writeBatch } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { getDocs } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { guardPreviewWrite } from './preview.js';
 import { $, esc, localDateStr, downloadFile, toast, confirmDialog } from './util.js';
@@ -11,6 +13,7 @@ import { previewBackupRestore } from './migration/backupRestore.js';
 import { createApprovedRestorePlan, executeApprovedRestorePlan, previewRowCount } from './migration/restorePlan.js';
 
 const backupSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export const BACKUP_APP = 'Track Me';
 export const BACKUP_VERSION = '4.8.0';
@@ -153,50 +156,42 @@ export function filterRestoreRows(plan, cols, mode = 'skip') {
 }
 
 export async function commitRestoreRows(uid, rows, {
-  firestore = db,
-  createBatch = writeBatch,
-  docRef = userDoc,
+    repository = recordRepository,
   batchSize = RESTORE_BATCH_LIMIT,
   isCurrent = null
 } = {}) {
+  const chunkSize = Math.min(450, Math.max(1, batchSize));
   let committedRecords = 0;
   let committedBatches = 0;
-  for (let i = 0; i < rows.length; i += batchSize) {
+  for (let i = 0; i < rows.length; i += chunkSize) {
     if (typeof isCurrent === 'function' && !isCurrent()) {
       const interrupted = new SessionTransitionError();
       interrupted.committedBatches = committedBatches;
       interrupted.committedRecords = committedRecords;
       throw interrupted;
     }
-    let b;
+    const chunk = rows.slice(i, i + chunkSize);
     try {
-      b = createBatch(firestore);
-      rows.slice(i, i + batchSize).forEach(r => b.set(docRef(uid, r.c, r.id), r.data));
-    } catch (error) {
-      const failed = new Error('restore_prewrite_failed');
-      failed.code = 'RESTORE_PREWRITE_FAILED';
-      failed.committedBatches = committedBatches;
-      failed.committedRecords = committedRecords;
-      failed.cause = error;
-      throw failed;
-    }
-    try {
-      await b.commit();
+      await repository.mutateMany(uid, chunk.map(row => ({
+        type: row.overwrite ? 'replace' : 'create',
+        collection: row.c,
+        record: { ...row.data, id: row.id, schemaVersion: '1.0' }
+      })));
       if (typeof isCurrent === 'function' && !isCurrent()) {
         const interrupted = new SessionTransitionError();
         interrupted.committedBatches = committedBatches + 1;
-        interrupted.committedRecords = committedRecords + rows.slice(i, i + batchSize).length;
+        interrupted.committedRecords = committedRecords + chunk.length;
         throw interrupted;
       }
       committedBatches += 1;
-      committedRecords += rows.slice(i, i + batchSize).length;
+      committedRecords += chunk.length;
     } catch (error) {
       if (error instanceof SessionTransitionError) throw error;
       const failed = new Error('restore_batch_failed');
       failed.code = 'RESTORE_BATCH_FAILED';
       failed.committedBatches = committedBatches;
       failed.committedRecords = committedRecords;
-      failed.failedBatchIndex = i / batchSize;
+      failed.failedBatchIndex = i / chunkSize;
       failed.cause = error;
       throw failed;
     }
@@ -207,16 +202,13 @@ export async function commitApprovedRestorePlan(plan, {
     uid,
     epoch,
     isCurrent,
-    firestore = db,
-    createBatch = writeBatch,
-    docRef = userDoc,
     fetchExisting = null
   } = {}) {
     const approved = await executeApprovedRestorePlan(plan, { uid, epoch, isCurrent, fetchExisting });
     if (!approved.ok) return approved;
-    const rows = plan.rows.map(row => ({ c: row.collection, id: row.id, data: row.data }));
+    const rows = plan.rows.map(row => ({ c: row.collection, id: row.id, data: row.data, overwrite: plan.mode === 'overwrite' }));
     try {
-      await commitRestoreRows(uid, rows, { firestore, createBatch, docRef, isCurrent });
+      await commitRestoreRows(uid, rows, { isCurrent });
       return { status: 'complete_success', committedBatches: Math.ceil(rows.length / RESTORE_BATCH_LIMIT), committedRecords: rows.length, failedBatches: 0, failedRecords: 0 };
     } catch (error) {
       if (error instanceof SessionTransitionError || error?.code === 'SESSION_INTERRUPTION') {
@@ -359,7 +351,7 @@ async function restore(el, box) {
         uid,
         epoch,
         isCurrent: () => isAuthEpochCurrent(epoch, uid),
-        fetchExisting: async collection => (await getDocs(userCol(uid, collection))).docs.map(doc => ({ id: doc.id }))
+        fetchExisting: async collection => (await recordRepository.list(uid, collection)).map(record => ({ id: record.id }))
       });
       if (result.status === 'complete_success') {
         toast(`กู้คืนสำเร็จ ${result.committedRecords} รายการ`);

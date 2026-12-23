@@ -1,5 +1,3 @@
-import { getDocs } from 'firebase/firestore';
-import { userCol } from './firestore.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
 import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent } from './state.js';
@@ -169,9 +167,8 @@ export function openHiwpintoSync() {
     let library=(state.customFoods||[]).map(f=>({id:f.id,...f}));
     if (!isPreviewMode() && uid) {
       try{
-        const snap = await getDocs(userCol(uid,'custom_foods'));
+        library = await recordRepository.list(uid, 'custom_foods');
         if(!isAuthEpochCurrent(epoch, uid)) return;
-        library=snap.docs.map(d=>({id:d.id,...d.data()}));
       }catch(err){
         if(isAuthEpochCurrent(epoch, uid)) toast('อ่านคลังอาหารเพื่อตรวจชื่อซ้ำไม่ได้: '+err.message,'err');
         return;

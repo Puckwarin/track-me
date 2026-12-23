@@ -169,7 +169,7 @@ describe('backup export, restore planning, and batched commit', () => {
       .toEqual(['f_new']);
   });
 
-  it('commits restore rows in batches of up to 400 operations per batch', async () => {
+  it('commits restore rows in repository batches of up to 400 operations per transaction', async () => {
     const rows = Array.from({ length: 805 }, (_, i) => ({
       c: 'food_records',
       id: `item_${i}`,
@@ -177,48 +177,29 @@ describe('backup export, restore planning, and batched commit', () => {
     }));
 
     const batches = [];
-    const createBatch = vi.fn(() => {
-      const ops = [];
-      const b = {
-        set: vi.fn((ref, data) => ops.push({ ref, data })),
-        commit: vi.fn(async () => {})
-      };
-      batches.push({ b, ops });
-      return b;
-    });
-    const docRef = vi.fn((uid, c, id) => `${uid}/${c}/${id}`);
+    const repository = { mutateMany: vi.fn(async (_uid, ops) => batches.push(ops)) };
 
     await commitRestoreRows('uid-1', rows, {
-      firestore: {},
-      createBatch,
-      docRef
+      repository
     });
 
-    expect(createBatch).toHaveBeenCalledTimes(3);
-    expect(batches[0].ops).toHaveLength(400);
-    expect(batches[1].ops).toHaveLength(400);
-    expect(batches[2].ops).toHaveLength(5);
-    expect(batches[0].b.commit).toHaveBeenCalledTimes(1);
-    expect(batches[1].b.commit).toHaveBeenCalledTimes(1);
-    expect(batches[2].b.commit).toHaveBeenCalledTimes(1);
-    expect(batches[2].ops[4].ref).toBe('uid-1/food_records/item_804');
+    expect(repository.mutateMany).toHaveBeenCalledTimes(3);
+    expect(batches[0]).toHaveLength(400);
+    expect(batches[1]).toHaveLength(400);
+    expect(batches[2]).toHaveLength(5);
+    expect(batches[2][4]).toMatchObject({ type: 'create', collection: 'food_records', record: { id: 'item_804', schemaVersion: '1.0' } });
   });
 
   it('reports partial batch failure counts without claiming success', async () => {
     let commitCount = 0;
-    const createBatch = vi.fn(() => ({
-      set: vi.fn(),
-      commit: vi.fn(async () => {
-        commitCount += 1;
-        if (commitCount === 2) throw new Error('synthetic batch failure');
-      })
-    }));
+    const repository = { mutateMany: vi.fn(async () => {
+      commitCount += 1;
+      if (commitCount === 2) throw new Error('synthetic transaction failure');
+    }) };
     const rows = Array.from({ length: 805 }, (_, i) => ({ c: 'food_records', id: `item_${i}`, data: {} }));
 
     await expect(commitRestoreRows('uid-1', rows, {
-      firestore: {},
-      createBatch,
-      docRef: vi.fn((uid, c, id) => `${uid}/${c}/${id}`),
+      repository,
       batchSize: 400
     })).rejects.toMatchObject({
       code: 'RESTORE_BATCH_FAILED',

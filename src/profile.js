@@ -4,7 +4,7 @@ import { bodyLatest } from './bodyStats.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { resolveRecordMealName } from './foodCalculations.js';
-import { createSubmitLock, commitChunkedOperations } from './batch.js';
+import { createSubmitLock } from './batch.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
 import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 
@@ -41,22 +41,6 @@ const LEGACY_MEAL_ALIASES = new Map([
 ]);
 
 const ORPHAN_LUNCH_HINTS = new Set(['มื้อกลางวัน', 'มื้ออื่น ๆ', 'มื้ออื่นๆ', 'other', 'lunch']);
-
-let firestoreRuntimePromise = null;
-function loadFirestoreRuntime() {
-  if (!firestoreRuntimePromise) {
-    firestoreRuntimePromise = Promise.all([
-      import('firebase/firestore'),
-      import('./firestore.js')
-    ])
-      .then(([firestore, store]) => ({ ...firestore, ...store }))
-      .catch(error => {
-        firestoreRuntimePromise = null;
-        throw error;
-      });
-  }
-  return firestoreRuntimePromise;
-}
 
 const normMealName = name => String(name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('th');
 const rawMealOf = r => String(r?.meal ?? r?.meal_type ?? '').trim();
@@ -438,12 +422,11 @@ async function fetchUserFoodRecords(uid, { force = false } = {}) {
   }
   const epoch = getAuthEpoch();
   cachedFoodUid = uid;
-  foodRecordsPromise = loadFirestoreRuntime()
-    .then(async runtime => {
+  foodRecordsPromise = Promise.resolve()
+    .then(async () => {
       if (!isAuthEpochCurrent(epoch, uid)) return [];
-      const snap = await runtime.getDocs(runtime.userCol(uid, 'food_records'));
+      const list = await recordRepository.list(uid, 'food_records');
       if (!isAuthEpochCurrent(epoch, uid)) return [];
-      const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       cachedFoodRecords = list;
       return list;
     })
@@ -457,25 +440,23 @@ async function fetchUserFoodRecords(uid, { force = false } = {}) {
 async function commitFoodRecordUpdates(uid, updates) {
   if (!uid || !updates?.length || isPreviewMode()) return 0;
   const epoch = getAuthEpoch();
-  const runtime = await loadFirestoreRuntime();
-  if (!isAuthEpochCurrent(epoch, uid)) return 0;
   const now = new Date();
   const ops = updates.map(item => ({
-    type: 'update',
-    ref: runtime.doc(runtime.userCol(uid, 'food_records'), item.id),
-    data: {
+    type: 'update', collection: 'food_records', id: item.id,
+    patch: {
       meal: item.meal,
       mealId: item.mealId,
       meal_type: item.meal_type ?? item.meal,
       updatedAt: now
     }
   }));
-  const res = await commitChunkedOperations(ops, {
-    createBatch: () => runtime.writeBatch(runtime.db),
-    isCurrent: () => isAuthEpochCurrent(epoch, uid)
-  });
+  let committed = 0;
+  for (let start = 0; start < ops.length; start += 450) {
+    if (!isAuthEpochCurrent(epoch, uid)) return committed;
+    const result = await recordRepository.mutateMany(uid, ops.slice(start, start + 450));
+    committed += result.length;
+  }
   if (!isAuthEpochCurrent(epoch, uid)) return 0;
-  const committed = res.committedOps;
   const updateById = new Map(updates.map(u => [u.id, u]));
   if (Array.isArray(cachedFoodRecords)) {
     cachedFoodRecords = cachedFoodRecords.map(r => {

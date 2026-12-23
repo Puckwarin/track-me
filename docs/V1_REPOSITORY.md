@@ -32,6 +32,17 @@ Create และ update ผ่าน Firestore adapter ใช้ transaction; cr
 
 การเพิ่ม adapter ไม่ได้หมายความว่า UI ทุก feature ถูกย้ายมาใช้ Repository แล้ว และไม่ได้ยืนยันว่า end-to-end migration หรือ browser QA ผ่าน ต้องปิด feature wiring, atomic delete/transactional workflows และ integration tests ก่อนรับรอง Functional V1.
 
+## การต่อระบบ Repository (2026-12-22)
+
+- `mutateMany(uid, operations)` ตรวจ schema ของทุก record ก่อนเริ่ม แล้วทำ create/replace/update/delete ภายใน Firestore transaction เดียว จำกัด 450 operations ต่อครั้ง และยกเลิกทั้งชุดเมื่อเป้าหมาย update/delete ไม่มีหรือ create ชน ID
+- Food import ที่เขียน `food_records` และ `custom_foods` ใช้ transaction เดียวเมื่อชุดข้อมูลมีไม่เกิน 450 รายการ หากเกินจำนวนนี้ ระบบส่งเป็นหลาย transaction ตามลำดับ; ชุดก่อนหน้าที่สำเร็จจะยังอยู่เมื่อชุดถัดไปล้มเหลว จึงต้อง retry โดยใช้ deterministic IDs และ duplicate protection
+- Food history, Hiwpinto, profile meal updates, expense bulk settings และ backup restore ใช้ Repository แล้ว; backup restore รายงานจำนวน transaction ที่สำเร็จก่อนเกิดข้อผิดพลาด และ retry ด้วยแผนเดิมจะตรวจ duplicate/existing state ก่อนเขียน
+- การยืนยัน recurring expense สร้าง `expense_records` และอัปเดต `settings` ใน transaction เดียว ส่วนการทำเครื่องหมาย migrated legacy expense ทำหลังสร้างรายการและใช้ upsert แยกต่อเอกสารเพื่อให้ retry ได้
+- AI Assistant, Assistant Notes, reminders และ onboarding/profile persistence ใช้ Repository; runtime error reports ถูกจัดเก็บเป็น `settings` records ภายใต้ schema เดียวกัน
+- direct Firestore access ที่ยังมีใช้กับ real-time subscriptions ใน `sync.js`, UI watchers ใน `app.js`, และ export/backup queries ซึ่งยังถูกจำกัดด้วย UID ของ session; `migrate.js` เป็นหน้าประวัติที่ไม่ถูก mount และ Rules ปฏิเสธการอ่าน legacy root collections
+
+การย้าย persistence ยังไม่ใช่หลักฐาน Functional V1 ครบถ้วน: browser E2E, accessibility audit แบบ browser, Emulator หลังติดตั้ง Java และ fixture compatibility matrix สำหรับทุก collection ยังต้องมีผลรันทดสอบก่อนประกาศสถานะ V1.
+
 ## State และ CSV continuation (2026-12-22)
 
 - Preview food watchers รองรับผู้ฟังหลายรายและคืน disposer แยกต่อ subscription; `initPreviewStore()`/`resetPreviewStore()` ปิด watcher เก่าทั้งหมดเพื่อไม่ให้ callback ของหน้าจอเดิมทำงานต่อ

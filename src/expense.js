@@ -1,6 +1,4 @@
 // บันทึกรายรับ-รายจ่าย + สแกนสลิปอัตโนมัติ (OCR ในเครื่องเท่านั้น ไม่เก็บรูปภาพลง Firebase)
-import { deleteDoc, setDoc } from 'firebase/firestore';
-import { db, userDoc } from './firestore.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
 import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
@@ -15,7 +13,6 @@ import {
 } from './expenseLogic.js';
 import { getFrequentExpenses, readQuickDefaults, saveQuickDefaults } from './quickCapture.js';
 import {
-  commitChunkedOperations,
   createSubmitLock,
   isSessionTransitionError,
   planSafeImportWrites,
@@ -74,6 +71,10 @@ let frequentExpensePresets = [];
 let manualCategoryTouched = false;
 const expenseSubmitLock = createSubmitLock();
 const recordRepository = createRecordRepository(firestoreRecordStore);
+
+function settingMutation(id, data) {
+  return { type: 'replace', collection: 'settings', record: { ...data, id, schemaVersion: '1.0' } };
+}
 
 export function resetExpenseState() {
   activeExpenseTab = 'log';
@@ -183,17 +184,9 @@ async function rememberExpenseRules(rules, { uid = state.uid, epoch = getAuthEpo
     const data = buildExpenseRulePayload(rule);
     return { id, data };
   });
-  const ops = entries.map(({ id, data }) => ({
-    cost: 1,
-    apply: batch => {
-      batch.set(userDoc(uid, 'settings', id), data);
-    }
-  }));
+  const ops = entries.map(({ id, data }) => settingMutation(id, data));
   try {
-    await commitChunkedOperations(ops, {
-      dbInstance: db,
-      isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-    });
+    if (isAuthEpochCurrent(epoch, uid) && !isPreviewMode()) await recordRepository.mutateMany(uid, ops);
     if (isAuthEpochCurrent(epoch, uid)) {
       for (const { id, data } of entries) {
         updateExpenseSetting(id, data);
@@ -327,7 +320,8 @@ async function deleteTransactionRecord(id, dateStr, { uid = state.uid, epoch = g
   if (legacyDoc && Array.isArray(legacyDoc.items) && legacyDoc.items.some(x => x.id === id)) {
     const remaining = legacyDoc.items.filter(x => x.id !== id);
     try {
-      await setDoc(userDoc(uid, 'settings', legacyDoc.id), {
+      await recordRepository.replace(uid, 'settings', {
+        id: legacyDoc.id, schemaVersion: '1.0',
         kind: 'expense_month',
         month: m,
         items: remaining,
@@ -1484,17 +1478,14 @@ function openExpenseBudgetEditor() {
 
       const uid = state.uid;
       const epoch = getAuthEpoch();
-      const pendingChanges = [];
       const ops = [];
       for (const category of EXPENSE_CATEGORIES) {
         const id = expenseSettingDocId('expense_budget', category);
         if (next[category] && next[category] !== expenseBudgets[category]) {
           const data = buildExpenseBudgetPayload(category, next[category]);
-          ops.push({ cost: 1, apply: batch => batch.set(userDoc(uid, 'settings', id), data) });
-          pendingChanges.push({ type: 'set', id, data });
+          ops.push(settingMutation(id, data));
         } else if (!next[category] && expenseBudgets[category]) {
-          ops.push({ cost: 1, apply: batch => batch.delete(userDoc(uid, 'settings', id)) });
-          pendingChanges.push({ type: 'delete', id });
+          ops.push({ type: 'delete', collection: 'settings', id });
         }
       }
 
@@ -1502,16 +1493,12 @@ function openExpenseBudgetEditor() {
       if (btn) btn.disabled = true;
       try {
         if (ops.length) {
-          await commitChunkedOperations(ops, {
-            dbInstance: db,
-            isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-          });
+          await recordRepository.mutateMany(uid, ops);
         }
         if (!isAuthEpochCurrent(epoch, uid)) return;
-        for (const ch of pendingChanges) {
-          if (ch.type === 'set') updateExpenseSetting(ch.id, ch.data);
-          else removeExpenseSetting(ch.id);
-        }
+        for (const op of ops) op.type === 'delete'
+          ? removeExpenseSetting(op.id)
+          : updateExpenseSetting(op.record.id, op.record);
         modal.close();
         renderExpense();
         toast('บันทึกงบรายเดือนแล้ว');
@@ -1587,7 +1574,7 @@ function openRecurringEditor(plan = null, { isEdit = Boolean(plan?.planId) } = {
     await expenseSubmitLock.run(`recurring-edit:${planId}`, async () => {
       if (saveBtn) saveBtn.disabled = true;
       try {
-        await setDoc(userDoc(modal.uid, 'settings', id), data);
+        await recordRepository.replace(modal.uid, 'settings', { ...data, id, schemaVersion: '1.0' });
         if (!isAuthEpochCurrent(modal.epoch, modal.uid)) return;
         updateExpenseSetting(id, data);
         modal.close();
@@ -1610,7 +1597,7 @@ async function deleteRecurringPlan(plan, { uid = state.uid, epoch = getAuthEpoch
   const id = expenseSettingDocId('expense_recurring', plan.planId);
   await expenseSubmitLock.run(`recurring-del:${plan.planId}`, async () => {
     try {
-      await deleteDoc(userDoc(uid, 'settings', id));
+      await recordRepository.delete(uid, 'settings', id);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       removeExpenseSetting(id);
       renderExpense();
@@ -1652,13 +1639,10 @@ function recordRecurringExpense(plan, { uid = state.uid, epoch = getAuthEpoch() 
       createdAt: updatedPlan.createdAt, updatedAt: updatedPlan.updatedAt
     };
     try {
-      await recordRepository.create(uid, 'expense_records', {
-        ...buildExpensePayload(record), id: recordId, schemaVersion: '1.0'
-      });
-      await commitChunkedOperations([{ cost: 1, apply: batch => batch.set(userDoc(uid, 'settings', settingId), updatedPlanData) }], {
-        dbInstance: db,
-        isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-      });
+      await recordRepository.mutateMany(uid, [
+        { type: 'create', collection: 'expense_records', record: { ...buildExpensePayload(record), id: recordId, schemaVersion: '1.0' } },
+        settingMutation(settingId, updatedPlanData)
+      ]);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       updateExpenseSetting(settingId, updatedPlanData);
       renderExpense();

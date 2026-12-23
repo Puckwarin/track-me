@@ -1,5 +1,5 @@
 import { doc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { userCol } from './firestore.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
 import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
@@ -10,7 +10,7 @@ import { guardPreviewWrite } from './preview.js';
 import { bindChartInspector, bindSwipeRows } from './ui.js';
 import { BODY_MEASUREMENT_KEYS, bodyLatest, resolvedSleepHours, sortBodyDesc } from './bodyStats.js';
 import { getChartPalette, lineChartSvg } from './chartPrimitives.js';
-import { createSubmitLock, commitChunkedOperations, isSessionTransitionError } from './batch.js';
+import { createSubmitLock, isSessionTransitionError } from './batch.js';
 
 const recordRepository = createRecordRepository(firestoreRecordStore);
 
@@ -805,14 +805,11 @@ function openZeppImportPreviewModal(records, defaultSource = 'zepp_csv') {
           const existing = (state.body || []).find(b => b.id === docId);
           const payload = buildSleepStepsPayload(item, defaultSource);
           if (!existing) payload.createdAt = new Date();
-          return {
-            apply: batch => batch.set(userDoc(modalUid, 'body_records', docId), payload, { merge: true })
-          };
+          return existing
+            ? { type: 'replace', collection: 'body_records', record: { ...existing, ...payload, id: docId, schemaVersion: '1.0' } }
+            : { type: 'create', collection: 'body_records', record: { ...payload, id: docId, schemaVersion: '1.0' } };
         });
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(modalEpoch, modalUid)
-        });
+        await recordRepository.mutateMany(modalUid, ops);
         if (!isAuthEpochCurrent(modalEpoch, modalUid)) {
           box.querySelector('[data-close]')?.click();
           return;

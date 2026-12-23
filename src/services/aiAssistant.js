@@ -1,5 +1,3 @@
-import { getDocs, query, where } from 'firebase/firestore';
-import { userCol } from '../firestore.js';
 import { createRecordRepository } from '../repositories/recordRepository.js';
 import { firestoreRecordStore } from '../repositories/firestoreRecordStore.js';
 import { state } from '../state.js';
@@ -490,10 +488,7 @@ async function executeReadTool(name, args = {}) {
       } else if (isPreviewMode()) {
         rows = getPreviewRecordsInRange('food_records', start, end);
       } else {
-        const snap = await getDocs(
-          query(userCol(uid, 'food_records'), where('date', '>=', start), where('date', '<=', end))
-        );
-        rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        rows = await recordRepository.list(uid, 'food_records', { from: start, to: end });
       }
 
       const totals = rows.reduce(

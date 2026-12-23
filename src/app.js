@@ -16,7 +16,9 @@ import { initRuntimeErrorMonitoring, reportRuntimeError, setRuntimeErrorSink } f
 import { state, on, emit, getAuthEpoch, isAuthEpochCurrent, resetCoreState, runAccountResetHooks } from './state.js';
 import { SANITIZERS } from './schema.js';
 import { $, esc, localDateStr, addDays, toast, trapFocus } from './util.js';
-import { commitChunkedOperations, isSessionTransitionError } from './batch.js';
+import { isSessionTransitionError } from './batch.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { quarantineLegacyGlobalKeys } from './storageIsolation.js';
 import { APP_VERSION_LABEL } from './version.js';
 import { watch, stopAll, renderSyncStatus } from './sync.js';
@@ -36,6 +38,7 @@ import { getFrequentExpenses, getFrequentFoods } from './quickCapture.js';
 
 let firestoreRuntimePromise = null;
 let firestoreRuntime = null;
+const recordRepository = createRecordRepository(firestoreRecordStore);
 function unwrapProfileSetting(record) {
   if (!record) return null;
   return record.profile && typeof record.profile === 'object'
@@ -62,18 +65,14 @@ setRuntimeErrorSink(async (uid, reports) => {
   if (!uid || isPreviewMode() || !Array.isArray(reports) || !reports.length) return;
   const epoch = getAuthEpoch();
   if (!isAuthEpochCurrent(epoch, uid)) return;
-  const runtime = await loadFirestoreRuntime();
   if (!isAuthEpochCurrent(epoch, uid)) return;
-  const ops = reports.map(report => ({
-    apply: batch => batch.set(runtime.doc(runtime.userCol(uid, 'runtime_error_logs')), {
-      ...report,
-      receivedAt: runtime.serverTimestamp()
-    })
+  const records = reports.map(report => ({
+    ...report,
+    id: `runtime_error_${crypto.randomUUID()}`,
+    kind: 'runtime_error',
+    schemaVersion: '1.0'
   }));
-  return commitChunkedOperations(ops, {
-    createBatch: () => runtime.writeBatch(runtime.db),
-    isCurrent: () => isAuthEpochCurrent(epoch, uid)
-  });
+  return recordRepository.createMany(uid, 'settings', records);
 });
 initRuntimeErrorMonitoring();
 registerSW();
@@ -699,11 +698,9 @@ async function migrateLegacyExpensesIfNeeded(uid) {
 
   migratingLegacyExpenses = true;
   try {
-    const runtime = firestoreRuntime || await loadFirestoreRuntime();
+    const existingRecords = await recordRepository.list(uid, 'expense_records');
     if (!isCurrent()) return;
-    const snapshot = await runtime.getDocs(runtime.userCol(uid, 'expense_records'));
-    if (!isCurrent()) return;
-    const existingIds = new Set(snapshot.docs.map(doc => doc.id));
+    const existingIds = new Set(existingRecords.map(doc => doc.id));
     const toWrite = new Map();
 
     for (const doc of legacyDocs) {
@@ -717,30 +714,18 @@ async function migrateLegacyExpensesIfNeeded(uid) {
       }
     }
 
-    const writeOps = [...toWrite.entries()].map(([id, data]) => ({
-      cost: 1,
-      apply: batch => {
-        batch.set(runtime.userDoc(uid, 'expense_records', id), data);
-      }
-    }));
-    await commitChunkedOperations(writeOps, {
-      createBatch: () => runtime.writeBatch(runtime.db),
-      isCurrent
-    });
+    const writes = [...toWrite.entries()].map(([id, data]) => ({ ...data, id, schemaVersion: '1.0' }));
+    for (let start = 0; start < writes.length; start += 450) {
+      if (!isCurrent()) return;
+      await recordRepository.createMany(uid, 'expense_records', writes.slice(start, start + 450));
+    }
 
-    const markOps = legacyDocs.map(doc => ({
-      cost: 1,
-      apply: batch => {
-        batch.update(runtime.userDoc(uid, 'settings', doc.id), {
-          migratedAt: new Date(),
-          migratedCount: toWrite.size
-        });
-      }
-    }));
-    await commitChunkedOperations(markOps, {
-      createBatch: () => runtime.writeBatch(runtime.db),
-      isCurrent
-    });
+    for (const doc of legacyDocs) {
+      if (!isCurrent()) return;
+      await recordRepository.upsert(uid, 'settings', doc.id, {
+        migratedAt: new Date(), migratedCount: toWrite.size
+      });
+    }
   } catch (err) {
     if (isSessionTransitionError(err)) return;
     // ถ้าการย้ายหรือทำเครื่องหมายไม่สำเร็จ ให้รอบถัดไปทำซ้ำด้วย ID เดิม

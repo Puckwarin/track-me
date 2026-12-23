@@ -1,5 +1,5 @@
-import { getDocs, query, where } from 'firebase/firestore';
-import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { getPreviewRecordsInRange, isPreviewMode } from './preview.js';
 import { $, daysBetween, esc, localDateStr, monthEndDate, shiftMonth } from './util.js';
@@ -13,6 +13,8 @@ import {
   summarizeFoodDays,
   summarizePeriodMetrics
 } from './overviewLogic.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 import { buildFoodInsights, buildUnifiedOverviewHtml, inventoryAndReminderSummary } from './weekly.js';
 import { bindOverviewHub, buildMultiCategoryComparisonHtml, saveLastOverviewRange } from './overviewCharts.js';
 
@@ -216,7 +218,7 @@ async function loadData(monthCount, { uid = state.uid, epoch = getAuthEpoch() } 
   try {
     food = isPreviewMode()
       ? getPreviewRecordsInRange('food_records', from, to)
-      : (await getDocs(query(userCol(uid, 'food_records'), where('date', '>=', from), where('date', '<=', to)))).docs.map(d => ({ id: d.id, ...d.data() }));
+      : await recordRepository.list(uid, 'food_records', { from, to });
   } catch {
     foodError = true;
   }
@@ -226,7 +228,7 @@ async function loadData(monthCount, { uid = state.uid, epoch = getAuthEpoch() } 
   try {
     workouts = isPreviewMode()
       ? getPreviewRecordsInRange('workout_records', from, to)
-      : (await getDocs(query(userCol(uid, 'workout_records'), where('date', '>=', from), where('date', '<=', to)))).docs.map(d => ({ id: d.id, ...d.data() }));
+      : await recordRepository.list(uid, 'workout_records', { from, to });
   } catch {
     workouts = (state.workouts || []).filter(w => (w.date || '') >= from && (w.date || '') <= to);
   }
