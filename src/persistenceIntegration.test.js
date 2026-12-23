@@ -113,6 +113,20 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
     await repository.update('alice', 'workout_records', workout.id, { status: 'done' });
     await expect(repository.get('alice', 'workout_records', workout.id)).resolves.toMatchObject({ status: 'done' });
     await expect(repository.delete('alice', 'workout_records', workout.id)).resolves.toBe(true);
+
+    await repository.create('alice', 'pet_profiles', {
+      id: 'pet-v1', schemaVersion: '1.0', name: 'Synthetic pet', weightKg: 4.2, weightHistory: []
+    });
+    await repository.update('alice', 'pet_profiles', 'pet-v1', { weightKg: 4.3 });
+    await expect(repository.get('alice', 'pet_profiles', 'pet-v1')).resolves.toMatchObject({ weightKg: 4.3 });
+    await repository.create('alice', 'pet_food_records', {
+      id: 'pet-food-v1', schemaVersion: '1.0', petId: 'pet-v1', date: '2026-12-22', name: 'Synthetic food', grams: 80
+    });
+    await repository.create('alice', 'pet_care_records', {
+      id: 'pet-care-v1', schemaVersion: '1.0', petId: 'pet-v1', date: '2026-12-22', type: 'checkup'
+    });
+    await expect(repository.delete('alice', 'pet_food_records', 'pet-food-v1')).resolves.toBe(true);
+    await expect(repository.delete('alice', 'pet_care_records', 'pet-care-v1')).resolves.toBe(true);
   });
 
   afterAll(async () => {

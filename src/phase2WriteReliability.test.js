@@ -588,7 +588,7 @@ describe('Phase 2 F-08 Write Reliability, Submit Locks, Rollback & Epoch Isolati
     expect(toastCalls.some(t => t.tone === 'ok')).toBe(true);
   });
 
-  it('care.js: retains pet symptom form on failure and awaits addDoc before clearing/toasting', async () => {
+  it('care.js: retains pet symptom form on failure and awaits repository create before clearing/toasting', async () => {
     state.petProfiles = [{ id: 'pet-1', name: 'Mochi', species: 'cat' }];
     const root = doc.createElement('section');
     doc.body.appendChild(root);
@@ -598,12 +598,12 @@ describe('Phase 2 F-08 Write Reliability, Submit Locks, Rollback & Epoch Isolati
     const btn = root.querySelector('#pet-sx-save');
 
     const gate = deferred();
-    firestoreMocks.addDoc.mockImplementationOnce(() => gate.promise);
+    firestoreMocks.setDoc.mockImplementationOnce(() => gate.promise);
 
     const p1 = btn.click();
     const p2 = btn.click();
     expect(btn.disabled).toBe(true);
-    expect(firestoreMocks.addDoc).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
 
     gate.reject(new Error('offline fail'));
     await p1;

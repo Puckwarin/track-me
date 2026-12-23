@@ -1,5 +1,7 @@
-import { addDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { doc } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, toast, openModal, confirmDialog } from './util.js';
 import { watch } from './sync.js';
@@ -9,7 +11,7 @@ import { iconSvg } from './icons.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { bindChartInspector, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
 import { getChartPalette, lineChartSvg } from './chartPrimitives.js';
-import { commitChunkedOperations, createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
+import { createSubmitLock, planSafeImportWrites } from './batch.js';
 
 const PET_SYMPTOMS = [
   ['appetite', 'เบื่ออาหาร / กินน้อย'],
@@ -34,6 +36,12 @@ let labFeature = null, labMountPromise = null;
 let petFoodScanModal = null;
 let petSxDraft = Object.fromEntries(PET_SYMPTOMS.map(([k]) => [k, 0]));
 const careSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
+
+async function createPetRecord(uid, collection, record) {
+  const id = doc(userCol(uid, collection)).id;
+  return recordRepository.create(uid, collection, { ...record, id, schemaVersion: '1.0' });
+}
 const $r = s => $(s, root);
 const d = s => s ? new Date(`${s}T00:00:00`) : null;
 const num = id => { const v = $r('#' + id).value; return v === '' ? null : Number(v); };
@@ -445,19 +453,15 @@ function openPetFoodScanModal(results, errors) {
         return;
       }
 
-      const ops = plan.toWrite.map(entry => ({
-        cost: 1,
-        apply: batch => batch.set(userDoc(modalUid, 'pet_food_records', entry.id), entry.record)
-      }));
-
       const btn = $('#pfs-save', m.el);
       btn.disabled = true;
       btn.textContent = 'กำลังบันทึก…';
       try {
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isSessionCurrent() && !isPreviewMode()
-        });
+        for (let index = 0; index < plan.toWrite.length; index += 450) {
+          if (!isSessionCurrent() || isPreviewMode()) { m.close(); return; }
+          await recordRepository.createMany(modalUid, 'pet_food_records', plan.toWrite.slice(index, index + 450)
+            .map(entry => ({ ...entry.record, schemaVersion: '1.0' })));
+        }
         if (!isSessionCurrent() || isPreviewMode()) {
           m.close();
           return;
@@ -475,7 +479,7 @@ function openPetFoodScanModal(results, errors) {
           btn.disabled = false;
           btn.innerHTML = `${iconSvg('check', { size: 14 })} บันทึกที่เลือก`;
         }
-        if (!isSessionTransitionError(err)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+        toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
       }
     });
   });
@@ -580,7 +584,8 @@ async function savePet() {
   await careSubmitLock.run('save-pet', async () => {
     if (saveBtn) saveBtn.disabled = true;
     try {
-      await (old ? setDoc(userDoc(uid, 'pet_profiles', old.id), payload, { merge: true }) : addDoc(userCol(uid, 'pet_profiles'), payload));
+      if (old) await recordRepository.update(uid, 'pet_profiles', old.id, payload);
+      else await createPetRecord(uid, 'pet_profiles', payload);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       petFormDirty = false;
       toast('บันทึกข้อมูลและน้ำหนักแล้ว');
@@ -669,7 +674,7 @@ async function savePetFood() {
   await careSubmitLock.run('save-pet-food', async () => {
     if (saveBtn) saveBtn.disabled = true;
     try {
-      await addDoc(userCol(uid, 'pet_food_records'), payload);
+      await createPetRecord(uid, 'pet_food_records', payload);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       ['#pet-food-name', '#pet-food-grams', '#pet-food-kcal', '#pet-food-notes'].forEach(sel => { if ($r(sel)) $r(sel).value = ''; });
       if ($r('#pet-food-allergy')) $r('#pet-food-allergy').value = 'unknown';
@@ -751,9 +756,9 @@ export async function savePetDailyCare(task) {
   try {
     if (!isCurrentSession()) return;
     if (existing) {
-      await updateDoc(userDoc(uid, 'pet_care_records', existing.id), { done: true, dismissedFor: null, updatedAt: optimisticNow });
+      await recordRepository.update(uid, 'pet_care_records', existing.id, { done: true, dismissedFor: null, updatedAt: optimisticNow });
     } else {
-      const saved = await addDoc(userCol(uid, 'pet_care_records'), newRecord);
+      const saved = await createPetRecord(uid, 'pet_care_records', newRecord);
       if (!isCurrentSession()) return;
       const current = state.petCare || [];
       const hasSaved = current.some(record => record.id === saved.id);
@@ -839,7 +844,7 @@ function renderPetFoods() {
     await careSubmitLock.run(`del-pet-food:${delId}`, async () => {
       button.disabled = true;
       try {
-        await deleteDoc(userDoc(uid, 'pet_food_records', delId));
+        await recordRepository.delete(uid, 'pet_food_records', delId);
         if (isAuthEpochCurrent(epoch, uid)) toast('ลบบันทึกอาหารน้องแล้ว');
       } catch (error) {
         if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + error.message, 'err');
@@ -923,9 +928,9 @@ async function savePetSymptom() {
     if (saveBtn) saveBtn.disabled = true;
     try {
       if (editId) {
-        await updateDoc(userDoc(uid, 'pet_care_records', editId), payload);
+        await recordRepository.update(uid, 'pet_care_records', editId, payload);
       } else {
-        await addDoc(userCol(uid, 'pet_care_records'), payload);
+        await createPetRecord(uid, 'pet_care_records', payload);
       }
       if (!isAuthEpochCurrent(epoch, uid)) return;
       toast(editId ? 'อัปเดตบันทึกอาการน้องหมาแล้ว' : 'บันทึกอาการน้องหมาแล้ว 🐶');
@@ -973,7 +978,7 @@ async function onPetSymptomListClick(e) {
     await careSubmitLock.run(`del-pet-sx:${delId}`, async () => {
       delBtn.disabled = true;
       try {
-        await deleteDoc(userDoc(uid, 'pet_care_records', delId));
+        await recordRepository.delete(uid, 'pet_care_records', delId);
         if (!isAuthEpochCurrent(epoch, uid)) return;
         if (editingSxId === delId) resetPetSymptomForm();
         toast('ลบบันทึกอาการน้องหมาแล้ว');

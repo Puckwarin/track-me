@@ -39,6 +39,15 @@ vi.mock('./firestore.js', () => ({
   userCol: mocks.userCol,
   userDoc: mocks.userDoc
 }));
+vi.mock('./repositories/firestoreRecordStore.js', () => ({ firestoreRecordStore: {} }));
+vi.mock('./repositories/recordRepository.js', () => ({
+  createRecordRepository: () => ({
+    create: (uid, collection, record) => mocks.addDoc(mocks.userCol(uid, collection), record),
+    update: (uid, collection, id, patch) => mocks.updateDoc(mocks.userDoc(uid, collection, id), patch),
+    delete: (uid, collection, id) => mocks.deleteDoc(mocks.userDoc(uid, collection, id)),
+    createMany: async (uid, collection, records) => Promise.all(records.map(record => mocks.addDoc(mocks.userCol(uid, collection), record)))
+  })
+}));
 
 vi.mock('./sync.js', () => ({
   watch: vi.fn()

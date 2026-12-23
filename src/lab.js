@@ -18,7 +18,8 @@ const recordRepository = createRecordRepository(firestoreRecordStore);
 async function persistLabImport(uid, epoch, entries) {
   for (let index = 0; index < entries.length; index += 450) {
     if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('session_transition');
-    await recordRepository.createMany(uid, 'lab_records', entries.slice(index, index + 450).map(entry => entry.record));
+    await recordRepository.createMany(uid, 'lab_records', entries.slice(index, index + 450)
+      .map(entry => ({ ...entry.record, schemaVersion: '1.0' })));
   }
 }
 registerAccountResetHook(() => {
