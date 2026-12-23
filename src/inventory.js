@@ -1,5 +1,7 @@
-import { addDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { doc } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, localDateStr, round1, toast, openModal, isValidCalendarDate, addMonthsLocal, daysBetween, confirmDialog } from './util.js';
 import { watch } from './sync.js';
@@ -8,13 +10,14 @@ import { REMIND_OPTIONS, remindLabel } from './periodStats.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
-import { commitChunkedOperations, createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
+import { createSubmitLock, planSafeImportWrites } from './batch.js';
 
 const categories = ['คน · อาหาร/ขนม','สัตว์เลี้ยง · อาหาร/ขนม','สกินแคร์/ของใช้คน','ของใช้สัตว์เลี้ยง','ของใช้ในบ้าน','อื่น ๆ'];
 const $r = s => $(s, root);
 let root, editingId = null, activeInvTab = 'stock';
 const pendingQuantityById = new Map();
 const invSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
 const leftDays = s => (s ? daysBetween(localDateStr(), s) : 0);
 
 export function resetInventoryState() {
@@ -272,7 +275,12 @@ async function saveProduct() {
   await invSubmitLock.run('save-product', async () => {
     if (saveBtn) saveBtn.disabled = true;
     try {
-      await (wasEditing ? updateDoc(userDoc(uid, 'tracked_products', editTargetId), p) : addDoc(userCol(uid, 'tracked_products'), p));
+      if (wasEditing) {
+        await recordRepository.update(uid, 'tracked_products', editTargetId, p);
+      } else {
+        const id = doc(userCol(uid, 'tracked_products')).id;
+        await recordRepository.create(uid, 'tracked_products', { ...p, id, schemaVersion: '1.0' });
+      }
       if (!isAuthEpochCurrent(epoch, uid)) return;
       toast(wasEditing ? 'อัปเดตสต๊อกแล้ว' : 'บันทึกสต๊อกแล้ว');
       resetForm();
@@ -304,7 +312,7 @@ async function onInventoryClick(e) {
     pendingQuantityById.set(pendingKey, { quantity: nextQty, token: pendingToken });
     try {
       const lowDismissed = (p.lowAt != null && nextQty > p.lowAt) ? false : (p.lowDismissed ?? false);
-      await updateDoc(userDoc(uid, 'tracked_products', p.id), { quantity: nextQty, lowDismissed, updatedAt: new Date() });
+      await recordRepository.update(uid, 'tracked_products', p.id, { quantity: nextQty, lowDismissed, updatedAt: new Date() });
       if (pendingQuantityById.get(pendingKey)?.token === pendingToken) pendingQuantityById.delete(pendingKey);
       if (isAuthEpochCurrent(epoch, uid)) toast(`${p.name}: ${nextQty} ${p.unit || 'หน่วย'}`);
     } catch (err) {
@@ -333,7 +341,7 @@ async function onInventoryClick(e) {
     await invSubmitLock.run(`del-product:${id}`, async () => {
       b.disabled = true;
       try {
-        await deleteDoc(userDoc(uid, 'tracked_products', id));
+        await recordRepository.delete(uid, 'tracked_products', id);
         if (!isAuthEpochCurrent(epoch, uid)) return;
         if (editingId === id) resetForm();
         toast('ลบรายการแล้ว');
@@ -418,22 +426,20 @@ function openBatchInventoryModal(results, errors) {
       const uid = state.uid;
       const epoch = getAuthEpoch();
       const now = new Date();
-      const ops = [];
+      const updates = [];
+      const records = [];
       const newItems = [];
       let updated = 0;
 
       for (const item of items) {
         const dup = (state.trackedProducts || []).find(x => x.name.trim().toLocaleLowerCase('th') === item.name.toLocaleLowerCase('th') && x.category === item.category);
         if (dup) {
-          ops.push({
-            cost: 1,
-            apply: batch => batch.update(userDoc(uid, 'tracked_products', dup.id), {
+          updates.push([dup.id, {
               quantity: item.quantity, unit: item.unit,
               ...(item.expiryDate && { expiryDate: item.expiryDate }),
               ...(item.lowAt != null && { lowAt: item.lowAt }),
               lowDismissed: false, dismissedFor: null, updatedAt: now
-            })
-          });
+            }]);
           updated++;
         } else {
           newItems.push(item);
@@ -457,17 +463,15 @@ function openBatchInventoryModal(results, errors) {
       }
       for (const entry of plan.toWrite) {
         const item = entry.record;
-        ops.push({
-          cost: 1,
-          apply: batch => batch.set(userDoc(uid, 'tracked_products', entry.id), {
+        records.push({
+            id: entry.id, schemaVersion: '1.0',
             ...item, openedDate: null, paoMonths: null, remindDays: 30,
             dismissedFor: null, lowDismissed: false, ingredients: '', cons: '',
             createdAt: now, updatedAt: now
-          })
         });
       }
       const added = plan.toWrite.length;
-      if (!ops.length) {
+      if (!updates.length && !records.length) {
         toast(`รายการใหม่ทั้งหมดมีอยู่ในระบบแล้ว (${plan.summary.skippedExistingCount} รายการ)`, 'info');
         return;
       }
@@ -476,10 +480,14 @@ function openBatchInventoryModal(results, errors) {
       btn.disabled = true;
       btn.textContent = 'กำลังบันทึก…';
       try {
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-        });
+        for (const [id, patch] of updates) {
+          if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) return;
+          await recordRepository.update(uid, 'tracked_products', id, patch);
+        }
+        for (let index = 0; index < records.length; index += 450) {
+          if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) return;
+          await recordRepository.createMany(uid, 'tracked_products', records.slice(index, index + 450));
+        }
         if (!isAuthEpochCurrent(epoch, uid)) return;
         renderScanProgressStatus($r('#inv-photo-status'), { status: 'idle' });
         m.close();
@@ -487,7 +495,7 @@ function openBatchInventoryModal(results, errors) {
       } catch (err) {
         btn.disabled = false;
         btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึกที่เลือก`;
-        if (!isSessionTransitionError(err)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+        toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
       }
     });
   });
@@ -552,7 +560,9 @@ async function saveBlacklist() {
   if (!uid) return;
   await invSubmitLock.run('save-blacklist', async () => {
     try {
-      await setDoc(userDoc(uid, 'ingredient_blacklist', 'list'), buildBlacklistPayload($r('#inv-blacklist').value));
+      await recordRepository.replace(uid, 'ingredient_blacklist', {
+        ...buildBlacklistPayload($r('#inv-blacklist').value), id: 'list', schemaVersion: '1.0'
+      });
       if (!isAuthEpochCurrent(epoch, uid)) return;
       toast('บันทึกส่วนผสมที่ต้องการเลี่ยงแล้ว');
     } catch (e) {
