@@ -134,6 +134,12 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
     await expect(repository.get('alice', 'settings', 'planner')).resolves.toMatchObject({
       altAnchor: '2026-12-22', updatedAt: '2026-12-22T00:00:00.000Z'
     });
+    await repository.upsert('alice', 'settings', 'push', {
+      enabled: true, hideDetails: true, periodRemindDays: -1, subscriptions: []
+    });
+    await expect(repository.get('alice', 'settings', 'push')).resolves.toMatchObject({
+      id: 'push', enabled: true, hideDetails: true, periodRemindDays: -1, subscriptions: []
+    });
   });
 
   afterAll(async () => {

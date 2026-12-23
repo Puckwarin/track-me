@@ -63,7 +63,7 @@ export const LEGACY_TO_V1_LAB = {
   }
 };
 
-const SETTINGS = ['id','kind','profile','routines','doneMap','extras','moves','skips','recentDone','altAnchor','updatedAt'];
+const SETTINGS = ['id','kind','profile','routines','doneMap','extras','moves','skips','recentDone','altAnchor','enabled','hideDetails','periodRemindDays','subscriptions','updatedAt'];
 export const LEGACY_TO_V1_SETTINGS = {
   collection: 'settings', sourceVersion: 'legacy', targetVersion: '1.0',
   transform(record) {

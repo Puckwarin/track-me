@@ -12,19 +12,21 @@ function savePushSettings(settings, uid = state.uid, epoch = getAuthEpoch()) {
   }
   if (!pushSettingsRuntimePromise) {
     pushSettingsRuntimePromise = Promise.all([
-      import('firebase/firestore'),
-      import('./firestore.js')
-    ]).then(([firestore, store]) => ({ setDoc: firestore.setDoc, userDoc: store.userDoc }))
+      import('./repositories/recordRepository.js'),
+      import('./repositories/firestoreRecordStore.js')
+    ]).then(([repoModule, storeModule]) => ({
+      repository: repoModule.createRecordRepository(storeModule.firestoreRecordStore)
+    }))
       .catch(error => {
         pushSettingsRuntimePromise = null;
         throw error;
       });
   }
-  return pushSettingsRuntimePromise.then(({ setDoc, userDoc }) => {
+  return pushSettingsRuntimePromise.then(({ repository }) => {
     if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) {
       throw new Error('บัญชีเปลี่ยนระหว่างบันทึกการตั้งค่า Push กรุณาลองอีกครั้ง');
     }
-    return setDoc(userDoc(uid, 'settings', 'push'), settings, { merge: true });
+    return repository.upsert(uid, 'settings', 'push', { ...settings, id: 'push', schemaVersion: '1.0' });
   });
 }
 
