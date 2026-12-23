@@ -1,5 +1,5 @@
 import { doc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { userCol } from './firestore.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
 import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
@@ -10,10 +10,17 @@ import { iconSvg } from './icons.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { bindChartInspector, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
 import { getChartPalette, sparklineSvg } from './chartPrimitives.js';
-import { commitChunkedOperations, createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
+import { createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
 
 const labSubmitLock = createSubmitLock();
 const recordRepository = createRecordRepository(firestoreRecordStore);
+
+async function persistLabImport(uid, epoch, entries) {
+  for (let index = 0; index < entries.length; index += 450) {
+    if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('session_transition');
+    await recordRepository.createMany(uid, 'lab_records', entries.slice(index, index + 450).map(entry => entry.record));
+  }
+}
 registerAccountResetHook(() => {
   labSubmitLock.clear();
   if (root?.isConnected) {
@@ -335,18 +342,10 @@ async function onScanLabPhoto(e) {
 
         const uid = state.uid;
         const epoch = getAuthEpoch();
-        const ops = plan.toWrite.map(entry => ({
-          cost: 1,
-          apply: batch => batch.set(userDoc(uid, 'lab_records', entry.id), entry.record)
-        }));
-
         const btn = $('#lbs-save', m.el);
         btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
         try {
-          await commitChunkedOperations(ops, {
-            dbInstance: db,
-            isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-          });
+          await persistLabImport(uid, epoch, plan.toWrite);
           if (!isAuthEpochCurrent(epoch, uid)) return;
           renderScanProgressStatus(st, { status: 'idle' });
           m.close();
@@ -452,19 +451,11 @@ function openLabBatchModal(initialRows, titleText = 'กรอกผลตรว
 
       const uid = state.uid;
       const epoch = getAuthEpoch();
-      const ops = plan.toWrite.map(entry => ({
-        cost: 1,
-        apply: batch => batch.set(userDoc(uid, 'lab_records', entry.id), entry.record)
-      }));
-
       const btn = $('#lbb-save', m.el);
       btn.disabled = true;
       btn.textContent = 'กำลังบันทึก...';
       try {
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-        });
+        await persistLabImport(uid, epoch, plan.toWrite);
         if (!isAuthEpochCurrent(epoch, uid)) return;
         m.close();
         toast(`บันทึกผลตรวจ ${plan.toWrite.length} รายการแล้ว`);

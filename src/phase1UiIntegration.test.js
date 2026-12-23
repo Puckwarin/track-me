@@ -496,6 +496,23 @@ vi.mock('./firestore.js', () => ({
   userCol: vi.fn((uid, col) => `users/${uid}/${col}`),
   userDoc: vi.fn((uid, col, id) => `users/${uid}/${col}/${id}`)
 }));
+vi.mock('./repositories/firestoreRecordStore.js', () => ({ firestoreRecordStore: {} }));
+vi.mock('./repositories/recordRepository.js', () => ({
+  createRecordRepository: () => ({
+    create: async () => {}, delete: async () => {},
+    createMany: async () => {
+      batchControl.commitCalls += 1;
+      batchControl.inflight += 1;
+      batchControl.maxInflight = Math.max(batchControl.maxInflight, batchControl.inflight);
+      try {
+        if (batchControl.pendingGate) await batchControl.pendingGate;
+        if (batchControl.shouldFail) throw new Error(batchControl.failErrorMessage);
+      } finally {
+        batchControl.inflight -= 1;
+      }
+    }
+  })
+}));
 vi.mock('./sync.js', async importOriginal => {
   const actual = await importOriginal();
   return {

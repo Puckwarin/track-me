@@ -48,6 +48,22 @@ export function createFirestoreRecordStore(database = db) {
       return record;
     },
 
+    async createMany(uid, collectionName, records) {
+      if (!Array.isArray(records) || records.length > 450) throw new Error('invalid_record_batch');
+      if (new Set(records.map(record => record.id)).size !== records.length) throw new Error('duplicate_record_id');
+      const refs = records.map(record => recordRef(uid, collectionName, record.id));
+      return runTransaction(database, async transaction => {
+        const snapshots = await Promise.all(refs.map(ref => transaction.get(ref)));
+        if (snapshots.some(snapshot => snapshot.exists())) {
+          const error = new Error('record_already_exists');
+          error.code = 'record_already_exists';
+          throw error;
+        }
+        records.forEach((record, index) => transaction.set(refs[index], record));
+        return records;
+      });
+    },
+
     async replace(uid, collectionName, record) {
       await setDoc(recordRef(uid, collectionName, record.id), record);
       return record;

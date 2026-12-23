@@ -87,6 +87,26 @@ export function createRecordRepository(store) {
       return normalized;
     },
 
+    async createMany(uid, collection, records) {
+      assertScope(uid, collection);
+      if (typeof store.createMany !== 'function') throw new RecordRepositoryError('atomic_create_many_unavailable');
+      if (!Array.isArray(records) || records.length > 450) throw new RecordRepositoryError('invalid_record_batch');
+      const normalized = records.map(record => {
+        const next = normalizePersistenceValues(record);
+        assertValidRecord(next, collection);
+        return next;
+      });
+      const ids = normalized.map(record => record.id);
+      if (new Set(ids).size !== ids.length) throw new RecordRepositoryError('duplicate_record_id');
+      try {
+        await store.createMany(uid, collection, normalized);
+      } catch (error) {
+        if (error?.code === 'record_already_exists') throw new RecordRepositoryError('record_already_exists');
+        throw error;
+      }
+      return normalized;
+    },
+
     async replace(uid, collection, record) {
       assertScope(uid, collection);
       if (typeof store.replace !== 'function') throw new RecordRepositoryError('atomic_replace_unavailable');

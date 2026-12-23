@@ -15,6 +15,14 @@ function makeStore(seed = []) {
       }
       data.set(value.id, structuredClone(value));
     }),
+    createMany: vi.fn(async (_uid, _collection, records) => {
+      if (records.some(record => data.has(record.id))) {
+        const error = new Error('record_already_exists');
+        error.code = 'record_already_exists';
+        throw error;
+      }
+      records.forEach(record => data.set(record.id, structuredClone(record)));
+    }),
     replace: vi.fn(async (_uid, _collection, value) => data.set(value.id, structuredClone(value))),
     update: vi.fn(async (_uid, _collection, id, transform) => {
       if (!data.has(id)) {
@@ -62,6 +70,17 @@ describe('V1 record repository', () => {
     const record = { ...food('food-timestamp'), createdAt: new Date('2026-12-22T10:00:00Z') };
     await repository.create('uid-1', 'food_records', record);
     expect(store.data.get(record.id).createdAt).toBe('2026-12-22T10:00:00.000Z');
+  });
+
+  it('validates and creates a batch atomically through the store contract', async () => {
+    const store = makeStore();
+    const repository = createRecordRepository(store);
+    await repository.createMany('uid-1', 'food_records', [food('food-a'), food('food-b')]);
+    expect(store.data.has('food-a')).toBe(true);
+    expect(store.data.has('food-b')).toBe(true);
+    await expect(repository.createMany('uid-1', 'food_records', [food('food-c'), food('food-a')]))
+      .rejects.toMatchObject({ code: 'record_already_exists' });
+    expect(store.data.has('food-c')).toBe(false);
   });
 
   it('rejects duplicate IDs through the adapter create contract', async () => {

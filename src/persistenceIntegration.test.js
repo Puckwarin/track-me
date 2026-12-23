@@ -94,6 +94,16 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
     await expect(repository.get('alice', 'body_records', 'zepp_2026-12-22')).resolves.toMatchObject({
       date: '2026-12-22', steps: 8200, sleepHours: 7.5
     });
+
+    await repository.createMany('alice', 'lab_records', [
+      { id: 'lab-batch-a', schemaVersion: '1.0', date: '2026-12-22', name: 'Synthetic A', value: 1 },
+      { id: 'lab-batch-b', schemaVersion: '1.0', date: '2026-12-22', name: 'Synthetic B', value: 2 }
+    ]);
+    await expect(repository.createMany('alice', 'lab_records', [
+      { id: 'lab-batch-c', schemaVersion: '1.0', date: '2026-12-22', name: 'Synthetic C', value: 3 },
+      { id: 'lab-batch-a', schemaVersion: '1.0', date: '2026-12-22', name: 'Duplicate', value: 4 }
+    ])).rejects.toMatchObject({ code: 'record_already_exists' });
+    await expect(repository.get('alice', 'lab_records', 'lab-batch-c')).resolves.toBeNull();
   });
 
   afterAll(async () => {
