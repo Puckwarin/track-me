@@ -18,6 +18,7 @@
 - Expense record CRUD และ statement/import bulk creates ใช้ Repository; direct writes ที่เหลือในโมดูลนี้จำกัดอยู่ที่ settings documents
 - Workout record/template create/update/delete และ import creates ใช้ Repository; direct persistence calls ใน `workout.js` ถูกถอดออก
 - Pet profile, pet food/care CRUD และ pet food scan import ใช้ Repository; Emulator CRUD fixtures เพิ่มครบสาม collection
+- Planner settings replace และ workout status/date updates ใช้ Repository; schema/migration settings เพิ่มการรองรับ `altAnchor`
 - เพิ่ม unit coverage สำหรับ food service → repository → store; emulator test command ทำ sequential พร้อม 30s timeout เพื่อแยก shared-project tests และรองรับ 405-record fixture; Rules + Persistence Emulator ผ่าน `14/14` หลังตั้งค่า OpenJDK 21 และเปิด localhost port ให้ emulator
 - Quality checks ล่าสุด: Unit `478 PASS / 14 SKIPPED / 0 FAIL` (14 skipped คือ Rules/Persistence Emulator tests ที่ต้องเปิด emulator แยก), Emulator `14 PASS / 0 SKIPPED / 0 FAIL`, Lint/Lockfile/Build ผ่าน
 

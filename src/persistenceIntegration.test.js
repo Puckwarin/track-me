@@ -127,6 +127,13 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
     });
     await expect(repository.delete('alice', 'pet_food_records', 'pet-food-v1')).resolves.toBe(true);
     await expect(repository.delete('alice', 'pet_care_records', 'pet-care-v1')).resolves.toBe(true);
+    await repository.replace('alice', 'settings', {
+      id: 'planner', schemaVersion: '1.0', routines: [], doneMap: {}, moves: [], skips: [],
+      recentDone: [], altAnchor: '2026-12-22', updatedAt: new Date('2026-12-22T00:00:00Z')
+    });
+    await expect(repository.get('alice', 'settings', 'planner')).resolves.toMatchObject({
+      altAnchor: '2026-12-22', updatedAt: '2026-12-22T00:00:00.000Z'
+    });
   });
 
   afterAll(async () => {

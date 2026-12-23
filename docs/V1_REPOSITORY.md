@@ -47,6 +47,7 @@ Create และ update ผ่าน Firestore adapter ใช้ transaction; cr
 - Expense record create/update/delete และ statement/import bulk creates ใช้ V1 Repository; settings สำหรับ recurring plans และ legacy monthly documents ยังมี direct settings writes แยกอยู่
 - Workout record/template create/update/delete และ imported workout/template creates ใช้ V1 Repository; active workout and history UI retain their existing auth epoch checks and submit locks
 - Pet profile, pet food and pet care records รวมถึง pet food scan imports ใช้ V1 Repository; optimistic daily care updates ยังคง behavior เดิม พร้อมเก็บ/คืน local state เมื่อ write ล้มเหลว
+- Planner settings replace และ workout status/date updates ใช้ V1 Repository; เพิ่ม `settings.altAnchor` ใน schema และ migration เพื่อรองรับ Planner field ที่มีใช้งานจริง
 - Firestore record ID เป็นแหล่งอ้างอิงหลักเมื่ออ่าน แม้ document payload จะมี `id` ที่ไม่ตรงกัน; legacy food nutrients ที่รองรับคงอยู่ และ unknown fields เก็บใน `legacyFields`
 - ทดสอบ `foodService → repository → synthetic store` ด้วย synthetic UID/records; Emulator repository CRUD, concurrent update, duplicate create และ cross-account access มี coverage แยก
 - **ยังไม่ครอบคลุม:** UI writes แบบ batch/import/combined food+library paths และ feature modules อื่นยังมี direct Firestore calls; การย้าย UI เข้าสู่ V1 Repository จึงยังไม่เสร็จ

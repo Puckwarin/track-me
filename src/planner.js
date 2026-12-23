@@ -1,7 +1,9 @@
-import { setDoc, updateDoc } from 'firebase/firestore';
-import { userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state } from './state.js';
 import { isPreviewMode } from './preview.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 import {
   TYPES,
   computeWorkoutTotalMinutes,
@@ -453,7 +455,7 @@ async function savePlanner(next) {
     return true;
   }
   try {
-    await setDoc(userDoc(state.uid, 'settings', 'planner'), payload);
+    await recordRepository.replace(state.uid, 'settings', { ...payload, id: 'planner', schemaVersion: '1.0' });
     return true;
   } catch (e) {
     state.planner = prevRaw;
@@ -575,7 +577,7 @@ async function toggleTaskStatus(kind, d, id, checked) {
       return true;
     }
     try {
-      await updateDoc(userDoc(state.uid, 'workout_records', id), {
+      await recordRepository.update(state.uid, 'workout_records', id, {
         status: checked ? 'done' : 'planned',
         updatedAt: new Date()
       });
@@ -647,7 +649,7 @@ async function rescheduleTask(kind, fromDate, id, toDate) {
       return true;
     }
     try {
-      await updateDoc(userDoc(state.uid, 'workout_records', id), {
+      await recordRepository.update(state.uid, 'workout_records', id, {
         date: toDate,
         updatedAt: new Date()
       });
