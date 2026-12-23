@@ -438,7 +438,7 @@ vi.mock('./firestore.js', () => ({
 }));
 vi.mock('./repositories/recordRepository.js', () => ({
   createRecordRepository: () => ({
-    create: (uid, collectionName, record) => firestoreMocks.addDoc(`users/${uid}/${collectionName}`, record),
+    create: (uid, collectionName, record) => firestoreMocks.setDoc(`users/${uid}/${collectionName}/${record.id}`, record),
     replace: (uid, collectionName, record) => firestoreMocks.setDoc(`users/${uid}/${collectionName}/${record.id}`, record),
     upsert: (uid, collectionName, id, patch) => firestoreMocks.setDoc(`users/${uid}/${collectionName}/${id}`, patch, { merge: true }),
     update: (uid, collectionName, id, patch) => firestoreMocks.updateDoc(`users/${uid}/${collectionName}/${id}`, patch),
@@ -657,12 +657,12 @@ describe('Phase 2 F-08 Write Reliability, Submit Locks, Rollback & Epoch Isolati
     root.querySelector('#inv-qty').value = '2';
     const saveBtn = root.querySelector('#inv-save');
     const saveGate = deferred();
-    firestoreMocks.addDoc.mockImplementationOnce(() => saveGate.promise);
+    firestoreMocks.setDoc.mockImplementationOnce(() => saveGate.promise);
 
     const p1 = saveBtn.click();
     const p2 = saveBtn.click();
     expect(saveBtn.disabled).toBe(true);
-    expect(firestoreMocks.addDoc).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
 
     saveGate.reject(new Error('inv add failed'));
     await p1;
@@ -675,7 +675,7 @@ describe('Phase 2 F-08 Write Reliability, Submit Locks, Rollback & Epoch Isolati
     expect(toastCalls.some(t => t.tone === 'err')).toBe(true);
 
     toastCalls.length = 0;
-    firestoreMocks.addDoc.mockResolvedValueOnce({ id: 'prod-2' });
+    firestoreMocks.setDoc.mockResolvedValueOnce({ id: 'prod-2' });
     await saveBtn.click();
     await flushAsync();
     expect(root.querySelector('#inv-name').value).toBe('');
@@ -692,12 +692,12 @@ describe('Phase 2 F-08 Write Reliability, Submit Locks, Rollback & Epoch Isolati
     const saveBtn = root.querySelector('#lb-save');
 
     const gate = deferred();
-    firestoreMocks.addDoc.mockImplementationOnce(() => gate.promise);
+    firestoreMocks.setDoc.mockImplementationOnce(() => gate.promise);
 
     const p1 = saveBtn.click();
     const p2 = saveBtn.click();
     expect(saveBtn.disabled).toBe(true);
-    expect(firestoreMocks.addDoc).toHaveBeenCalledTimes(1);
+    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
 
     gate.reject(new Error('lab write failed'));
     await p1;
@@ -711,7 +711,7 @@ describe('Phase 2 F-08 Write Reliability, Submit Locks, Rollback & Epoch Isolati
     expect(toastCalls.some(t => t.tone === 'err')).toBe(true);
 
     toastCalls.length = 0;
-    firestoreMocks.addDoc.mockResolvedValueOnce({ id: 'lab-1' });
+    firestoreMocks.setDoc.mockResolvedValueOnce({ id: 'lab-1' });
     await saveBtn.click();
     await flushAsync();
 

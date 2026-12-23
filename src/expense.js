@@ -1,6 +1,8 @@
 // บันทึกรายรับ-รายจ่าย + สแกนสลิปอัตโนมัติ (OCR ในเครื่องเท่านั้น ไม่เก็บรูปภาพลง Firebase)
 import { deleteDoc, setDoc } from 'firebase/firestore';
 import { db, userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, round1, toCsv, downloadFile, toast, openModal, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
@@ -16,7 +18,8 @@ import {
   commitChunkedOperations,
   createSubmitLock,
   isSessionTransitionError,
-  planSafeImportWrites
+  planSafeImportWrites,
+  SessionTransitionError
 } from './batch.js';
 
 export const EXPENSE_CATEGORIES = [
@@ -70,6 +73,7 @@ let analyzedRecurringCandidates = [];
 let frequentExpensePresets = [];
 let manualCategoryTouched = false;
 const expenseSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export function resetExpenseState() {
   activeExpenseTab = 'log';
@@ -267,7 +271,9 @@ async function saveTransactionRecord(record, prevEdit = null, { uid = state.uid,
   const targetMonth = record.date.slice(0, 7);
   const docId = prevEdit?.id || record.id;
   try {
-    await setDoc(userDoc(uid, 'expense_records', docId), buildExpensePayload(record));
+    const payload = { ...buildExpensePayload(record), id: docId, schemaVersion: '1.0' };
+    if (prevEdit) await recordRepository.update(uid, 'expense_records', docId, payload);
+    else await recordRepository.create(uid, 'expense_records', payload);
   } catch (err) {
     throw new Error(explainExpenseWriteError(err));
   }
@@ -293,20 +299,15 @@ async function saveBatchExpenseRecords(records, { uid = state.uid, epoch = getAu
   if (!uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การบันทึกรายการจำนวนมาก')) return false;
   if (!records?.length) return false;
-  const ops = records.map(r => ({
-    cost: 1,
-    apply: batch => {
-      batch.set(userDoc(uid, 'expense_records', r.id), buildExpensePayload(r));
-    }
-  }));
   try {
-    await commitChunkedOperations(ops, {
-      dbInstance: db,
-      isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-    });
+    for (let index = 0; index < records.length; index += 450) {
+      if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new SessionTransitionError();
+      await recordRepository.createMany(uid, 'expense_records', records.slice(index, index + 450).map(record => ({
+        ...buildExpensePayload(record), id: record.id, schemaVersion: '1.0'
+      })));
+    }
     return true;
   } catch (err) {
-    if (isSessionTransitionError(err)) throw err;
     throw new Error(explainExpenseWriteError(err));
   }
 }
@@ -315,7 +316,7 @@ async function deleteTransactionRecord(id, dateStr, { uid = state.uid, epoch = g
   if (!uid || !isAuthEpochCurrent(epoch, uid)) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การลบรายรับ-รายจ่าย')) return false;
   try {
-    await deleteDoc(userDoc(uid, 'expense_records', id));
+    await recordRepository.delete(uid, 'expense_records', id);
   } catch (err) {
     throw new Error(explainExpenseWriteError(err));
   }
@@ -1650,12 +1651,11 @@ function recordRecurringExpense(plan, { uid = state.uid, epoch = getAuthEpoch() 
       lastConfirmedDate: today,
       createdAt: updatedPlan.createdAt, updatedAt: updatedPlan.updatedAt
     };
-    const ops = [
-      { cost: 1, apply: batch => batch.set(userDoc(uid, 'expense_records', recordId), buildExpensePayload(record)) },
-      { cost: 1, apply: batch => batch.set(userDoc(uid, 'settings', settingId), updatedPlanData) }
-    ];
     try {
-      await commitChunkedOperations(ops, {
+      await recordRepository.create(uid, 'expense_records', {
+        ...buildExpensePayload(record), id: recordId, schemaVersion: '1.0'
+      });
+      await commitChunkedOperations([{ cost: 1, apply: batch => batch.set(userDoc(uid, 'settings', settingId), updatedPlanData) }], {
         dbInstance: db,
         isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
       });

@@ -15,6 +15,7 @@
 - Body measurement create และ sleep/steps atomic upsert/delete ย้ายเข้าระบบเดียวกัน; เพิ่ม Emulator coverage สำหรับ merge upsert
 - Laboratory create/delete และ scan/paste bulk imports ใช้ Repository; เพิ่ม transactional createMany ที่ตรวจ schema และ duplicate IDs ก่อนเขียนทั้งชุด
 - Inventory stock CRUD, scan import และ ingredient blacklist replace ใช้ Repository; direct writes ใน `inventory.js` ถูกถอดออก
+- Expense record CRUD และ statement/import bulk creates ใช้ Repository; direct writes ที่เหลือในโมดูลนี้จำกัดอยู่ที่ settings documents
 - เพิ่ม unit coverage สำหรับ food service → repository → store; emulator test command ทำ sequential พร้อม 30s timeout เพื่อแยก shared-project tests และรองรับ 405-record fixture; Rules + Persistence Emulator ผ่าน `14/14` หลังตั้งค่า OpenJDK 21 และเปิด localhost port ให้ emulator
 - Quality checks ล่าสุด: Unit `478 PASS / 14 SKIPPED / 0 FAIL` (14 skipped คือ Rules/Persistence Emulator tests ที่ต้องเปิด emulator แยก), Emulator `14 PASS / 0 SKIPPED / 0 FAIL`, Lint/Lockfile/Build ผ่าน
 

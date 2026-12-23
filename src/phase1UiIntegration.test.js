@@ -499,14 +499,18 @@ vi.mock('./firestore.js', () => ({
 vi.mock('./repositories/firestoreRecordStore.js', () => ({ firestoreRecordStore: {} }));
 vi.mock('./repositories/recordRepository.js', () => ({
   createRecordRepository: () => ({
-    create: async () => {}, delete: async () => {},
-    createMany: async () => {
+    create: async (uid, collection, record) => firestoreMocks.setDoc(`users/${uid}/${collection}/${record.id}`, record),
+    update: async (uid, collection, id, patch) => firestoreMocks.updateDoc(`users/${uid}/${collection}/${id}`, patch),
+    delete: async (uid, collection, id) => firestoreMocks.deleteDoc(`users/${uid}/${collection}/${id}`),
+    replace: async (uid, collection, record) => firestoreMocks.setDoc(`users/${uid}/${collection}/${record.id}`, record),
+    createMany: async (uid, collection, records) => {
       batchControl.commitCalls += 1;
       batchControl.inflight += 1;
       batchControl.maxInflight = Math.max(batchControl.maxInflight, batchControl.inflight);
       try {
         if (batchControl.pendingGate) await batchControl.pendingGate;
         if (batchControl.shouldFail) throw new Error(batchControl.failErrorMessage);
+        records.forEach(record => batchControl.setCalls.push([`users/${uid}/${collection}/${record.id}`, record]));
       } finally {
         batchControl.inflight -= 1;
       }
