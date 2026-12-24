@@ -28,7 +28,7 @@ import { CATEGORIES, GROUPS, groupOf } from './categories.js';
 import { getHomeShortcuts, getSubnavTabs, readNavigationPreferences } from './navigation.js';
 import { iconSvg, iconBubble } from './icons.js';
 import { getHomeWidgetConfig, mountHome, renderHome, resetHomePlannerState, resetHomePlannerToToday } from './home.js';
-import { ensureFocusedElementAboveBottomNav, measureBottomNavClearance } from './ui.js';
+import { bindGlobalTablistKeyboard, ensureFocusedElementAboveBottomNav, measureBottomNavClearance } from './ui.js';
 import { isFormToolbarTarget, mountInputToolbar } from './inputToolbar.js';
 import { getPeriodRemindDays } from './periodStats.js';
 import { createOnboardingProgressStore, shouldShowOnboarding } from './onboardingState.js';
@@ -327,6 +327,7 @@ function ensureChatWidgetMounted(openAfterLoad = false) {
     if (fab) fab.disabled = true;
     chatMountPromise = import('./chatWidget.js')
       .then(module => {
+        if (fab) fab.disabled = false;
         chatFeature = module;
         module.mountChatWidget(goTo);
         if (openAfterLoad) module.openChatWidget();
@@ -1100,5 +1101,6 @@ function hydrateStaticIcons() {
 }
 
 hydrateStaticIcons();
+bindGlobalTablistKeyboard(document);
 renderDesktopNav();
 initAuth();

@@ -1241,7 +1241,6 @@ img, video, canvas, svg { max-width: 100%; }
 @media (max-width: 640px) {
   .page { margin-top: .75rem; }
   .card { padding: 1rem; border-radius: 1.25rem; }
-  .subnav { margin-inline: .25rem; }
   .bottom-nav { padding-inline: .5rem; }
   .bottom-nav-inner { max-width: 34rem; }
   .nav-item { min-width: 0; gap: .15rem; font-size: .63rem; }
@@ -3430,4 +3429,3 @@ html.tm-keyboard-open .ai-chat-drawer {
     transition: none;
   }
 }
-

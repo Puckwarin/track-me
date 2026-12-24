@@ -366,6 +366,98 @@ export function bindTabs(container, {
   return api;
 }
 
+const boundGlobalTablistRoots = new WeakSet();
+
+function syncUnmanagedTablistTabindex(tablist, fallbackTab = null) {
+  const tabEls = [...tablist.querySelectorAll('[role="tab"]')];
+  if (!tabEls.length) return;
+  const isDisabled = tab => Boolean(tab?.disabled || tab?.getAttribute?.('aria-disabled') === 'true');
+  const active = tabEls.find(t =>
+    !isDisabled(t) &&
+    (t.getAttribute?.('aria-selected') === 'true' || t.classList?.contains?.('is-active'))
+  ) || fallbackTab || tabEls.find(t => !isDisabled(t));
+  tabEls.forEach(t => {
+    t.setAttribute('tabindex', !isDisabled(t) && t === active ? '0' : '-1');
+  });
+}
+
+export function bindGlobalTablistKeyboard(root = typeof document !== 'undefined' ? document : null) {
+  if (!root || typeof root.addEventListener !== 'function') return () => {};
+  if (boundGlobalTablistRoots.has(root)) return () => {};
+  boundGlobalTablistRoots.add(root);
+
+  const isDisabled = tab => Boolean(tab?.disabled || tab?.getAttribute?.('aria-disabled') === 'true');
+
+  const onKeyDown = e => {
+    const currentTab = e.target?.closest?.('[role="tab"]');
+    if (!currentTab) return;
+    const tablist = currentTab.closest?.('[role="tablist"]');
+    if (!tablist || tabBindings.has(tablist)) return;
+
+    const tabEls = [...tablist.querySelectorAll('[role="tab"]')];
+    const enabledIndices = tabEls.map((t, i) => (isDisabled(t) ? -1 : i)).filter(i => i >= 0);
+    if (!enabledIndices.length) return;
+
+    const vertical = tablist.getAttribute?.('aria-orientation') === 'vertical';
+    const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
+    const prevKey = vertical ? 'ArrowUp' : 'ArrowLeft';
+    const currentIdx = tabEls.indexOf(currentTab);
+
+    let targetIdx = null;
+    if (e.key === nextKey) {
+      const pos = enabledIndices.indexOf(currentIdx);
+      targetIdx = pos < 0 ? enabledIndices[0] : enabledIndices[(pos + 1) % enabledIndices.length];
+    } else if (e.key === prevKey) {
+      const pos = enabledIndices.indexOf(currentIdx);
+      targetIdx = pos < 0 ? enabledIndices[enabledIndices.length - 1] : enabledIndices[(pos - 1 + enabledIndices.length) % enabledIndices.length];
+    } else if (e.key === 'Home') {
+      targetIdx = enabledIndices[0];
+    } else if (e.key === 'End') {
+      targetIdx = enabledIndices[enabledIndices.length - 1];
+    } else {
+      return;
+    }
+
+    e.preventDefault();
+    const targetTab = tabEls[targetIdx];
+    if (!targetTab) return;
+
+    tabEls.forEach((t, i) => t.setAttribute('tabindex', i === targetIdx ? '0' : '-1'));
+    targetTab.focus?.({ preventScroll: true });
+    targetTab.click?.();
+
+    if (tablist.isConnected) {
+      if (targetTab.isConnected) {
+        syncUnmanagedTablistTabindex(tablist, targetTab);
+      } else {
+        const refreshedTabs = [...tablist.querySelectorAll('[role="tab"]')];
+        const refreshedTarget = refreshedTabs[targetIdx];
+        if (refreshedTarget && !isDisabled(refreshedTarget)) {
+          refreshedTarget.focus?.({ preventScroll: true });
+        }
+        syncUnmanagedTablistTabindex(tablist, refreshedTarget || null);
+      }
+    }
+  };
+
+  const onClick = e => {
+    const clickedTab = e.target?.closest?.('[role="tab"]');
+    if (!clickedTab) return;
+    const tablist = clickedTab.closest?.('[role="tablist"]');
+    if (!tablist || tabBindings.has(tablist) || isDisabled(clickedTab)) return;
+    syncUnmanagedTablistTabindex(tablist, clickedTab);
+  };
+
+  root.addEventListener('keydown', onKeyDown);
+  root.addEventListener('click', onClick);
+
+  return () => {
+    root.removeEventListener('keydown', onKeyDown);
+    root.removeEventListener('click', onClick);
+    boundGlobalTablistRoots.delete(root);
+  };
+}
+
 /* ---- Empty State ---- */
 export function emptyState({ icon = 'inbox', title = 'ยังไม่มีข้อมูล', description = '' } = {}) {
   return `<div class="tm-empty">

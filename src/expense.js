@@ -421,7 +421,7 @@ export function mountExpense(el) {
           </summary>
           <div class="mt-2.5 space-y-2">
             <p class="text-xs text-slate-500">คัดลอกข้อความหลายบรรทัดจาก PDF Statement แล้ววางที่นี่ ข้อมูลยอดคงเหลือและเลขบัญชีจะไม่ถูกนำไปบันทึก</p>
-            <textarea id="ex-statement-text" rows="5" class="input w-full text-xs" placeholder="วางข้อความ Statement ที่นี่..."></textarea>
+            <textarea id="ex-statement-text" rows="5" class="input w-full text-xs" aria-label="วางข้อความ Statement" placeholder="วางข้อความ Statement ที่นี่..."></textarea>
             <div class="flex flex-wrap items-center justify-between gap-2"><p id="ex-statement-status" class="text-xs text-slate-500" aria-live="polite"></p><button type="button" id="ex-statement-parse" class="btn btn-primary !px-3 text-xs min-h-[44px]">${iconSvg('list-checks', { size: 14 })} อ่าน Statement</button></div>
           </div>
         </details>

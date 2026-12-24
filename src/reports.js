@@ -189,7 +189,9 @@ async function load({ uid = state.uid, epoch = getAuthEpoch() } = {}) {
     : recordRepository.list(uid, name, { from, to });
   const [food, symptoms, workouts] = isPreviewMode()
     ? [
-      (state.demoFoodRecords || []).filter(item => item.date >= from && item.date <= to),
+      state.demoFoodRecords?.length
+        ? state.demoFoodRecords.filter(item => item.date >= from && item.date <= to)
+        : getPreviewRecordsInRange('food_records', from, to),
       state.symptoms.filter(item => item.date >= from && item.date <= to),
       state.workouts.filter(item => item.date >= from && item.date <= to)
     ]

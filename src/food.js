@@ -2197,8 +2197,8 @@ export function openLibrary(onPick) {
       <button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
     </div>
     <div class="flex flex-col sm:flex-row gap-2 mb-3">
-      <input id="lib-q" class="input min-h-[44px] flex-1" placeholder="ค้นหาชื่อเมนูหรือยี่ห้อ...">
-      <select id="lib-category" class="input min-h-[44px] sm:max-w-52"><option value="">ทุกหมวดหมู่</option>${categoryNames.map(c => `<option>${esc(c)}</option>`).join('')}</select>
+      <input id="lib-q" class="input min-h-[44px] flex-1" aria-label="ค้นหาชื่อเมนูหรือยี่ห้อ" placeholder="ค้นหาชื่อเมนูหรือยี่ห้อ...">
+      <select id="lib-category" class="input min-h-[44px] sm:max-w-52" aria-label="กรองตามหมวดหมู่"><option value="">ทุกหมวดหมู่</option>${categoryNames.map(c => `<option>${esc(c)}</option>`).join('')}</select>
       <button id="lib-add" type="button" class="btn btn-primary min-h-[44px] justify-center whitespace-nowrap">${iconSvg('plus', { size: 15 })} เพิ่มเมนู</button>
     </div>
     <div id="lib-bulk" class="space-y-2 mb-3 rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-xs">

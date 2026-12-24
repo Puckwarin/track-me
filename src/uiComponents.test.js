@@ -3,6 +3,7 @@ import {
   animateNumberTicker,
   badge,
   bindChartInspector,
+  bindGlobalTablistKeyboard,
   bindSwipeRows,
   bindTabs,
   button,
@@ -142,6 +143,10 @@ function createDomHarness({ reducedMotion = false, viewport = { width: 390, heig
     }
 
     set textContent(val) {
+      for (const prev of this.children) {
+        prev.parentNode = null;
+        syncConnected(prev, false);
+      }
       this.children = [];
       const str = String(val ?? '');
       this._nodes = str ? [{ nodeType: 3, textContent: str }] : [];
@@ -152,6 +157,10 @@ function createDomHarness({ reducedMotion = false, viewport = { width: 390, heig
     }
 
     set innerHTML(html) {
+      for (const prev of this.children) {
+        prev.parentNode = null;
+        syncConnected(prev, false);
+      }
       this._innerHTML = String(html ?? '');
       this.children = [];
       this._nodes = [];
@@ -308,6 +317,10 @@ function createDomHarness({ reducedMotion = false, viewport = { width: 390, heig
       const event = createEvent(type, init.target || this, init);
       dispatchTargetEvent(this, event);
       return event;
+    }
+
+    click() {
+      return this.dispatch('click');
     }
   }
 
@@ -1339,6 +1352,94 @@ describe('Shared UI Accessibility Regression Tests (src/ui.js)', () => {
       expect(space.defaultPrevented).toBe(true);
       expect(binding.getActiveIndex()).toBe(2);
       expect(panels[2].classList.contains('hidden')).toBe(false);
+    });
+
+    it('provides bindGlobalTablistKeyboard() Arrow/Home/End navigation for inline tablists without interfering with bindTabs()', () => {
+      const { doc, parse } = createDomHarness();
+      const teardown = bindGlobalTablistKeyboard(doc);
+
+      const inlineHost = parse(`
+        <div class="tm-seg" role="tablist" aria-label="หมวดบันทึกอาการ">
+          <button type="button" role="tab" data-tab="symptoms" aria-selected="true" class="is-active">อาการทั่วไป</button>
+          <button type="button" role="tab" data-tab="disabled" disabled aria-disabled="true">ปิดใช้งาน</button>
+          <button type="button" role="tab" data-tab="skin" aria-selected="false">บันทึกผิว</button>
+        </div>
+      `);
+      const inlineList = inlineHost.querySelector('[role="tablist"]');
+      const inlineTabs = inlineHost.querySelectorAll('[role="tab"]');
+      const clicks = [];
+      inlineList.addEventListener('click', e => {
+        const btn = e.target.closest('[role="tab"]');
+        if (!btn) return;
+        clicks.push(btn.dataset.tab);
+        inlineTabs.forEach(t => {
+          const on = t === btn;
+          t.setAttribute('aria-selected', on ? 'true' : 'false');
+          t.classList.toggle('is-active', on);
+        });
+      });
+
+      inlineTabs[0].focus();
+      const r1 = inlineTabs[0].dispatch('keydown', { key: 'ArrowRight' });
+      expect(r1.defaultPrevented).toBe(true);
+      expect(doc.activeElement).toBe(inlineTabs[2]);
+      expect(clicks).toEqual(['skin']);
+      expect(inlineTabs[2].getAttribute('aria-selected')).toBe('true');
+      expect(inlineTabs[2].getAttribute('tabindex')).toBe('0');
+      expect(inlineTabs[0].getAttribute('tabindex')).toBe('-1');
+
+      // ArrowRight wraps across disabled index 1 back to index 0; Home/End work cleanly
+      inlineTabs[2].dispatch('keydown', { key: 'ArrowRight' });
+      expect(doc.activeElement).toBe(inlineTabs[0]);
+      inlineTabs[0].dispatch('keydown', { key: 'End' });
+      expect(doc.activeElement).toBe(inlineTabs[2]);
+      inlineTabs[2].dispatch('keydown', { key: 'Home' });
+      expect(doc.activeElement).toBe(inlineTabs[0]);
+
+      // Handles tablists whose click handler re-renders buttons in-place
+      const rerenderHost = parse(`
+        <div id="rerender-list" role="tablist" aria-orientation="vertical">
+          <button type="button" role="tab" aria-selected="true">ก</button>
+          <button type="button" role="tab" aria-selected="false">ข</button>
+        </div>
+      `);
+      const rerenderList = rerenderHost.querySelector('#rerender-list');
+      rerenderList.addEventListener('click', () => {
+        rerenderList.innerHTML = `
+          <button type="button" role="tab" aria-selected="false">ก</button>
+          <button type="button" role="tab" aria-selected="true" class="is-active">ข</button>
+        `;
+      });
+      const beforeTabs = rerenderList.querySelectorAll('[role="tab"]');
+      beforeTabs[0].focus();
+      beforeTabs[0].dispatch('keydown', { key: 'ArrowDown' });
+      const afterTabs = rerenderList.querySelectorAll('[role="tab"]');
+      expect(doc.activeElement).toBe(afterTabs[1]);
+      expect(afterTabs[1].getAttribute('tabindex')).toBe('0');
+      expect(afterTabs[0].getAttribute('tabindex')).toBe('-1');
+
+      // Does not override bindTabs()-managed tablists with activateOnFocus: false
+      const managedHost = parse(`
+        <div>
+          ${tabs({
+            containerId: 'managed-global-skip',
+            activeIndex: 0,
+            items: [{ label: 'หนึ่ง', panelId: 'mg-0' }, { label: 'สอง', panelId: 'mg-1' }]
+          })}
+          <div id="mg-0">0</div>
+          <div id="mg-1">1</div>
+        </div>
+      `);
+      const onManagedChange = vi.fn();
+      const binding = bindTabs(managedHost, { activateOnFocus: false, onChange: onManagedChange });
+      const managedBtns = managedHost.querySelectorAll('[role="tab"]');
+      managedBtns[0].focus();
+      managedBtns[0].dispatch('keydown', { key: 'ArrowRight' });
+      expect(doc.activeElement).toBe(managedBtns[1]);
+      expect(onManagedChange).not.toHaveBeenCalled();
+
+      binding.destroy();
+      teardown();
     });
   });
 });

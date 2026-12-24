@@ -152,7 +152,7 @@ export function openHiwpintoSync() {
       </select>
     </div>
     <div class="mt-3 flex flex-wrap gap-2"><button id="hp-copy-helper" class="btn btn-soft">${iconSvg('copy', { size: 14 })} คัดลอก Sync Helper</button><button id="hp-paste-helper" class="btn btn-soft">${iconSvg('note', { size: 14 })} วางจาก Clipboard</button></div>
-    <textarea id="hp-paste" class="input mt-3 min-h-28" placeholder="หรือวาง JSON ที่คัดลอกมา"></textarea>
+    <textarea id="hp-paste" class="input mt-3 min-h-28" aria-label="วาง JSON ที่คัดลอกจาก Hiwpinto" placeholder="หรือวาง JSON ที่คัดลอกมา"></textarea>
     <div class="flex justify-end mt-3"><button id="hp-import" class="btn btn-primary">${iconSvg('search', { size: 15 })} ตรวจเมนูที่คัดลอก</button></div><div id="hp-preview" class="mt-3 text-sm"></div>`, {wide:true});
   m.el.querySelector('#hp-copy-helper').onclick=async()=>{try{await navigator.clipboard.writeText(bookmarklet);toast('คัดลอก Sync Helper แล้ว');}catch{toast('คัดลอกไม่ได้ ให้เลือกและคัดลอกข้อความ helper ด้วยตัวเอง','err');}};
   m.el.querySelector('#hp-paste-helper').onclick=async()=>{try{m.el.querySelector('#hp-paste').value=await navigator.clipboard.readText();toast('วางข้อมูลแล้ว');}catch{toast('เบราว์เซอร์ไม่อนุญาต Clipboard — วางในช่องข้อความได้เลย','err');}};

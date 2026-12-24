@@ -2058,7 +2058,7 @@ async function saveImportAsTemplate() {
   const { el, close } = openModal(`
     <h3 class="font-bold text-slate-800 mb-3 inline-flex items-center gap-1.5">${iconSvg('bookmark', { size: 16, className: 'text-brand' })}<span>ตั้งชื่อเทมเพลต</span></h3>
     <div class="space-y-3">
-      <input id="wt-imp-name" class="input" placeholder="เช่น Day A — Lower Body">
+      <input id="wt-imp-name" class="input" aria-label="ชื่อเทมเพลตการออกกำลังกาย" placeholder="เช่น Day A — Lower Body">
       <div class="flex justify-end gap-2">
         <button type="button" data-close class="btn btn-ghost">${iconSvg('close', { size: 15 })} ยกเลิก</button>
         <button type="button" id="wt-imp-ok" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึก</button>

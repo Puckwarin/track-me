@@ -348,7 +348,7 @@ function ensureShell() {
       <div id="ai-chat-quick" class="ai-chat-quick"></div>
 
       <form id="ai-chat-form" class="ai-chat-form">
-        <textarea id="ai-chat-input" rows="1" class="input ai-chat-textarea flex-1 min-w-0" placeholder="คุยได้ทุกเรื่อง หรือสั่งจดข้อมูล Track Me…" autocomplete="off"></textarea>
+        <textarea id="ai-chat-input" rows="1" class="input ai-chat-textarea flex-1 min-w-0" aria-label="พิมพ์ข้อความถึงผู้ช่วย Track Me" placeholder="คุยได้ทุกเรื่อง หรือสั่งจดข้อมูล Track Me…" autocomplete="off"></textarea>
         <button id="ai-chat-send" type="submit" class="btn btn-primary !px-3.5 !min-h-11 !min-w-11 shrink-0" aria-label="ส่งข้อความ">
           ${iconSvg('send', { size: 17 })}
         </button>
@@ -543,7 +543,10 @@ function setOpen(next) {
   const fab = $('#ai-chat-fab');
   if (!drawer || !fab) return;
   if (isOpen) {
-    drawerTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : fab;
+    const active = document.activeElement;
+    drawerTrigger = active instanceof HTMLElement && active !== document.body && active !== document.documentElement
+      ? active
+      : fab;
   }
   drawer.classList.toggle('hidden', !isOpen);
   fab.setAttribute('aria-expanded', String(isOpen));
@@ -557,12 +560,16 @@ function setOpen(next) {
     autoResizeInput();
     releaseDrawerTrap = trapFocus(drawer, { autoFocus: false });
     if (matchMedia('(hover: hover)').matches) {
-      setTimeout(() => $('#ai-chat-input')?.focus({ preventScroll: true }), 50);
+      $('#ai-chat-input')?.focus({ preventScroll: true });
     } else {
       drawer.focus({ preventScroll: true });
     }
   } else {
-    if (drawerTrigger?.isConnected) drawerTrigger.focus({ preventScroll: true });
+    const restoreTarget = drawerTrigger?.isConnected ? drawerTrigger : fab;
+    if (restoreTarget?.isConnected) {
+      if ('disabled' in restoreTarget) restoreTarget.disabled = false;
+      restoreTarget.focus({ preventScroll: true });
+    }
     drawerTrigger = null;
   }
 }
