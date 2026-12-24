@@ -474,28 +474,38 @@ test('Track Me — Functional V1 Browser E2E, Responsive QA & Accessibility Suit
         await page.locator('#ai-chat-custom-input').fill('ตอบกระชับเป็นข้อๆ E2E');
         await page.locator('#ai-chat-custom-save').click();
 
+        const replyBodies = page.locator('#ai-chat-messages .ai-msg-row.is-assistant .ai-md-body');
+        const previousReplyCount = await replyBodies.count();
         await page.locator('#ai-chat-input').fill('สรุปค่าใช้จ่ายเดือนนี้');
         await page.locator('#ai-chat-send').click();
-        const completedReplyBody = page.locator('#ai-chat-messages .ai-msg-row.is-assistant .ai-md-body').last();
         const replyTimeoutMs = 15000;
+        const replyDeadline = Date.now() + replyTimeoutMs;
+        const remainingTimeout = () => Math.max(1, replyDeadline - Date.now());
         try {
-          await completedReplyBody.waitFor({ state: 'visible', timeout: replyTimeoutMs });
           await page.waitForFunction(
-            () => {
+            prevCount => document.querySelectorAll('#ai-chat-messages .ai-msg-row.is-assistant .ai-md-body').length > prevCount,
+            previousReplyCount,
+            { timeout: remainingTimeout() }
+          );
+          const completedReplyBody = replyBodies.last();
+          await completedReplyBody.waitFor({ state: 'visible', timeout: remainingTimeout() });
+          await page.waitForFunction(
+            prevCount => {
               const bodies = document.querySelectorAll('#ai-chat-messages .ai-msg-row.is-assistant .ai-md-body');
+              if (bodies.length <= prevCount) return false;
               const lastBody = bodies[bodies.length - 1];
-              if (!lastBody) return false;
-              const text = (lastBody.textContent || '').trim();
+              const text = (lastBody?.textContent || '').trim();
               return text.length > 0 && !text.includes('กำลังคิดและเตรียมคำตอบ');
             },
-            null,
-            { timeout: replyTimeoutMs }
+            previousReplyCount,
+            { timeout: remainingTimeout() }
           );
         } catch (err) {
-          const chatState = await page.evaluate(() => {
+          const chatState = await page.evaluate(prevCount => {
             const rows = [...document.querySelectorAll('#ai-chat-messages .ai-msg-row.is-assistant')];
             const bodies = [...document.querySelectorAll('#ai-chat-messages .ai-msg-row.is-assistant .ai-md-body')];
             return {
+              previousReplyCount: prevCount,
               assistantRowCount: rows.length,
               completedBodyCount: bodies.length,
               lastRowText: (rows.at(-1)?.textContent || '').trim(),
@@ -503,13 +513,13 @@ test('Track Me — Functional V1 Browser E2E, Responsive QA & Accessibility Suit
               sendDisabled: document.getElementById('ai-chat-send')?.disabled ?? null,
               stopVisible: !document.getElementById('ai-chat-stop')?.classList.contains('hidden')
             };
-          }).catch(() => null);
+          }, previousReplyCount).catch(() => null);
           throw new Error(
-            `Timed out waiting ${replyTimeoutMs}ms for completed AI chat response (.ai-msg-row.is-assistant .ai-md-body). `
+            `Timed out waiting ${replyTimeoutMs}ms for new completed AI chat response (.ai-msg-row.is-assistant .ai-md-body). `
             + `Chat state: ${JSON.stringify(chatState)}. Underlying error: ${err?.message || err}`
           );
         }
-        const replyText = ((await completedReplyBody.textContent()) || '').trim();
+        const replyText = ((await replyBodies.last().textContent()) || '').trim();
         assert.match(replyText, /รายรับ|รายจ่าย|บาท/, `0-token local assistant should summarize preview expenses (got: ${JSON.stringify(replyText)})`);
 
         await page.keyboard.press('Escape');
