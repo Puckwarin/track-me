@@ -27,8 +27,8 @@
   /* Semantic text tokens */
   --color-ink: #194971;
   --color-ink-secondary: #245B8C;
-  --color-ink-muted: #4E6E8E;
-  --color-ink-subtle: #6986A3;
+  --color-ink-muted: #3E6184;
+  --color-ink-subtle: #4B6B8A;
   --color-ink-inverse: #FFFFFF;
 
   /* Semantic border/divider tokens */
@@ -107,6 +107,8 @@
   --bp-2xl: 1440px;
   --bp-3xl: 1920px;
   --color-brand: #4A90D4;
+  --color-brand-fill: #2F6FAE;
+  --color-brand-fill-hover: #245B8C;
   --color-brand-dark: #194971;
   --color-brand-strong: #377BBF;
   --color-yellow: #FFF9E6;
@@ -153,8 +155,8 @@
 .tm-btn:active { transform: scale(.97); }
 .tm-btn:disabled { opacity: .5; cursor: not-allowed; }
 
-.tm-btn-primary { background: var(--color-brand); color: var(--color-ink-inverse); }
-.tm-btn-primary:hover { background: var(--color-brand-strong); }
+.tm-btn-primary { background: var(--color-brand-fill, #2F6FAE); color: var(--color-ink-inverse); }
+.tm-btn-primary:hover { background: var(--color-brand-fill-hover, #245B8C); }
 .tm-btn-secondary, .tm-btn-accent { background: var(--color-mint); color: var(--color-ink); }
 .tm-btn-secondary:hover, .tm-btn-accent:hover { background: var(--color-primary-400); }
 .tm-btn-success { background: var(--color-success); color: var(--color-ink-inverse); }
@@ -479,7 +481,7 @@
   border: 0;
 }
 .tm-focus-visible:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--color-primary-300) 60%, white);
+  outline: 3px solid var(--color-brand-fill, #2F6FAE);
   outline-offset: 2px;
 }
 
@@ -524,14 +526,16 @@
   --color-surface-overlay: #EAF3FD;
   --color-ink: #194971;
   --color-ink-secondary: #245B8C;
-  --color-ink-muted: #4E6E8E;
-  --color-ink-subtle: #6986A3;
+  --color-ink-muted: #3E6184;
+  --color-ink-subtle: #4B6B8A;
   --color-ink-inverse: #FFFFFF;
   --color-border: #D4E4F5;
   --color-border-strong: #B8D3EE;
   --color-divider: #E3ECF7;
 
   --color-brand: #4A90D4;
+  --color-brand-fill: #2F6FAE;
+  --color-brand-fill-hover: #245B8C;
   --color-brand-dark: #194971;
   --color-brand-strong: #377BBF;
   --color-yellow: #FFF9E6;
@@ -550,8 +554,8 @@
   --color-slate-100: #EAF3FD;
   --color-slate-200: #E3ECF7;
   --color-slate-300: #B8D3EE;
-  --color-slate-400: #6986A3;
-  --color-slate-500: #4E6E8E;
+  --color-slate-400: #4B6B8A;
+  --color-slate-500: #3E6184;
   --color-slate-600: #2C5C8A;
   --color-slate-700: #245B8C;
   --color-slate-800: #194971;

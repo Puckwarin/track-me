@@ -4,14 +4,14 @@
   --hx-soft: #EAF3FD;
   --hx-line: #D4E4F5;
   --hx-ink: #194971;
-  --hx-muted: #4E6E8E;
+  --hx-muted: #3E6184;
   --hx-brand: #4A90D4;
   --hx-brand-strong: #2C6BA8;
   --hx-track: #D6E4F3;
   --hx-protein-bg: #DCEBFC; --hx-protein-fg: #194971; --hx-protein-bar: #4A90D4;
   --hx-carb-bg: #CBE6FA;    --hx-carb-fg: #194971;    --hx-carb-bar: #5B9BD5;
   --hx-fat-bg: #E7F2FD;     --hx-fat-fg: #194971;     --hx-fat-bar: #8FC2EC;
-  --hx-plan-bg: #EAF3FD;    --hx-plan-fg: #194971;    --hx-plan-btn: #4A90D4; --hx-plan-btn-fg: #FFFFFF;
+  --hx-plan-bg: #EAF3FD;    --hx-plan-fg: #194971;    --hx-plan-btn: #2F6FAE; --hx-plan-btn-fg: #FFFFFF;
   --hx-plan-ico-bg: #CBE6FA;
   --hx-danger: #B03F58;
   --hx-ring-over: #C95B72;
@@ -104,7 +104,7 @@
 .tm-donut-legend-item.is-active:hover,
 .tm-donut-legend-item.is-active.is-selected { background: var(--hx-soft); border-color: var(--hx-brand); }
 .tm-donut-legend-item.is-active:active { transform: scale(.97); }
-.tm-donut-legend-item.is-muted { opacity: .62; background: #F8FAFD; }
+.tm-donut-legend-item.is-muted { opacity: 1; background: #F8FAFD; color: var(--hx-muted); }
 .tm-donut-legend-dot { width: .625rem; height: .625rem; border-radius: 999px; flex: none; border: 1px solid rgb(25 73 113 / .12); }
 .tm-donut-legend-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tm-donut-legend-pct { color: var(--hx-muted); font-size: .7rem; font-weight: 700; flex: none; }
@@ -302,10 +302,10 @@
   font-size: .75rem;
   font-weight: 600;
   cursor: pointer;
-  opacity: .62;
+  opacity: 1;
   transition: background-color .15s, border-color .15s, color .15s, opacity .15s;
 }
-.hs-series-btn:hover:not(:disabled) { opacity: .92; background: var(--hx-soft); }
+.hs-series-btn:hover:not(:disabled) { opacity: 1; background: var(--hx-soft); color: var(--hx-ink); }
 .hs-series-btn.is-on {
   opacity: 1;
   background: #FFFFFF;
@@ -371,7 +371,7 @@
 .hs-dot { transition: r .12s, stroke-width .12s; }
 .hs-dot.is-selected { r: 5.2; stroke-width: 2.2; }
 .hs-chart-stage [data-chart-tip] { cursor: pointer; outline: none; }
-.hs-chart-stage [data-chart-tip]:focus-visible { outline: 2px solid var(--hx-brand); outline-offset: -2px; }
+.hs-chart-stage [data-chart-tip]:focus-visible { outline: 2px solid var(--hx-brand-strong); outline-offset: -2px; }
 
 .hs-skel-line,
 .hs-skel-box {
