@@ -157,7 +157,7 @@ function render(){if(!root?.isConnected)return;const q=($r('#inv-search')?.value
   $r('#inv-swipe-hint')?.classList.toggle('hidden', !rows.some(p => !p.legacy));
   const listEl = $r('#inv-list');
   listEl.innerHTML=rows.map(p=>{const checkBlacklist=p.category==='สกินแคร์/ของใช้คน'||p.legacy;const matches=checkBlacklist?blacklist.filter(i=>String(p.ingredients||'').toLowerCase().includes(i)):[];const low=p.quantity!=null&&p.lowAt!=null&&p.quantity<=p.lowAt;const exp=p.expiryDate||null;const pao=p.openedDate&&p.paoMonths?addMonthsLocal(p.openedDate,Number(p.paoMonths)):p.paoExpiry;const remDays=p.remindDays!==undefined&&p.remindDays!==null?Number(p.remindDays):30;const expiryDays=[exp,pao].filter(Boolean).map(leftDays);const expiryStatus=expiryDays.length?(Math.min(...expiryDays)<0?'หมดอายุแล้ว':Math.min(...expiryDays)===0?'หมดอายุวันนี้':Math.min(...expiryDays)<=30?`อีก ${Math.min(...expiryDays)} วัน`:''):'';
-    const cardBody = `<div class="flex flex-wrap justify-between items-start gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5"><b class="text-sm sm:text-base text-slate-800">${esc(p.name)}</b><span class="text-xs text-slate-500">· ${esc(p.category||'อื่น ๆ')}</span>${low?'<span class="rounded-md bg-rose-100 text-rose-700 px-2 py-0.5 text-[11px] font-bold">ใกล้หมด</span>':''}${expiryStatus?`<span class="rounded-md ${Math.min(...expiryDays)<0?'bg-rose-100 text-rose-700':'bg-amber-100 text-amber-800'} px-2 py-0.5 text-[11px] font-semibold">${expiryStatus}</span>`:''}</div><details class="tm-details mt-1 text-xs text-slate-600"><summary class="tm-details-summary cursor-pointer text-slate-500 select-none"><span class="underline decoration-dotted underline-offset-2">วันเปิดใช้และอายุสินค้า</span>${detailsToggleHtml({ compact: true })}</summary><p class="mt-1">${p.openedDate?`เปิดใช้ ${esc(p.openedDate)} · `:''}${p.paoMonths?`PAO ${esc(p.paoMonths)} เดือน · หมดอายุหลังเปิด ${pao?`${esc(pao)} (${leftDays(pao)<0?'เลยกำหนด':`อีก ${leftDays(pao)} วัน`})`:'-'} · `:''}${exp?`ควรใช้ก่อน ${esc(exp)} (${leftDays(exp)<0?'เลยกำหนด':`อีก ${leftDays(exp)} วัน`}) · `:''}${(exp||pao)?`เตือนหมดอายุ: ${esc(remindLabel(remDays))}`:''}</p></details></div>${!p.legacy?`<div class="flex items-center gap-2 shrink-0 bg-slate-50 border border-slate-200 rounded-2xl p-1"><button type="button" data-step-product="${esc(p.id)}" data-delta="-1" class="w-11 h-11 rounded-xl bg-white border border-slate-200 text-rose-600 font-bold text-lg flex items-center justify-center active:scale-95 shadow-xs" aria-label="ลดจำนวน ${esc(p.name)}">−</button><div class="min-w-[3.75rem] text-center px-1"><b class="text-base text-slate-800 block leading-tight">${p.quantity==null?'-':esc(p.quantity)}</b><span class="text-[11px] text-slate-500 block truncate max-w-[4.5rem]">${esc(p.unit||'หน่วย')}</span></div><button type="button" data-step-product="${esc(p.id)}" data-delta="1" class="w-11 h-11 rounded-xl bg-brand text-white font-bold text-lg flex items-center justify-center active:scale-95 shadow-xs" aria-label="เพิ่มจำนวน ${esc(p.name)}">+</button></div>`:''}</div>${p.lowAt!=null?`<p class="text-[11px] text-slate-500">เตือนซื้อเพิ่มเมื่อเหลือ ≤ ${esc(p.lowAt)} ${esc(p.unit||'หน่วย')}</p>`:''}${matches.length?`<p class="text-xs font-semibold text-rose-700">⚠️ ส่วนผสมใน blacklist: ${esc(matches.join(', '))}</p>`:''}${p.ingredients?`<p class="text-xs">ส่วนผสม: ${esc(p.ingredients)}</p>`:''}${p.pros?`<p class="text-xs text-green-700">ข้อดี: ${esc(p.pros)}</p>`:''}${p.cons?`<p class="text-xs text-rose-700">ข้อเสีย: ${esc(p.cons)}</p>`:''}`;
+    const cardBody = `<div class="flex flex-wrap justify-between items-start gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5"><b class="text-sm sm:text-base text-slate-800">${esc(p.name)}</b><span class="text-xs text-slate-500">· ${esc(p.category||'อื่น ๆ')}</span>${low?'<span class="rounded-md bg-rose-100 text-rose-700 px-2 py-0.5 text-[11px] font-bold">ใกล้หมด</span>':''}${expiryStatus?`<span class="rounded-md ${Math.min(...expiryDays)<0?'bg-rose-100 text-rose-700':'bg-amber-100 text-amber-800'} px-2 py-0.5 text-[11px] font-semibold">${expiryStatus}</span>`:''}</div><details class="tm-details mt-1 text-xs text-slate-600"><summary class="tm-details-summary cursor-pointer text-slate-500 select-none"><span class="underline decoration-dotted underline-offset-2">วันเปิดใช้และอายุสินค้า</span>${detailsToggleHtml({ compact: true })}</summary><p class="mt-1">${p.openedDate?`เปิดใช้ ${esc(p.openedDate)} · `:''}${p.paoMonths?`PAO ${esc(p.paoMonths)} เดือน · หมดอายุหลังเปิด ${pao?`${esc(pao)} (${leftDays(pao)<0?'เลยกำหนด':`อีก ${leftDays(pao)} วัน`})`:'-'} · `:''}${exp?`ควรใช้ก่อน ${esc(exp)} (${leftDays(exp)<0?'เลยกำหนด':`อีก ${leftDays(exp)} วัน`}) · `:''}${(exp||pao)?`เตือนหมดอายุ: ${esc(remindLabel(remDays))}`:''}</p></details></div>${!p.legacy?`<div class="flex items-center gap-2 shrink-0 bg-slate-50 border border-slate-200 rounded-2xl p-1"><button type="button" data-step-product="${esc(p.id)}" data-delta="-1" class="w-11 h-11 rounded-xl bg-white border border-slate-200 text-rose-600 font-bold text-lg flex items-center justify-center active:scale-95 shadow-xs" aria-label="ลดจำนวน ${esc(p.name)}">−</button><div class="min-w-[3.75rem] text-center px-1"><b class="text-base text-slate-800 block leading-tight">${p.quantity==null?'-':esc(p.quantity)}</b><span class="text-[11px] text-slate-500 block truncate max-w-[4.5rem]">${esc(p.unit||'หน่วย')}</span></div><button type="button" data-step-product="${esc(p.id)}" data-delta="1" class="w-11 h-11 rounded-xl bg-brand-fill text-white font-bold text-lg flex items-center justify-center hover:bg-brand-fill-hover active:scale-95 shadow-xs" aria-label="เพิ่มจำนวน ${esc(p.name)}">+</button></div>`:''}</div>${p.lowAt!=null?`<p class="text-[11px] text-slate-500">เตือนซื้อเพิ่มเมื่อเหลือ ≤ ${esc(p.lowAt)} ${esc(p.unit||'หน่วย')}</p>`:''}${matches.length?`<p class="text-xs font-semibold text-rose-700">⚠️ ส่วนผสมใน blacklist: ${esc(matches.join(', '))}</p>`:''}${p.ingredients?`<p class="text-xs">ส่วนผสม: ${esc(p.ingredients)}</p>`:''}${p.pros?`<p class="text-xs text-green-700">ข้อดี: ${esc(p.pros)}</p>`:''}${p.cons?`<p class="text-xs text-rose-700">ข้อเสีย: ${esc(p.cons)}</p>`:''}`;
     if (p.legacy) {
       return `<article class="rounded-2xl border ${low||matches.length?'border-rose-300 bg-rose-50':'border-slate-200 bg-white/70'} p-3.5 space-y-2 tabular-nums">${cardBody}<div class="pt-1"><span class="text-xs text-slate-500">รายการเดิมจากสกินแคร์</span></div></article>`;
     }
@@ -477,25 +477,41 @@ function openBatchInventoryModal(results, errors) {
       }
 
       const btn = $('#bi-save', m.el);
+      if (!btn) return;
       btn.disabled = true;
       btn.textContent = 'กำลังบันทึก…';
       try {
         for (const [id, patch] of updates) {
-          if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) return;
+          if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode() || !m.isSessionCurrent()) {
+            m.close();
+            return;
+          }
           await recordRepository.update(uid, 'tracked_products', id, patch);
         }
         for (let index = 0; index < records.length; index += 450) {
-          if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) return;
+          if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode() || !m.isSessionCurrent()) {
+            m.close();
+            return;
+          }
           await recordRepository.createMany(uid, 'tracked_products', records.slice(index, index + 450));
         }
-        if (!isAuthEpochCurrent(epoch, uid)) return;
+        if (!isAuthEpochCurrent(epoch, uid) || !m.isSessionCurrent()) {
+          m.close();
+          return;
+        }
         renderScanProgressStatus($r('#inv-photo-status'), { status: 'idle' });
         m.close();
         toast(`บันทึกสต๊อกแล้ว (เพิ่มใหม่ ${added}${updated ? `, อัปเดตเดิม ${updated}` : ''})`);
       } catch (err) {
-        btn.disabled = false;
-        btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึกที่เลือก`;
-        toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+        if (btn?.isConnected && m.el?.isConnected && m.isSessionCurrent()) {
+          btn.disabled = false;
+          btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึกที่เลือก`;
+        } else {
+          m.close();
+        }
+        if (isAuthEpochCurrent(epoch, uid) && m.isSessionCurrent()) {
+          toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+        }
       }
     });
   });
@@ -557,8 +573,9 @@ async function saveBlacklist() {
   if (guardPreviewWrite('การบันทึก Ingredient Blacklist')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  if (!uid) return;
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   await invSubmitLock.run('save-blacklist', async () => {
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     try {
       await recordRepository.replace(uid, 'ingredient_blacklist', {
         ...buildBlacklistPayload($r('#inv-blacklist').value), id: 'list', schemaVersion: '1.0'

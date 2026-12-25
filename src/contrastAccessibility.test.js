@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -329,5 +329,41 @@ describe('WCAG 2.2 AA Contrast Remediation & Pastel Blue Visual Identity', () =>
     expect(parseFloat(getLastRuleProps(combinedCss, '.tm-btn:disabled').opacity)).toBeLessThan(1);
     expect(parseFloat(getLastRuleProps(combinedCss, '.tm-seg-btn:disabled').opacity)).toBeLessThan(1);
     expect(parseFloat(getLastRuleProps(homeCss, '.hs-series-btn:disabled').opacity)).toBeLessThan(1);
+  });
+
+  it('uses >= 4.5:1 --color-brand-fill / --color-brand-fill-hover instead of white-on-brand or undefined brand-strong across UI components', () => {
+    const brandFill = resolveColorValue('var(--color-brand-fill)', tokens);
+    const brandFillHover = resolveColorValue('var(--color-brand-fill-hover)', tokens);
+    expect(brandFill).toBe('#2F6FAE');
+    expect(brandFillHover).toBe('#245B8C');
+    expect(contrastRatio('#FFFFFF', brandFill), `White on brand-fill (${brandFill})`).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio('#FFFFFF', brandFillHover), `White on brand-fill-hover (${brandFillHover})`).toBeGreaterThanOrEqual(4.5);
+
+    const srcDir = resolve(process.cwd(), 'src');
+    const jsFiles = readdirSync(srcDir)
+      .filter(name => name.endsWith('.js') && !name.endsWith('.test.js'));
+
+    for (const fileName of jsFiles) {
+      const code = readSrc(`src/${fileName}`);
+      expect(code, `${fileName} must not reference undefined bg-brand-strong`).not.toMatch(/bg-brand-strong\b/);
+      expect(code, `${fileName} must not pair bg-brand with text-white`).not.toMatch(/\bbg-brand\b(?![\w-])[^`'">\n]*\btext-white\b|\btext-white\b[^`'">\n]*\bbg-brand\b(?![\w-])/);
+    }
+
+    for (const fileName of ['workout.js', 'chatWidget.js', 'planner.js', 'inventory.js', 'pwaInstall.js']) {
+      const code = readSrc(`src/${fileName}`);
+      expect(code, `${fileName} should apply bg-brand-fill text-white`).toMatch(/\bbg-brand-fill\s+text-white\b/);
+    }
+
+    // Verify interactive buttons using bg-brand-fill text-white define hover/disabled states explicitly
+    const interactiveExpectations = [
+      { file: 'src/workout.js', pattern: /data-start-workout="[^"]*"[^>]*bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover/ },
+      { file: 'src/chatWidget.js', pattern: /bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover/ },
+      { file: 'src/planner.js', pattern: /data-pl-quick-add="[^"]*"[^>]*bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover/ },
+      { file: 'src/planner.js', pattern: /\$\{isCurrent \? 'disabled' : ''\}[\s\S]*bg-brand-fill text-white border-brand-fill opacity-75 cursor-default/ },
+      { file: 'src/inventory.js', pattern: /data-step-product="[^"]*"[^>]*bg-brand-fill text-white font-bold[^>]*hover:bg-brand-fill-hover/ }
+    ];
+    for (const check of interactiveExpectations) {
+      expect(readSrc(check.file), `${check.file} interactive state contrast class check`).toMatch(check.pattern);
+    }
   });
 });

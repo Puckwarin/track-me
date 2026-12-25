@@ -5,10 +5,13 @@ import {
   getDocs,
   query,
   runTransaction,
+  serverTimestamp,
   setDoc,
-  where
+  where,
+  writeBatch
 } from 'firebase/firestore';
 import { db } from '../firestore.js';
+import { buildRuntimeErrorPayloads } from '../runtimeErrorMonitor.js';
 
 /**
  * Firestore adapter for the V1 repository.
@@ -146,6 +149,22 @@ export function createFirestoreRecordStore(database = db) {
         transaction.delete(ref);
         return true;
       });
+    },
+
+    async createRuntimeErrorLogs(uid, reports) {
+      if (typeof uid !== 'string' || !uid) throw new Error('invalid_uid');
+      if (!Array.isArray(reports) || !reports.length || reports.length > 450) {
+        throw new Error('invalid_record_batch');
+      }
+      const payloads = buildRuntimeErrorPayloads(reports, () => serverTimestamp());
+      if (!payloads.length) return 0;
+      const colRef = collectionRef(uid, 'runtime_error_logs');
+      const batch = writeBatch(database);
+      payloads.forEach(payload => {
+        batch.set(doc(colRef), payload);
+      });
+      await batch.commit();
+      return payloads.length;
     }
   });
 }

@@ -190,6 +190,53 @@ emuTest('Phase 1 Firestore Emulator Persistence Integration (QA-P1-01-05-EMU, QA
     await expect(repository.list('alice', 'settings')).resolves.toHaveLength(451);
   });
 
+  it('persists runtime error logs exclusively to users/{uid}/runtime_error_logs with rules validation', async () => {
+    const db = productionEnv.authenticatedContext('alice').firestore();
+    const store = createFirestoreRecordStore(db);
+
+    const written = await store.createRuntimeErrorLogs('alice', [
+      {
+        category: 'firebase',
+        code: 'permission-denied',
+        source: 'sync',
+        occurredAt: new Date('2026-12-22T10:00:00Z'),
+        id: 'should-be-stripped',
+        kind: 'runtime_error',
+        schemaVersion: '1.0'
+      },
+      {
+        category: 'chunk',
+        code: 'ChunkLoadError',
+        source: 'onboarding-load',
+        occurredAt: new Date('2026-12-22T10:01:00Z')
+      }
+    ]);
+    expect(written).toBe(2);
+
+    await expect(getDocs(collection(db, 'users/alice/runtime_error_logs'))).rejects.toMatchObject({
+      code: 'permission-denied'
+    });
+    await expect(store.createRuntimeErrorLogs('bob', [
+      { category: 'api', code: 'E_BOB', source: 'ai-service', occurredAt: new Date('2026-12-22T10:00:00Z') }
+    ])).rejects.toMatchObject({ code: 'permission-denied' });
+
+    let adminLogs = [];
+    await productionEnv.withSecurityRulesDisabled(async context => {
+      const snap = await getDocs(collection(context.firestore(), 'users/alice/runtime_error_logs'));
+      adminLogs = snap.docs.map(item => item.data());
+    });
+    expect(adminLogs).toHaveLength(2);
+    expect(adminLogs.map(item => item.source).sort()).toEqual(['feature-load', 'sync']);
+    expect(Object.keys(adminLogs[0]).sort()).toEqual([
+      'category',
+      'code',
+      'occurredAt',
+      'receivedAt',
+      'source'
+    ]);
+    await expect(getDocs(collection(db, 'users/alice/settings'))).resolves.toMatchObject({ docs: [] });
+  });
+
   afterAll(async () => {
     await productionEnv?.cleanup();
   });

@@ -30,7 +30,8 @@ vi.mock('./sync.js', () => ({
 }));
 
 vi.mock('./preview.js', () => ({
-  guardPreviewWrite: vi.fn(() => false)
+  guardPreviewWrite: vi.fn(() => false),
+  isPreviewMode: vi.fn(() => false)
 }));
 
 vi.mock('./push.js', () => ({

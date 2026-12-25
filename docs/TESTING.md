@@ -211,10 +211,10 @@ Coverage thresholds are 10% statements, 8% branches, 7% functions, and 12% lines
 Run a focused test while iterating:
 
 ```bash
-npm test -- src/onboardingState.test.js
+npm test -- src/onboardingState.test.js src/onboarding.test.js
 ```
 
-The onboarding tests cover first-sign-in detection, existing-account bypass, saved progress/resume, optional profile skip and validation, permission-denied handling, and completion persistence.
+The onboarding tests cover first-sign-in detection, existing-account bypass, saved progress/resume, optional profile skip and validation, permission-denied handling, completion persistence, and mid-flight async session/epoch isolation across account switches, unmounts, and Escape (`src/onboarding.test.js`).
 
 ## GitHub Actions
 
@@ -250,7 +250,7 @@ For signed-in users, the app sends a small, bounded set of runtime error reports
 - A sanitized error `code` (not the error message)
 - `occurredAt` and server-generated `receivedAt` timestamps
 
-The app does not send stack traces, prompts, OCR text, health/expense records, API keys, credentials, or tokens. Reports are suppressed while signed out, deduplicated for 10 minutes, limited to five per minute per browser session, buffered in memory, and flushed in batches of at most 10 while online. A failed report is dropped and logged locally by its error code; monitoring failures do not interrupt app behavior. Client-side limits reduce accidental writes but are not a server-enforced quota.
+The app does not send stack traces, prompts, OCR text, health/expense records, API keys, credentials, or tokens. Source alias `'onboarding-load'` is normalized to allowlisted `'feature-load'` before payload construction, while unrecognized sources/categories are rejected. Reports are suppressed while signed out or in Preview mode, deduplicated for 10 minutes, limited to five per minute per browser session, buffered in memory (up to 20 entries), and flushed in batches of at most 10 while online. Failed batches (or only the failed subset returned from partial batch outcomes) are requeued up to `MAX_RETRY_ATTEMPTS = 3` with exponential backoff (`flushDelayMs * 2^(attempt - 1)`, capped at `60,000` ms) only if the originating user session epoch is still active, tracked with a `WeakSet` in `createRuntimeErrorSink` to avoid duplicate writes, and dropped cleanly after retry exhaustion or user switch/sign-out; monitoring/callback errors are absorbed and logged via `onSinkError` without interrupting app behavior. Client-side limits reduce accidental writes but are not a server-enforced quota.
 
 The dedicated rule in `firestore.rules` permits an authenticated owner to create allowlisted metadata only; reading, updating, and deleting these documents through the app are denied. Reports can be inspected by project administrators in Firebase Console. There is no automatic retention cleanup configured.
 

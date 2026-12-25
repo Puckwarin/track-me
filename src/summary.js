@@ -1,5 +1,5 @@
 import { state, registerAccountResetHook } from './state.js';
-import { isPreviewMode } from './demo.js';
+import { isPreviewMode } from './preview.js';
 import { $, esc, fmtDate, localDateStr, addDays, daysBetween, round1, toast, openModal, mondayOf, monthEndDate } from './util.js';
 import { periodStats } from './periodStats.js';
 import { bodyLatest, resolvedSleepHours, sortBodyDesc } from './bodyStats.js';
@@ -29,7 +29,7 @@ function syncChartModePref() {
   if (uid === prefsUid) return;
   prefsUid = uid;
   activeChartMode = 'combo';
-  if (!uid || typeof localStorage === 'undefined') return;
+  if (!uid || isPreviewMode() || typeof localStorage === 'undefined') return;
   try {
     const saved = localStorage.getItem(chartModeKey());
     if (HEALTH_SNAPSHOT_CHART_MODES.includes(saved)) activeChartMode = saved;
@@ -47,8 +47,12 @@ export function clearSummaryCache(uid = state.uid) {
 
 registerAccountResetHook(() => {
   current = null;
+  activeRangeDays = 14;
   activeChartMode = 'combo';
   prefsUid = null;
+  visibleSeries.weight = true;
+  visibleSeries.sleepHours = true;
+  visibleSeries.steps = true;
   if (typeof document === 'undefined') return;
   const host = $('#health-snapshot') || $('#summary-grid');
   if (host && !state.uid) host.innerHTML = '';
@@ -99,7 +103,7 @@ function buildLiveSummary() {
 }
 
 function readCachedSummary() {
-  if (!state.uid || typeof localStorage === 'undefined') return null;
+  if (!state.uid || isPreviewMode() || typeof localStorage === 'undefined') return null;
   try {
     return JSON.parse(localStorage.getItem(cacheKey()) || 'null');
   } catch {
@@ -315,7 +319,7 @@ export function renderSummary() {
 
   if (liveAll) {
     s = buildLiveSummary();
-    if (!isPreviewMode()) {
+    if (state.uid && !isPreviewMode() && typeof localStorage !== 'undefined') {
       try { localStorage.setItem(cacheKey(), JSON.stringify(s)); } catch {}
     }
   } else {
@@ -352,7 +356,7 @@ export function renderSummary() {
         const nextMode = modeBtn.dataset.hsMode;
         if (HEALTH_SNAPSHOT_CHART_MODES.includes(nextMode) && nextMode !== activeChartMode) {
           activeChartMode = nextMode;
-          if (state.uid && typeof localStorage !== 'undefined') {
+          if (state.uid && !isPreviewMode() && typeof localStorage !== 'undefined') {
             try { localStorage.setItem(chartModeKey(), nextMode); } catch {}
           }
           renderSummary();

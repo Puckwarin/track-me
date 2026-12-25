@@ -12,7 +12,7 @@ import './home.css';
 import { registerSW } from 'virtual:pwa-register';
 import { initPwaInstall } from './pwaInstall.js';
 
-import { initRuntimeErrorMonitoring, reportRuntimeError, setRuntimeErrorSink } from './runtimeErrorMonitor.js';
+import { createRuntimeErrorSink, initRuntimeErrorMonitoring, reportRuntimeError, setRuntimeErrorSink } from './runtimeErrorMonitor.js';
 import { state, on, emit, getAuthEpoch, isAuthEpochCurrent, resetCoreState, runAccountResetHooks } from './state.js';
 import { SANITIZERS } from './schema.js';
 import { $, esc, localDateStr, addDays, toast, trapFocus } from './util.js';
@@ -61,19 +61,12 @@ function loadFirestoreRuntime() {
   return firestoreRuntimePromise;
 }
 
-setRuntimeErrorSink(async (uid, reports) => {
-  if (!uid || isPreviewMode() || !Array.isArray(reports) || !reports.length) return;
-  const epoch = getAuthEpoch();
-  if (!isAuthEpochCurrent(epoch, uid)) return;
-  if (!isAuthEpochCurrent(epoch, uid)) return;
-  const records = reports.map(report => ({
-    ...report,
-    id: `runtime_error_${crypto.randomUUID()}`,
-    kind: 'runtime_error',
-    schemaVersion: '1.0'
-  }));
-  return recordRepository.createMany(uid, 'settings', records);
-});
+setRuntimeErrorSink(createRuntimeErrorSink({
+  writeLogs: (uid, reports) => firestoreRecordStore.createRuntimeErrorLogs(uid, reports),
+  getEpoch: getAuthEpoch,
+  isEpochCurrent: isAuthEpochCurrent,
+  isPreview: isPreviewMode
+}));
 initRuntimeErrorMonitoring();
 registerSW();
 initPwaInstall();

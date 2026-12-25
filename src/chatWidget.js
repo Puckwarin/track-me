@@ -992,9 +992,9 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
     if (!box.isConnected) return;
     const notes = state.assistantNotes || [];
     const feedbacks = state.userFeedback || [];
-    $('#nf-tab-notes', box).className = `chip min-h-[44px] text-xs ${tab === 'notes' ? 'bg-brand text-white font-semibold' : 'bg-slate-100 text-slate-600'}`;
+    $('#nf-tab-notes', box).className = `chip min-h-[44px] text-xs ${tab === 'notes' ? 'bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover' : 'bg-slate-100 text-slate-600 hover:bg-sky-soft'}`;
     $('#nf-tab-notes', box).textContent = `📝 โน้ต (${notes.length})`;
-    $('#nf-tab-feedback', box).className = `chip min-h-[44px] text-xs ${tab === 'feedback' ? 'bg-brand text-white font-semibold' : 'bg-slate-100 text-slate-600'}`;
+    $('#nf-tab-feedback', box).className = `chip min-h-[44px] text-xs ${tab === 'feedback' ? 'bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover' : 'bg-slate-100 text-slate-600 hover:bg-sky-soft'}`;
     $('#nf-tab-feedback', box).textContent = `💬 ส่ง Feedback (${feedbacks.length})`;
 
     const body = $('#nf-body', box);

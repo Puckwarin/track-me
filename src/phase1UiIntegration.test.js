@@ -616,6 +616,7 @@ import { mountReminders } from './reminders.js';
 import { mountFood, watchDay } from './food.js';
 import { mountLab } from './lab.js';
 import { mountBody } from './body.js';
+import { openHiwpintoSync } from './hiwpinto.js';
 import { saveLastOverviewRange } from './overviewCharts.js';
 
 function resetBatchTracker() {
@@ -1311,6 +1312,87 @@ describe('Phase 1 UI & DOM Integration: Account Transition & All 7 Modules Batch
     await pendingClick;
 
     expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+  });
+
+  it('closes batch inventory modal cleanly and suppresses stale error toast when Account A switches to Account B mid-save', async () => {
+    state.uid = 'user-A';
+    state.trackedProducts = [];
+    bumpAuthEpoch();
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    mountInventory(root);
+
+    nutritionMocks.estimateStockFromPhotos.mockResolvedValueOnce({
+      results: [{ fileName: 'soap.jpg', name: 'สบู่อาบน้ำ', remainingQuantity: 2, totalQuantity: 2, unit: 'ขวด' }],
+      errors: []
+    });
+    const photoInput = root.querySelector('#inv-photo');
+    photoInput.files = [{ name: 'soap.jpg' }];
+    await photoInput.dispatchEvent({ type: 'change', target: photoInput });
+    await flushAsync();
+
+    const modal = modalTracker.current;
+    expect(modal).toBeTruthy();
+    const saveBtn = modal.el.querySelector('#bi-save');
+
+    let rejectGate;
+    batchControl.shouldFail = true;
+    batchControl.pendingGate = new Promise((_resolve, reject) => {
+      rejectGate = reject;
+    });
+    const pendingSave = saveBtn.click();
+    await flushAsync();
+
+    // Simulate auth switch from user-A to user-B while createMany is still in flight
+    state.uid = 'user-B';
+    bumpAuthEpoch();
+    runAccountResetHooks();
+    toastCalls.length = 0;
+
+    rejectGate(new Error('network error after sign-out'));
+    await pendingSave.catch(() => {});
+    await flushAsync();
+
+    expect(modal.close).toHaveBeenCalled();
+    expect(toastCalls).toEqual([]);
+  });
+
+  it('guards Inventory blacklist save against stale session transitions', async () => {
+    state.uid = 'user-A';
+    bumpAuthEpoch();
+    const root = doc.createElement('section');
+    doc.body.appendChild(root);
+    mountInventory(root);
+
+    const blInput = root.querySelector('#inv-blacklist');
+    blInput.value = 'paraben';
+    state.uid = 'user-B';
+    bumpAuthEpoch();
+    await root.querySelector('#inv-blacklist-save').click();
+    await flushAsync();
+
+    // Verify stale epoch suppresses toast when user switches mid-call
+    firestoreMocks.setDoc.mockClear();
+    const activeUid = 'user-B';
+    let finishReplace;
+    firestoreMocks.setDoc.mockImplementationOnce(() => new Promise(resolve => { finishReplace = resolve; }));
+    const pending = root.querySelector('#inv-blacklist-save').click();
+    await flushAsync();
+    expect(state.uid).toBe(activeUid);
+    state.uid = 'user-C';
+    bumpAuthEpoch();
+    toastCalls.length = 0;
+    finishReplace();
+    await pending;
+    await flushAsync();
+    expect(toastCalls).toEqual([]);
+  });
+
+  it('points Hiwpinto first-time setup guidance to docs/SETUP.md', () => {
+    openHiwpintoSync();
+    const modal = modalTracker.current;
+    expect(modal.el.innerHTML).toContain('docs/SETUP.md');
+    expect(modal.el.innerHTML).not.toMatch(/ใน\s+SETUP\.md/);
   });
 
 });

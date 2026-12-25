@@ -236,3 +236,18 @@ Local `npm test` and `npm run test:coverage` passed `335 / 10 skipped`; lint, bu
   1. `src/contrastAccessibility.test.js` ตรวจจาก CSS rules และ tokens หลัก รวมถึง computed styles ที่สุ่มตรวจใน Playwright ไม่ได้สแกนทุก Tailwind arbitrary utility combination ครบทุกเงื่อนไข runtime ในทุก state
   2. การตรวจสภาพแสงจริงและหน้าจอมือถือจริง (iOS Safari / Android Chrome) และ Firestore Emulator (`15` tests) ยังคงสถานะเดิมตามตารางหลัก (Local Workspace ไม่มี Java 21)
 
+---
+
+## 6. Functional V1 Remediation Matrix — Defects A–D + Onboarding Async Safety (`v7.0.0`)
+
+> **หมายเหตุขอบเขต:** บันทึกผลเฉพาะขอบเขตที่แก้ไขและทดสอบได้จริงใน Local Workspace (`npm test` `68 passed | 2 skipped (70)` files, `507 passed | 16 skipped (523)` tests; Coverage `49.9%` Stmts / `42.24%` Branch / `52.52%` Funcs / `53.82%` Lines); ส่วน `test:rules`, `test:persistence` (`BLOCKED`: ไม่มี `java`) และ `test:e2e` (`BLOCKED`: ไม่มี `/ms-playwright/chromium-1260/chrome-linux64/chrome`) ยังรันไม่ได้ในสภาพแวดล้อมนี้ จึง **ยังไม่ถือว่าผ่านการรับรอง Functional V1 หรือ WCAG 2.2 AA ครบถ้วน**
+
+| Defect / Item | ขอบเขตที่ตรวจจริง | หลักฐานอ้างอิง | Test Status | หมายเหตุ / Blocker |
+| --- | --- | --- | --- | --- |
+| **Defect A — Telemetry allowlist & bounded retry (`runtime_error_logs`)** | Normalize `'onboarding-load'` → `'feature-load'` โดยไม่แก้ `firestore.rules`; session-epoch guard + bounded requeue/exponential backoff + partial-batch retry + `WeakSet` idempotency + backup/restore exclusion | `src/runtimeErrorMonitor.js`, `src/runtimeErrorMonitor.test.js` (`10` unit tests), `src/persistenceIntegration.test.js` (Emulator assertion added) | `PASS` (Unit) / `BLOCKED` (Local Emulator) | Local `test:persistence` / `test:rules` `BLOCKED` เพราะขาด Java 21 (`Could not spawn java -version`) |
+| **Defect B — Reports CSV / Detail safety (`reports.js`)** | ลำดับ detail `merchant` → `title` → `note` → `category`; formula neutralization (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, leading spaces), numeric negative `-150` ไม่ใส่ prefix, UTF-8 BOM + CRLF | `src/reports.test.js` (`4` tests), `src/util.js` (`csvCell`) | `PASS` | Spreadsheet import บน Excel/Numbers จริงยัง `NOT RUN` (`DQ-12`) |
+| **Defect C — Summary unloaded vs empty cache isolation (`summary.js`)** | Alice unloaded/loaded vs Charlie unloaded skeleton, re-login cache restoration, และ `clearSummaryCache('alice')` | `src/summary.test.js` (`3` tests) | `PASS` | Unit test ด้วย `FakeStorage` |
+| **Defect D — 5-Module Contrast States (`contrastAccessibility.test.js`)** | ตรวจ class state (hover/disabled) สำหรับปุ่ม `bg-brand-fill text-white` ใน `workout.js`, `chatWidget.js`, `planner.js`, `inventory.js` และ `pwaInstall.js` ร่วมกับ token contrast checks | `src/contrastAccessibility.test.js` (`6` tests), `npm run build` | `PASS` (Unit/Static CSS) / `BLOCKED` (Local E2E) | `npm run test:e2e` `BLOCKED` ในเครื่องเพราะขาด Chromium binary (`chromium-1260`); อุปกรณ์จริงยัง `NOT RUN` |
+| **Onboarding Async Account/Session Safety (`onboarding.js`)** | `isSessionCurrent(uid, epoch)` + `registerAccountResetHook` + `status.isConnected`/`button.isConnected` กัน stale AI test, Push enable, และ Profile save error toast ข้ามบัญชี / Escape / unmount | `src/onboarding.js`, `src/onboarding.test.js` (`5` tests) | `PASS` | Unit + FakeElement DOM harness; Live 2-account staging QA ยัง `BLOCKED` |
+
+

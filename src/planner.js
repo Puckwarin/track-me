@@ -1028,7 +1028,7 @@ export function renderPlanner() {
             nextAttrs: 'data-pl-week-shift="1"',
             showArrows: true
           })}
-          <button type="button" data-pl-quick-add="${esc(selectedDate)}" class="chip min-h-[44px] bg-brand text-white font-semibold">${iconSvg('plus', { size: 14 })} เพิ่มงาน</button>
+          <button type="button" data-pl-quick-add="${esc(selectedDate)}" class="chip min-h-[44px] bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })} เพิ่มงาน</button>
         </div>
       </div>
       <button type="button" data-pl-collapse class="pl-collapse-btn" aria-expanded="true" aria-label="หุบ Weekly Planner" title="หุบ">${iconSvg('chevron-up', { size: 16 })}</button>
@@ -1042,7 +1042,7 @@ export function renderPlanner() {
       </div>` : ''}
       <div class="pl-day-panel ${shouldFlash ? 'pl-feedback-flash' : ''} rounded-2xl border border-slate-200/80 bg-slate-50/45 p-2.5 sm:p-3 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2 tabular-nums">
-          <span class="text-xs sm:text-sm font-bold text-slate-800">วัน${WEEKDAYS[weekdayIdx(selectedDate)]} · ${esc(fmtDate(selectedDate))}${selectedDate === today ? ' <span class="text-[10px] px-1.5 py-0.5 rounded bg-brand text-white ml-1">วันนี้</span>' : ''}</span>
+          <span class="text-xs sm:text-sm font-bold text-slate-800">วัน${WEEKDAYS[weekdayIdx(selectedDate)]} · ${esc(fmtDate(selectedDate))}${selectedDate === today ? ' <span class="text-[10px] px-1.5 py-0.5 rounded bg-brand-fill text-white ml-1">วันนี้</span>' : ''}</span>
           <span class="text-[11px] sm:text-xs text-slate-500">${selectedDone}/${selectedItems.length} เสร็จ</span>
         </div>
         <div class="pl-task-list">${renderTaskListHtml(selectedDate)}</div>
@@ -1083,7 +1083,7 @@ function openRescheduleModal(kind, fromDate, id) {
     const isCurrent = d === fromDate;
     return `<button type="button" data-mv-to="${d}" ${isCurrent ? 'disabled' : ''} class="min-h-[44px] py-1.5 px-1 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center transition ${
       isCurrent
-        ? 'bg-brand text-white border-brand opacity-75 cursor-default'
+        ? 'bg-brand-fill text-white border-brand-fill opacity-75 cursor-default'
         : 'bg-white border-slate-200 text-slate-700 hover:bg-sky-soft'
     }">
       <span>${WEEKDAYS[i]}</span>
@@ -1255,14 +1255,14 @@ function openRoutinesModal(opts = {}) {
       const active = btn.dataset.rtDays === activePreset;
       btn.className = `px-2.5 py-1.5 min-h-[44px] rounded-lg border text-[11px] font-semibold transition ${
         active
-          ? 'bg-brand text-white border-brand'
+          ? 'bg-brand-fill text-white border-brand-fill hover:bg-brand-fill-hover'
           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
       }`;
     });
     const daysEl = $('#rt-days', m.el);
     if (!daysEl) return;
     daysEl.innerHTML = WEEKDAYS.map((wd, idx) => `
-      <button type="button" data-rt-d="${idx}" class="min-h-[44px] py-1.5 rounded-xl border text-xs font-semibold ${pickedDays.has(idx) ? 'bg-brand text-white border-brand' : 'bg-white border-slate-200 text-slate-600'}">${wd}</button>
+      <button type="button" data-rt-d="${idx}" class="min-h-[44px] py-1.5 rounded-xl border text-xs font-semibold ${pickedDays.has(idx) ? 'bg-brand-fill text-white border-brand-fill hover:bg-brand-fill-hover' : 'bg-white border-slate-200 text-slate-600 hover:bg-sky-soft'}">${wd}</button>
     `).join('');
   };
 

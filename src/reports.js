@@ -35,6 +35,30 @@ const recordRepository = createRecordRepository(firestoreRecordStore);
 
 let root, data = null;
 
+export function resolveExpenseReportDetail(item) {
+  return [item?.merchant, item?.title, item?.note, item?.category]
+    .map(value => String(value ?? '').trim())
+    .find(Boolean) || '';
+}
+
+export function buildExpenseReportCsvRows(expenses = []) {
+  const expExportRows = (expenses || [])
+    .filter(x => x && x.type !== 'transfer')
+    .slice()
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  return [
+    ['วันที่', 'ประเภท', 'หมวดหมู่', 'รายละเอียด', 'จำนวนเงิน', 'หมายเหตุ'],
+    ...expExportRows.map(x => [
+      x.date || '',
+      x.type === 'income' ? 'รายรับ' : 'รายจ่าย',
+      x.category || 'อื่น ๆ',
+      resolveExpenseReportDetail(x),
+      Number(x.amount) || 0,
+      x.note || ''
+    ])
+  ];
+}
+
 export function resetReportState() {
   data = null;
   if (!root) return;
@@ -375,7 +399,7 @@ function renderReportPreview(d) {
           esc(fmtDate(x.date)),
           esc(TYPE_TH[x.type] || 'รายจ่าย'),
           esc(x.category || 'อื่น ๆ'),
-          esc(x.note || x.title || '—'),
+          esc(resolveExpenseReportDetail(x) || '—'),
           `${x.type === 'income' ? '+' : '-'}฿${Math.round(Number(x.amount) || 0).toLocaleString()}`
         ]))
       : '<p class="text-sm text-slate-500">ไม่มีรายการรายรับ-รายจ่ายในช่วงนี้</p>');
@@ -454,16 +478,12 @@ async function csv() {
     .filter(r => typeof r.weight === 'number' || r.bust != null || r.waist != null || r.hip != null || r.arm != null || r.thigh != null)
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date));
-  const expExportRows = d.expenses
-    .filter(x => x.type !== 'transfer')
-    .slice()
-    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   const rows = {
     period: [['เริ่ม', 'สิ้นสุด', 'ปริมาณ', 'หมายเหตุ'], ...d.period.map(p => [p.start, p.end || '', p.flow || '', p.note || ''])],
     symptoms: [['วันที่', ...SYMPTOMS.map(s => s[1]), 'อารมณ์(1-5)', 'เครียด(1-5)', 'หมายเหตุ'], ...d.symptoms.sort((a, b) => a.date.localeCompare(b.date)).map(r => [r.date, ...SYMPTOMS.map(([k]) => r.symptoms?.[k] ?? 0), r.mood ?? '', r.stress ?? '', r.note || ''])],
     body: [['วันที่', 'น้ำหนัก(กก.)', 'อก(ซม.)', 'เอว(ซม.)', 'สะโพก(ซม.)', 'แขน(ซม.)', 'ขา(ซม.)', 'หมายเหตุ'], ...bodyExportRows.map(r => [r.date, r.weight ?? '', r.bust ?? '', r.waist ?? '', r.hip ?? '', r.arm ?? '', r.thigh ?? '', r.note || ''])],
     sleep: [['วันที่', 'ชั่วโมงนอน', 'นาทีนอน', 'หลับลึก(นาที)', 'หลับตื้น(นาที)', 'REM(นาที)', 'เข้านอน', 'ตื่นนอน', 'ก้าวเดิน', 'ระยะทาง(กม.)', 'kcalกิจกรรม', 'หมายเหตุ'], ...sleepExportRows.map(r => [r.date, resolvedSleepHours(r) ?? '', r.sleepMinutes ?? '', r.deepSleepMin ?? '', r.lightSleepMin ?? '', r.remSleepMin ?? '', r.bedTime || '', r.wakeTime || '', r.steps ?? '', r.distanceKm ?? '', r.activeKcal ?? '', r.note || ''])],
-    expense: [['วันที่', 'ประเภท', 'หมวดหมู่', 'รายละเอียด', 'จำนวนเงิน', 'หมายเหตุ'], ...expExportRows.map(x => [x.date || '', x.type === 'income' ? 'รายรับ' : 'รายจ่าย', x.category || 'อื่น ๆ', x.title || '', Number(x.amount) || 0, x.note || ''])],
+    expense: buildExpenseReportCsvRows(d.expenses),
     lab: [['วันที่', 'รายการ', 'ผล', 'หน่วย', 'อ้างอิงต่ำสุด', 'อ้างอิงสูงสุด', 'หมายเหตุ'], ...state.labs.filter(l => l.date >= d.from && l.date <= d.to).sort((a, b) => a.date.localeCompare(b.date)).map(l => [l.date, l.name, l.value, l.unit || '', l.refLow ?? '', l.refHigh ?? '', l.note || ''])],
     workout: buildWorkoutCsvRows(d.workouts),
     food: [['วันที่', 'มื้อ', 'เมนู', 'kcal', 'โปรตีน', 'คาร์บ', 'ไขมัน', 'น้ำตาล', 'โซเดียม(mg)'], ...d.food.sort((a, b) => a.date.localeCompare(b.date)).map(r => [r.date, resolveRecordMealName(r, getMeals()) || r.meal || '', r.name, r.calories, r.protein, r.carbs, r.fat, r.sugar ?? '', r.sodium ?? ''])]

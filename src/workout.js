@@ -2504,7 +2504,7 @@ function renderWeekStrip() {
             ${(metricLine || sessionEval || notesText) ? `<div class="text-[11px] text-slate-600 tabular-nums break-words">${esc(metricLine)}${sessionEval ? `${metricLine ? ' · ' : ''}<span class="text-brand-dark font-medium">${esc(sessionEval)}</span>` : ''}${notesText ? ` <span class="text-slate-500">· ${esc(notesText)}</span>` : ''}</div>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-            ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-brand text-white font-semibold hover:bg-brand-strong min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
+            ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
             ${w.status === 'planned' ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-700 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จ</button>` : ''}
             <div class="tm-row-actions">
               <button type="button" data-edit-workout="${esc(w.id)}" class="tm-row-action-btn" aria-label="แก้ไข ${esc(titleLabel)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
@@ -2672,7 +2672,7 @@ function renderWorkoutCalendarSelectedBar() {
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 text-xs">
-            ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-brand text-white font-semibold hover:bg-brand-strong min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
+            ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
             ${isPlan ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-700 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จ</button>` : ''}
             <button type="button" data-edit-workout="${esc(w.id)}" class="chip bg-slate-100 text-slate-700 min-h-[44px]">${iconSvg('edit-square', { size: 13 })} แก้ไข</button>
             ${!isPlan ? `<button type="button" data-again="${esc(w.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">ทำซ้ำ</button>` : ''}

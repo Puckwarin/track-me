@@ -140,7 +140,7 @@ export function openHiwpintoSync() {
   const m = openModal(`<div class="flex justify-between items-center mb-3"><h3 class="font-bold text-lg text-slate-800">Sync Data Hiwpinto</h3><button type="button" data-close class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button></div>
     <p class="text-sm text-slate-600">แอปจะไม่เก็บรหัสผ่าน Hiwpinto ของคุณ ใช้งานง่าย ๆ ใน 2 ขั้นตอน: เปิดหน้าบิลสัปดาห์ก่อนหน้า สัปดาห์ปัจจุบัน หรือสัปดาห์ถัดไปใน Hiwpinto แล้วกดปุ่ม Bookmark เพื่อดึงข้อมูล จากนั้นกลับมากดวางที่นี่</p>
     <a class="btn btn-soft inline-flex mt-2" href="https://hiwpinto.com/hippinto/customer-portal/" target="_blank" rel="noopener noreferrer">${iconSvg('external-link', { size: 14 })} เปิด Hiwpinto</a>
-    <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm"><h4 class="font-semibold">การตั้งค่า Bookmark ครั้งแรก</h4><p class="mt-1 text-slate-600">กด “คัดลอก Sync Helper” แล้วสร้าง Bookmark ชื่อ “Sync Hiwpinto” โดยวางโค้ดในช่อง URL ดูขั้นตอนละเอียดใน SETUP.md</p></div>
+    <div class="mt-3 rounded-xl bg-slate-50 p-3 text-sm"><h4 class="font-semibold">การตั้งค่า Bookmark ครั้งแรก</h4><p class="mt-1 text-slate-600">กด “คัดลอก Sync Helper” แล้วสร้าง Bookmark ชื่อ “Sync Hiwpinto” โดยวางโค้ดในช่อง URL ดูขั้นตอนละเอียดใน docs/SETUP.md</p></div>
     <div class="mt-3 rounded-xl bg-white border border-slate-100 p-3 text-sm"><h4 class="font-semibold">การใช้งาน</h4><p class="mt-1 text-slate-600">เปิดบิลสัปดาห์ก่อนหน้า ปัจจุบัน หรือถัดไปใน Hiwpinto → กด Bookmark “Sync Hiwpinto” → กลับมาวางจาก Clipboard แล้วตรวจรายการก่อนนำเข้า</p></div>
     <div class="mt-3">
       <label class="lbl" for="hp-week-mode">ช่วงสัปดาห์ที่ต้องการอ่าน</label>

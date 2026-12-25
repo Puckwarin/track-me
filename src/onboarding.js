@@ -1,6 +1,6 @@
 import { createRecordRepository } from './repositories/recordRepository.js';
 import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
-import { state } from './state.js';
+import { getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook, state } from './state.js';
 import { isPreviewMode } from './preview.js';
 import { $, toast, trapFocus } from './util.js';
 import { iconSvg, iconBubble } from './icons.js';
@@ -54,6 +54,7 @@ const AI_PROVIDERS = {
 };
 
 let activeUid = null;
+let activeEpoch = null;
 let currentStep = 1;
 let profileDraft = {};
 let aiDrafts = {};
@@ -61,6 +62,16 @@ let selectedAiProvider = 'gemini';
 let releaseFocusTrap = () => {};
 let escHandler = null;
 let triggerEl = null;
+
+function isSessionCurrent(uid = activeUid, epoch = activeEpoch) {
+  return Boolean(
+    uid
+    && activeUid === uid
+    && activeEpoch === epoch
+    && !isPreviewMode()
+    && isAuthEpochCurrent(epoch, uid)
+  );
+}
 
 function cleanupAccessibilityHandlers() {
   releaseFocusTrap();
@@ -72,11 +83,16 @@ function cleanupAccessibilityHandlers() {
 }
 
 function setStatus(element, message, kind = 'info') {
+  if (!element) return;
   element.className = `text-xs ${kind === 'error' ? 'text-rose-600' : kind === 'success' ? 'text-green-700' : 'text-slate-500'}`;
   element.textContent = message;
 }
 
 function persistStep(step) {
+  if (!isSessionCurrent()) {
+    unmountOnboarding();
+    return;
+  }
   if (!progressStore.setStep(activeUid, step)) {
     toast('บันทึกความคืบหน้าไม่ได้ อาจแสดงหน้านี้อีกครั้งเมื่อเปิดแอปใหม่', 'err');
   }
@@ -85,12 +101,20 @@ function persistStep(step) {
 }
 
 function advance() {
+  if (!isSessionCurrent()) {
+    unmountOnboarding();
+    return;
+  }
   if (currentStep < ONBOARDING_STEP_COUNT) persistStep(currentStep + 1);
 }
 
 function render() {
   cleanupAccessibilityHandlers();
   const root = $('#onboarding-root');
+  if (!root || !isSessionCurrent()) {
+    unmountOnboarding();
+    return;
+  }
   const year = new Date().getFullYear();
   const progressPercent = Math.round(currentStep / ONBOARDING_STEP_COUNT * 100);
   const brandIconUrl = `${import.meta.env.BASE_URL || '/'}icon-192.png`;
@@ -191,12 +215,16 @@ function render() {
   escHandler = e => {
     if (e.key === 'Escape') {
       e.preventDefault();
+      if (!isSessionCurrent()) {
+        unmountOnboarding();
+        return;
+      }
       if (currentStep < ONBOARDING_STEP_COUNT) advance();
       else unmountOnboarding();
     }
   };
   document.addEventListener('keydown', escHandler);
-  $('#onb-next', root).focus();
+  $('#onb-next', root)?.focus?.();
 }
 
 function mountProfileFields(root) {
@@ -209,9 +237,11 @@ function mountProfileFields(root) {
     adjust: '#onb-goal'
   };
   for (const [key, selector] of Object.entries(fields)) {
-    $(selector, root).value = profileDraft[key] ?? (key === 'activity' ? 'light' : key === 'adjust' ? '0' : '');
-    $(selector, root).addEventListener('input', () => { profileDraft[key] = $(selector, root).value; });
-    $(selector, root).addEventListener('change', () => { profileDraft[key] = $(selector, root).value; });
+    const el = $(selector, root);
+    if (!el) continue;
+    el.value = profileDraft[key] ?? (key === 'activity' ? 'light' : key === 'adjust' ? '0' : '');
+    el.addEventListener('input', () => { profileDraft[key] = el.value; });
+    el.addEventListener('change', () => { profileDraft[key] = el.value; });
   }
 }
 
@@ -235,6 +265,12 @@ function mountAiSetup(root) {
   updateProvider();
 
   $('#onb-ai-save', root).addEventListener('click', () => {
+    const uid = activeUid;
+    const epoch = activeEpoch;
+    if (!isSessionCurrent(uid, epoch)) {
+      unmountOnboarding();
+      return;
+    }
     try {
       AI_PROVIDERS[selectedAiProvider].setKey(keyInput.value);
       aiDrafts[selectedAiProvider] = keyInput.value.trim();
@@ -246,6 +282,12 @@ function mountAiSetup(root) {
   $('#onb-ai-test', root).addEventListener('click', async event => {
     const provider = AI_PROVIDERS[selectedAiProvider];
     const button = event.currentTarget;
+    const uid = activeUid;
+    const epoch = activeEpoch;
+    if (!isSessionCurrent(uid, epoch)) {
+      unmountOnboarding();
+      return;
+    }
     if (!keyInput.value.trim()) {
       setStatus(status, 'ใส่ API Key ก่อนทดสอบ หรือข้ามขั้นตอนนี้ได้', 'error');
       return;
@@ -256,11 +298,13 @@ function mountAiSetup(root) {
       provider.setKey(keyInput.value);
       aiDrafts[selectedAiProvider] = keyInput.value.trim();
       const result = await provider.test();
+      if (!status.isConnected || !isSessionCurrent(uid, epoch)) return;
       setStatus(status, `เชื่อมต่อสำเร็จ${result.model ? ` (โมเดล ${result.model})` : ''}`, 'success');
     } catch (error) {
+      if (!status.isConnected || !isSessionCurrent(uid, epoch)) return;
       setStatus(status, error.message === 'NO_KEY' ? 'ยังไม่ได้ใส่ API Key' : `ทดสอบไม่สำเร็จ: ${error.message}`, 'error');
     } finally {
-      button.disabled = false;
+      if (button.isConnected && isSessionCurrent(uid, epoch)) button.disabled = false;
     }
   });
 }
@@ -269,16 +313,30 @@ function mountNotifications(root) {
   const button = $('#onb-push-enable', root);
   const status = $('#onb-push-status', root);
   button.addEventListener('click', async () => {
+    const uid = activeUid;
+    const epoch = activeEpoch;
+    if (!isSessionCurrent(uid, epoch)) {
+      unmountOnboarding();
+      return;
+    }
     button.disabled = true;
     setStatus(status, 'กำลังตั้งค่าการแจ้งเตือน...');
     const result = await runNotificationSetup(() => enablePushNotifications());
-    if (result.ok) setStatus(status, 'เปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว', 'success');
-    else setStatus(status, result.message || 'เปิดการแจ้งเตือนไม่สำเร็จ คุณยังข้ามขั้นตอนนี้ได้', 'error');
-    button.disabled = false;
+    if (status.isConnected && isSessionCurrent(uid, epoch)) {
+      if (result.ok) setStatus(status, 'เปิดการแจ้งเตือนบนอุปกรณ์นี้แล้ว', 'success');
+      else setStatus(status, result.message || 'เปิดการแจ้งเตือนไม่สำเร็จ คุณยังข้ามขั้นตอนนี้ได้', 'error');
+    }
+    if (button.isConnected && isSessionCurrent(uid, epoch)) button.disabled = false;
   });
 }
 
 function handleNext() {
+  const uid = activeUid;
+  const epoch = activeEpoch;
+  if (!isSessionCurrent(uid, epoch)) {
+    unmountOnboarding();
+    return;
+  }
   if (currentStep === 2) {
     const fields = {
       sex: $('#onb-sex').value,
@@ -297,14 +355,16 @@ function handleNext() {
       const profile = { ...result.profile, updatedAt: new Date() };
       state.profile = { ...(state.profile || {}), ...profile };
       refreshProfile();
-      recordRepository.upsert(activeUid, 'settings', 'profile', { profile, updatedAt: profile.updatedAt })
-        .catch(error => toast('บันทึกโปรไฟล์ไม่สำเร็จ: ' + error.message, 'err'));
+      recordRepository.upsert(uid, 'settings', 'profile', { profile, updatedAt: profile.updatedAt })
+        .catch(error => {
+          if (isSessionCurrent(uid, epoch)) toast('บันทึกโปรไฟล์ไม่สำเร็จ: ' + error.message, 'err');
+        });
     }
     advance();
     return;
   }
   if (currentStep === ONBOARDING_STEP_COUNT) {
-    if (!progressStore.complete(activeUid)) {
+    if (!progressStore.complete(uid)) {
       toast('บันทึกสถานะเสร็จสิ้นไม่ได้ อาจแสดง onboarding อีกครั้งเมื่อเปิดแอปใหม่', 'err');
     }
     unmountOnboarding();
@@ -315,12 +375,14 @@ function handleNext() {
 
 export function mountOnboarding(user, profile) {
   const uid = user?.uid;
-  if (!uid || isPreviewMode() || !shouldShowOnboarding({ uid, metadata: user.metadata, profile, progressStore })) {
+  const epoch = getAuthEpoch();
+  if (!uid || isPreviewMode() || !isAuthEpochCurrent(epoch, uid) || !shouldShowOnboarding({ uid, metadata: user.metadata, profile, progressStore })) {
     unmountOnboarding();
     return;
   }
   triggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   activeUid = uid;
+  activeEpoch = epoch;
   if (!progressStore.begin(uid)) {
     toast('เบราว์เซอร์ไม่อนุญาตให้บันทึกความคืบหน้า onboarding; หากปิดแอปอาจต้องเริ่มขั้นตอนใหม่', 'err');
   }
@@ -335,16 +397,23 @@ export function mountOnboarding(user, profile) {
   };
   aiDrafts = {};
   selectedAiProvider = 'gemini';
-  $('#onboarding-root').classList.remove('hidden');
+  $('#onboarding-root')?.classList.remove('hidden');
   render();
 }
 
 export function unmountOnboarding() {
   cleanupAccessibilityHandlers();
   const root = $('#onboarding-root');
-  root.classList.add('hidden');
-  root.replaceChildren();
+  if (root) {
+    root.classList.add('hidden');
+    root.replaceChildren();
+  }
   activeUid = null;
+  activeEpoch = null;
   if (triggerEl?.isConnected) triggerEl.focus();
   triggerEl = null;
 }
+
+registerAccountResetHook(() => {
+  unmountOnboarding();
+});
