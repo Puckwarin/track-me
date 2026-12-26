@@ -1,6 +1,6 @@
 import { createRecordRepository } from '../repositories/recordRepository.js';
 import { firestoreRecordStore } from '../repositories/firestoreRecordStore.js';
-import { state } from '../state.js';
+import { getAuthEpoch, isAuthEpochCurrent, state } from '../state.js';
 import { getPreviewRecordsInRange, isPreviewMode } from '../preview.js';
 import { addDays, daysBetween, fmtDate, isDateStr, localDateStr, round1 } from '../util.js';
 import { explainGeminiError, lookupPer100g } from '../nutrition.js';
@@ -1280,15 +1280,25 @@ function buildWriteActionOutcome(prepared, writeRes, payloadData, undo) {
 
 export async function executeConfirmedAction(prepared, options = {}) {
   const uid = state.uid;
+  const epoch = getAuthEpoch();
   if (!uid) throw new Error('ผู้ใช้ยังไม่ได้เข้าสู่ระบบ กรุณาเข้าสู่ระบบก่อน');
   if (isPreviewMode()) throw new Error('โหมดดูตัวอย่าง: ไม่สามารถบันทึกข้อมูลจริงผ่านผู้ช่วย AI ได้ (กรุณาเข้าสู่ระบบ Google)');
   const wp = prepared?.writePlan;
   if (!wp) throw new Error('ข้อมูลรายการไม่สมบูรณ์');
+  const wrappedOptions = {
+    ...options,
+    onSuccess: (...args) => {
+      if (isAuthEpochCurrent(epoch, uid)) options.onSuccess?.(...args);
+    },
+    onFailure: (...args) => {
+      if (isAuthEpochCurrent(epoch, uid)) options.onFailure?.(...args);
+    }
+  };
 
   if (wp.kind === 'expense') {
     const writeRes = await awaitFirestoreWrite(
       recordRepository.create(uid, 'expense_records', { ...wp.record, id: wp.docId, schemaVersion: '1.0' }),
-      options
+      wrappedOptions
     );
     return buildWriteActionOutcome(
       prepared,
@@ -1301,7 +1311,8 @@ export async function executeConfirmedAction(prepared, options = {}) {
   if (wp.kind === 'food') {
     const docId = prepared.id;
     const writeRes = await awaitFirestoreWrite(
-      recordRepository.create(uid, 'food_records', { ...wp.rec, id: docId, schemaVersion: '1.0' }), options
+      recordRepository.create(uid, 'food_records', { ...wp.rec, id: docId, schemaVersion: '1.0' }),
+      wrappedOptions
     );
     return buildWriteActionOutcome(
       prepared,
@@ -1328,7 +1339,7 @@ export async function executeConfirmedAction(prepared, options = {}) {
         lowDismissed: wp.lowDismissed,
         updatedAt: new Date()
       }),
-      options
+      wrappedOptions
     );
     return buildWriteActionOutcome(
       prepared,
@@ -1349,8 +1360,13 @@ export async function executeConfirmedAction(prepared, options = {}) {
     const writeRes = await awaitFirestoreWrite(recordRepository.create(uid, wp.targetCol, {
       ...wp.payload, id: docId, schemaVersion: '1.0'
     }), {
-      ...options,
-      onSuccess: () => window.dispatchEvent(new Event('trackme:data-change'))
+      ...wrappedOptions,
+      onSuccess: () => {
+        if (isAuthEpochCurrent(epoch, uid)) {
+          window.dispatchEvent(new Event('trackme:data-change'));
+          options.onSuccess?.();
+        }
+      }
     });
     return buildWriteActionOutcome(
       prepared,
@@ -1375,11 +1391,13 @@ export async function executeConfirmedAction(prepared, options = {}) {
     const writeRes = await awaitFirestoreWrite(
       recordRepository.create(uid, 'settings', { ...wp.record, id: wp.docId, schemaVersion: '1.0' }),
       {
-        ...options,
-        onFailure: () => {
+        ...wrappedOptions,
+        onFailure: (...args) => {
+          if (!isAuthEpochCurrent(epoch, uid)) return;
           const rest = (state.assistantNotes || []).filter(x => x.id !== wp.docId);
           state.assistantNotes = prevEntry ? [prevEntry, ...rest] : rest;
           window.dispatchEvent(new Event('trackme:notes-change'));
+          options.onFailure?.(...args);
         }
       }
     );
@@ -1398,11 +1416,13 @@ export async function executeConfirmedAction(prepared, options = {}) {
     const writeRes = await awaitFirestoreWrite(
       recordRepository.create(uid, 'settings', { ...wp.record, id: wp.docId, schemaVersion: '1.0' }),
       {
-        ...options,
-        onFailure: () => {
+        ...wrappedOptions,
+        onFailure: (...args) => {
+          if (!isAuthEpochCurrent(epoch, uid)) return;
           const rest = (state.userFeedback || []).filter(x => x.id !== wp.docId);
           state.userFeedback = prevEntry ? [prevEntry, ...rest] : rest;
           window.dispatchEvent(new Event('trackme:notes-change'));
+          options.onFailure?.(...args);
         }
       }
     );
@@ -1484,6 +1504,7 @@ async function processToolBatch(toolCalls, turnState) {
 
 export async function undoAssistantAction(undo, options = {}) {
   const uid = state.uid;
+  const epoch = getAuthEpoch();
   if (!uid || !undo) throw new Error('ไม่สามารถยกเลิกรายการได้');
   if (isPreviewMode()) throw new Error('โหมดดูตัวอย่าง: ไม่สามารถแก้ไขข้อมูลจริงได้');
 
@@ -1506,7 +1527,9 @@ export async function undoAssistantAction(undo, options = {}) {
   if (undo.kind === 'reminder') {
     return awaitFirestoreWrite(recordRepository.delete(uid, undo.col, undo.docId), {
       ...options,
-      onSuccess: () => window.dispatchEvent(new Event('trackme:data-change'))
+      onSuccess: () => {
+        if (isAuthEpochCurrent(epoch, uid)) window.dispatchEvent(new Event('trackme:data-change'));
+      }
     });
   }
   if (undo.kind === 'assistant_note') {
@@ -1518,7 +1541,7 @@ export async function undoAssistantAction(undo, options = {}) {
     return awaitFirestoreWrite(recordRepository.delete(uid, 'settings', undo.docId), {
       ...options,
       onFailure: () => {
-        if (!prevEntry) return;
+        if (!prevEntry || !isAuthEpochCurrent(epoch, uid)) return;
         const cur = (state.assistantNotes || []).filter(x => x.id !== undo.docId);
         const idx = Math.min(prevIdx, cur.length);
         cur.splice(idx, 0, prevEntry);
@@ -1536,7 +1559,7 @@ export async function undoAssistantAction(undo, options = {}) {
     return awaitFirestoreWrite(recordRepository.delete(uid, 'settings', undo.docId), {
       ...options,
       onFailure: () => {
-        if (!prevEntry) return;
+        if (!prevEntry || !isAuthEpochCurrent(epoch, uid)) return;
         const cur = (state.userFeedback || []).filter(x => x.id !== undo.docId);
         const idx = Math.min(prevIdx, cur.length);
         cur.splice(idx, 0, prevEntry);

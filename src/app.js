@@ -307,8 +307,12 @@ function checkPeriodReminderIfNeeded() {
     loadedPeriod.checkReminder?.();
     return;
   }
-  if (getPeriodRemindDays() >= 0 && (state.period || []).length) {
-    void periodLoader.ensure().then(m => m?.checkReminder?.());
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (uid && getPeriodRemindDays() >= 0 && (state.period || []).length) {
+    void periodLoader.ensure().then(m => {
+      if (isAuthEpochCurrent(epoch, uid)) m?.checkReminder?.();
+    });
   }
 }
 
@@ -721,7 +725,7 @@ async function migrateLegacyExpensesIfNeeded(uid) {
       });
     }
   } catch (err) {
-    if (isSessionTransitionError(err)) return;
+    if (isSessionTransitionError(err) || !isCurrent()) return;
     // ถ้าการย้ายหรือทำเครื่องหมายไม่สำเร็จ ให้รอบถัดไปทำซ้ำด้วย ID เดิม
     reportRuntimeError(err, { category: 'firebase', source: 'sync' });
     console.warn('Legacy expense migration deferred:', err?.code || err?.message);

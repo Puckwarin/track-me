@@ -64,7 +64,9 @@ export function resetReportState() {
   if (!root) return;
   const nameEl = $('#r-name', root);
   if (nameEl) {
-    nameEl.value = isPreviewMode() ? 'ตัวอย่างผู้ใช้งาน (Preview)' : (auth.currentUser?.displayName || '');
+    nameEl.value = isPreviewMode()
+      ? 'ตัวอย่างผู้ใช้งาน (Preview)'
+      : (state.uid ? (state.user?.displayName || auth?.currentUser?.displayName || '') : '');
   }
   const preview = $('#report-preview', root);
   if (preview) {

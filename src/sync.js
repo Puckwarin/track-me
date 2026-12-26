@@ -234,6 +234,7 @@ export function stopAll() {
   unsubs.forEach(u => u());
   unsubs.clear();
   syncState.pending = {};
+  syncState.error = null;
   keyHistoryState.clear();
 }
 

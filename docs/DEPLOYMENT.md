@@ -26,7 +26,7 @@ npm run preview
 
 ## Environment variables และ secrets
 
-ไฟล์ `.env*` ถูก ignore โดย Git; ไม่พบ `.env.example` ใน repository ปัจจุบัน
+ไฟล์ `.env*` (ยกเว้น `.env.example`) ถูก ignore โดย Git; ใช้ `.env.example` เป็นแม่แบบค่าสาธารณะสำหรับ Staging โดยต้องไม่ใส่ private secrets และดูขั้นตอนยืนยันบน Staging ได้ที่ [STAGING_AUTH_VERIFICATION.md](STAGING_AUTH_VERIFICATION.md)
 
 | ชื่อ | ใช้ที่ใด | หมายเหตุ |
 |---|---|---|

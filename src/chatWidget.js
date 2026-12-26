@@ -1,6 +1,6 @@
 import { createRecordRepository } from './repositories/recordRepository.js';
 import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
-import { state } from './state.js';
+import { getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook, state } from './state.js';
 import { $, esc, fmtDate, localDateStr, openModal, toast, trapFocus, confirmDialog } from './util.js';
 import { getGeminiKey, getGroqKey, getOpenRouterKey, explainGeminiError } from './nutrition.js';
 
@@ -504,11 +504,11 @@ function renderMessages() {
   box.scrollTop = box.scrollHeight;
 }
 
-function attachReceiptSyncWatcher(receipt, action = null) {
+function attachReceiptSyncWatcher(receipt, action = null, uid = state.uid, epoch = getAuthEpoch()) {
   const syncPromise = receipt?.syncPromise;
   if (!syncPromise || typeof syncPromise.then !== 'function') return;
   syncPromise.then(finalRes => {
-    if (!finalRes) return;
+    if (!finalRes || !isAuthEpochCurrent(epoch, uid)) return;
     if (finalRes.status === 'synced') {
       if (receipt && !receipt.undone) {
         receipt.syncStatus = 'synced';
@@ -593,6 +593,10 @@ async function handleSend(rawText) {
     autoResizeInput();
   }
 
+  const originUid = state.uid;
+  const originEpoch = getAuthEpoch();
+  const isCurrentSession = () => isAuthEpochCurrent(originEpoch, originUid);
+
   const historySnapshot = messages
     .filter(m => !m.pending && m.text)
     .map(m => ({ role: m.role, text: m.text }));
@@ -614,7 +618,7 @@ async function handleSend(rawText) {
     pendingMsg.receipts = (res.receipts || []).map(r => {
       const receipt = { ...r, syncStatus: r.syncStatus || 'synced', undone: false };
       if (receipt.syncStatus === 'pending_sync' && receipt.syncPromise) {
-        attachReceiptSyncWatcher(receipt, null);
+        attachReceiptSyncWatcher(receipt, null, originUid, originEpoch);
       }
       return receipt;
     });
@@ -624,7 +628,9 @@ async function handleSend(rawText) {
   try {
     if (tryLocalFirst) {
       const { runLocalAssistantCommand } = await import('./services/localAssistant.js');
+      if (!isCurrentSession()) return;
       const localRes = await runLocalAssistantCommand(text);
+      if (!isCurrentSession()) return;
       if (localRes?.handled) {
         applyAssistantResult(localRes);
         return;
@@ -657,23 +663,31 @@ async function handleSend(rawText) {
     }
 
     const { runAssistantTurn } = await import('./services/aiAssistant.js');
+    if (!isCurrentSession()) return;
     const res = await runAssistantTurn(historySnapshot, text, {
       signal: activeRequestController.signal,
       role: activeRoleId,
       customInstruction
     });
+    if (!isCurrentSession()) return;
     applyAssistantResult(res);
   } catch (err) {
+    if (!isCurrentSession()) return;
     pendingMsg.pending = false;
     pendingMsg.text = err.aborted
       ? 'ยกเลิกคำขอแล้ว'
       : `ขออภัยค่ะ เกิดข้อผิดพลาด: ${explainGeminiError(err)}`;
   } finally {
-    isBusy = false;
-    activeRequestController = null;
-    updateBusyUi();
-    persistHistory();
-    renderMessages();
+    if (isCurrentSession()) {
+      isBusy = false;
+      activeRequestController = null;
+      updateBusyUi();
+      persistHistory();
+      renderMessages();
+    } else if (pendingMsg.pending) {
+      const idx = messages.indexOf(pendingMsg);
+      if (idx >= 0) messages.splice(idx, 1);
+    }
   }
 }
 
@@ -796,11 +810,16 @@ export function mountChatWidget(goTo) {
       const m = messages[Number(confirmBtn.dataset.confirmMsg)];
       const action = m?.pendingActions?.[Number(confirmBtn.dataset.confirmIdx)];
       if (!m || !action || action.status !== 'pending' || !action.writePlan) return;
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       confirmBtn.disabled = true;
       confirmBtn.textContent = 'กำลังบันทึก…';
       try {
         const { executeConfirmedAction } = await import('./services/aiAssistant.js');
+        if (!isAuthEpochCurrent(epoch, uid)) return;
         const out = await executeConfirmedAction(action);
+        if (!isAuthEpochCurrent(epoch, uid)) return;
         if (out.status === 'failed' || (!out.ok && !out.pendingSync)) {
           toast('บันทึกไม่สำเร็จ: ' + (out.error || 'เกิดข้อผิดพลาด'), 'err');
           confirmBtn.disabled = false;
@@ -812,13 +831,14 @@ export function mountChatWidget(goTo) {
           const receipt = { ...out.receipt, syncStatus: out.status, undone: false };
           m.receipts = [...(m.receipts || []), receipt];
           if (out.status === 'pending_sync') {
-            attachReceiptSyncWatcher(receipt, action);
+            attachReceiptSyncWatcher(receipt, action, uid, epoch);
           }
         }
         persistHistory();
         renderMessages();
         toast(out.status === 'pending_sync' ? 'บันทึกในเครื่องแล้ว รอซิงค์เมื่อออนไลน์' : 'ยืนยันและบันทึกข้อมูลแล้ว');
       } catch (err) {
+        if (!isAuthEpochCurrent(epoch, uid)) return;
         toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
         confirmBtn.disabled = false;
         confirmBtn.innerHTML = `${iconSvg('check', { size: 14 })} ยืนยันบันทึก`;
@@ -843,6 +863,9 @@ export function mountChatWidget(goTo) {
       const m = messages[Number(confirmAllBtn.dataset.confirmAllMsg)];
       const pendingItems = (m?.pendingActions || []).filter(a => a.status === 'pending' && a.writePlan);
       if (!pendingItems.length) return;
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       confirmAllBtn.disabled = true;
       confirmAllBtn.textContent = 'กำลังบันทึกทั้งหมด…';
       let syncedCount = 0;
@@ -850,8 +873,11 @@ export function mountChatWidget(goTo) {
       const failedErrors = [];
       try {
         const { executeConfirmedAction } = await import('./services/aiAssistant.js');
+        if (!isAuthEpochCurrent(epoch, uid)) return;
         for (const action of pendingItems) {
+          if (!isAuthEpochCurrent(epoch, uid)) return;
           const out = await executeConfirmedAction(action);
+          if (!isAuthEpochCurrent(epoch, uid)) return;
           if (out.status === 'failed' || (!out.ok && !out.pendingSync)) {
             failedErrors.push(out.error || 'เกิดข้อผิดพลาด');
             continue;
@@ -861,7 +887,7 @@ export function mountChatWidget(goTo) {
             const receipt = { ...out.receipt, syncStatus: out.status, undone: false };
             m.receipts = [...(m.receipts || []), receipt];
             if (out.status === 'pending_sync') {
-              attachReceiptSyncWatcher(receipt, action);
+              attachReceiptSyncWatcher(receipt, action, uid, epoch);
             }
           }
           if (out.status === 'pending_sync') pendingSyncCount++;
@@ -879,6 +905,7 @@ export function mountChatWidget(goTo) {
           toast(`บันทึกครบทั้ง ${syncedCount} รายการแล้ว`);
         }
       } catch (err) {
+        if (!isAuthEpochCurrent(epoch, uid)) return;
         persistHistory();
         renderMessages();
         toast(`บันทึกสำเร็จ ${syncedCount + pendingSyncCount} รายการ · เกิดข้อผิดพลาด: ${err.message}`, 'err');
@@ -903,12 +930,17 @@ export function mountChatWidget(goTo) {
     const rIdx = Number(undoBtn.dataset.undoRec);
     const rec = messages[mIdx]?.receipts?.[rIdx];
     if (!rec || rec.undone || !rec.undo) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
 
     undoBtn.disabled = true;
     undoBtn.textContent = 'กำลังยกเลิก…';
     try {
       const { undoAssistantAction } = await import('./services/aiAssistant.js');
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       const out = await undoAssistantAction(rec.undo);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       if (out?.status === 'failed') {
         toast('ยกเลิกไม่สำเร็จ: ' + (out.error || 'เกิดข้อผิดพลาด'), 'err');
         undoBtn.disabled = false;
@@ -919,7 +951,7 @@ export function mountChatWidget(goTo) {
         rec.undone = true;
         rec.undoStatus = 'pending_sync';
         out.syncPromise?.then(finalRes => {
-          if (!finalRes) return;
+          if (!finalRes || !isAuthEpochCurrent(epoch, uid)) return;
           if (finalRes.status === 'synced') {
             rec.undoStatus = 'synced';
           } else if (finalRes.status === 'failed') {
@@ -941,6 +973,7 @@ export function mountChatWidget(goTo) {
       renderMessages();
       toast('ยกเลิก/ลบรายการที่บันทึกแล้ว');
     } catch (err) {
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       toast('ยกเลิกไม่สำเร็จ: ' + err.message, 'err');
       undoBtn.disabled = false;
       undoBtn.textContent = 'ยกเลิก/ลบรายการนี้';
@@ -1057,7 +1090,9 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
       });
       $('#nf-n-cancel', body)?.addEventListener('click', () => { editNoteId = null; renderModal(); });
       $('#nf-n-save', body)?.addEventListener('click', async () => {
-        if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+        const uid = state.uid;
+        const epoch = getAuthEpoch();
+        if (!uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
         if (guardPreviewWrite('การบันทึกโน้ต')) return;
         const title = ($('#nf-n-title', body)?.value || '').trim() || 'โน้ต';
         const category = $('#nf-n-cat', body)?.value || 'ทั่วไป';
@@ -1076,14 +1111,15 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
           updatedAt: nowIso
         });
         try {
-          await recordRepository.replace(state.uid, 'settings', { ...payload, id: docId, schemaVersion: '1.0' });
+          await recordRepository.replace(uid, 'settings', { ...payload, id: docId, schemaVersion: '1.0' });
+          if (!isAuthEpochCurrent(epoch, uid)) return;
           state.assistantNotes = [{ id: docId, ...payload }, ...notes.filter(x => x.id !== docId)];
           editNoteId = null;
           window.dispatchEvent(new Event('trackme:notes-change'));
           toast('บันทึกโน้ตแล้ว');
           renderModal();
         } catch (err) {
-          toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+          if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
         }
       });
       body.querySelectorAll('[data-note-edit]').forEach(btn => {
@@ -1092,6 +1128,9 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
       body.querySelectorAll('[data-note-del]').forEach(btn => {
         btn.addEventListener('click', async () => {
           if (guardPreviewWrite('การลบโน้ต')) return;
+          const uid = state.uid;
+          const epoch = getAuthEpoch();
+          if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
           const ok = await confirmDialog({
             title: 'ลบโน้ต?',
             message: 'ต้องการลบโน้ตนี้?',
@@ -1099,17 +1138,18 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
             cancelText: 'ยกเลิก',
             danger: true
           });
-          if (!ok) return;
+          if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
           const id = btn.dataset.noteDel;
           try {
-            await recordRepository.delete(state.uid, 'settings', id);
+            await recordRepository.delete(uid, 'settings', id);
+            if (!isAuthEpochCurrent(epoch, uid)) return;
             state.assistantNotes = (state.assistantNotes || []).filter(x => x.id !== id);
             if (editNoteId === id) editNoteId = null;
             window.dispatchEvent(new Event('trackme:notes-change'));
             toast('ลบโน้ตแล้ว');
             renderModal();
           } catch (err) {
-            toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+            if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
           }
         });
       });
@@ -1160,7 +1200,9 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
         });
       });
       $('#nf-fb-save', body)?.addEventListener('click', async () => {
-        if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+        const uid = state.uid;
+        const epoch = getAuthEpoch();
+        if (!uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
         if (guardPreviewWrite('การส่ง Feedback')) return;
         const category = $('#nf-fb-cat', body)?.value || 'other';
         const context = ($('#nf-fb-ctx', body)?.value || '').trim();
@@ -1178,18 +1220,22 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
           updatedAt: nowIso
         });
         try {
-          await recordRepository.replace(state.uid, 'settings', { ...payload, id: docId, schemaVersion: '1.0' });
+          await recordRepository.replace(uid, 'settings', { ...payload, id: docId, schemaVersion: '1.0' });
+          if (!isAuthEpochCurrent(epoch, uid)) return;
           state.userFeedback = [{ id: docId, ...payload }, ...(state.userFeedback || []).filter(x => x.id !== docId)];
           window.dispatchEvent(new Event('trackme:notes-change'));
           toast('บันทึก Feedback ขอบคุณสำหรับความคิดเห็นค่ะ 💬');
           renderModal();
         } catch (err) {
-          toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+          if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
         }
       });
       body.querySelectorAll('[data-fb-del]').forEach(btn => {
         btn.addEventListener('click', async () => {
           if (guardPreviewWrite('การลบ Feedback')) return;
+          const uid = state.uid;
+          const epoch = getAuthEpoch();
+          if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
           const ok = await confirmDialog({
             title: 'ลบ Feedback?',
             message: 'ต้องการลบ Feedback นี้?',
@@ -1197,16 +1243,17 @@ export function openNotesAndFeedbackModal(initialTab = 'notes') {
             cancelText: 'ยกเลิก',
             danger: true
           });
-          if (!ok) return;
+          if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
           const id = btn.dataset.fbDel;
           try {
-            await recordRepository.delete(state.uid, 'settings', id);
+            await recordRepository.delete(uid, 'settings', id);
+            if (!isAuthEpochCurrent(epoch, uid)) return;
             state.userFeedback = (state.userFeedback || []).filter(x => x.id !== id);
             window.dispatchEvent(new Event('trackme:notes-change'));
             toast('ลบ Feedback แล้ว');
             renderModal();
           } catch (err) {
-            toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+            if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
           }
         });
       });
@@ -1265,3 +1312,10 @@ export function buildUserFeedbackPayload({
     updatedAt
   };
 }
+
+registerAccountResetHook(() => {
+  activeRequestController?.abort();
+  activeRequestController = null;
+  isBusy = false;
+  if (typeof document !== 'undefined') updateBusyUi();
+});

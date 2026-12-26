@@ -238,7 +238,7 @@ The Phase 1 account-session follow-up adds regression checks for asynchronous wo
 - Production build: PASS
 - Deploy / Pages artifact: SKIPPED for pull request
 
-These automated tests do not replace Live Browser QA with two staging accounts. That QA remains blocked until authorized staging test accounts are available; no Production account or data was used.
+These automated tests do not replace Live Browser QA with two staging accounts. That QA remains blocked until authorized staging test accounts and staging Firebase config are available; see [STAGING_AUTH_VERIFICATION.md](STAGING_AUTH_VERIFICATION.md). Unit coverage for Firebase staging config validation, Google Sign-In/Sign-Out states, redirect errors, Preview isolation, and stale epoch guards is in `src/auth.test.js`; no Production account or data was used.
 
 ---
 
