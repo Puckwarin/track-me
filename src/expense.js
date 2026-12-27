@@ -2,9 +2,9 @@
 import { createRecordRepository } from './repositories/recordRepository.js';
 import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
-import { $, esc, fmtDate, isValidCalendarDate, localDateStr, round1, toCsv, downloadFile, toast, openModal, confirmDialog } from './util.js';
+import { $, esc, fmtDate, isValidCalendarDate, localDateStr, toCsv, downloadFile, toast, openModal, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
-import { animateNumberTicker, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
+import { bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { parseStatementText } from './statementParser.js';
 import {
@@ -18,6 +18,14 @@ import {
   planSafeImportWrites,
   SessionTransitionError
 } from './batch.js';
+import { syncState } from './sync.js';
+import {
+  buildFinanceDashboardData,
+  getFinanceCategoryIcon,
+  getTransactionTitle,
+  normalizeFinanceCategoryLabel
+} from './financeAnalytics.js';
+import { buildFinanceDashboardHtml, hydrateFinanceDashboard } from './financeDashboard.js';
 
 export const EXPENSE_CATEGORIES = [
   'อาหาร',
@@ -69,6 +77,11 @@ let recurringExpenses = [];
 let analyzedRecurringCandidates = [];
 let frequentExpensePresets = [];
 let manualCategoryTouched = false;
+let dashboardPeriod = 'month';
+let dashboardChartMode = 'compare';
+let dashboardCustomStart = localDateStr().slice(0, 7) + '-01';
+let dashboardCustomEnd = localDateStr();
+let historyRangeFilter = null; // { start, end, label, categoryLabel, rawCategories } | null
 const expenseSubmitLock = createSubmitLock();
 const recordRepository = createRecordRepository(firestoreRecordStore);
 
@@ -88,6 +101,11 @@ export function resetExpenseState() {
   analyzedRecurringCandidates = [];
   frequentExpensePresets = [];
   manualCategoryTouched = false;
+  dashboardPeriod = 'month';
+  dashboardChartMode = 'compare';
+  dashboardCustomStart = localDateStr().slice(0, 7) + '-01';
+  dashboardCustomEnd = localDateStr();
+  historyRangeFilter = null;
   shareHandlingStarted = false;
   expenseSubmitLock.clear();
   if (root?.isConnected) {
@@ -100,7 +118,20 @@ export function resetExpenseState() {
     if (stmtStatus) stmtStatus.textContent = '';
     const monthEl = $r('#ex-month');
     if (monthEl) monthEl.value = selectedMonth;
+    const searchEl = $r('#ex-search');
+    if (searchEl) searchEl.value = '';
+    const typeEl = $r('#ex-filter-type');
+    if (typeEl) typeEl.value = 'all';
+    const catEl = $r('#ex-filter-cat');
+    if (catEl) catEl.value = '';
     renderPendingStatement();
+    const dashHost = $r('#ex-finance-dashboard');
+    if (dashHost && !state.uid && !isPreviewMode()) dashHost.innerHTML = '';
+    const drillBanner = $r('#ex-drill-banner');
+    if (drillBanner) {
+      drillBanner.innerHTML = '';
+      drillBanner.classList.add('hidden');
+    }
   }
 }
 
@@ -346,7 +377,7 @@ export function mountExpense(el) {
   <div class="lg:col-span-3 flex flex-wrap items-center justify-between gap-2.5">
     <div class="tm-seg tm-seg--3 w-full sm:w-auto sm:flex-1 max-w-xl" role="tablist" aria-label="หมวดรายรับ-รายจ่าย">
       <button type="button" role="tab" data-ex-tab="log" aria-selected="true" class="tm-seg-btn is-active">บันทึก & นำเข้า</button>
-      <button type="button" role="tab" data-ex-tab="summary" aria-selected="false" class="tm-seg-btn">สรุป & งบประมาณ</button>
+      <button type="button" role="tab" data-ex-tab="summary" aria-selected="false" class="tm-seg-btn">ภาพรวม & งบประมาณ</button>
       <button type="button" role="tab" data-ex-tab="history" aria-selected="false" class="tm-seg-btn">ประวัติ</button>
     </div>
     <div class="flex items-center gap-2 shrink-0">
@@ -440,27 +471,32 @@ export function mountExpense(el) {
     </div>
   </div>
 
-  <div id="ex-panel-summary" class="hidden lg:col-span-3 grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-    <section class="card space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('overview', { size: 17, className: 'text-brand' })}<span>สรุปประจำเดือน</span></h3>
-        <span data-ex-month-badge class="tm-badge tm-badge-info"></span>
-      </div>
-      <div id="ex-summary" class="grid grid-cols-3 gap-2.5"></div>
-      <div id="ex-breakdown" class="space-y-1.5 pt-1"></div>
-      <div class="border-t border-slate-100 pt-3 space-y-2">
-        <div class="flex items-center justify-between gap-2"><h4 class="text-sm font-bold text-slate-700">งบรายจ่ายตามหมวด</h4><button type="button" id="ex-budget-edit" class="btn btn-soft !px-3 text-xs min-h-[44px]">${iconSvg('sliders', { size: 14 })} ตั้งงบ</button></div>
-        <div id="ex-budget-list" class="space-y-2"></div>
-      </div>
-    </section>
+  <div id="ex-panel-summary" class="hidden lg:col-span-3 space-y-4">
+    <div id="ex-finance-dashboard" class="space-y-4"></div>
 
-    <section class="card space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <div><h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('repeat', { size: 17, className: 'text-brand' })}<span>รายจ่ายประจำ</span></h3><p class="text-xs text-slate-500">ถึงกำหนดแล้วจะรอให้คุณยืนยันก่อนบันทึก</p></div>
-        <button type="button" id="ex-recurring-add" class="btn btn-primary !px-3 text-xs min-h-[44px]">${iconSvg('plus', { size: 14 })} เพิ่มรายการ</button>
-      </div>
-      <div id="ex-recurring-list" class="space-y-2"></div>
-    </section>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <section class="card space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('sliders', { size: 17, className: 'text-brand' })}<span>งบรายจ่ายตามหมวด</span></h3>
+            <p class="text-xs text-slate-500">ติดตามงบประมาณรายเดือนตามช่วงเวลาที่เลือก</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span data-ex-budget-month-badge class="tm-badge tm-badge-info"></span>
+            <button type="button" id="ex-budget-edit" class="btn btn-soft !px-3 text-xs min-h-[44px]">${iconSvg('sliders', { size: 14 })} ตั้งงบ</button>
+          </div>
+        </div>
+        <div id="ex-budget-list" class="space-y-2"></div>
+      </section>
+
+      <section class="card space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div><h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('repeat', { size: 17, className: 'text-brand' })}<span>รายจ่ายประจำ</span></h3><p class="text-xs text-slate-500">ถึงกำหนดแล้วจะรอให้คุณยืนยันก่อนบันทึก</p></div>
+          <button type="button" id="ex-recurring-add" class="btn btn-primary !px-3 text-xs min-h-[44px]">${iconSvg('plus', { size: 14 })} เพิ่มรายการ</button>
+        </div>
+        <div id="ex-recurring-list" class="space-y-2"></div>
+      </section>
+    </div>
   </div>
 
   <div id="ex-panel-history" class="hidden lg:col-span-3 space-y-4">
@@ -475,6 +511,7 @@ export function mountExpense(el) {
           <button type="button" id="ex-export-csv" class="btn btn-soft !px-3 text-xs min-h-[44px]">${iconSvg('csv', { size: 14 })} ส่งออก CSV</button>
         </div>
       </div>
+      <div id="ex-drill-banner" class="hidden flex flex-wrap items-center gap-2"></div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <input id="ex-search" class="input text-xs" aria-label="ค้นหาร้านค้าหรือหมายเหตุ" placeholder="ค้นหาร้านค้า / โน้ต">
         <select id="ex-filter-type" class="input text-xs" aria-label="กรองตามประเภท">
@@ -507,6 +544,73 @@ export function mountExpense(el) {
     const tabBtn = e.target.closest('[data-ex-tab]');
     if (tabBtn) {
       setExpenseTab(tabBtn.dataset.exTab);
+      return;
+    }
+    const finPeriodBtn = e.target.closest('[data-fin-period]');
+    if (finPeriodBtn) {
+      const nextPeriod = finPeriodBtn.dataset.finPeriod;
+      if (nextPeriod === 'custom' && (!dashboardCustomStart || !dashboardCustomEnd)) {
+        const nowStr = localDateStr();
+        dashboardCustomStart = `${nowStr.slice(0, 7)}-01`;
+        dashboardCustomEnd = nowStr;
+      }
+      dashboardPeriod = nextPeriod;
+      renderExpense();
+      return;
+    }
+    const finChartBtn = e.target.closest('[data-fin-chart]');
+    if (finChartBtn) {
+      dashboardChartMode = finChartBtn.dataset.finChart === 'net' ? 'net' : 'compare';
+      renderExpense();
+      return;
+    }
+    const finAddBtn = e.target.closest('[data-fin-add]');
+    if (finAddBtn) {
+      prefillExpenseForm({ type: finAddBtn.dataset.finAdd === 'income' ? 'income' : 'expense' });
+      return;
+    }
+    const finEditBtn = e.target.closest('[data-fin-edit]');
+    if (finEditBtn) {
+      const hit = (state.expenses || []).find(x => x.id === finEditBtn.dataset.finEdit);
+      if (hit) startEdit(hit);
+      return;
+    }
+    const finDrillCat = e.target.closest('[data-fin-drill-cat]');
+    if (finDrillCat) {
+      historyRangeFilter = {
+        start: finDrillCat.dataset.finDrillStart,
+        end: finDrillCat.dataset.finDrillEnd,
+        label: finDrillCat.dataset.finDrillLabel || '',
+        categoryLabel: finDrillCat.dataset.finDrillCat || '',
+        rawCategories: String(finDrillCat.dataset.finDrillRaw || '').split('||').filter(Boolean)
+      };
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'expense';
+      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      if ($r('#ex-search')) $r('#ex-search').value = '';
+      setExpenseTab('history');
+      renderExpense();
+      return;
+    }
+    const finViewAll = e.target.closest('[data-fin-view-all]');
+    if (finViewAll) {
+      historyRangeFilter = {
+        start: finViewAll.dataset.finDrillStart,
+        end: finViewAll.dataset.finDrillEnd,
+        label: finViewAll.dataset.finDrillLabel || '',
+        categoryLabel: '',
+        rawCategories: []
+      };
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      if ($r('#ex-search')) $r('#ex-search').value = '';
+      setExpenseTab('history');
+      renderExpense();
+      return;
+    }
+    if (e.target.closest('#ex-drill-clear')) {
+      historyRangeFilter = null;
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+      renderExpense();
       return;
     }
     const quickChip = e.target.closest('[data-ex-quick]');
@@ -687,7 +791,20 @@ export function mountExpense(el) {
   $r('#ex-export-csv').addEventListener('click', exportMonthCsv);
   $r('#ex-month').addEventListener('change', () => {
     selectedMonth = $r('#ex-month').value || localDateStr().slice(0, 7);
+    historyRangeFilter = null;
+    if (dashboardPeriod === 'prev_month' || dashboardPeriod === 'today' || dashboardPeriod === 'week') {
+      dashboardPeriod = 'month';
+    }
     renderExpense();
+  });
+  root.addEventListener('change', e => {
+    if (e.target.id === 'fin-custom-start') {
+      dashboardCustomStart = e.target.value;
+      renderExpense();
+    } else if (e.target.id === 'fin-custom-end') {
+      dashboardCustomEnd = e.target.value;
+      renderExpense();
+    }
   });
   $r('#ex-date').addEventListener('change', renderExpense);
   ['ex-search', 'ex-filter-type', 'ex-filter-cat'].forEach(id => {
@@ -1655,17 +1772,28 @@ function recordRecurringExpense(plan, { uid = state.uid, epoch = getAuthEpoch() 
   });
 }
 
-function getFilteredMonthItems(curMonth) {
-  const inMonth = monthItems(curMonth);
+function matchesHistoryFilters(item) {
   const q = ($r('#ex-search')?.value || '').trim().toLowerCase();
   const fType = $r('#ex-filter-type')?.value || 'all';
   const fCat = $r('#ex-filter-cat')?.value || '';
-  return inMonth.filter(x => {
-    if (fType !== 'all' && x.type !== fType) return false;
-    if (fCat && x.category !== fCat) return false;
-    if (q && !`${x.merchant || ''} ${x.note || ''} ${x.category || ''}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
+  const catLabel = normalizeFinanceCategoryLabel(item.category, item.type);
+  const title = getTransactionTitle(item);
+  if (historyRangeFilter?.categoryLabel) {
+    const rawList = historyRangeFilter.rawCategories || [];
+    const matchesDrillCat = catLabel === historyRangeFilter.categoryLabel || rawList.includes(item.category);
+    if (!matchesDrillCat) return false;
+  }
+  if (fType !== 'all' && item.type !== fType) return false;
+  if (fCat && item.category !== fCat && catLabel !== fCat) return false;
+  if (q && !`${title} ${item.merchant || ''} ${item.payee || ''} ${item.note || ''} ${item.category || ''} ${catLabel}`.toLowerCase().includes(q)) return false;
+  return true;
+}
+
+function getFilteredMonthItems(curMonth) {
+  const baseRows = historyRangeFilter?.start && historyRangeFilter?.end
+    ? (state.expenses || []).filter(x => x && x.date >= historyRangeFilter.start && x.date <= historyRangeFilter.end)
+    : monthItems(curMonth);
+  return baseRows.filter(matchesHistoryFilters);
 }
 
 function exportMonthCsv() {
@@ -1714,52 +1842,39 @@ export function renderExpense() {
       ? `รายการนี้จะบันทึกเข้าเดือน ${formatMonthLabel(formMonth)} และสลับตัวกรองด้านบนตามให้อัตโนมัติ`
       : '';
   }
-  const inMonth = monthItems(curMonth);
+  const today = localDateStr();
+  const expensesLoaded = Boolean(state.loaded?.expenses || isPreviewMode() || (state.expenses?.length || 0) > 0);
+  const syncErr = syncState?.error || null;
+  const isDashboardLoading = Boolean(state.uid && !expensesLoaded && !syncErr);
+  const dashData = buildFinanceDashboardData(state.expenses || [], {
+    periodKey: dashboardPeriod,
+    today,
+    selectedMonth: curMonth,
+    customStart: dashboardCustomStart,
+    customEnd: dashboardCustomEnd,
+    recentLimit: 6
+  });
+  const budgetMonth = dashData.valid ? dashData.period.budgetMonth : curMonth;
+  const budgetMonthLabel = formatMonthLabel(budgetMonth);
+  root.querySelectorAll('[data-ex-budget-month-badge]').forEach(el => { el.textContent = budgetMonthLabel ? `เดือน ${budgetMonthLabel}` : ''; });
 
-  const hasMonthItems = inMonth.length > 0;
-  const totalIncome = inMonth.filter(x => x.type === 'income').reduce((s, x) => s + (Number(x.amount) || 0), 0);
-  const totalExpense = inMonth.filter(x => x.type === 'expense').reduce((s, x) => s + (Number(x.amount) || 0), 0);
-  const net = totalIncome - totalExpense;
-
-  $r('#ex-summary').innerHTML = `
-    <div class="rounded-2xl bg-ok-soft/70 p-3 tabular-nums">
-      <p class="text-[11px] text-green-800">รายรับ</p>
-      <p class="text-base sm:text-lg font-bold text-green-900">${hasMonthItems ? `<span id="ex-sum-inc">+${fmtMoney(totalIncome)}</span> <small class="text-[11px] font-normal">฿</small>` : '<span class="text-sm font-medium text-green-800">ยังไม่มีรายการ</span>'}</p>
-    </div>
-    <div class="rounded-2xl bg-pink-soft/70 p-3 tabular-nums">
-      <p class="text-[11px] text-rose-800">รายจ่าย</p>
-      <p class="text-base sm:text-lg font-bold text-rose-900">${hasMonthItems ? `<span id="ex-sum-exp">-${fmtMoney(totalExpense)}</span> <small class="text-[11px] font-normal">฿</small>` : '<span class="text-sm font-medium text-rose-800">ยังไม่มีรายการ</span>'}</p>
-    </div>
-    <div class="rounded-2xl bg-sky-soft/70 p-3 tabular-nums">
-      <p class="text-[11px] text-blue-800">สุทธิ</p>
-      <p class="text-base sm:text-lg font-bold ${hasMonthItems ? (net >= 0 ? 'text-blue-900' : 'text-rose-700') : 'text-blue-800'}">${hasMonthItems ? `<span id="ex-sum-net">${net >= 0 ? '+' : '-'}${fmtMoney(Math.abs(net))}</span> <small class="text-[11px] font-normal">฿</small>` : '—'}</p>
-    </div>`;
-
-  if (hasMonthItems) {
-    const dec = n => (Math.abs(n % 1) > 0.005 ? 2 : 0);
-    animateNumberTicker($r('#ex-sum-inc'), totalIncome, { prefix: '+', decimals: dec(totalIncome) });
-    animateNumberTicker($r('#ex-sum-exp'), totalExpense, { prefix: '-', decimals: dec(totalExpense) });
-    animateNumberTicker($r('#ex-sum-net'), Math.abs(net), { prefix: net >= 0 ? '+' : '-', decimals: dec(net) });
+  const dashHost = $r('#ex-finance-dashboard');
+  if (dashHost) {
+    dashHost.innerHTML = buildFinanceDashboardHtml({
+      records: state.expenses || [],
+      periodKey: dashboardPeriod,
+      chartMode: dashboardChartMode,
+      today,
+      selectedMonth: curMonth,
+      customStart: dashboardCustomStart,
+      customEnd: dashboardCustomEnd,
+      isLoading: isDashboardLoading,
+      syncError: syncErr
+    });
+    hydrateFinanceDashboard(dashHost, { summary: dashData.valid ? dashData.summary : null });
   }
 
-  // สัดส่วนรายจ่ายตามหมวดในเดือนที่เลือก
-  const byCat = {};
-  inMonth.filter(x => x.type === 'expense').forEach(x => {
-    const c = x.category || 'อื่น ๆ';
-    byCat[c] = (byCat[c] || 0) + (Number(x.amount) || 0);
-  });
-  const catEntries = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
-  $r('#ex-breakdown').innerHTML = catEntries.length
-    ? catEntries.slice(0, 6).map(([c, val]) => {
-        const pct = totalExpense ? Math.round((val / totalExpense) * 100) : 0;
-        return `<div class="space-y-0.5 text-xs tabular-nums">
-          <div class="flex justify-between text-slate-600"><span>${CAT_ICONS[c] || '💸'} ${esc(c)}</span><b>${fmtMoney(val)} ฿ (${round1(pct)}%)</b></div>
-          <div class="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full bg-brand/80" style="width:${pct}%"></div></div>
-        </div>`;
-      }).join('')
-    : '<p class="text-xs text-slate-500">ยังไม่มีรายจ่ายในเดือนนี้</p>';
-  renderExpenseBudgets(curMonth);
-  const today = localDateStr();
+  renderExpenseBudgets(budgetMonth);
   analyzedRecurringCandidates = detectRecurringExpenses(state.expenses || [], recurringExpenses);
   const monthlyEstimate = estimateMonthlyRecurringTotal(recurringExpenses, analyzedRecurringCandidates);
 
@@ -1824,25 +1939,41 @@ export function renderExpense() {
   filterCatSel.innerHTML = '<option value="">ทุกหมวดหมู่</option>' + allCats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
   if (allCats.includes(prevCat)) filterCatSel.value = prevCat;
 
+  const drillBanner = $r('#ex-drill-banner');
+  if (drillBanner) {
+    if (historyRangeFilter?.start && historyRangeFilter?.end) {
+      drillBanner.classList.remove('hidden');
+      const parts = [
+        historyRangeFilter.label ? `ช่วง ${historyRangeFilter.label}` : `${fmtDate(historyRangeFilter.start)} – ${fmtDate(historyRangeFilter.end)}`,
+        historyRangeFilter.categoryLabel ? `หมวด ${historyRangeFilter.categoryLabel}` : ''
+      ].filter(Boolean).join(' · ');
+      drillBanner.innerHTML = `<span class="fin-drill-chip">${iconSvg('sliders', { size: 13 })}<span>กำลังดู: ${esc(parts)}</span><button type="button" id="ex-drill-clear" class="ml-1 inline-flex items-center justify-center rounded-full p-0.5 hover:bg-white/70" aria-label="ล้างตัวกรองจากภาพรวม">${iconSvg('close', { size: 13 })}</button></span>`;
+    } else {
+      drillBanner.classList.add('hidden');
+      drillBanner.innerHTML = '';
+    }
+  }
+
+  const baseHistoryItems = historyRangeFilter?.start && historyRangeFilter?.end
+    ? (state.expenses || []).filter(x => x && x.date >= historyRangeFilter.start && x.date <= historyRangeFilter.end)
+    : monthItems(curMonth);
+  const hasScopeItems = baseHistoryItems.length > 0;
+
   const q = ($r('#ex-search')?.value || '').trim().toLowerCase();
   const fType = $r('#ex-filter-type')?.value || 'all';
   const fCat = filterCatSel.value || '';
 
-  const filtered = inMonth.filter(x => {
-    if (fType !== 'all' && x.type !== fType) return false;
-    if (fCat && x.category !== fCat) return false;
-    if (q && !`${x.merchant || ''} ${x.note || ''} ${x.category || ''}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
+  const filtered = baseHistoryItems.filter(matchesHistoryFilters);
 
   $r('#ex-count').textContent = `${filtered.length} รายการ`;
   const sorted = filtered.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.time || '').localeCompare(String(a.time || '')));
-  const filterActive = Boolean(q || fType !== 'all' || fCat);
+  const filterActive = Boolean(q || fType !== 'all' || fCat || historyRangeFilter);
   const showAllHistory = filterActive || Boolean($r('#ex-history-more')?.open);
   const renderExpenseRow = x => {
     const isInc = x.type === 'income';
     const isTransfer = x.type === 'transfer';
-    const rowTitle = x.merchant || x.category;
+    const catLabel = normalizeFinanceCategoryLabel(x.category, x.type);
+    const rowTitle = getTransactionTitle(x);
     return `<article class="tm-swipe-row is-soft tabular-nums">
       <div class="tm-swipe-actions">
         <button type="button" data-ex-edit="${esc(x.id)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไข ${esc(rowTitle)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
@@ -1850,11 +1981,11 @@ export function renderExpense() {
       </div>
       <div class="tm-swipe-card !flex-row items-center justify-between gap-2 !px-3 !py-2.5">
         <div class="flex items-center gap-2.5 min-w-0 flex-1">
-          <span class="emoji-bubble emoji-sm" aria-hidden="true">${CAT_ICONS[x.category] || '💸'}</span>
+          <span class="emoji-bubble emoji-sm" aria-hidden="true">${CAT_ICONS[catLabel] || getFinanceCategoryIcon(catLabel)}</span>
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-1.5">
               <b class="text-sm text-slate-800 truncate">${esc(rowTitle)}</b>
-              <span class="text-[11px] text-slate-500">· ${esc(x.category)}</span>
+              <span class="text-[11px] text-slate-500">· ${esc(catLabel)}</span>
               ${x.source === 'slip_ocr' ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-soft text-blue-700">สลิป</span>' : ''}
               ${x.source === 'recurring' ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">ประจำ</span>' : ''}
             </div>
@@ -1877,6 +2008,6 @@ export function renderExpense() {
   $r('#ex-swipe-hint')?.classList.toggle('hidden', !sorted.length);
   listEl.innerHTML = sorted.length
     ? `${recent.map(renderExpenseRow).join('')}${older.length ? `<details id="ex-history-more" class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2"><summary class="tm-details-summary cursor-pointer text-xs font-semibold text-slate-700 select-none"><span>ดูรายการเก่าทั้งหมด (${older.length})</span>${detailsToggleHtml({ compact: true })}</summary><div class="mt-2 tm-swipe-list tm-swipe-list--cards">${older.map(renderExpenseRow).join('')}</div></details>` : ''}`
-    : `<p class="text-xs text-slate-500 text-center py-6">${hasMonthItems ? 'ไม่มีรายการที่ตรงกับเงื่อนไขการค้นหา' : 'ยังไม่มีรายการรับ-จ่ายในเดือนนี้'}</p>`;
+    : `<p class="text-xs text-slate-500 text-center py-6">${hasScopeItems ? 'ไม่มีรายการที่ตรงกับเงื่อนไขการค้นหา' : (historyRangeFilter ? 'ยังไม่มีรายการในช่วงเวลาที่เลือก' : 'ยังไม่มีรายการรับ-จ่ายในเดือนนี้')}</p>`;
   bindSwipeRows(listEl);
 }

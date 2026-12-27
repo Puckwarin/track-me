@@ -738,7 +738,7 @@ async function migrateLegacyExpensesIfNeeded(uid) {
 }
 
 function hydratePreviewState() {
-  state.loaded = { period: true, body: true, todayFood: true };
+  state.loaded = { period: true, body: true, todayFood: true, expenses: true };
   state.period = getPreviewCollection('period_records');
   state.body = getPreviewCollection('body_records');
   state.customFoods = getPreviewCollection('custom_foods');
@@ -807,7 +807,7 @@ async function startData() {
 
   expenseRecordsLoaded = false;
   legacyMigrationBlocked = false;
-  state.loaded = { period: false, body: false, todayFood: false };
+  state.loaded = { period: false, body: false, todayFood: false, expenses: false };
   let runtime;
   try {
     runtime = await loadFirestoreRuntime();
@@ -881,6 +881,7 @@ async function startData() {
   watch('expense_records', userCol(uid, 'expense_records'), list => {
     if (!isCurrent()) return;
     state.expenseRecords = list;
+    state.loaded.expenses = true;
     expenseRecordsLoaded = true;
     mergeExpenses();
     expenseLoader.get()?.renderExpense?.();

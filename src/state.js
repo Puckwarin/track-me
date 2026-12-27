@@ -29,7 +29,7 @@ export const state = {
   petFoods: [],
   assistantNotes: [],
   userFeedback: [],
-  loaded: { period: false, body: false }
+  loaded: { period: false, body: false, expenses: false }
 };
 const bus = new EventTarget();
 export const emit = (name, detail) => bus.dispatchEvent(new CustomEvent(name, { detail }));
@@ -68,7 +68,7 @@ export function registerAccountResetHook(fn) {
 }
 
 export function resetCoreState() {
-  state.loaded = { period: false, body: false, todayFood: false };
+  state.loaded = { period: false, body: false, todayFood: false, expenses: false };
   state.period = [];
   state.body = [];
   state.customFoods = [];
