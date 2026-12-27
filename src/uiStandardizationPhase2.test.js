@@ -193,7 +193,7 @@ describe('Phase 2 confirmDialog behavior & migration contracts', () => {
     const expectations = [
       ['src/food.js', 4],
       ['src/symptoms.js', 4],
-      ['src/expense.js', 3],
+      ['src/expense.js', 8],
       ['src/body.js', 2],
       ['src/period.js', 2],
       ['src/care.js', 2],
