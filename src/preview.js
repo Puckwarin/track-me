@@ -285,7 +285,40 @@ export function createPreviewDataset(today = localDateStr()) {
     { id: 'exp_acc_bank', kind: 'expense_account', name: 'บัญชีเงินออมหลัก', accountType: 'bank', balance: 48500 },
     { id: 'exp_acc_cash', kind: 'expense_account', name: 'กระเป๋าเงินสด/พร้อมเพย์', accountType: 'cash', balance: 3250 },
     { id: 'note_preview_1', kind: 'assistant_note', name: 'สรุปเป้าหมายเดือนนี้', category: 'สุขภาพ', note: 'ตั้งเป้าเพิ่มผักใบเขียวในมื้อเย็น และเดินให้ได้เฉลี่ย 8,000 ก้าว/วัน', date: yesterday, source: 'manual' },
-    { id: 'note_preview_2', kind: 'assistant_note', name: 'นัดตรวจสุขภาพประจำปี', category: 'การนัดหมาย', note: 'เช็ก Vitamin D ซ้ำในอีก 3 เดือนหลังทานอาหารเสริมต่อเนื่อง', date: d7, source: 'manual' }
+    { id: 'note_preview_2', kind: 'assistant_note', name: 'นัดตรวจสุขภาพประจำปี', category: 'การนัดหมาย', note: 'เช็ก Vitamin D ซ้ำในอีก 3 เดือนหลังทานอาหารเสริมต่อเนื่อง', date: d7, source: 'manual' },
+    {
+      id: 'goal_preview_emergency',
+      kind: 'savings_goal',
+      planId: 'preview_emergency',
+      name: 'เงินสำรองฉุกเฉิน 3 เดือน',
+      amount: 60000,
+      nextDate: monthDay(today, -6, 1),
+      status: 'active',
+      note: 'ตัวอย่างเป้าหมายการออมในโหมดดูตัวอย่าง',
+      items: [
+        { id: 'ge_p1', type: 'initial', amount: 18000, date: monthDay(today, 2, 1), note: 'ยอดตั้งต้น', createdAt: `${monthDay(today, 2, 1)}T09:00:00.000Z` },
+        { id: 'ge_p2', type: 'contribution', amount: 5000, date: monthDay(today, 1, 2), note: 'ออมประจำเดือน', createdAt: `${monthDay(today, 1, 2)}T09:00:00.000Z` },
+        { id: 'ge_p3', type: 'contribution', amount: 4500, date: monthDay(today, 0, 2), note: 'ออมเพิ่มเดือนนี้', createdAt: `${monthDay(today, 0, 2)}T09:00:00.000Z` }
+      ],
+      createdAt: `${monthDay(today, 2, 1)}T09:00:00.000Z`,
+      updatedAt: `${monthDay(today, 0, 2)}T09:00:00.000Z`
+    },
+    {
+      id: 'goal_preview_trip',
+      kind: 'savings_goal',
+      planId: 'preview_trip',
+      name: 'ทริปเที่ยวญี่ปุ่น',
+      amount: 30000,
+      nextDate: monthDay(today, -10, 15),
+      status: 'active',
+      note: 'ตัวอย่างเป้าหมายท่องเที่ยว',
+      items: [
+        { id: 'ge_t1', type: 'initial', amount: 10000, date: monthDay(today, 3, 5), note: 'ยอดตั้งต้น', createdAt: `${monthDay(today, 3, 5)}T09:00:00.000Z` },
+        { id: 'ge_t2', type: 'contribution', amount: 2500, date: monthDay(today, 1, 10), note: 'กันเงินไว้', createdAt: `${monthDay(today, 1, 10)}T09:00:00.000Z` }
+      ],
+      createdAt: `${monthDay(today, 3, 5)}T09:00:00.000Z`,
+      updatedAt: `${monthDay(today, 1, 10)}T09:00:00.000Z`
+    }
   ];
 
   const pet_profiles = [

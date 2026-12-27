@@ -229,6 +229,44 @@ export const SANITIZERS = {
       const category = str(o.category, 60), amount = moneyNum(o.amount);
       return category && amount !== null ? { kind: 'expense_budget', category, amount, updatedAt: ts(o.updatedAt) } : null;
     }
+    if (o?.kind === 'expense_budget_month') {
+      const month = str(o.month, 7);
+      const category = str(o.category, 60);
+      const amount = moneyNum(o.amount);
+      return /^\d{4}-\d{2}$/.test(month) && category && amount !== null
+        ? { kind: 'expense_budget_month', month, category, amount, updatedAt: ts(o.updatedAt) }
+        : null;
+    }
+    if (o?.kind === 'savings_goal') {
+      const planId = str(o.planId, 80);
+      const name = str(o.name, 80).trim();
+      const amount = moneyNum(o.amount);
+      if (!/^[\w-]{1,80}$/.test(planId) || !name || amount === null) return null;
+      const validTypes = ['initial', 'contribution', 'withdrawal', 'correction_in', 'correction_out'];
+      const items = (Array.isArray(o.items) ? o.items : [])
+        .slice(-500)
+        .filter(e => e && validTypes.includes(e.type) && moneyNum(Number(e.amount)) !== null && validCalendarDate(e.date))
+        .map(e => ({
+          id: /^[\w-]{1,60}$/.test(e.id || '') ? e.id : `ge_${Math.random().toString(36).slice(2, 10)}`,
+          type: e.type,
+          amount: moneyNum(Number(e.amount)),
+          date: e.date,
+          note: str(e.note, 200),
+          createdAt: typeof e.createdAt === 'string' && e.createdAt ? str(e.createdAt, 40) : new Date(ts(e.createdAt)).toISOString()
+        }));
+      return {
+        kind: 'savings_goal',
+        planId,
+        name,
+        amount,
+        ...(validCalendarDate(o.nextDate) && { nextDate: o.nextDate }),
+        status: o.status === 'archived' ? 'archived' : 'active',
+        note: str(o.note, 200),
+        items,
+        createdAt: typeof o.createdAt === 'string' && o.createdAt ? str(o.createdAt, 40) : new Date(ts(o.createdAt)).toISOString(),
+        updatedAt: typeof o.updatedAt === 'string' && o.updatedAt ? str(o.updatedAt, 40) : new Date(ts(o.updatedAt)).toISOString()
+      };
+    }
     if (o?.kind === 'expense_rule') {
       const keyword = str(o.keyword, 80).trim(), category = str(o.category, 60);
       return keyword && category ? { kind: 'expense_rule', keyword, category, updatedAt: ts(o.updatedAt) } : null;
@@ -329,12 +367,14 @@ export const docIdFor = (col, o, fallback) => {
   if (col === 'expense_records') return /^[\w-]{1,80}$/.test(o?.id || '') ? o.id : fallback;
   if (col !== 'settings') return fallback;
   if (o?.id === 'planner' || Array.isArray(o?.routines) || o?.doneMap || Array.isArray(o?.moves) || Array.isArray(o?.skips)) return 'planner';
-  const prefix = o?.kind === 'expense_budget' ? /^expense_budget_/
-    : o?.kind === 'expense_rule' ? /^expense_rule_/
-      : o?.kind === 'expense_recurring' ? /^expense_recurring_/
-        : o?.kind === 'assistant_note' ? /^note_/
-          : o?.kind === 'user_feedback' ? /^feedback_/
-            : null;
+  const prefix = o?.kind === 'expense_budget_month' ? /^expense_budget_month_/
+    : o?.kind === 'expense_budget' ? /^expense_budget_/
+      : o?.kind === 'savings_goal' ? /^goal_/
+        : o?.kind === 'expense_rule' ? /^expense_rule_/
+          : o?.kind === 'expense_recurring' ? /^expense_recurring_/
+            : o?.kind === 'assistant_note' ? /^note_/
+              : o?.kind === 'user_feedback' ? /^feedback_/
+                : null;
   if (prefix) return /^[\w-]{1,80}$/.test(o.id || '') && prefix.test(o.id) ? o.id : fallback;
   if (o?.id === 'expense_rules' || (!o?.id && !o?.kind && Array.isArray(o?.rules))) return 'expense_rules';
   if (o?.id === 'profile' || (!o?.id && (!o?.kind || o?.kind === 'profile'))) return 'profile';

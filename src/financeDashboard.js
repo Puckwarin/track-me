@@ -158,7 +158,9 @@ export function buildFinanceDashboardHtml({
   customStart = '',
   customEnd = '',
   isLoading = false,
-  syncError = null
+  syncError = null,
+  budgetTracker = null,
+  goalsSummary = null
 } = {}) {
   const toolbarHtml = `
     <div class="fin-toolbar" role="region" aria-label="เลือกช่วงเวลาวิเคราะห์การเงิน">
@@ -430,6 +432,65 @@ export function buildFinanceDashboardHtml({
       ${insightsHtml}
       ${summary.transferCount > 0 ? `<p class="text-[11px] text-slate-500">หมายเหตุ: ไม่นับรายการโอนระหว่างบัญชี (${summary.transferCount} รายการ) ในยอดรายรับ-รายจ่ายและสัดส่วนหมวดหมู่</p>` : ''}
     </section>
+
+    ${budgetTracker && budgetTracker.hasAnyBudget ? `
+      <section class="card space-y-3" data-fin-budget-summary>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('sliders', { size: 16, className: 'text-brand' })}<span>สรุปงบประมาณ${esc(budgetTracker.monthLabel)}</span></h4>
+            <p class="text-[11px] text-slate-500">${budgetTracker.overallBudget !== null ? 'เทียบรายจ่ายจริงทั้งเดือนกับงบรวม' : 'รวมหมวดที่ตั้งงบไว้ (ไม่นับโอนเงิน)'}</p>
+          </div>
+          <button type="button" data-open-budget-tab="budget" class="ov-card-link">จัดการงบประมาณ →</button>
+        </div>
+        <div class="bp-kpi-grid !grid-cols-3 tabular-nums">
+          <div class="bp-kpi-card">
+            <span class="bp-kpi-label">งบประมาณรวม</span>
+            <b class="bp-kpi-val text-slate-800">฿${formatMoneyTh(budgetTracker.effectiveTotalBudget)}</b>
+          </div>
+          <div class="bp-kpi-card ${budgetTracker.overallStatus === 'over' ? 'is-over' : ''}">
+            <span class="bp-kpi-label">ใช้จ่ายจริง</span>
+            <b class="bp-kpi-val text-rose-800">฿${formatMoneyTh(budgetTracker.effectiveTotalSpent)}</b>
+          </div>
+          <div class="bp-kpi-card ${budgetTracker.overallStatus === 'over' ? 'is-over' : 'is-within'}">
+            <span class="bp-kpi-label">${budgetTracker.totalOverAmount > 0 ? 'เกินงบ' : 'คงเหลือ'}</span>
+            <b class="bp-kpi-val ${budgetTracker.totalOverAmount > 0 ? 'text-rose-700' : 'text-emerald-800'}">฿${formatMoneyTh(budgetTracker.totalOverAmount > 0 ? budgetTracker.totalOverAmount : budgetTracker.totalRemaining)}</b>
+          </div>
+        </div>
+        <div class="bp-progress-track" aria-hidden="true">
+          <span class="bp-progress-fill ${budgetTracker.overallStatus === 'over' ? 'is-over' : budgetTracker.overallStatus === 'near' ? 'is-near' : 'is-within'}" style="width:${Math.min(100, Math.max(0, budgetTracker.totalProgressPct))}%"></span>
+        </div>
+        ${(budgetTracker.overCount > 0 || budgetTracker.nearCount > 0) ? `
+          <div class="flex flex-wrap gap-1.5">
+            ${budgetTracker.items.filter(i => i.status === 'over' || i.status === 'near').slice(0, 4).map(i => `
+              <button type="button" class="bp-alert-chip ${i.status === 'over' ? 'is-over' : 'is-near'}" data-open-budget-tab="budget">
+                <span aria-hidden="true">${i.icon}</span>
+                <span>${esc(i.category)}: ${i.status === 'over' ? `เกิน ฿${formatMoneyTh(i.overAmount)}` : `ใช้ไป ${i.usedPct}%`}</span>
+              </button>`).join('')}
+          </div>` : `<p class="text-[11px] text-emerald-700 font-medium">ทุกหมวดที่ตั้งงบยังอยู่ในเกณฑ์ปกติ</p>`}
+      </section>` : ''}
+
+    ${goalsSummary && goalsSummary.activeCount > 0 ? `
+      <section class="card space-y-3" data-fin-goals-summary>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('sparkles', { size: 16, className: 'text-brand' })}<span>เป้าหมายการออม (${goalsSummary.activeCount})</span></h4>
+            <p class="text-[11px] text-slate-500">ยอดบันทึกด้วยตนเอง แยกจากยอดบัญชีจริง</p>
+          </div>
+          <button type="button" data-open-budget-tab="goals" class="ov-card-link">ดูเป้าหมายทั้งหมด →</button>
+        </div>
+        <div class="space-y-2 tabular-nums">
+          ${goalsSummary.active.slice(0, 3).map(g => `
+            <div class="space-y-1">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <b class="text-slate-800 truncate">${esc(g.name)}</b>
+                <span class="text-slate-600 shrink-0">฿${formatMoneyTh(g.savedAmount)} / ฿${formatMoneyTh(g.targetAmount)} (${g.rawPct}%)</span>
+              </div>
+              <div class="bp-progress-track" aria-hidden="true">
+                <span class="bp-progress-fill ${g.isCompleted ? 'is-completed' : 'is-within'}" style="width:${Math.min(100, Math.max(0, g.progressPct))}%"></span>
+              </div>
+            </div>`).join('')}
+        </div>
+      </section>` : ''}
   `;
 }
 

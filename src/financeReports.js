@@ -268,7 +268,8 @@ export function buildFinanceReportsHtml({
   customStart = '',
   customEnd = '',
   isLoading = false,
-  syncError = null
+  syncError = null,
+  budgetReport = null
 } = {}) {
   const toolbarHtml = `
     <div class="fin-toolbar" role="region" aria-label="เลือกช่วงเวลารายงานการเงิน">
@@ -611,6 +612,77 @@ export function buildFinanceReportsHtml({
       ${insightsHtml}
       ${summary.transferCount > 0 ? `<p class="text-[11px] text-slate-500">หมายเหตุ: รายการโอนระหว่างบัญชี ${summary.transferCount} รายการ (รวม ฿${formatMoneyTh(summary.transferTotal)}) ถูกแยกไว้และไม่ถูกนำไปคำนวณในยอดรายรับ รายจ่าย สัดส่วนหมวดหมู่ และกราฟแนวโน้ม</p>` : ''}
     </section>
+
+    ${budgetReport?.tracker && (budgetReport.tracker.hasAnyBudget || (budgetReport.monthlyHistory || []).some(h => h.budget > 0)) ? `
+      <section class="card space-y-3" data-rep-budget-section>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('sliders', { size: 16, className: 'text-brand' })}<span>เปรียบเทียบงบประมาณ vs รายจ่ายจริง (${esc(budgetReport.tracker.monthLabel)})</span></h4>
+            <p class="text-[11px] text-slate-500">แยกคำนวณเฉพาะรายจ่ายจริง ไม่นับรายรับและการโอนระหว่างบัญชี</p>
+          </div>
+          <button type="button" data-open-budget-tab="budget" class="ov-card-link">แก้ไขงบประมาณ →</button>
+        </div>
+        ${budgetReport.tracker.hasAnyBudget ? `
+          <div class="bp-kpi-grid !grid-cols-3 tabular-nums">
+            <div class="bp-kpi-card">
+              <span class="bp-kpi-label">งบประมาณเดือนนี้</span>
+              <b class="bp-kpi-val text-slate-800">฿${formatMoneyTh(budgetReport.tracker.effectiveTotalBudget)}</b>
+            </div>
+            <div class="bp-kpi-card ${budgetReport.tracker.overallStatus === 'over' ? 'is-over' : ''}">
+              <span class="bp-kpi-label">รายจ่ายจริง</span>
+              <b class="bp-kpi-val text-rose-800">฿${formatMoneyTh(budgetReport.tracker.effectiveTotalSpent)}</b>
+            </div>
+            <div class="bp-kpi-card ${budgetReport.tracker.totalVariance < 0 ? 'is-over' : 'is-within'}">
+              <span class="bp-kpi-label">ส่วนต่างงบประมาณ</span>
+              <b class="bp-kpi-val ${budgetReport.tracker.totalVariance < 0 ? 'text-rose-700' : 'text-emerald-800'}">${budgetReport.tracker.totalVariance >= 0 ? '+' : '-'}฿${formatMoneyTh(Math.abs(budgetReport.tracker.totalVariance))}</b>
+            </div>
+          </div>
+          ${budgetReport.tracker.items.length ? `
+            <div class="rep-table-wrap">
+              <table class="rep-compare-table tabular-nums">
+                <thead>
+                  <tr>
+                    <th>หมวดหมู่</th>
+                    <th class="text-right">งบประมาณ</th>
+                    <th class="text-right">ใช้จริง</th>
+                    <th class="text-right">ส่วนต่าง</th>
+                    <th class="text-right">สถานะ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${budgetReport.tracker.items.map(item => `
+                    <tr>
+                      <td class="font-medium text-slate-700"><span aria-hidden="true">${item.icon}</span> ${esc(item.category)}</td>
+                      <td class="text-right text-slate-600">฿${formatMoneyTh(item.budget)}</td>
+                      <td class="text-right font-bold text-slate-800">฿${formatMoneyTh(item.spent)} (${item.usedPct}%)</td>
+                      <td class="text-right font-semibold ${item.variance < 0 ? 'text-rose-700' : 'text-emerald-700'}">${item.variance >= 0 ? '+' : '-'}฿${formatMoneyTh(Math.abs(item.variance))}</td>
+                      <td class="text-right"><span class="bp-status-badge ${item.status === 'over' ? 'is-over' : item.status === 'near' ? 'is-near' : 'is-within'}">${esc(item.statusLabel)}</span></td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>` : ''}` : ''}
+        ${(budgetReport.monthlyHistory || []).filter(h => h.budget > 0).length >= 1 ? `
+          <div class="pt-2 border-t border-slate-100 space-y-2 tabular-nums">
+            <p class="text-xs font-semibold text-slate-700">ประวัติงบประมาณเทียบรายจ่ายจริงรายเดือน</p>
+            <div class="space-y-1.5">
+              ${budgetReport.monthlyHistory.filter(h => h.budget > 0).map(h => {
+                const maxBar = Math.max(h.budget, h.actual, 1);
+                const budW = Math.min(100, (h.budget / maxBar) * 100);
+                const actW = Math.min(100, (h.actual / maxBar) * 100);
+                return `<div class="space-y-0.5 text-[11px]">
+                  <div class="flex items-center justify-between gap-2">
+                    <b class="text-slate-700">${esc(h.label)}</b>
+                    <span class="text-slate-600">จริง ฿${formatMoneyTh(h.actual)} / งบ ฿${formatMoneyTh(h.budget)} ${h.usedPct !== null ? `(${h.usedPct}%)` : ''}</span>
+                  </div>
+                  <div class="rep-budget-dual-bar" aria-hidden="true">
+                    <span class="is-budget" style="width:${budW}%"></span>
+                    <span class="is-actual ${h.status === 'over' ? 'is-over' : ''}" style="width:${actW}%"></span>
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>` : ''}
+      </section>` : ''}
   `;
 }
 
