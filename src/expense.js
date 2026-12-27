@@ -4,7 +4,7 @@ import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, toCsv, downloadFile, toast, openModal, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
-import { bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
+import { bindSwipeRows, detailsToggleHtml, emptyState, errorState, loadingState, renderScanProgressStatus } from './ui.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { parseStatementText } from './statementParser.js';
 import {
@@ -21,11 +21,25 @@ import {
 import { syncState } from './sync.js';
 import {
   buildFinanceDashboardData,
+  formatMoneyTh,
   getFinanceCategoryIcon,
   getTransactionTitle,
   normalizeFinanceCategoryLabel
 } from './financeAnalytics.js';
 import { buildFinanceDashboardHtml, hydrateFinanceDashboard } from './financeDashboard.js';
+import {
+  TRANSFER_CATEGORY,
+  buildTransactionUpdatePatch,
+  collectAvailableAccounts,
+  filterTransactions,
+  getActiveFilterChips,
+  getTransactionSourceLabel,
+  getTransactionTypeMeta,
+  groupTransactionsByDate,
+  normalizeTransactionType,
+  summarizeTransactions,
+  validateTransactionForm
+} from './transactionHelpers.js';
 
 export const EXPENSE_CATEGORIES = [
   'อาหาร',
@@ -82,6 +96,9 @@ let dashboardChartMode = 'compare';
 let dashboardCustomStart = localDateStr().slice(0, 7) + '-01';
 let dashboardCustomEnd = localDateStr();
 let historyRangeFilter = null; // { start, end, label, categoryLabel, rawCategories } | null
+let historyDateStart = '';
+let historyDateEnd = '';
+let historyAccountFilter = '';
 const expenseSubmitLock = createSubmitLock();
 const recordRepository = createRecordRepository(firestoreRecordStore);
 
@@ -106,6 +123,9 @@ export function resetExpenseState() {
   dashboardCustomStart = localDateStr().slice(0, 7) + '-01';
   dashboardCustomEnd = localDateStr();
   historyRangeFilter = null;
+  historyDateStart = '';
+  historyDateEnd = '';
+  historyAccountFilter = '';
   shareHandlingStarted = false;
   expenseSubmitLock.clear();
   if (root?.isConnected) {
@@ -124,6 +144,12 @@ export function resetExpenseState() {
     if (typeEl) typeEl.value = 'all';
     const catEl = $r('#ex-filter-cat');
     if (catEl) catEl.value = '';
+    const accEl = $r('#ex-filter-account');
+    if (accEl) accEl.value = '';
+    const startEl = $r('#ex-filter-start');
+    if (startEl) startEl.value = '';
+    const endEl = $r('#ex-filter-end');
+    if (endEl) endEl.value = '';
     renderPendingStatement();
     const dashHost = $r('#ex-finance-dashboard');
     if (dashHost && !state.uid && !isPreviewMode()) dashHost.innerHTML = '';
@@ -131,6 +157,11 @@ export function resetExpenseState() {
     if (drillBanner) {
       drillBanner.innerHTML = '';
       drillBanner.classList.add('hidden');
+    }
+    const activeFiltersEl = $r('#ex-active-filters');
+    if (activeFiltersEl) {
+      activeFiltersEl.innerHTML = '';
+      activeFiltersEl.classList.add('hidden');
     }
   }
 }
@@ -158,10 +189,6 @@ const fmtMoney = n => (Number(n) || 0).toLocaleString('th-TH', { minimumFraction
 function nowTimeStr() {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-function monthItems(monthStr) {
-  return (state.expenses || []).filter(x => (x.date || '').slice(0, 7) === monthStr);
 }
 
 function syncExpenseSettings() {
@@ -292,12 +319,19 @@ async function saveTransactionRecord(record, prevEdit = null, { uid = state.uid,
   if (!uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การบันทึกรายรับ-รายจ่าย')) return false;
   if (!isAuthEpochCurrent(epoch, uid)) return false;
+  if (prevEdit?.ownerUid && prevEdit.ownerUid !== uid) {
+    throw new Error('ไม่สามารถแก้ไขรายการของบัญชีอื่นได้');
+  }
   const targetMonth = record.date.slice(0, 7);
   const docId = prevEdit?.id || record.id;
   try {
-    const payload = { ...buildExpensePayload(record), id: docId, schemaVersion: '1.0' };
-    if (prevEdit) await recordRepository.update(uid, 'expense_records', docId, payload);
-    else await recordRepository.create(uid, 'expense_records', payload);
+    if (prevEdit) {
+      const patch = buildTransactionUpdatePatch(record, prevEdit.original || null);
+      await recordRepository.update(uid, 'expense_records', docId, patch);
+    } else {
+      const payload = { ...buildExpensePayload(record), id: docId, schemaVersion: '1.0' };
+      await recordRepository.create(uid, 'expense_records', payload);
+    }
   } catch (err) {
     throw new Error(explainExpenseWriteError(err));
   }
@@ -396,9 +430,12 @@ export function mountExpense(el) {
         <p class="text-xs text-slate-500">บันทึกรายการด้วยตนเอง หรือสแกนสลิป / วาง Statement จากฝั่งขวา</p>
       </header>
 
-      <div class="tm-seg tm-seg--2" role="tablist" aria-label="ประเภทรายการ">
-        <button type="button" role="tab" aria-selected="true" data-ex-type="expense" class="tm-seg-btn is-active">รายจ่าย (Expense)</button>
-        <button type="button" role="tab" aria-selected="false" data-ex-type="income" class="tm-seg-btn">รายรับ (Income)</button>
+      <div id="ex-edit-banner" class="tx-edit-banner hidden" role="status" aria-live="polite"></div>
+
+      <div class="tm-seg tm-seg--3" role="tablist" aria-label="ประเภทรายการ">
+        <button type="button" role="tab" aria-selected="true" data-ex-type="expense" class="tm-seg-btn is-active">รายจ่าย</button>
+        <button type="button" role="tab" aria-selected="false" data-ex-type="income" class="tm-seg-btn">รายรับ</button>
+        <button type="button" role="tab" aria-selected="false" data-ex-type="transfer" class="tm-seg-btn">โอนเงิน</button>
       </div>
 
       <div id="ex-quick-chips-wrap" class="hidden space-y-1.5 min-w-0">
@@ -407,27 +444,52 @@ export function mountExpense(el) {
       </div>
 
       <div class="space-y-3">
-        <div class="grid grid-cols-2 gap-2.5">
-          <div><label class="lbl" for="ex-amount">จำนวนเงิน (บาท) *</label><input id="ex-amount" type="number" step="0.01" min="0" inputmode="decimal" class="input" placeholder="0.00"></div>
-          <div><label class="lbl" for="ex-category">หมวดหมู่</label><select id="ex-category" class="input"></select></div>
+        <div id="ex-form-error" class="tx-form-alert hidden" role="alert" aria-live="assertive"></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="lbl" for="ex-amount">จำนวนเงิน (บาท) *</label>
+            <input id="ex-amount" type="number" step="0.01" min="0" inputmode="decimal" class="input font-semibold" placeholder="0.00" aria-describedby="ex-err-amount">
+            <p id="ex-err-amount" class="tx-field-err hidden" role="alert"></p>
+          </div>
+          <div id="ex-category-wrap">
+            <label class="lbl" for="ex-category">หมวดหมู่</label>
+            <select id="ex-category" class="input"></select>
+          </div>
+        </div>
+        <div id="ex-transfer-note" class="tx-transfer-note hidden">
+          ${iconSvg('swap', { size: 15, className: 'text-brand shrink-0 mt-0.5' })}
+          <span>รายการโอนระหว่างบัญชีจะถูกแยกไว้ชัดเจน และไม่ถูกนำไปนับรวมในยอดรายรับ–รายจ่ายบนภาพรวม</span>
         </div>
         <div class="grid grid-cols-2 gap-2.5">
-          <div><label class="lbl" for="ex-date">วันที่ *</label><input id="ex-date" type="date" class="input"></div>
-          <div><label class="lbl" for="ex-time">เวลา</label><input id="ex-time" type="time" class="input"></div>
+          <div>
+            <label class="lbl" for="ex-date">วันที่ *</label>
+            <input id="ex-date" type="date" class="input" aria-describedby="ex-err-date">
+            <p id="ex-err-date" class="tx-field-err hidden" role="alert"></p>
+          </div>
+          <div>
+            <label class="lbl" for="ex-time">เวลา</label>
+            <input id="ex-time" type="time" class="input" aria-describedby="ex-err-time">
+            <p id="ex-err-time" class="tx-field-err hidden" role="alert"></p>
+          </div>
         </div>
         <p id="ex-date-month-hint" class="hidden text-[11px] text-blue-700 bg-sky-soft/70 rounded-lg px-2.5 py-1.5"></p>
-        <details id="ex-optional-fields" class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2">
-          <summary class="tm-details-summary cursor-pointer text-xs font-semibold text-slate-700 select-none"><span>ตัวเลือกเพิ่มเติม · ร้านค้าและหมายเหตุ</span>${detailsToggleHtml({ compact: true })}</summary>
-          <div class="mt-3 space-y-3">
-            <div><label class="lbl" for="ex-merchant">ผู้รับเงิน / ร้านค้า / ที่มา</label><input id="ex-merchant" class="input" placeholder="เช่น 7-Eleven, ค่าอาหาร, เงินเดือน"></div>
-            <div><label class="lbl" for="ex-note">หมายเหตุ</label><input id="ex-note" class="input" placeholder="รายละเอียดเพิ่มเติม (ไม่บังคับ)"></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label id="ex-merchant-lbl" class="lbl" for="ex-merchant">ร้านค้า / ผู้รับเงิน</label>
+            <input id="ex-merchant" class="input" maxlength="120" placeholder="เช่น 7-Eleven, ค่าอาหาร, Grab" aria-describedby="ex-err-merchant">
+            <p id="ex-err-merchant" class="tx-field-err hidden" role="alert"></p>
           </div>
-        </details>
+          <div>
+            <label class="lbl" for="ex-note">หมายเหตุ (ไม่บังคับ)</label>
+            <input id="ex-note" class="input" maxlength="200" placeholder="รายละเอียดเพิ่มเติม" aria-describedby="ex-err-note">
+            <p id="ex-err-note" class="tx-field-err hidden" role="alert"></p>
+          </div>
+        </div>
       </div>
 
       <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" id="ex-cancel" class="btn btn-ghost w-full sm:w-auto justify-center hidden">${iconSvg('close', { size: 15 })} ยกเลิก</button>
-        <button type="button" id="ex-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึก</button>
+        <button type="button" id="ex-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึกรายการ</button>
       </div>
     </section>
 
@@ -507,22 +569,42 @@ export function mountExpense(el) {
           <span data-ex-month-badge class="tm-badge tm-badge-info"></span>
         </div>
         <div class="flex items-center gap-2">
-          <span id="ex-count" class="text-xs text-slate-500"></span>
+          <span id="ex-count" class="text-xs text-slate-500 tabular-nums"></span>
+          <button type="button" data-fin-add="expense" class="btn btn-primary !px-3 text-xs min-h-[44px]">${iconSvg('plus', { size: 14 })} เพิ่มรายการ</button>
           <button type="button" id="ex-export-csv" class="btn btn-soft !px-3 text-xs min-h-[44px]">${iconSvg('csv', { size: 14 })} ส่งออก CSV</button>
         </div>
       </div>
+
+      <div id="ex-history-sync-warn" class="fin-sync-warn hidden" role="status"></div>
       <div id="ex-drill-banner" class="hidden flex flex-wrap items-center gap-2"></div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <input id="ex-search" class="input text-xs" aria-label="ค้นหาร้านค้าหรือหมายเหตุ" placeholder="ค้นหาร้านค้า / โน้ต">
-        <select id="ex-filter-type" class="input text-xs" aria-label="กรองตามประเภท">
-          <option value="all">ทุกประเภท</option>
-          <option value="expense">เฉพาะรายจ่าย</option>
-          <option value="income">เฉพาะรายรับ</option>
-        </select>
-        <select id="ex-filter-cat" class="input text-xs" aria-label="กรองตามหมวดหมู่"><option value="">ทุกหมวดหมู่</option></select>
+
+      <div class="tx-filter-panel" role="search" aria-label="ค้นหาและกรองรายการ">
+        <div class="tx-search-wrap">
+          <span class="tx-search-icon" aria-hidden="true">${iconSvg('search', { size: 15 })}</span>
+          <input id="ex-search" type="search" class="input tx-search-input text-xs" aria-label="ค้นหาร้านค้า หมวดหมู่ หรือหมายเหตุ" placeholder="ค้นหาร้านค้า / ที่มา / หมวดหมู่ / หมายเหตุ">
+          <button type="button" id="ex-search-clear" class="tx-search-clear hidden" aria-label="ล้างคำค้นหา">${iconSvg('close', { size: 14 })}</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          <select id="ex-filter-type" class="input text-xs" aria-label="กรองตามประเภท">
+            <option value="all">ทุกประเภท</option>
+            <option value="expense">เฉพาะรายจ่าย</option>
+            <option value="income">เฉพาะรายรับ</option>
+            <option value="transfer">โอนระหว่างบัญชี</option>
+          </select>
+          <select id="ex-filter-cat" class="input text-xs" aria-label="กรองตามหมวดหมู่"><option value="">ทุกหมวดหมู่</option></select>
+          <input id="ex-filter-start" type="date" class="input text-xs" aria-label="ตั้งแต่วันที่" title="ตั้งแต่วันที่">
+          <input id="ex-filter-end" type="date" class="input text-xs" aria-label="ถึงวันที่" title="ถึงวันที่">
+        </div>
+        <div id="ex-filter-account-wrap" class="hidden">
+          <label class="lbl !mb-0.5 text-[11px]" for="ex-filter-account">กรองตามบัญชี (ข้อมูลเดิม)</label>
+          <select id="ex-filter-account" class="input text-xs" aria-label="กรองตามบัญชี"><option value="">ทุกบัญชี</option></select>
+        </div>
       </div>
+
+      <div id="ex-active-filters" class="tx-active-filters hidden" aria-label="ตัวกรองที่ใช้งานอยู่"></div>
+      <div id="ex-scope-summary" class="tx-scope-summary hidden tabular-nums"></div>
       <p id="ex-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
-      <div id="ex-list" class="tm-swipe-list tm-swipe-list--cards"></div>
+      <div id="ex-list"></div>
     </section>
   </div>`;
 
@@ -584,6 +666,12 @@ export function mountExpense(el) {
         categoryLabel: finDrillCat.dataset.finDrillCat || '',
         rawCategories: String(finDrillCat.dataset.finDrillRaw || '').split('||').filter(Boolean)
       };
+      historyDateStart = '';
+      historyDateEnd = '';
+      historyAccountFilter = '';
+      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
       if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'expense';
       if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
       if ($r('#ex-search')) $r('#ex-search').value = '';
@@ -600,6 +688,12 @@ export function mountExpense(el) {
         categoryLabel: '',
         rawCategories: []
       };
+      historyDateStart = '';
+      historyDateEnd = '';
+      historyAccountFilter = '';
+      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
       if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
       if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
       if ($r('#ex-search')) $r('#ex-search').value = '';
@@ -613,6 +707,39 @@ export function mountExpense(el) {
       renderExpense();
       return;
     }
+    if (e.target.closest('#ex-search-clear')) {
+      if ($r('#ex-search')) {
+        $r('#ex-search').value = '';
+        $r('#ex-search').focus();
+      }
+      renderExpense();
+      return;
+    }
+    const removeChipBtn = e.target.closest('[data-ex-clear-filter]');
+    if (removeChipBtn) {
+      const key = removeChipBtn.dataset.exClearFilter;
+      if (key === 'search' && $r('#ex-search')) $r('#ex-search').value = '';
+      else if (key === 'type' && $r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+      else if (key === 'category' && $r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      else if (key === 'account') {
+        historyAccountFilter = '';
+        if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+      } else if (key === 'range') {
+        historyDateStart = '';
+        historyDateEnd = '';
+        if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+        if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      } else if (key === 'drill' || key === 'drill-cat') {
+        historyRangeFilter = null;
+      }
+      renderExpense();
+      return;
+    }
+    if (e.target.closest('#ex-filter-clear-all, [data-ex-clear-all]')) {
+      clearHistoryFilters();
+      renderExpense();
+      return;
+    }
     const quickChip = e.target.closest('[data-ex-quick]');
     if (quickChip) {
       const preset = frequentExpensePresets[Number(quickChip.dataset.exQuick)];
@@ -621,9 +748,10 @@ export function mountExpense(el) {
     }
     const typeBtn = e.target.closest('[data-ex-type]');
     if (typeBtn) {
-      txType = typeBtn.dataset.exType === 'income' ? 'income' : 'expense';
+      txType = normalizeTransactionType(typeBtn.dataset.exType);
       manualCategoryTouched = false;
-      updateTypeUi(readDefaultCategoryForType(txType));
+      clearFormErrors();
+      updateTypeUi(txType === 'transfer' ? TRANSFER_CATEGORY : readDefaultCategoryForType(txType));
       applyManualCategorySuggestion();
       return;
     }
@@ -715,32 +843,51 @@ export function mountExpense(el) {
       const id = delBtn.dataset.exDel;
       const hit = (state.expenses || []).find(x => x.id === id);
       if (!hit) return;
-      const monthLabel = hit.date ? hit.date.slice(0, 7) : selectedMonth;
-      const catLabel = hit.category || 'อื่น ๆ';
-      const impactNotes = [
-        `• ยอดสรุปประจำเดือน ${monthLabel}${hit.type !== 'income' ? ` และงบประมาณหมวด “${catLabel}”` : ''} จะถูกคำนวณใหม่`,
-        '• รายงานภาพรวมและไฟล์ส่งออก PDF / CSV จะอัปเดตตาม',
-        ...(hit.source === 'recurring' ? ['• รายการนี้เกิดจาก “รายจ่ายประจำ” — การลบรายการนี้จะไม่ลบแผนรายจ่ายประจำรอบถัดไป'] : [])
-      ].join('\n');
       const uid = state.uid;
       const epoch = getAuthEpoch();
       if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+      const typeMeta = getTransactionTypeMeta(hit.type);
+      const catLabel = normalizeFinanceCategoryLabel(hit.category, hit.type);
+      const titleLabel = getTransactionTitle(hit);
+      const monthLabel = hit.date ? hit.date.slice(0, 7) : selectedMonth;
+      const impactNotes = hit.type === 'transfer'
+        ? [
+            '• รายการนี้เป็นรายการโอนระหว่างบัญชี — การลบจะไม่กระทบยอดรายรับ–รายจ่ายรวมบนภาพรวม',
+            '• ประวัติรายรับ-รายจ่ายและไฟล์ส่งออก CSV จะอัปเดตตาม'
+          ].join('\n')
+        : [
+            `• ยอดสรุปภาพรวมเดือน ${monthLabel}${hit.type !== 'income' ? ` และงบประมาณหมวด “${catLabel}”` : ''} จะถูกคำนวณใหม่`,
+            '• กราฟแนวโน้ม ข้อสังเกตทางการเงิน และไฟล์ส่งออก CSV จะอัปเดตตาม',
+            ...(hit.source === 'recurring' ? ['• รายการนี้เกิดจาก “รายจ่ายประจำ” — การลบจะไม่ลบแผนรายจ่ายประจำรอบถัดไป'] : [])
+          ].join('\n');
       const ok = await confirmDialog({
-        title: 'ลบรายการรายรับ-รายจ่าย?',
-        message: `ลบรายการ “${hit.merchant || catLabel} (${fmtMoney(hit.amount)} ฿)” ?\n\nผลกระทบ:\n${impactNotes}`,
+        title: `ลบรายการ${typeMeta.label}?`,
+        message: `ลบรายการ “${titleLabel}” (${typeMeta.sign}${fmtMoney(hit.amount)} ฿ · ${fmtDate(hit.date)}) ?\n\nผลกระทบ:\n${impactNotes}`,
         confirmText: 'ลบรายการ',
         cancelText: 'ยกเลิก',
         danger: true
       });
       if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-      try {
-        const deleted = await deleteTransactionRecord(hit.id, hit.date, { uid, epoch });
-        if (!deleted || !isAuthEpochCurrent(epoch, uid)) return;
-        if (editing?.id === hit.id) resetForm();
-        toast('ลบรายการแล้ว');
-      } catch (err) {
-        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
-      }
+      await expenseSubmitLock.run(`delete:${hit.id}`, async () => {
+        if (delBtn.isConnected) delBtn.disabled = true;
+        try {
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          const currentHit = (state.expenses || []).find(x => x.id === hit.id);
+          if (!currentHit) {
+            toast('ไม่พบรายการนี้ในบัญชีปัจจุบันแล้ว', 'err');
+            return;
+          }
+          const deleted = await deleteTransactionRecord(hit.id, hit.date, { uid, epoch });
+          if (!deleted || !isAuthEpochCurrent(epoch, uid)) return;
+          if (editing?.id === hit.id) resetForm();
+          toast('ลบรายการแล้ว');
+          renderExpense();
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+        } finally {
+          if (delBtn.isConnected) delBtn.disabled = false;
+        }
+      });
     }
   });
 
@@ -754,9 +901,12 @@ export function mountExpense(el) {
   });
 
   $r('#ex-save').addEventListener('click', saveManualForm);
+  $r('#ex-amount').addEventListener('input', () => clearFieldError('amount'));
+  $r('#ex-date').addEventListener('input', () => clearFieldError('date'));
+  $r('#ex-time').addEventListener('input', () => clearFieldError('time'));
   $r('#ex-category').addEventListener('change', () => { manualCategoryTouched = true; });
-  $r('#ex-merchant').addEventListener('input', applyManualCategorySuggestion);
-  $r('#ex-note').addEventListener('input', applyManualCategorySuggestion);
+  $r('#ex-merchant').addEventListener('input', () => { clearFieldError('merchant'); applyManualCategorySuggestion(); });
+  $r('#ex-note').addEventListener('input', () => { clearFieldError('note'); applyManualCategorySuggestion(); });
   $r('#ex-statement-parse').addEventListener('click', processStatementPaste);
   $r('#ex-pending-clear').addEventListener('click', clearPendingStatement);
   $r('#ex-pending-import').addEventListener('click', importSelectedStatementItems);
@@ -804,6 +954,15 @@ export function mountExpense(el) {
     } else if (e.target.id === 'fin-custom-end') {
       dashboardCustomEnd = e.target.value;
       renderExpense();
+    } else if (e.target.id === 'ex-filter-start') {
+      historyDateStart = e.target.value;
+      renderExpense();
+    } else if (e.target.id === 'ex-filter-end') {
+      historyDateEnd = e.target.value;
+      renderExpense();
+    } else if (e.target.id === 'ex-filter-account') {
+      historyAccountFilter = e.target.value;
+      renderExpense();
     }
   });
   $r('#ex-date').addEventListener('change', renderExpense);
@@ -816,7 +975,89 @@ export function mountExpense(el) {
   renderExpense();
 }
 
+function clearHistoryFilters() {
+  historyRangeFilter = null;
+  historyDateStart = '';
+  historyDateEnd = '';
+  historyAccountFilter = '';
+  if ($r('#ex-search')) $r('#ex-search').value = '';
+  if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+  if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+  if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+  if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+  if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+}
+
+function clearFieldError(field) {
+  if (!root) return;
+  const map = {
+    amount: ['#ex-amount', '#ex-err-amount'],
+    date: ['#ex-date', '#ex-err-date'],
+    time: ['#ex-time', '#ex-err-time'],
+    merchant: ['#ex-merchant', '#ex-err-merchant'],
+    note: ['#ex-note', '#ex-err-note']
+  };
+  const pair = map[field];
+  if (!pair) return;
+  const inp = $r(pair[0]);
+  const errEl = $r(pair[1]);
+  if (inp) {
+    inp.classList.remove('tx-invalid-input');
+    if (typeof inp.removeAttribute === 'function') inp.removeAttribute('aria-invalid');
+    else if (inp.attrs) delete inp.attrs['aria-invalid'];
+  }
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+}
+
+function clearFormErrors() {
+  ['amount', 'date', 'time', 'merchant', 'note'].forEach(clearFieldError);
+  const banner = root ? $r('#ex-form-error') : null;
+  if (banner) {
+    banner.innerHTML = '';
+    banner.classList.add('hidden');
+  }
+}
+
+function showFormValidationErrors(errors = {}) {
+  clearFormErrors();
+  const fieldIds = {
+    amount: ['#ex-amount', '#ex-err-amount'],
+    date: ['#ex-date', '#ex-err-date'],
+    time: ['#ex-time', '#ex-err-time'],
+    merchant: ['#ex-merchant', '#ex-err-merchant'],
+    note: ['#ex-note', '#ex-err-note']
+  };
+  let firstInput = null;
+  for (const [key, msg] of Object.entries(errors)) {
+    const pair = fieldIds[key];
+    if (!pair || !msg) continue;
+    const inp = $r(pair[0]);
+    const errEl = $r(pair[1]);
+    if (inp) {
+      inp.classList.add('tx-invalid-input');
+      inp.setAttribute?.('aria-invalid', 'true');
+      if (!firstInput) firstInput = inp;
+    }
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    }
+  }
+  firstInput?.focus?.({ preventScroll: false });
+}
+
+function showFormAlert(message) {
+  const banner = root ? $r('#ex-form-error') : null;
+  if (!banner) return;
+  banner.innerHTML = `${iconSvg('alert', { size: 15, className: 'shrink-0 mt-0.5' })}<span>${esc(message)}</span>`;
+  banner.classList.remove('hidden');
+}
+
 function readDefaultCategoryForType(type) {
+  if (type === 'transfer') return TRANSFER_CATEGORY;
   const defaults = readQuickDefaults(state.uid);
   const cats = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const preferred = type === 'income' ? defaults.incomeCategory : defaults.expenseCategory;
@@ -835,17 +1076,23 @@ export function prefillExpenseForm(preset = {}) {
   if (!root) return;
   setExpenseTab('log');
   editing = null;
-  txType = preset.type === 'income' ? 'income' : 'expense';
-  manualCategoryTouched = Boolean(preset.category);
-  const cats = txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-  const preferredCat = cats.includes(preset.category) ? preset.category : readDefaultCategoryForType(txType);
+  clearFormErrors();
+  txType = normalizeTransactionType(preset.type);
+  manualCategoryTouched = Boolean(preset.category) || txType === 'transfer';
+  const cats = txType === 'income' ? INCOME_CATEGORIES : txType === 'transfer' ? [TRANSFER_CATEGORY] : EXPENSE_CATEGORIES;
+  const preferredCat = txType === 'transfer'
+    ? TRANSFER_CATEGORY
+    : (cats.includes(preset.category) ? preset.category : readDefaultCategoryForType(txType));
   updateTypeUi(preferredCat);
   if ($r('#ex-amount')) $r('#ex-amount').value = preset.amount > 0 ? String(preset.amount) : '';
   if ($r('#ex-date')) $r('#ex-date').value = preset.date || localDateStr();
   if ($r('#ex-time')) $r('#ex-time').value = preset.time || nowTimeStr();
-  if ($r('#ex-merchant')) $r('#ex-merchant').value = preset.merchant || '';
+  if ($r('#ex-merchant')) $r('#ex-merchant').value = preset.merchant || preset.payee || '';
   if ($r('#ex-note')) $r('#ex-note').value = preset.note || '';
-  if ($r('#ex-optional-fields')) $r('#ex-optional-fields').open = Boolean(preset.merchant || preset.note);
+  if ($r('#ex-edit-banner')) {
+    $r('#ex-edit-banner').innerHTML = '';
+    $r('#ex-edit-banner').classList.add('hidden');
+  }
   $r('#ex-save').innerHTML = `${iconSvg('check', { size: 15 })} บันทึกรายการ`;
   $r('#ex-cancel').classList.add('hidden');
   renderExpense();
@@ -880,13 +1127,48 @@ function updateTypeUi(preferredCategory = null) {
     b.className = `tm-seg-btn${active ? ' is-active' : ''}`;
     b.setAttribute('aria-selected', String(active));
   });
-  const cats = txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-  const cur = preferredCategory && cats.includes(preferredCategory) ? preferredCategory : $r('#ex-category').value;
-  $r('#ex-category').innerHTML = cats.map(c => `<option value="${esc(c)}">${CAT_ICONS[c] || '💸'} ${esc(c)}</option>`).join('');
-  if (cats.includes(cur)) $r('#ex-category').value = cur;
+  const isTransfer = txType === 'transfer';
+  const catWrap = $r('#ex-category-wrap');
+  const transferNote = $r('#ex-transfer-note');
+  const merchantLbl = $r('#ex-merchant-lbl');
+  const merchantInp = $r('#ex-merchant');
+  const catSel = $r('#ex-category');
+
+  if (catWrap) catWrap.classList.toggle('hidden', isTransfer);
+  if (transferNote) transferNote.classList.toggle('hidden', !isTransfer);
+  if (merchantLbl) {
+    merchantLbl.textContent = isTransfer
+      ? 'รายละเอียดการโอน (จาก/ไปบัญชี)'
+      : txType === 'income'
+        ? 'ที่มาของรายรับ / ผู้จ่าย'
+        : 'ร้านค้า / ผู้รับเงิน';
+  }
+  if (merchantInp) {
+    merchantInp.placeholder = isTransfer
+      ? 'เช่น โอนจากกสิกรไปบัญชีออม'
+      : txType === 'income'
+        ? 'เช่น เงินเดือน, ฟรีแลนซ์, คืนเงิน'
+        : 'เช่น 7-Eleven, ค่าอาหาร, Grab';
+  }
+
+  if (catSel) {
+    if (isTransfer) {
+      catSel.innerHTML = `<option value="${esc(TRANSFER_CATEGORY)}">↔️ ${esc(TRANSFER_CATEGORY)}</option>`;
+      catSel.value = TRANSFER_CATEGORY;
+    } else {
+      const cats = txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+      const cur = preferredCategory && cats.includes(preferredCategory) ? preferredCategory : catSel.value;
+      const extraOpt = preferredCategory && !cats.includes(preferredCategory) ? preferredCategory : '';
+      const opts = extraOpt ? [...cats, extraOpt] : cats;
+      catSel.innerHTML = opts.map(c => `<option value="${esc(c)}">${CAT_ICONS[c] || getFinanceCategoryIcon(c)} ${esc(c)}</option>`).join('');
+      if (opts.includes(cur)) catSel.value = cur;
+      else if (extraOpt) catSel.value = extraOpt;
+    }
+  }
 }
 
 function applyManualCategorySuggestion() {
+  if (txType === 'transfer') return;
   const category = $r('#ex-category');
   const merchant = $r('#ex-merchant')?.value.trim();
   const note = $r('#ex-note')?.value.trim();
@@ -915,34 +1197,67 @@ export function resetExpenseToToday() {
 function resetForm() {
   editing = null;
   manualCategoryTouched = false;
+  clearFormErrors();
   applyExpenseQuickDefaults();
-  $r('#ex-amount').value = '';
-  $r('#ex-date').value = localDateStr();
-  $r('#ex-time').value = nowTimeStr();
-  $r('#ex-merchant').value = '';
-  $r('#ex-note').value = '';
-  if ($r('#ex-optional-fields')) $r('#ex-optional-fields').open = false;
-  $r('#ex-save').innerHTML = `${iconSvg('check', { size: 15 })} บันทึกรายการ`;
-  $r('#ex-cancel').classList.add('hidden');
+  if ($r('#ex-amount')) $r('#ex-amount').value = '';
+  if ($r('#ex-date')) $r('#ex-date').value = localDateStr();
+  if ($r('#ex-time')) $r('#ex-time').value = nowTimeStr();
+  if ($r('#ex-merchant')) $r('#ex-merchant').value = '';
+  if ($r('#ex-note')) $r('#ex-note').value = '';
+  if ($r('#ex-edit-banner')) {
+    $r('#ex-edit-banner').innerHTML = '';
+    $r('#ex-edit-banner').classList.add('hidden');
+  }
+  if ($r('#ex-save')) {
+    $r('#ex-save').disabled = false;
+    $r('#ex-save').innerHTML = `${iconSvg('check', { size: 15 })} บันทึกรายการ`;
+  }
+  if ($r('#ex-cancel')) $r('#ex-cancel').classList.add('hidden');
   clearOcrStatus();
 }
 
 function startEdit(item) {
+  if (!item || !root) return;
   setExpenseTab('log');
-  editing = { id: item.id, oldMonth: (item.date || localDateStr()).slice(0, 7) };
-  txType = item.type === 'income' ? 'income' : 'expense';
+  clearFormErrors();
+  editing = {
+    id: item.id,
+    oldMonth: (item.date || localDateStr()).slice(0, 7),
+    ownerUid: state.uid || null,
+    original: { ...item }
+  };
+  txType = normalizeTransactionType(item.type);
   manualCategoryTouched = true;
-  updateTypeUi();
+  const normalizedCat = normalizeFinanceCategoryLabel(item.category, txType);
+  const preferredCat = txType === 'transfer'
+    ? TRANSFER_CATEGORY
+    : (item.category && (EXPENSE_CATEGORIES.includes(item.category) || INCOME_CATEGORIES.includes(item.category))
+        ? item.category
+        : normalizedCat);
+  updateTypeUi(preferredCat);
   $r('#ex-amount').value = item.amount ?? '';
-  $r('#ex-category').value = item.category || (txType === 'income' ? 'อื่น ๆ' : 'อาหาร');
+  if (txType !== 'transfer') $r('#ex-category').value = preferredCat;
   $r('#ex-date').value = item.date || localDateStr();
   $r('#ex-time').value = item.time || '';
-  $r('#ex-merchant').value = item.merchant || '';
+  $r('#ex-merchant').value = item.merchant || item.payee || '';
   $r('#ex-note').value = item.note || '';
-  if ($r('#ex-optional-fields')) $r('#ex-optional-fields').open = Boolean(item.merchant || item.note);
+  const banner = $r('#ex-edit-banner');
+  if (banner) {
+    const typeMeta = getTransactionTypeMeta(txType);
+    const sourceLabel = getTransactionSourceLabel(item.source);
+    const title = getTransactionTitle(item);
+    banner.innerHTML = `
+      <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+        <span class="tx-type-badge is-${typeMeta.key}">${esc(typeMeta.label)}</span>
+        <span class="font-semibold truncate">กำลังแก้ไข: ${esc(title)}</span>
+        <span class="text-[11px] opacity-80">(${esc(fmtDate(item.date))}${item.source && item.source !== 'manual' ? ` · ${esc(sourceLabel)}` : ''})</span>
+      </div>`;
+    banner.classList.remove('hidden');
+  }
   $r('#ex-save').innerHTML = `${iconSvg('save', { size: 15 })} บันทึกการแก้ไข`;
   $r('#ex-cancel').classList.remove('hidden');
   root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $r('#ex-amount')?.focus({ preventScroll: true });
 }
 
 async function saveManualForm() {
@@ -950,47 +1265,96 @@ async function saveManualForm() {
   const epoch = getAuthEpoch();
   if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   if (guardPreviewWrite('การบันทึกรายรับ-รายจ่าย')) return;
-  const amount = Number($r('#ex-amount').value);
-  const date = $r('#ex-date').value;
-  if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('กรอกจำนวนเงินให้ถูกต้องก่อนค่ะ (ไม่เกิน 100,000,000 บาท)', 'err');
-  if (!isValidCalendarDate(date)) return toast('เลือกวันที่ให้ถูกต้องก่อนค่ะ', 'err');
 
   const prevEdit = editing;
-  const currentType = txType;
+  if (prevEdit?.ownerUid && prevEdit.ownerUid !== uid) {
+    resetForm();
+    showFormAlert('ไม่สามารถแก้ไขรายการของบัญชีอื่นได้ ระบบล้างฟอร์มเพื่อความปลอดภัยแล้ว');
+    toast('ไม่สามารถแก้ไขรายการของบัญชีอื่นได้', 'err');
+    return;
+  }
+
+  const validation = validateTransactionForm({
+    type: txType,
+    amountRaw: $r('#ex-amount')?.value ?? '',
+    date: $r('#ex-date')?.value ?? '',
+    time: $r('#ex-time')?.value ?? '',
+    category: $r('#ex-category')?.value || 'อื่น ๆ',
+    merchant: $r('#ex-merchant')?.value ?? '',
+    note: $r('#ex-note')?.value ?? ''
+  });
+
+  if (!validation.valid) {
+    showFormValidationErrors(validation.errors);
+    const firstMsg = Object.values(validation.errors)[0] || 'กรุณาตรวจสอบข้อมูลให้ถูกต้อง';
+    toast(firstMsg, 'err');
+    return;
+  }
+
+  clearFormErrors();
+  const clean = validation.sanitized;
+  const preservedSource = prevEdit?.original?.source && ['slip_ocr', 'statement', 'recurring'].includes(prevEdit.original.source)
+    ? prevEdit.original.source
+    : 'manual';
   const record = {
     id: prevEdit ? prevEdit.id : 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-    type: currentType,
-    amount: Math.round(amount * 100) / 100,
-    category: $r('#ex-category').value || 'อื่น ๆ',
-    date,
-    ...($r('#ex-time').value && { time: $r('#ex-time').value }),
-    merchant: $r('#ex-merchant').value.trim().slice(0, 120),
-    note: $r('#ex-note').value.trim().slice(0, 200),
-    source: 'manual',
-    createdAt: new Date().toISOString()
+    type: clean.type,
+    amount: clean.amount,
+    category: clean.category,
+    date: clean.date,
+    ...(clean.time && { time: clean.time }),
+    merchant: clean.merchant,
+    note: clean.note,
+    source: preservedSource,
+    createdAt: prevEdit?.original?.createdAt || new Date().toISOString()
   };
 
   const saveBtn = $r('#ex-save');
   await expenseSubmitLock.run('manual-save', async () => {
-    if (saveBtn) saveBtn.disabled = true;
+    const idleHtml = prevEdit
+      ? `${iconSvg('save', { size: 15 })} บันทึกการแก้ไข`
+      : `${iconSvg('check', { size: 15 })} บันทึกรายการ`;
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = prevEdit ? 'กำลังอัปเดต…' : 'กำลังบันทึก…';
+    }
     try {
       const saved = await saveTransactionRecord(record, prevEdit, { uid, epoch });
       if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
-      saveQuickDefaults(uid, {
-        expenseType: record.type,
-        [record.type === 'income' ? 'incomeCategory' : 'expenseCategory']: record.category
-      });
+      if (record.type !== 'transfer') {
+        saveQuickDefaults(uid, {
+          expenseType: record.type,
+          [record.type === 'income' ? 'incomeCategory' : 'expenseCategory']: record.category
+        });
+      }
       if (record.type === 'expense' && record.merchant) {
         await rememberExpenseRules([{ keyword: record.merchant, category: record.category }], { uid, epoch });
       }
       if (!isAuthEpochCurrent(epoch, uid)) return;
-      toast(prevEdit ? 'อัปเดตรายการแล้ว' : (currentType === 'income' ? 'บันทึกรายรับแล้ว 💰' : 'บันทึกรายจ่ายแล้ว 💸'));
+      const doneMsg = prevEdit
+        ? 'อัปเดตรายการแล้ว'
+        : record.type === 'income'
+          ? 'บันทึกรายรับแล้ว 💰'
+          : record.type === 'transfer'
+            ? 'บันทึกรายการโอนเงินแล้ว ↔️'
+            : 'บันทึกรายจ่ายแล้ว 💸';
+      toast(doneMsg);
       resetForm();
       if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
+      renderExpense();
     } catch (err) {
-      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      if (isAuthEpochCurrent(epoch, uid)) {
+        const msg = err?.message || 'เกิดข้อผิดพลาดระหว่างบันทึกข้อมูล';
+        showFormAlert(`บันทึกไม่สำเร็จ: ${msg} — ข้อมูลในฟอร์มยังอยู่ครบ กรุณาลองใหม่อีกครั้ง`);
+        toast('บันทึกไม่สำเร็จ: ' + msg, 'err');
+      }
     } finally {
-      if (saveBtn?.isConnected) saveBtn.disabled = false;
+      if (saveBtn?.isConnected) {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = editing
+          ? `${iconSvg('save', { size: 15 })} บันทึกการแก้ไข`
+          : (prevEdit && !editing ? `${iconSvg('check', { size: 15 })} บันทึกรายการ` : idleHtml);
+      }
     }
   });
 }
@@ -1772,28 +2136,22 @@ function recordRecurringExpense(plan, { uid = state.uid, epoch = getAuthEpoch() 
   });
 }
 
-function matchesHistoryFilters(item) {
-  const q = ($r('#ex-search')?.value || '').trim().toLowerCase();
-  const fType = $r('#ex-filter-type')?.value || 'all';
-  const fCat = $r('#ex-filter-cat')?.value || '';
-  const catLabel = normalizeFinanceCategoryLabel(item.category, item.type);
-  const title = getTransactionTitle(item);
-  if (historyRangeFilter?.categoryLabel) {
-    const rawList = historyRangeFilter.rawCategories || [];
-    const matchesDrillCat = catLabel === historyRangeFilter.categoryLabel || rawList.includes(item.category);
-    if (!matchesDrillCat) return false;
-  }
-  if (fType !== 'all' && item.type !== fType) return false;
-  if (fCat && item.category !== fCat && catLabel !== fCat) return false;
-  if (q && !`${title} ${item.merchant || ''} ${item.payee || ''} ${item.note || ''} ${item.category || ''} ${catLabel}`.toLowerCase().includes(q)) return false;
-  return true;
+function getCurrentHistoryFilters(curMonth) {
+  return {
+    search: ($r('#ex-search')?.value || '').trim(),
+    type: $r('#ex-filter-type')?.value || 'all',
+    category: $r('#ex-filter-cat')?.value || '',
+    account: historyAccountFilter || $r('#ex-filter-account')?.value || '',
+    selectedMonth: curMonth,
+    dateStart: historyDateStart || $r('#ex-filter-start')?.value || '',
+    dateEnd: historyDateEnd || $r('#ex-filter-end')?.value || '',
+    drill: historyRangeFilter
+  };
 }
 
 function getFilteredMonthItems(curMonth) {
-  const baseRows = historyRangeFilter?.start && historyRangeFilter?.end
-    ? (state.expenses || []).filter(x => x && x.date >= historyRangeFilter.start && x.date <= historyRangeFilter.end)
-    : monthItems(curMonth);
-  return baseRows.filter(matchesHistoryFilters);
+  const result = filterTransactions(state.expenses || [], getCurrentHistoryFilters(curMonth));
+  return result.valid ? result.items : [];
 }
 
 function exportMonthCsv() {
@@ -1932,16 +2290,47 @@ export function renderExpense() {
   recurringListEl.innerHTML = estimateBanner + plannedHtml + detectedHtml;
   bindSwipeRows(recurringListEl);
 
-  // อัปเดตตัวเลือกหมวดหมู่ในตัวกรอง
+  // อัปเดตตัวเลือกหมวดหมู่ในตัวกรอง (รวมทุกหมวดที่ใช้งานจริงและโอนระหว่างบัญชี)
   const filterCatSel = $r('#ex-filter-cat');
   const prevCat = filterCatSel.value;
-  const allCats = [...new Set([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES])];
+  const dynamicCats = (state.expenses || [])
+    .map(x => normalizeFinanceCategoryLabel(x?.category, x?.type))
+    .filter(Boolean);
+  const allCats = [...new Set([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES, TRANSFER_CATEGORY, ...dynamicCats])];
   filterCatSel.innerHTML = '<option value="">ทุกหมวดหมู่</option>' + allCats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
   if (allCats.includes(prevCat)) filterCatSel.value = prevCat;
 
+  // แสดงตัวกรองบัญชีเฉพาะเมื่อมีข้อมูลเดิมที่มีฟิลด์ account เท่านั้น (ไม่สร้าง schema ใหม่)
+  const availableAccounts = collectAvailableAccounts(state.expenses || []);
+  const accountWrap = $r('#ex-filter-account-wrap');
+  const accountSel = $r('#ex-filter-account');
+  if (accountWrap && accountSel) {
+    accountWrap.classList.toggle('hidden', availableAccounts.length === 0);
+    if (availableAccounts.length) {
+      accountSel.innerHTML = '<option value="">ทุกบัญชี</option>' + availableAccounts.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+      if (availableAccounts.includes(historyAccountFilter)) accountSel.value = historyAccountFilter;
+      else {
+        historyAccountFilter = '';
+        accountSel.value = '';
+      }
+    } else {
+      historyAccountFilter = '';
+      accountSel.value = '';
+    }
+  }
+
+  const historySyncWarn = $r('#ex-history-sync-warn');
+  if (historySyncWarn) {
+    const showWarn = Boolean(syncErr && (state.expenses?.length || 0) > 0);
+    historySyncWarn.classList.toggle('hidden', !showWarn);
+    historySyncWarn.innerHTML = showWarn
+      ? `${iconSvg('alert', { size: 15, className: 'shrink-0' })}<span>เชื่อมต่อเซิร์ฟเวอร์ขัดข้อง (${esc(syncErr)}) — กำลังแสดงข้อมูลที่มีอยู่ในเครื่อง</span>`
+      : '';
+  }
+
   const drillBanner = $r('#ex-drill-banner');
   if (drillBanner) {
-    if (historyRangeFilter?.start && historyRangeFilter?.end) {
+    if (historyRangeFilter?.start && historyRangeFilter?.end && !historyDateStart && !historyDateEnd) {
       drillBanner.classList.remove('hidden');
       const parts = [
         historyRangeFilter.label ? `ช่วง ${historyRangeFilter.label}` : `${fmtDate(historyRangeFilter.start)} – ${fmtDate(historyRangeFilter.end)}`,
@@ -1954,60 +2343,178 @@ export function renderExpense() {
     }
   }
 
-  const baseHistoryItems = historyRangeFilter?.start && historyRangeFilter?.end
-    ? (state.expenses || []).filter(x => x && x.date >= historyRangeFilter.start && x.date <= historyRangeFilter.end)
-    : monthItems(curMonth);
-  const hasScopeItems = baseHistoryItems.length > 0;
+  const filters = getCurrentHistoryFilters(curMonth);
+  const searchClearBtn = $r('#ex-search-clear');
+  if (searchClearBtn) searchClearBtn.classList.toggle('hidden', !filters.search);
 
-  const q = ($r('#ex-search')?.value || '').trim().toLowerCase();
-  const fType = $r('#ex-filter-type')?.value || 'all';
-  const fCat = filterCatSel.value || '';
+  const activeChips = getActiveFilterChips(filters);
+  const activeFiltersEl = $r('#ex-active-filters');
+  if (activeFiltersEl) {
+    if (activeChips.length) {
+      activeFiltersEl.classList.remove('hidden');
+      activeFiltersEl.innerHTML = activeChips.map(chip => `
+        <span class="tx-filter-chip">
+          <span>${esc(chip.label)}</span>
+          <button type="button" class="tx-filter-chip-btn" data-ex-clear-filter="${esc(chip.key)}" aria-label="ลบตัวกรอง ${esc(chip.label)}">${iconSvg('close', { size: 12 })}</button>
+        </span>`).join('') + `<button type="button" id="ex-filter-clear-all" class="tx-clear-all-btn">${iconSvg('eraser', { size: 13 })}<span>ล้างทั้งหมด</span></button>`;
+    } else {
+      activeFiltersEl.classList.add('hidden');
+      activeFiltersEl.innerHTML = '';
+    }
+  }
 
-  const filtered = baseHistoryItems.filter(matchesHistoryFilters);
+  const listEl = $r('#ex-list');
+  const scopeSummaryEl = $r('#ex-scope-summary');
 
+  if (isDashboardLoading) {
+    $r('#ex-count').textContent = 'กำลังโหลด…';
+    if (scopeSummaryEl) {
+      scopeSummaryEl.innerHTML = '';
+      scopeSummaryEl.classList.add('hidden');
+    }
+    $r('#ex-swipe-hint')?.classList.add('hidden');
+    listEl.innerHTML = `<div role="status" aria-live="polite">${loadingState({ label: 'กำลังโหลดประวัติรายการของคุณ…' })}</div>`;
+    return;
+  }
+
+  if (syncErr && (state.expenses?.length || 0) === 0) {
+    $r('#ex-count').textContent = '0 รายการ';
+    if (scopeSummaryEl) {
+      scopeSummaryEl.innerHTML = '';
+      scopeSummaryEl.classList.add('hidden');
+    }
+    $r('#ex-swipe-hint')?.classList.add('hidden');
+    listEl.innerHTML = `<div role="alert">${errorState({ message: `โหลดประวัติรายการไม่สำเร็จ (${syncErr}) กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่` })}</div>`;
+    return;
+  }
+
+  const filterResult = filterTransactions(state.expenses || [], filters);
+  if (!filterResult.valid) {
+    $r('#ex-count').textContent = 'ช่วงวันที่ไม่ถูกต้อง';
+    if (scopeSummaryEl) {
+      scopeSummaryEl.innerHTML = '';
+      scopeSummaryEl.classList.add('hidden');
+    }
+    $r('#ex-swipe-hint')?.classList.add('hidden');
+    listEl.innerHTML = `<div role="alert">${errorState({ message: filterResult.error })}</div>`;
+    return;
+  }
+
+  const filtered = filterResult.items;
+  const hasScopeItems = filterResult.scopeItems.length > 0;
   $r('#ex-count').textContent = `${filtered.length} รายการ`;
-  const sorted = filtered.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.time || '').localeCompare(String(a.time || '')));
-  const filterActive = Boolean(q || fType !== 'all' || fCat || historyRangeFilter);
-  const showAllHistory = filterActive || Boolean($r('#ex-history-more')?.open);
+
+  const totals = summarizeTransactions(filtered);
+  if (scopeSummaryEl) {
+    if (filtered.length) {
+      scopeSummaryEl.classList.remove('hidden');
+      scopeSummaryEl.innerHTML = `
+        <div class="tx-summary-item is-income">
+          <span class="tx-summary-label">รายรับ (${totals.incomeCount})</span>
+          <span class="tx-summary-val text-emerald-800">+${formatMoneyTh(totals.income)} ฿</span>
+        </div>
+        <div class="tx-summary-item is-expense">
+          <span class="tx-summary-label">รายจ่าย (${totals.expenseCount})</span>
+          <span class="tx-summary-val text-rose-800">-${formatMoneyTh(totals.expense)} ฿</span>
+        </div>
+        <div class="tx-summary-item">
+          <span class="tx-summary-label">ยอดสุทธิ</span>
+          <span class="tx-summary-val ${totals.net >= 0 ? 'text-brand-dark' : 'text-rose-700'}">${totals.net >= 0 ? '+' : '-'}${formatMoneyTh(Math.abs(totals.net))} ฿</span>
+        </div>
+        <div class="tx-summary-item is-transfer">
+          <span class="tx-summary-label">โอนเงิน (${totals.transferCount})</span>
+          <span class="tx-summary-val text-slate-700">↔ ${formatMoneyTh(totals.transferTotal)} ฿</span>
+        </div>`;
+    } else {
+      scopeSummaryEl.innerHTML = '';
+      scopeSummaryEl.classList.add('hidden');
+    }
+  }
+
   const renderExpenseRow = x => {
-    const isInc = x.type === 'income';
-    const isTransfer = x.type === 'transfer';
-    const catLabel = normalizeFinanceCategoryLabel(x.category, x.type);
-    const rowTitle = getTransactionTitle(x);
-    return `<article class="tm-swipe-row is-soft tabular-nums">
+    const typeMeta = getTransactionTypeMeta(x.type);
+    const amountCls = typeMeta.key === 'income'
+      ? 'text-emerald-700'
+      : typeMeta.key === 'transfer'
+        ? 'text-brand-dark'
+        : 'text-rose-700';
+    const sourceBadge = x.source === 'slip_ocr'
+      ? '<span class="tx-meta-tag is-slip">สลิป</span>'
+      : x.source === 'recurring'
+        ? '<span class="tx-meta-tag is-recurring">ประจำ</span>'
+        : x.source === 'statement'
+          ? '<span class="tx-meta-tag is-statement">Statement</span>'
+          : '';
+    const detailParts = [
+      x.categoryLabel,
+      ...(x.accountLabel ? [`บัญชี ${x.accountLabel}`] : []),
+      ...(x.time ? [`${x.time} น.`] : []),
+      ...(x.note ? [x.note] : [])
+    ];
+    return `<article class="tm-swipe-row is-${typeMeta.key} tabular-nums" data-tx-type="${typeMeta.key}">
       <div class="tm-swipe-actions">
-        <button type="button" data-ex-edit="${esc(x.id)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไข ${esc(rowTitle)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
-        <button type="button" data-ex-del="${esc(x.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบ ${esc(rowTitle)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
+        <button type="button" data-ex-edit="${esc(x.id)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไข ${esc(x.title)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
+        <button type="button" data-ex-del="${esc(x.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบ ${esc(x.title)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
       </div>
-      <div class="tm-swipe-card !flex-row items-center justify-between gap-2 !px-3 !py-2.5">
+      <div class="tm-swipe-card !flex-row items-center justify-between gap-2.5 !px-3 !py-2.5">
         <div class="flex items-center gap-2.5 min-w-0 flex-1">
-          <span class="emoji-bubble emoji-sm" aria-hidden="true">${CAT_ICONS[catLabel] || getFinanceCategoryIcon(catLabel)}</span>
-          <div class="min-w-0">
+          <span class="emoji-bubble emoji-sm shrink-0" aria-hidden="true">${CAT_ICONS[x.categoryLabel] || x.icon}</span>
+          <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-1.5">
-              <b class="text-sm text-slate-800 truncate">${esc(rowTitle)}</b>
-              <span class="text-[11px] text-slate-500">· ${esc(catLabel)}</span>
-              ${x.source === 'slip_ocr' ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-soft text-blue-700">สลิป</span>' : ''}
-              ${x.source === 'recurring' ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">ประจำ</span>' : ''}
+              <b class="text-sm text-slate-800 truncate">${esc(x.title)}</b>
+              <span class="tx-type-badge is-${typeMeta.key}">${esc(typeMeta.label)}</span>
+              ${sourceBadge}
             </div>
-            <p class="text-[11px] text-slate-500">${esc(fmtDate(x.date))}${x.time ? ` · ${esc(x.time)} น.` : ''}${x.note ? ` · ${esc(x.note)}` : ''}</p>
+            <p class="text-[11px] text-slate-600 mt-0.5 truncate">${esc(detailParts.join(' · '))}</p>
           </div>
         </div>
-        <div class="flex items-center gap-3 shrink-0">
-          <p class="text-sm font-bold ${isInc ? 'text-green-700' : 'text-rose-700'}">${isInc ? '+' : isTransfer ? '↔ ' : '-'}${fmtMoney(x.amount)} ฿</p>
+        <div class="flex items-center gap-2.5 shrink-0">
+          <div class="tx-amount-col">
+            <p class="text-sm font-bold ${amountCls}">${typeMeta.sign}${formatMoneyTh(x.amount)} ฿</p>
+            ${x.date ? `<span class="text-[10px] text-slate-500 sm:hidden">${esc(fmtDate(x.date))}</span>` : ''}
+          </div>
           <div class="tm-row-actions">
-            <button type="button" data-ex-edit="${esc(x.id)}" class="tm-row-action-btn" aria-label="แก้ไข ${esc(rowTitle)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
-            <button type="button" data-ex-del="${esc(x.id)}" class="tm-row-action-btn is-del" aria-label="ลบ ${esc(rowTitle)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
+            <button type="button" data-ex-edit="${esc(x.id)}" class="tm-row-action-btn" aria-label="แก้ไข ${esc(x.title)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
+            <button type="button" data-ex-del="${esc(x.id)}" class="tm-row-action-btn is-del" aria-label="ลบ ${esc(x.title)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
           </div>
         </div>
       </div>
     </article>`;
   };
-  const recent = showAllHistory ? sorted : sorted.slice(0, 5);
-  const older = showAllHistory ? [] : sorted.slice(5);
-  const listEl = $r('#ex-list');
-  $r('#ex-swipe-hint')?.classList.toggle('hidden', !sorted.length);
-  listEl.innerHTML = sorted.length
-    ? `${recent.map(renderExpenseRow).join('')}${older.length ? `<details id="ex-history-more" class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2"><summary class="tm-details-summary cursor-pointer text-xs font-semibold text-slate-700 select-none"><span>ดูรายการเก่าทั้งหมด (${older.length})</span>${detailsToggleHtml({ compact: true })}</summary><div class="mt-2 tm-swipe-list tm-swipe-list--cards">${older.map(renderExpenseRow).join('')}</div></details>` : ''}`
-    : `<p class="text-xs text-slate-500 text-center py-6">${hasScopeItems ? 'ไม่มีรายการที่ตรงกับเงื่อนไขการค้นหา' : (historyRangeFilter ? 'ยังไม่มีรายการในช่วงเวลาที่เลือก' : 'ยังไม่มีรายการรับ-จ่ายในเดือนนี้')}</p>`;
-  bindSwipeRows(listEl);
+
+  const groups = groupTransactionsByDate(filtered, { today });
+  $r('#ex-swipe-hint')?.classList.toggle('hidden', !groups.length);
+  if (groups.length) {
+    listEl.innerHTML = groups.map(group => {
+      const dayParts = [];
+      if (group.summary.income > 0) dayParts.push(`<span class="text-emerald-700">+${formatMoneyTh(group.summary.income)} ฿</span>`);
+      if (group.summary.expense > 0) dayParts.push(`<span class="text-rose-700">-${formatMoneyTh(group.summary.expense)} ฿</span>`);
+      if (group.summary.transferCount > 0) dayParts.push(`<span class="text-brand-dark">โอน ${group.summary.transferCount}</span>`);
+      return `<div class="tx-day-group" data-tx-date-group="${esc(group.date)}">
+        <div class="tx-day-head">
+          <h4 class="tx-day-title">${esc(group.label)} <span class="text-[11px] font-normal text-slate-500">(${group.items.length})</span></h4>
+          <div class="tx-day-totals tabular-nums">${dayParts.join('')}</div>
+        </div>
+        <div class="tm-swipe-list tm-swipe-list--cards">
+          ${group.items.map(renderExpenseRow).join('')}
+        </div>
+      </div>`;
+    }).join('');
+    bindSwipeRows(listEl);
+  } else {
+    const emptyTitle = hasScopeItems
+      ? 'ไม่พบรายการที่ตรงกับตัวกรอง'
+      : (historyDateStart || historyDateEnd || historyRangeFilter)
+        ? 'ยังไม่มีรายการในช่วงวันที่ที่เลือก'
+        : 'ยังไม่มีรายการรับ-จ่ายในเดือนนี้';
+    const emptyDesc = hasScopeItems
+      ? 'ลองเปลี่ยนคำค้นหา ประเภท หรือหมวดหมู่ หรือล้างตัวกรองทั้งหมด'
+      : 'เริ่มบันทึกรายรับ รายจ่าย หรือรายการโอนเงิน เพื่อติดตามประวัติการเงินของคุณ';
+    listEl.innerHTML = `
+      ${emptyState({ icon: 'expense', title: emptyTitle, description: emptyDesc })}
+      <div class="flex flex-wrap justify-center gap-2 pb-2">
+        ${activeChips.length ? `<button type="button" data-ex-clear-all class="btn btn-soft btn-sm min-h-[44px]">${iconSvg('eraser', { size: 14 })} ล้างตัวกรองทั้งหมด</button>` : ''}
+        <button type="button" data-fin-add="expense" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('plus', { size: 14 })} เพิ่มรายการ</button>
+      </div>`;
+  }
 }
