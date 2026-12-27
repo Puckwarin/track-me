@@ -27,6 +27,7 @@ import {
   normalizeFinanceCategoryLabel
 } from './financeAnalytics.js';
 import { buildFinanceDashboardHtml, hydrateFinanceDashboard } from './financeDashboard.js';
+import { buildFinanceReportsHtml, hydrateFinanceReports } from './financeReports.js';
 import {
   TRANSFER_CATEGORY,
   buildTransactionUpdatePatch,
@@ -95,6 +96,11 @@ let dashboardPeriod = 'month';
 let dashboardChartMode = 'compare';
 let dashboardCustomStart = localDateStr().slice(0, 7) + '-01';
 let dashboardCustomEnd = localDateStr();
+let reportPeriod = 'this_month';
+let reportChartMode = 'compare';
+let reportCategoryMode = 'expense';
+let reportCustomStart = localDateStr().slice(0, 7) + '-01';
+let reportCustomEnd = localDateStr();
 let historyRangeFilter = null; // { start, end, label, categoryLabel, rawCategories } | null
 let historyDateStart = '';
 let historyDateEnd = '';
@@ -122,6 +128,11 @@ export function resetExpenseState() {
   dashboardChartMode = 'compare';
   dashboardCustomStart = localDateStr().slice(0, 7) + '-01';
   dashboardCustomEnd = localDateStr();
+  reportPeriod = 'this_month';
+  reportChartMode = 'compare';
+  reportCategoryMode = 'expense';
+  reportCustomStart = localDateStr().slice(0, 7) + '-01';
+  reportCustomEnd = localDateStr();
   historyRangeFilter = null;
   historyDateStart = '';
   historyDateEnd = '';
@@ -153,6 +164,8 @@ export function resetExpenseState() {
     renderPendingStatement();
     const dashHost = $r('#ex-finance-dashboard');
     if (dashHost && !state.uid && !isPreviewMode()) dashHost.innerHTML = '';
+    const repHost = $r('#ex-finance-reports');
+    if (repHost && !state.uid && !isPreviewMode()) repHost.innerHTML = '';
     const drillBanner = $r('#ex-drill-banner');
     if (drillBanner) {
       drillBanner.innerHTML = '';
@@ -172,7 +185,7 @@ registerAccountResetHook(() => {
 
 function setExpenseTab(tab) {
   if (!root) return;
-  activeExpenseTab = ['log', 'summary', 'history'].includes(tab) ? tab : 'log';
+  activeExpenseTab = ['log', 'summary', 'reports', 'history'].includes(tab) ? tab : 'log';
   root.querySelectorAll('[data-ex-tab]').forEach(btn => {
     const on = btn.dataset.exTab === activeExpenseTab;
     btn.classList.toggle('is-active', on);
@@ -180,6 +193,7 @@ function setExpenseTab(tab) {
   });
   $('#ex-panel-log', root)?.classList.toggle('hidden', activeExpenseTab !== 'log');
   $('#ex-panel-summary', root)?.classList.toggle('hidden', activeExpenseTab !== 'summary');
+  $('#ex-panel-reports', root)?.classList.toggle('hidden', activeExpenseTab !== 'reports');
   $('#ex-panel-history', root)?.classList.toggle('hidden', activeExpenseTab !== 'history');
 }
 
@@ -409,9 +423,10 @@ export function mountExpense(el) {
   const today = localDateStr();
   root.innerHTML = `
   <div class="lg:col-span-3 flex flex-wrap items-center justify-between gap-2.5">
-    <div class="tm-seg tm-seg--3 w-full sm:w-auto sm:flex-1 max-w-xl" role="tablist" aria-label="หมวดรายรับ-รายจ่าย">
+    <div class="tm-seg tm-seg--scroll sm:grid sm:grid-cols-4 w-full sm:w-auto sm:flex-1 max-w-2xl" role="tablist" aria-label="หมวดรายรับ-รายจ่าย">
       <button type="button" role="tab" data-ex-tab="log" aria-selected="true" class="tm-seg-btn is-active">บันทึก & นำเข้า</button>
       <button type="button" role="tab" data-ex-tab="summary" aria-selected="false" class="tm-seg-btn">ภาพรวม & งบประมาณ</button>
+      <button type="button" role="tab" data-ex-tab="reports" aria-selected="false" class="tm-seg-btn">รายงาน</button>
       <button type="button" role="tab" data-ex-tab="history" aria-selected="false" class="tm-seg-btn">ประวัติ</button>
     </div>
     <div class="flex items-center gap-2 shrink-0">
@@ -561,6 +576,10 @@ export function mountExpense(el) {
     </div>
   </div>
 
+  <div id="ex-panel-reports" class="hidden lg:col-span-3 space-y-4">
+    <div id="ex-finance-reports" class="space-y-4"></div>
+  </div>
+
   <div id="ex-panel-history" class="hidden lg:col-span-3 space-y-4">
     <section class="card space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -618,6 +637,7 @@ export function mountExpense(el) {
     if (!root?.isConnected || e.detail?.tab !== 'expense') return;
     const fid = String(e.detail?.focusId || '');
     if (fid === 'ex-list' || fid === 'ex-history') setExpenseTab('history');
+    else if (fid === 'ex-reports' || fid === 'ex-finance-reports') setExpenseTab('reports');
     else if (fid === 'ex-summary' || fid === 'ex-recurring-list') setExpenseTab('summary');
     else setExpenseTab('log');
   });
@@ -643,6 +663,75 @@ export function mountExpense(el) {
     const finChartBtn = e.target.closest('[data-fin-chart]');
     if (finChartBtn) {
       dashboardChartMode = finChartBtn.dataset.finChart === 'net' ? 'net' : 'compare';
+      renderExpense();
+      return;
+    }
+    const repPeriodBtn = e.target.closest('[data-rep-period]');
+    if (repPeriodBtn) {
+      const nextPeriod = repPeriodBtn.dataset.repPeriod;
+      if (nextPeriod === 'custom' && (!reportCustomStart || !reportCustomEnd)) {
+        const nowStr = localDateStr();
+        reportCustomStart = `${nowStr.slice(0, 7)}-01`;
+        reportCustomEnd = nowStr;
+      }
+      reportPeriod = nextPeriod;
+      renderExpense();
+      return;
+    }
+    const repChartBtn = e.target.closest('[data-rep-chart]');
+    if (repChartBtn) {
+      const mode = repChartBtn.dataset.repChart;
+      reportChartMode = ['compare', 'net', 'prev_expense'].includes(mode) ? mode : 'compare';
+      renderExpense();
+      return;
+    }
+    const repCatModeBtn = e.target.closest('[data-rep-cat-mode]');
+    if (repCatModeBtn) {
+      reportCategoryMode = repCatModeBtn.dataset.repCatMode === 'income' ? 'income' : 'expense';
+      renderExpense();
+      return;
+    }
+    const repDrillCat = e.target.closest('[data-rep-drill-cat]');
+    if (repDrillCat) {
+      historyRangeFilter = {
+        start: repDrillCat.dataset.repDrillStart,
+        end: repDrillCat.dataset.repDrillEnd,
+        label: repDrillCat.dataset.repDrillLabel || '',
+        categoryLabel: repDrillCat.dataset.repDrillCat || '',
+        rawCategories: String(repDrillCat.dataset.repDrillRaw || '').split('||').filter(Boolean)
+      };
+      historyDateStart = '';
+      historyDateEnd = '';
+      historyAccountFilter = '';
+      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = repDrillCat.dataset.repDrillType === 'income' ? 'income' : 'expense';
+      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      if ($r('#ex-search')) $r('#ex-search').value = '';
+      setExpenseTab('history');
+      renderExpense();
+      return;
+    }
+    const repViewAll = e.target.closest('[data-rep-view-all]');
+    if (repViewAll) {
+      historyRangeFilter = {
+        start: repViewAll.dataset.repDrillStart,
+        end: repViewAll.dataset.repDrillEnd,
+        label: repViewAll.dataset.repDrillLabel || '',
+        categoryLabel: '',
+        rawCategories: []
+      };
+      historyDateStart = '';
+      historyDateEnd = '';
+      historyAccountFilter = '';
+      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      if ($r('#ex-search')) $r('#ex-search').value = '';
+      setExpenseTab('history');
       renderExpense();
       return;
     }
@@ -953,6 +1042,12 @@ export function mountExpense(el) {
       renderExpense();
     } else if (e.target.id === 'fin-custom-end') {
       dashboardCustomEnd = e.target.value;
+      renderExpense();
+    } else if (e.target.id === 'rep-custom-start') {
+      reportCustomStart = e.target.value;
+      renderExpense();
+    } else if (e.target.id === 'rep-custom-end') {
+      reportCustomEnd = e.target.value;
       renderExpense();
     } else if (e.target.id === 'ex-filter-start') {
       historyDateStart = e.target.value;
@@ -2230,6 +2325,23 @@ export function renderExpense() {
       syncError: syncErr
     });
     hydrateFinanceDashboard(dashHost, { summary: dashData.valid ? dashData.summary : null });
+  }
+
+  const repHost = $r('#ex-finance-reports');
+  if (repHost) {
+    repHost.innerHTML = buildFinanceReportsHtml({
+      records: state.expenses || [],
+      periodKey: reportPeriod,
+      chartMode: reportChartMode,
+      categoryMode: reportCategoryMode,
+      today,
+      selectedMonth: curMonth,
+      customStart: reportCustomStart,
+      customEnd: reportCustomEnd,
+      isLoading: isDashboardLoading,
+      syncError: syncErr
+    });
+    hydrateFinanceReports(repHost);
   }
 
   renderExpenseBudgets(budgetMonth);
