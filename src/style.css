@@ -3970,7 +3970,7 @@ img, video, canvas, svg { max-width: 100%; }
 /* ============================================================
    มาตรฐานขนาดตัวหนังสือและความสูงของช่องกรอก/Dropdown บนเดสก์ท็อปและมือถือ
    - เดสก์ท็อป (>= 768px แบบ pointer ปกติ): font-size: 0.875rem และ height: 2.5rem
-   - มือถือ (<= 767px) และอุปกรณ์สัมผัส (iPhone / iPad): font-size: 0.875rem และ height: 2.35rem ให้ขนาดกะทัดรัดพอดีกับหน้าจอมือถือโดยไม่ล็อกการซูม
+   - มือถือ (<= 767px) และอุปกรณ์สัมผัส (iPhone / iPad): font-size: 16px เพื่อป้องกัน iOS Safari ซูมหน้าจออัตโนมัติเมื่อแตะช่องกรอก โดยไม่ล็อกการซูม
    ============================================================ */
 @media (min-width: 768px) {
   .input,
@@ -4037,6 +4037,8 @@ img, video, canvas, svg { max-width: 100%; }
   .ai-chat-textarea,
   .db-month-select,
   .ov-sub-select,
+  .wa-rest-select,
+  .tx-search-input,
   input[type="text"],
   input[type="number"],
   input[type="search"],
@@ -4053,8 +4055,8 @@ img, video, canvas, svg { max-width: 100%; }
   select,
   textarea,
   [contenteditable="true"] {
-    font-size: 0.875rem;
-    line-height: 1.35;
+    font-size: 16px;
+    line-height: 1.3;
     box-sizing: border-box;
   }
 
@@ -4066,6 +4068,7 @@ img, video, canvas, svg { max-width: 100%; }
   input.input[type="month"],
   .tm-input,
   .tm-select,
+  .tx-search-input,
   input[type="text"],
   input[type="number"],
   input[type="search"],
@@ -4082,15 +4085,15 @@ img, video, canvas, svg { max-width: 100%; }
   select {
     height: 2.35rem;
     min-height: 2.35rem;
-    padding-top: 0.3rem;
-    padding-bottom: 0.3rem;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
   }
 
   .db-month-select,
   .ov-sub-select {
-    height: 2.05rem;
-    min-height: 2.05rem;
-    font-size: 0.8rem;
+    height: 2.35rem;
+    min-height: 2.35rem;
+    font-size: 16px;
     padding-top: 0.2rem;
     padding-bottom: 0.2rem;
   }
