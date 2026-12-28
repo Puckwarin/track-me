@@ -609,13 +609,16 @@ function renderQuickFrequentSection() {
   box.innerHTML = sections.join('');
 }
 
-function openQuick(event) {
+function openQuick(event, triggerEl = null) {
   const sheet = $('#quick-sheet');
   const panel = $('#quick-sheet .sheet-panel') || sheet;
   const preferences = readNavigationPreferences(state.uid);
-  quickTrigger = event?.currentTarget instanceof HTMLElement
-    ? event.currentTarget
-    : (document.activeElement instanceof HTMLElement ? document.activeElement : $('#btn-quick-add'));
+  const candidate = triggerEl
+    || (event?.target instanceof Element ? event.target.closest('#btn-quick-add') : null)
+    || event?.currentTarget;
+  quickTrigger = candidate instanceof HTMLElement && candidate.matches('button, [tabindex], a[href]')
+    ? candidate
+    : (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : $('#btn-quick-add'));
   renderQuickFrequentSection();
   const visibleCategories = CATEGORIES.filter(c => !isModuleHidden(c.tab, preferences));
   $('#quick-grid').innerHTML = visibleCategories.map(c => `<button data-quick="${c.tab}" data-focus="${c.focus || ''}" class="cat-tile">${iconBubble(c.icon || c.key, { size: 22 })}<span>${c.label}</span></button>`).join('');
@@ -639,14 +642,17 @@ function closeQuick() {
 
 let moreTrigger = null;
 let releaseMoreTrap = () => {};
-function openMoreMenu(event) {
+function openMoreMenu(event, triggerEl = null) {
   const sheet = $('#more-sheet');
   const grid = $('#more-sheet-grid');
   if (!sheet || !grid) return;
   const panel = $('#more-sheet .sheet-panel') || sheet;
-  moreTrigger = event?.currentTarget instanceof HTMLElement
-    ? event.currentTarget
-    : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const candidate = triggerEl
+    || (event?.target instanceof Element ? event.target.closest('[data-more-open]') : null)
+    || event?.currentTarget;
+  moreTrigger = candidate instanceof HTMLElement && candidate.matches('button, [tabindex], a[href]')
+    ? candidate
+    : (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
   const preferences = readNavigationPreferences(state.uid);
   const activeTab = document.documentElement.dataset.page || 'home';
   const items = getMoreMenuItems(preferences);
@@ -1096,8 +1102,10 @@ on('auth', user => {
 });
 
 const onNavClick = e => {
-  if (e.target.closest('#btn-quick-add')) { openQuick(e); return; }
-  if (e.target.closest('[data-more-open]')) { openMoreMenu(e); return; }
+  const quickBtn = e.target.closest('#btn-quick-add');
+  if (quickBtn) { openQuick(e, quickBtn); return; }
+  const moreBtn = e.target.closest('[data-more-open]');
+  if (moreBtn) { openMoreMenu(e, moreBtn); return; }
   const b = e.target.closest('[data-nav]');
   if (!b) return;
   if (b.dataset.tab) void goTo(b.dataset.tab);

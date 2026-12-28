@@ -239,4 +239,13 @@ describe('V1.1 Batch 2 — WP2.4 Module Visibility, Pet Daily Care Removal & WP2
     expect(appSrc).toContain('function syncChatFabVisibility()');
     expect(appSrc).toContain("import('./chatWidget.js')");
   });
+
+  it('passes actual trigger button elements from delegated bottom-nav click so Escape restores focus', () => {
+    const appSrc = readSrc('src/app.js');
+    expect(appSrc).toContain("const quickBtn = e.target.closest('#btn-quick-add');");
+    expect(appSrc).toContain('if (quickBtn) { openQuick(e, quickBtn); return; }');
+    expect(appSrc).toContain("const moreBtn = e.target.closest('[data-more-open]');");
+    expect(appSrc).toContain('if (moreBtn) { openMoreMenu(e, moreBtn); return; }');
+    expect(appSrc).toContain("candidate.matches('button, [tabindex], a[href]')");
+  });
 });
