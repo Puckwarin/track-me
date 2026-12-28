@@ -25,7 +25,7 @@ import { watch, stopAll, renderSyncStatus } from './sync.js';
 import { initAuth, exitPreviewMode } from './auth.js';
 import { isPreviewMode, getPreviewCollection, getPreviewFoodByDate } from './preview.js';
 import { CATEGORIES, GROUPS, groupOf } from './categories.js';
-import { getHomeShortcuts, getSubnavTabs, readNavigationPreferences } from './navigation.js';
+import { getBottomNavItems, getHomeShortcuts, getMoreMenuItems, getSubnavTabs, isChatEntryVisible, isModuleHidden, readNavigationPreferences } from './navigation.js';
 import { iconSvg, iconBubble } from './icons.js';
 import { getHomeWidgetConfig, mountHome, renderHome, resetHomePlannerState, resetHomePlannerToToday } from './home.js';
 import { bindGlobalTablistKeyboard, ensureFocusedElementAboveBottomNav, measureBottomNavClearance } from './ui.js';
@@ -110,6 +110,7 @@ function renderDesktopNav(activeTab = document.documentElement.dataset.page || '
 
   const renderGroup = (groupKey, iconName, label) => {
     const items = getSubnavTabs(groupKey, preferences, activeSub);
+    if (!items.length) return '';
     const isOpen = !collapsedDesktopGroups.has(groupKey);
     return `
       <details class="desktop-nav-group" data-nav-group="${esc(groupKey)}" ${isOpen ? 'open' : ''}>
@@ -128,26 +129,66 @@ function renderDesktopNav(activeTab = document.documentElement.dataset.page || '
       </details>`;
   };
 
+  const showOverview = !isModuleHidden('overview', preferences) || activeSub === 'overview';
+  const showFood = !isModuleHidden('food', preferences) || activeSub === 'food';
+  const showExpense = !isModuleHidden('expense', preferences) || activeSub === 'expense';
+
   host.innerHTML = `
     <button type="button" data-nav="home" data-tab="home" class="desktop-nav-item">
       <span class="rail-ico" aria-hidden="true">${iconSvg('home', { size: 19 })}</span>
       <span>หน้าหลัก</span>
     </button>
-    <button type="button" data-nav="overview" data-tab="overview" class="desktop-nav-item">
+    ${showOverview ? `<button type="button" data-nav="overview" data-tab="overview" class="desktop-nav-item">
       <span class="rail-ico" aria-hidden="true">${iconSvg('overview', { size: 19 })}</span>
       <span>ประวัติ &amp; รายงาน</span>
-    </button>
-    <button type="button" data-nav="food" data-tab="food" class="desktop-nav-item">
+    </button>` : ''}
+    ${showFood ? `<button type="button" data-nav="food" data-tab="food" class="desktop-nav-item">
       <span class="rail-ico" aria-hidden="true">${iconSvg('food', { size: 19 })}</span>
       <span>อาหาร</span>
-    </button>
+    </button>` : ''}
     ${renderGroup('health', 'health', 'สุขภาพ')}
-    <button type="button" data-nav="expense" data-tab="expense" class="desktop-nav-item">
+    ${showExpense ? `<button type="button" data-nav="expense" data-tab="expense" class="desktop-nav-item">
       <span class="rail-ico" aria-hidden="true">${iconSvg('expense', { size: 19 })}</span>
       <span>การเงิน</span>
-    </button>
+    </button>` : ''}
     ${renderGroup('care', 'care', 'ดูแล')}`;
 
+  syncNavActiveState(activeTab);
+}
+
+function renderBottomNav(activeTab = document.documentElement.dataset.page || 'home') {
+  const nav = $('#bottom-nav');
+  const inner = nav?.querySelector('.bottom-nav-inner');
+  if (!inner) return;
+  const preferences = readNavigationPreferences(state.uid);
+  const items = getBottomNavItems(preferences);
+  const splitIdx = Math.ceil(items.length / 2);
+  const before = items.slice(0, splitIdx);
+  const after = items.slice(splitIdx);
+  const totalCols = Math.min(6, Math.max(2, items.length + 2));
+  inner.dataset.cols = String(totalCols);
+  const moreSheetOpen = Boolean($('#more-sheet') && !$('#more-sheet').classList.contains('hidden'));
+  const activeInBottom = items.some(item => item.tab === activeTab);
+
+  const renderTabBtn = item => `
+    <button type="button" data-nav="${esc(item.group || item.tab)}" data-tab="${esc(item.tab)}" class="nav-item">
+      <span class="nav-ico" aria-hidden="true">${iconSvg(item.icon || item.tab, { size: 20 })}</span>
+      <span>${esc(item.compactLabel || item.label)}</span>
+    </button>`;
+
+  const quickExpanded = $('#quick-sheet') && !$('#quick-sheet').classList.contains('hidden') ? 'true' : 'false';
+  const plusBtn = `<button id="btn-quick-add" type="button" class="nav-plus" aria-label="เปิดเมนูบันทึกข้อมูลด่วน" aria-haspopup="dialog" aria-expanded="${quickExpanded}" aria-controls="quick-sheet">${iconSvg('plus', { size: 22, className: 'nav-plus-svg' })}</button>`;
+  const moreBtn = `<button type="button" data-more-open="1" class="nav-item${!activeInBottom && activeTab !== 'home' ? ' is-active' : ''}" aria-haspopup="dialog" aria-expanded="${moreSheetOpen ? 'true' : 'false'}" aria-controls="more-sheet">
+    <span class="nav-ico" aria-hidden="true">${iconSvg('more', { size: 20 })}</span>
+    <span>เพิ่มเติม</span>
+  </button>`;
+
+  inner.innerHTML = [
+    ...before.map(renderTabBtn),
+    plusBtn,
+    ...after.map(renderTabBtn),
+    moreBtn
+  ].join('');
   syncNavActiveState(activeTab);
 }
 
@@ -155,10 +196,9 @@ function syncNavActiveState(name) {
   const group = groupOf(name);
   const activeSub = name === 'weekly' || name === 'report' ? 'overview' : name;
   document.querySelectorAll('[data-nav]').forEach(b => {
-    const isBottomMore = Boolean(b.closest('#bottom-nav')) && b.dataset.nav === 'care';
     const on_ = b.dataset.tab
       ? b.dataset.tab === activeSub
-      : (isBottomMore ? (group === 'care' || group === 'health') : b.dataset.nav === group);
+      : b.dataset.nav === group;
     b.classList.toggle('is-active', on_);
     if (on_) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -171,11 +211,11 @@ function syncNavActiveState(name) {
 
 function renderSubnav(group, name) {
   const nav = $('#subnav');
+  if (!nav) return;
   const preferences = readNavigationPreferences(state.uid);
+  // ใช้ลำดับคงที่จาก moreMenuOrder เสมอ (ไม่สลับลำดับตามหน้าปัจจุบันอีกต่อไป)
   const tabs = (group === 'care' || group === 'health')
-    ? (group === 'care'
-      ? [...getSubnavTabs('care', preferences, name), ...getSubnavTabs('health', preferences, name)]
-      : [...getSubnavTabs('health', preferences, name), ...getSubnavTabs('care', preferences, name)])
+    ? getMoreMenuItems(preferences).filter(item => item.group === 'care' || item.group === 'health')
     : getSubnavTabs(group, preferences, name);
   const show = tabs.length >= 2;
   const useTiles = show && (group === 'health' || group === 'care');
@@ -346,6 +386,15 @@ function ensureChatWidgetMounted(openAfterLoad = false) {
   return chatMountPromise;
 }
 
+function syncChatFabVisibility() {
+  const fab = $('#ai-chat-fab');
+  if (!fab) return;
+  const visible = isChatEntryVisible(readNavigationPreferences(state.uid));
+  fab.classList.toggle('hidden', !visible);
+  if (visible) fab.removeAttribute('aria-hidden');
+  else fab.setAttribute('aria-hidden', 'true');
+}
+
 function mountChatFab() {
   const fab = $('#ai-chat-fab');
   if (fab) {
@@ -356,6 +405,7 @@ function mountChatFab() {
         else void ensureChatWidgetMounted(true);
       });
     }
+    syncChatFabVisibility();
     return;
   }
   const host = $('#app-shell') || document.body;
@@ -374,6 +424,7 @@ function mountChatFab() {
       else void ensureChatWidgetMounted(true);
     });
   }
+  syncChatFabVisibility();
 }
 
 function updateStickyOffsets() {
@@ -434,6 +485,7 @@ export function showTab(name, { preserveDate = false } = {}) {
   $('#btn-bell').classList.toggle('is-active', name === 'notifications');
   $('#btn-settings').classList.toggle('is-active', name === 'settings');
   document.documentElement.dataset.page = name;
+  renderBottomNav(name);
   renderSubnav(group, lastSub[group]);
   let pending = Promise.resolve();
   if (!preserveDate && name === 'home') resetHomePlannerToToday();
@@ -560,11 +612,13 @@ function renderQuickFrequentSection() {
 function openQuick(event) {
   const sheet = $('#quick-sheet');
   const panel = $('#quick-sheet .sheet-panel') || sheet;
+  const preferences = readNavigationPreferences(state.uid);
   quickTrigger = event?.currentTarget instanceof HTMLElement
     ? event.currentTarget
     : (document.activeElement instanceof HTMLElement ? document.activeElement : $('#btn-quick-add'));
   renderQuickFrequentSection();
-  $('#quick-grid').innerHTML = CATEGORIES.map(c => `<button data-quick="${c.tab}" data-focus="${c.focus || ''}" class="cat-tile">${iconBubble(c.icon || c.key, { size: 22 })}<span>${c.label}</span></button>`).join('');
+  const visibleCategories = CATEGORIES.filter(c => !isModuleHidden(c.tab, preferences));
+  $('#quick-grid').innerHTML = visibleCategories.map(c => `<button data-quick="${c.tab}" data-focus="${c.focus || ''}" class="cat-tile">${iconBubble(c.icon || c.key, { size: 22 })}<span>${c.label}</span></button>`).join('');
   sheet.classList.remove('hidden');
   requestAnimationFrame(() => sheet.classList.add('is-open'));
   $('#btn-quick-add')?.setAttribute('aria-expanded', 'true');
@@ -581,6 +635,43 @@ function closeQuick() {
   setTimeout(() => sheet.classList.add('hidden'), 200);
   if (quickTrigger?.isConnected) quickTrigger.focus({ preventScroll: true });
   quickTrigger = null;
+}
+
+let moreTrigger = null;
+let releaseMoreTrap = () => {};
+function openMoreMenu(event) {
+  const sheet = $('#more-sheet');
+  const grid = $('#more-sheet-grid');
+  if (!sheet || !grid) return;
+  const panel = $('#more-sheet .sheet-panel') || sheet;
+  moreTrigger = event?.currentTarget instanceof HTMLElement
+    ? event.currentTarget
+    : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const preferences = readNavigationPreferences(state.uid);
+  const activeTab = document.documentElement.dataset.page || 'home';
+  const items = getMoreMenuItems(preferences);
+  grid.innerHTML = items.map(item => `
+    <button type="button" data-more-tab="${esc(item.tab)}" class="cat-tile${item.tab === activeTab ? ' is-active' : ''}" ${item.tab === activeTab ? 'aria-current="page"' : ''}>
+      ${iconBubble(item.icon || item.tab, { size: 22 })}
+      <span>${esc(item.compactLabel || item.label)}</span>
+    </button>`).join('');
+  sheet.classList.remove('hidden');
+  requestAnimationFrame(() => sheet.classList.add('is-open'));
+  document.querySelector('[data-more-open]')?.setAttribute('aria-expanded', 'true');
+  releaseMoreTrap();
+  releaseMoreTrap = trapFocus(panel, { autoFocus: false });
+  grid.querySelector('button')?.focus({ preventScroll: true });
+}
+function closeMoreMenu() {
+  const sheet = $('#more-sheet');
+  if (!sheet) return;
+  releaseMoreTrap();
+  releaseMoreTrap = () => {};
+  sheet.classList.remove('is-open');
+  document.querySelector('[data-more-open]')?.setAttribute('aria-expanded', 'false');
+  setTimeout(() => sheet.classList.add('hidden'), 200);
+  if (moreTrigger?.isConnected) moreTrigger.focus({ preventScroll: true });
+  moreTrigger = null;
 }
 
 let scrollHideTimer = 0;
@@ -1005,6 +1096,8 @@ on('auth', user => {
 });
 
 const onNavClick = e => {
+  if (e.target.closest('#btn-quick-add')) { openQuick(e); return; }
+  if (e.target.closest('[data-more-open]')) { openMoreMenu(e); return; }
   const b = e.target.closest('[data-nav]');
   if (!b) return;
   if (b.dataset.tab) void goTo(b.dataset.tab);
@@ -1037,8 +1130,13 @@ $('#fab-scroll')?.addEventListener('mouseleave', () => {
 });
 window.addEventListener('scroll', () => updateScrollFab({ reveal: true }), { passive: true });
 window.addEventListener('resize', () => updateScrollFab({ reveal: false }), { passive: true });
-$('#btn-quick-add')?.addEventListener('click', openQuick);
 $('#quick-close').addEventListener('click', closeQuick);
+$('#more-sheet-close')?.addEventListener('click', closeMoreMenu);
+$('#more-sheet')?.addEventListener('click', e => {
+  if (e.target.id === 'more-sheet') return closeMoreMenu();
+  const b = e.target.closest('[data-more-tab]');
+  if (b) { closeMoreMenu(); void goTo(b.dataset.moreTab); }
+});
 $('#quick-sheet').addEventListener('click', async e => {
   if (e.target.id === 'quick-sheet') return closeQuick();
   const quickExpenseBtn = e.target.closest('[data-quick-expense]');
@@ -1061,13 +1159,18 @@ $('#quick-sheet').addEventListener('click', async e => {
   if (b) { closeQuick(); goTo(b.dataset.quick, b.dataset.focus || null); }
 });
 document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (document.querySelector('.modal-backdrop, .tm-modal-backdrop')) return;
+  const moreSheet = $('#more-sheet');
+  if (moreSheet && !moreSheet.classList.contains('hidden')) {
+    e.preventDefault();
+    closeMoreMenu();
+    return;
+  }
   const sheet = $('#quick-sheet');
   if (!sheet || sheet.classList.contains('hidden')) return;
-  if (document.querySelector('.modal-backdrop, .tm-modal-backdrop')) return;
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    closeQuick();
-  }
+  e.preventDefault();
+  closeQuick();
 });
 window.addEventListener('trackme:show-symptoms', async e => {
   await showTab('symptoms', { preserveDate: true });
@@ -1075,14 +1178,19 @@ window.addEventListener('trackme:show-symptoms', async e => {
 });
 window.addEventListener('trackme:data-change', () => { remindLoader.get()?.renderRemind?.(); remindersLoader.get()?.renderReminders?.(); scheduleBellSync(); renderHome(); renderHomeShortcuts(); renderSummary(); });
 window.addEventListener('trackme:auth-change', () => {
-  renderDesktopNav(document.documentElement.dataset.page || 'home');
+  const page = document.documentElement.dataset.page || 'home';
+  renderDesktopNav(page);
+  renderBottomNav(page);
+  syncChatFabVisibility();
 });
 window.addEventListener('trackme:navigation-change', () => {
   const page = document.documentElement.dataset.page || 'home';
   renderHomeShortcuts();
   renderHome();
   renderDesktopNav(page);
+  renderBottomNav(page);
   renderSubnav(groupOf(page), lastSub[groupOf(page)] || page);
+  syncChatFabVisibility();
 });
 window.addEventListener('trackme:reminders', updateBell);
 window.addEventListener('trackme:push-change', () => renderHome());
@@ -1101,4 +1209,6 @@ function hydrateStaticIcons() {
 hydrateStaticIcons();
 bindGlobalTablistKeyboard(document);
 renderDesktopNav();
+renderBottomNav();
+syncChatFabVisibility();
 initAuth();

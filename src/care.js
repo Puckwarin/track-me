@@ -118,11 +118,6 @@ export function mountCare(el) {
           <button id="pet-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึก</button>
         </div>
       </details>
-      <section id="pet-daily-care" class="rounded-2xl border border-slate-200 bg-slate-50/80 p-3 space-y-3" aria-labelledby="pet-daily-care-title">
-        <div class="flex items-start justify-between gap-2"><div><h3 id="pet-daily-care-title" class="font-semibold text-sm text-slate-800">วันนี้ดูแลอะไรแล้วบ้าง</h3><p class="text-xs text-slate-500">แตะครั้งเดียวเพื่อบันทึกงานประจำวัน</p></div><span id="pet-care-done-count" class="shrink-0 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-semibold tabular-nums text-slate-700"></span></div>
-        <div id="pet-care-actions" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
-        <div id="pet-care-timeline" class="space-y-2"></div>
-      </section>
       <div class="rounded-xl border border-slate-200 p-3"><h3 class="font-semibold text-slate-800">แนวโน้มน้ำหนัก</h3><p class="text-xs text-slate-500">บันทึกน้ำหนักได้วันละครั้ง กราฟจะเก็บประวัติไว้กับโปรไฟล์น้อง</p><div id="pet-weight-chart" class="mt-2 overflow-x-auto tabular-nums"></div></div>
     </section>
 
@@ -225,11 +220,6 @@ export function mountCare(el) {
   ['#pet-name', '#pet-kind', '#pet-birth', '#pet-weight', '#pet-life'].forEach(sel => $r(sel).addEventListener('input', () => { petFormDirty = true; renderPetEstimate(); }));
   $r('#pet-food-kcal').addEventListener('input', renderPetEstimate);
   $r('#pet-sx-date').value = localDateStr();
-  $r('#pet-daily-care').addEventListener('click', event => {
-    const button = event.target.closest('[data-pet-care-action]');
-    const task = DAILY_PET_CARE.find(item => item.key === button?.dataset.petCareAction);
-    if (task) void savePetDailyCare(task);
-  });
   $r('#pet-sx-save').addEventListener('click', savePetSymptom);
   $r('#pet-sx-cancel').addEventListener('click', resetPetSymptomForm);
   $r('#pet-sx-grid').addEventListener('click', e => {
@@ -306,7 +296,7 @@ export function onLabsUpdated() {
 
 function renderAll() {
   if (!root?.isConnected) return;
-  renderPet(); renderPetDailyCare(); renderPetWeight(); renderPetFoods(); renderPetSymptomGrid(); renderPetSymptomsList();
+  renderPet(); renderPetWeight(); renderPetFoods(); renderPetSymptomGrid(); renderPetSymptomsList();
   onLabsUpdated();
 }
 

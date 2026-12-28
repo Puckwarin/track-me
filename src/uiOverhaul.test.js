@@ -230,12 +230,9 @@ describe('UI Overhaul Phases 1–3: Tokens, Scoped Period, Charts & Structural C
     expect(homeSrc).toContain('const isFoodLoading = !foodLoaded && foods.length === 0;');
     expect(homeSrc).toContain('isLoading: isFoodLoading');
     expect(homeSrc).toContain('<section id="home-head" class="hx-head"></section>');
-    expect(homeSrc).toContain('<div id="home-push-slot" class="hx-push-foot"></div>');
-    expect(homeSrc).toMatch(/<section id="home-head" class="hx-head"><\/section>\s*<div id="home-widgets"[\s\S]*?<\/div>\s*<div id="home-push-slot" class="hx-push-foot"><\/div>/);
-
-    const homeCss = readSrc('src/home.css');
-    expect(homeCss).toContain('.hx-push-foot');
-    expect(homeCss).toContain('.hx-push.is-blocked { background: transparent;');
+    expect(homeSrc).toContain('<section id="home-day-section" class="hx-day-section" aria-label="ปฏิทินและงานประจำวัน"></section>');
+    expect(homeSrc).not.toContain('id="home-push-slot"');
+    expect(homeSrc).toMatch(/<section id="home-head" class="hx-head"><\/section>\s*<section id="home-day-section"[\s\S]*?<\/section>\s*<div id="home-widgets"[\s\S]*?<\/div>/);
 
     const workoutSrc = readSrc('src/workout.js');
     expect(workoutSrc).toContain('id="w-form-core"');

@@ -307,6 +307,7 @@ export function renderSyncStatus() {
     const dot = $('#sync-dot'), text = $('#sync-text');
     if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-400';
     if (text) text.textContent = 'โหมดตัวอย่าง';
+    dot?.closest?.('.sync-pill')?.classList?.remove('hidden');
     const line = $('#sum-sync');
     if (line) line.textContent = '🔄 ' + syncLineText();
     return;
@@ -314,10 +315,25 @@ export function renderSyncStatus() {
   const pending = Object.values(syncState.pending).some(Boolean);
   const dot = $('#sync-dot'), text = $('#sync-text');
   if (!dot || !text) return;
-  if (syncState.error) { dot.className = 'w-2 h-2 rounded-full bg-rose-400'; text.textContent = 'เชื่อมต่อไม่ได้ (' + syncState.error + ')'; }
-  else if (!online) { dot.className = 'w-2 h-2 rounded-full bg-slate-300'; text.textContent = pending ? 'ออฟไลน์ · รอซิงค์' : 'ออฟไลน์'; }
-  else if (pending) { dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse'; text.textContent = 'กำลังซิงค์...'; }
-  else { dot.className = 'w-2 h-2 rounded-full bg-green-400'; text.textContent = 'ซิงค์แล้ว'; }
+  let showHeaderPill = false;
+  if (syncState.error) {
+    dot.className = 'w-2 h-2 rounded-full bg-rose-400';
+    text.textContent = 'เชื่อมต่อไม่ได้ (' + syncState.error + ')';
+    showHeaderPill = true;
+  } else if (!online) {
+    dot.className = 'w-2 h-2 rounded-full bg-slate-300';
+    text.textContent = pending ? 'ออฟไลน์ · รอซิงค์' : 'ออฟไลน์';
+    showHeaderPill = true;
+  } else if (pending) {
+    dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+    text.textContent = 'กำลังซิงค์...';
+    showHeaderPill = false;
+  } else {
+    dot.className = 'w-2 h-2 rounded-full bg-green-400';
+    text.textContent = 'ซิงค์แล้ว';
+    showHeaderPill = false;
+  }
+  dot.closest?.('.sync-pill')?.classList?.toggle('hidden', !showHeaderPill);
   const line = $('#sum-sync');
   if (line) line.textContent = '🔄 ' + syncLineText();
 }

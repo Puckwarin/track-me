@@ -87,10 +87,41 @@ export function mountSettings(el) {
       <div id="st-home-and-nav-body" class="space-y-5">
         <div id="st-home-widget-controls"></div>
         <hr class="border-slate-200">
-        <div id="st-nav-customize" class="space-y-4">
+        <div id="st-nav-customize" class="space-y-5">
           <div><label class="lbl" for="st-nav-landing">หน้าเริ่มต้นเมื่อเปิดแอป</label><select id="st-nav-landing" class="input"></select></div>
+
+          <section class="space-y-2" aria-labelledby="st-nav-bottom-title">
+            <div>
+              <h4 id="st-nav-bottom-title" class="text-sm font-semibold text-slate-700">แถบเมนูด้านล่าง (มือถือ)</h4>
+              <p class="text-xs text-slate-500">เลือกได้สูงสุด 4 เมนู และจัดลำดับได้ ปุ่มบันทึกด่วน (+) และปุ่ม “เพิ่มเติม” (เข้าถึงการตั้งค่าได้เสมอ) จะแสดงตลอด</p>
+            </div>
+            <div id="st-nav-bottom-preview" class="nav-preview-bar" aria-label="ตัวอย่างแถบเมนูด้านล่าง"></div>
+            <div id="st-nav-bottom-list" class="nav-pref-list"></div>
+          </section>
+
+          <section class="space-y-2" aria-labelledby="st-nav-more-title">
+            <div>
+              <h4 id="st-nav-more-title" class="text-sm font-semibold text-slate-700">ลำดับเมนูเพิ่มเติม (More Menu)</h4>
+              <p class="text-xs text-slate-500">ลากวางหรือกดปุ่มลูกศรเพื่อจัดลำดับ ลำดับนี้คงที่ในทุกหน้าและแยกจากแถบเมนูด้านล่าง</p>
+            </div>
+            <div id="st-nav-more-list" class="nav-pref-list"></div>
+          </section>
+
+          <section class="space-y-2" aria-labelledby="st-nav-modules-title">
+            <div>
+              <h4 id="st-nav-modules-title" class="text-sm font-semibold text-slate-700">การแสดงผลโมดูล</h4>
+              <p class="text-xs text-slate-500">ซ่อนโมดูลที่ไม่ได้ใช้เพื่อให้เมนูโล่งขึ้น ข้อมูลเดิมจะไม่ถูกลบและเปิดกลับมาได้ทุกเมื่อ</p>
+            </div>
+            <div id="st-nav-modules-list" class="nav-pref-list"></div>
+          </section>
+
+          <section class="space-y-2" aria-labelledby="st-nav-chat-title">
+            <h4 id="st-nav-chat-title" class="text-sm font-semibold text-slate-700">ปุ่มผู้ช่วยแชท (AI Assistant)</h4>
+            <div id="st-nav-chat-control"></div>
+          </section>
+
           <div><h4 class="text-sm font-semibold text-slate-700 mb-1">ทางลัดบนหน้าหลัก</h4><p class="text-xs text-slate-500 mb-2">เลือกได้สูงสุด 8 รายการ และใช้ปุ่มลูกศรจัดลำดับได้</p><div id="st-nav-favorites" class="nav-pref-list"></div></div>
-          <div><h4 class="text-sm font-semibold text-slate-700 mb-1">เมนูย่อย</h4><p class="text-xs text-slate-500 mb-2">จัดลำดับหรือซ่อนรายการเสริมได้ ตั้งค่าและแจ้งเตือนยังคงเข้าถึงได้เสมอ</p><div id="st-nav-submenus" class="space-y-4"></div></div>
+          <div><h4 class="text-sm font-semibold text-slate-700 mb-1">ลำดับเมนูย่อยตามหมวด</h4><p class="text-xs text-slate-500 mb-2">ปรับลำดับรายการภายในแต่ละกลุ่มสำหรับแถบเมนูด้านข้างบนเดสก์ท็อป</p><div id="st-nav-submenus" class="space-y-4"></div></div>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <button type="button" id="st-nav-reset" class="btn btn-ghost text-sm">รีเซ็ตเมนูเป็นค่าเริ่มต้น</button>
             <p class="text-xs text-slate-500" id="st-nav-storage-note">การปรับแต่งเมนูจะไม่เปลี่ยนข้อมูลสุขภาพหรือบัญชี</p>
