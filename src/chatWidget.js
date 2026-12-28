@@ -24,10 +24,15 @@ let activeRequestController = null;
 let goToFn = () => {};
 let drawerTrigger = null;
 let releaseDrawerTrap = () => {};
+let activeChatUid = state.uid || null;
 let activeRoleId = loadStoredString(STORAGE_KEYS.role, 'general');
 let customInstruction = loadStoredString(STORAGE_KEYS.customRole, '');
 let preferLocalPatterns = loadStoredString(STORAGE_KEYS.preferLocal, '1') !== '0';
-const messages = loadStoredHistory();
+const messages = loadStoredHistory(activeChatUid);
+
+function historyStorageKeyFor(uid) {
+  return uid ? `${STORAGE_KEYS.history}:${uid}` : '';
+}
 
 function loadStoredString(key, fallback = '') {
   try {
@@ -47,9 +52,11 @@ function saveStoredString(key, value) {
   }
 }
 
-function loadStoredHistory() {
+function loadStoredHistory(uid = state.uid) {
+  const key = historyStorageKeyFor(uid);
+  if (!key) return [];
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.history);
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -62,6 +69,8 @@ function loadStoredHistory() {
         ...(m.provider && { provider: String(m.provider) }),
         ...(m.model && { model: String(m.model) }),
         ...(m.roleId && { roleId: String(m.roleId) }),
+        ...(m.sourceLabel && { sourceLabel: String(m.sourceLabel) }),
+        ...(m.origin && { origin: String(m.origin) }),
         ...(Array.isArray(m.receipts) && m.receipts.length && {
           receipts: m.receipts.map(r => ({
             icon: r.icon || '✅',
@@ -90,6 +99,8 @@ function loadStoredHistory() {
 }
 
 function persistHistory() {
+  const key = historyStorageKeyFor(activeChatUid);
+  if (!key) return;
   try {
     const serializable = messages
       .filter(m => !m.pending && typeof m.text === 'string' && m.text.trim())
@@ -100,6 +111,8 @@ function persistHistory() {
         ...(m.provider && { provider: m.provider }),
         ...(m.model && { model: m.model }),
         ...(m.roleId && { roleId: m.roleId }),
+        ...(m.sourceLabel && { sourceLabel: m.sourceLabel }),
+        ...(m.origin && { origin: m.origin }),
         ...(Array.isArray(m.receipts) && m.receipts.length && {
           receipts: m.receipts.map(r => ({
             icon: r.icon || '✅',
@@ -123,13 +136,24 @@ function persistHistory() {
         })
       }));
     if (serializable.length) {
-      localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(serializable));
+      localStorage.setItem(key, JSON.stringify(serializable));
     } else {
-      localStorage.removeItem(STORAGE_KEYS.history);
+      localStorage.removeItem(key);
     }
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function syncChatAccountSession() {
+  const currentUid = state.uid || null;
+  if (currentUid === activeChatUid) return;
+  activeRequestController?.abort();
+  activeRequestController = null;
+  isBusy = false;
+  activeChatUid = currentUid;
+  messages.length = 0;
+  messages.push(...loadStoredHistory(currentUid));
 }
 
 function formatInlineMarkdown(escapedLine) {
@@ -481,20 +505,24 @@ function renderMessages() {
     `;
     }).join('');
 
-    const metaParts = [m.provider, m.model].filter(Boolean);
+    const metaParts = [m.sourceLabel, m.provider, m.model].filter(Boolean);
     const metaHtml = !m.pending && metaParts.length
       ? `<p class="ai-msg-meta">${esc(metaParts.join(' · '))}</p>`
+      : '';
+    const retryHtml = !m.pending && m.retryPrompt
+      ? `<div class="mt-2 flex justify-end"><button type="button" data-ai-retry="${msgIdx}" class="btn btn-soft btn-sm min-h-[38px] text-xs">${iconSvg('rotate-right', { size: 13 })} ลองอีกครั้ง</button></div>`
       : '';
 
     return `
       <div class="ai-msg-row is-assistant">
         <div class="ai-bubble is-assistant">
           ${m.pending
-            ? `<span class="inline-flex items-center gap-2 text-xs text-slate-500">${iconSvg('fa-spinner fa-spin', { size: 14 })} กำลังคิดและเตรียมคำตอบ…</span>`
+            ? `<span class="inline-flex items-center gap-2 text-xs text-slate-500">${iconSvg('fa-spinner fa-spin', { size: 14 })} กำลังวิเคราะห์ข้อมูลจริงและเตรียมคำตอบ…</span>`
             : `<div class="ai-md-body text-sm leading-relaxed break-words">${formatMessageHtml(m.text)}</div>`
           }
           ${pendingHtml}
           ${cardsHtml}
+          ${retryHtml}
           ${metaHtml}
         </div>
       </div>
@@ -614,7 +642,10 @@ async function handleSend(rawText) {
     pendingMsg.text = res.text;
     pendingMsg.provider = res.provider || '';
     pendingMsg.model = res.model || '';
+    pendingMsg.sourceLabel = res.sourceLabel || '';
+    pendingMsg.origin = res.origin || '';
     pendingMsg.roleId = res.role || activeRoleId;
+    delete pendingMsg.retryPrompt;
     pendingMsg.receipts = (res.receipts || []).map(r => {
       const receipt = { ...r, syncStatus: r.syncStatus || 'synced', undone: false };
       if (receipt.syncStatus === 'pending_sync' && receipt.syncPromise) {
@@ -674,9 +705,16 @@ async function handleSend(rawText) {
   } catch (err) {
     if (!isCurrentSession()) return;
     pendingMsg.pending = false;
-    pendingMsg.text = err.aborted
-      ? 'ยกเลิกคำขอแล้ว'
-      : `ขออภัยค่ะ เกิดข้อผิดพลาด: ${explainGeminiError(err)}`;
+    if (err?.aborted) {
+      pendingMsg.text = 'ยกเลิกคำขอแล้ว';
+      delete pendingMsg.retryPrompt;
+    } else if (err?.timeoutError) {
+      pendingMsg.text = 'ขออภัยค่ะ การเชื่อมต่อใช้เวลานานเกินกำหนด ข้อมูลของคุณปลอดภัย กด “ลองอีกครั้ง” ได้เลยค่ะ';
+      pendingMsg.retryPrompt = text;
+    } else {
+      pendingMsg.text = `ขออภัยค่ะ เกิดข้อผิดพลาด: ${explainGeminiError(err)}`;
+      pendingMsg.retryPrompt = text;
+    }
   } finally {
     if (isCurrentSession()) {
       isBusy = false;
@@ -692,15 +730,35 @@ async function handleSend(rawText) {
 }
 
 export function openChatWidget() {
+  syncChatAccountSession();
   setOpen(true);
 }
 
+export function openChatWithPrompt(prompt, { autoSend = true } = {}) {
+  syncChatAccountSession();
+  setOpen(true);
+  const text = String(prompt || '').trim();
+  if (!text) return;
+  if (autoSend && !isBusy) {
+    handleSend(text);
+  } else {
+    const input = $('#ai-chat-input');
+    if (input) {
+      input.value = text;
+      autoResizeInput();
+      input.focus({ preventScroll: true });
+    }
+  }
+}
+
 export function toggleChatWidget() {
+  syncChatAccountSession();
   setOpen(!isOpen);
 }
 
 export function mountChatWidget(goTo) {
   if (typeof goTo === 'function') goToFn = goTo;
+  syncChatAccountSession();
   ensureShell();
   renderKeyBanner();
   renderRolesBar();
@@ -805,6 +863,16 @@ export function mountChatWidget(goTo) {
   });
 
   $('#ai-chat-messages').addEventListener('click', async e => {
+    const retryBtn = e.target.closest('[data-ai-retry]');
+    if (retryBtn) {
+      const m = messages[Number(retryBtn.dataset.aiRetry)];
+      const prompt = m?.retryPrompt;
+      if (!prompt || isBusy) return;
+      delete m.retryPrompt;
+      handleSend(prompt);
+      return;
+    }
+
     const confirmBtn = e.target.closest('[data-confirm-msg]');
     if (confirmBtn) {
       const m = messages[Number(confirmBtn.dataset.confirmMsg)];
@@ -1317,5 +1385,11 @@ registerAccountResetHook(() => {
   activeRequestController?.abort();
   activeRequestController = null;
   isBusy = false;
-  if (typeof document !== 'undefined') updateBusyUi();
+  activeChatUid = state.uid || null;
+  messages.length = 0;
+  if (activeChatUid) messages.push(...loadStoredHistory(activeChatUid));
+  if (typeof document !== 'undefined') {
+    updateBusyUi();
+    renderMessages();
+  }
 });

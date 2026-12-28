@@ -7,6 +7,7 @@ import {
   buildFinanceDashboardData,
   formatMoneyTh
 } from './financeAnalytics.js';
+import { renderFinancialInsightsCardHtml } from './financeIntelligenceView.js';
 
 function renderIncomeExpenseBarsSvg(series, palette) {
   const hasAny = series.some(b => b.income > 0 || b.expense > 0);
@@ -160,7 +161,8 @@ export function buildFinanceDashboardHtml({
   isLoading = false,
   syncError = null,
   budgetTracker = null,
-  goalsSummary = null
+  goalsSummary = null,
+  intelligence = null
 } = {}) {
   const toolbarHtml = `
     <div class="fin-toolbar" role="region" aria-label="เลือกช่วงเวลาวิเคราะห์การเงิน">
@@ -491,6 +493,19 @@ export function buildFinanceDashboardHtml({
             </div>`).join('')}
         </div>
       </section>` : ''}
+
+    ${intelligence ? renderFinancialInsightsCardHtml({
+      intelligence,
+      title: 'Financial Insights — ประเด็นสำคัญและคำแนะนำ',
+      maxInsights: 4,
+      maxRecommendations: 3,
+      dataTestAttr: 'data-fin-intelligence-card',
+      askPrompts: [
+        'เดือนนี้ฉันใช้เงินไปเท่าไหร่?',
+        'มีหมวดไหนใกล้เกินงบบ้าง?',
+        'ถ้าต้องการลดรายจ่าย ควรเริ่มจากหมวดไหน?'
+      ]
+    }) : ''}
   `;
 }
 

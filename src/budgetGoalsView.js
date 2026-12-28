@@ -6,6 +6,7 @@ import {
   GOAL_ENTRY_TYPES,
   formatMonthLabelTh
 } from './budgetGoalsLogic.js';
+import { renderFinancialInsightsCardHtml } from './financeIntelligenceView.js';
 
 function statusBadgeHtml(status, label) {
   const cls = status === 'over'
@@ -32,7 +33,7 @@ function progressBarHtml(progressPct, status) {
   </div>`;
 }
 
-function renderBudgetViewHtml({ tracker, budgetMonth, isLoading, syncError, hasCachedData }) {
+function renderBudgetViewHtml({ tracker, budgetMonth, isLoading, syncError, hasCachedData, intelligence = null }) {
   const prevMonth = shiftMonth(budgetMonth, -1);
   const nextMonth = shiftMonth(budgetMonth, 1);
   const prevLabel = formatMonthLabelTh(prevMonth, { long: false });
@@ -245,7 +246,18 @@ function renderBudgetViewHtml({ tracker, budgetMonth, isLoading, syncError, hasC
       ${categoryCardsHtml}
       ${transferNote}
     </section>
-    ${unbudgetedHtml}`;
+    ${unbudgetedHtml}
+    ${intelligence ? renderFinancialInsightsCardHtml({
+      intelligence,
+      title: 'คำแนะนำงบประมาณอัจฉริยะ',
+      subtitle: `วิเคราะห์จากงบประมาณและรายจ่ายจริง${tracker.monthLabel ? ` · ${tracker.monthLabel}` : ''} (ระบบไม่แก้งบให้อัตโนมัติ)`,
+      filterCategories: ['budget'],
+      maxInsights: 4,
+      maxRecommendations: 3,
+      dataTestAttr: 'data-bp-intelligence-card',
+      emptyText: 'ยังไม่พบหมวดที่ใกล้เต็มหรือเกินงบในเดือนนี้ ทุกหมวดที่ตั้งงบยังอยู่ในเกณฑ์ปกติ',
+      askPrompts: ['มีหมวดไหนใกล้เกินงบบ้าง?', 'ถ้าต้องการลดรายจ่าย ควรเริ่มจากหมวดไหน?']
+    }) : ''}`;
 }
 
 function renderGoalCard(goal) {
@@ -317,7 +329,7 @@ function renderGoalCard(goal) {
     </article>`;
 }
 
-function renderGoalsViewHtml({ goalsSummary, goalFilter = 'active', isLoading, syncError, hasCachedData }) {
+function renderGoalsViewHtml({ goalsSummary, goalFilter = 'active', isLoading, syncError, hasCachedData, intelligence = null }) {
   if (isLoading) {
     return `<div class="card" role="status" aria-live="polite">
       ${loadingState({ label: 'กำลังโหลดเป้าหมายการออมของคุณ…' })}
@@ -397,7 +409,18 @@ function renderGoalsViewHtml({ goalsSummary, goalFilter = 'active', isLoading, s
       ${headerBar}
       ${kpiHtml}
       ${listHtml}
-    </section>`;
+    </section>
+    ${intelligence ? renderFinancialInsightsCardHtml({
+      intelligence,
+      title: 'วิเคราะห์ความคืบหน้าการออม',
+      subtitle: 'คำนวณจากสมุดบันทึกเป้าหมายการออมเท่านั้น แยกจากยอดเงินในบัญชีธนาคารจริง',
+      filterCategories: ['goal'],
+      maxInsights: 4,
+      maxRecommendations: 3,
+      dataTestAttr: 'data-gl-intelligence-card',
+      emptyText: 'เมื่อมีประวัติการออมมากขึ้น ระบบจะวิเคราะห์อัตราออมเฉลี่ยและเตือนเป้าหมายที่อาจไม่ทันกำหนดให้อัตโนมัติ',
+      askPrompts: ['เป้าหมายการออมของฉันคืบหน้าไปเท่าไหร่?', 'เดือนนี้ฉันมีเงินเหลือหลังหักรายจ่ายเท่าไหร่?']
+    }) : ''}`;
 }
 
 export function buildBudgetPlannerHtml({
@@ -408,7 +431,8 @@ export function buildBudgetPlannerHtml({
   goalFilter = 'active',
   isLoading = false,
   syncError = null,
-  hasCachedData = false
+  hasCachedData = false,
+  intelligence = null
 } = {}) {
   const isGoals = subTab === 'goals';
   const subNavHtml = `
@@ -420,8 +444,8 @@ export function buildBudgetPlannerHtml({
     </div>`;
 
   const bodyHtml = isGoals
-    ? renderGoalsViewHtml({ goalsSummary, goalFilter, isLoading, syncError, hasCachedData })
-    : renderBudgetViewHtml({ tracker, budgetMonth, isLoading, syncError, hasCachedData });
+    ? renderGoalsViewHtml({ goalsSummary, goalFilter, isLoading, syncError, hasCachedData, intelligence })
+    : renderBudgetViewHtml({ tracker, budgetMonth, isLoading, syncError, hasCachedData, intelligence });
 
   return `${subNavHtml}${bodyHtml}`;
 }

@@ -4,6 +4,7 @@ import { bindChartInspector, detailsToggleHtml, emptyState, errorState, loadingS
 import { getChartPalette } from './chartPrimitives.js';
 import { formatMoneyTh } from './financeAnalytics.js';
 import { REPORT_PERIODS, buildFinancialReportData } from './financeReportsAnalytics.js';
+import { renderFinancialInsightsCardHtml } from './financeIntelligenceView.js';
 
 function formatAxisTick(val) {
   const n = Number(val) || 0;
@@ -269,7 +270,8 @@ export function buildFinanceReportsHtml({
   customEnd = '',
   isLoading = false,
   syncError = null,
-  budgetReport = null
+  budgetReport = null,
+  intelligence = null
 } = {}) {
   const toolbarHtml = `
     <div class="fin-toolbar" role="region" aria-label="เลือกช่วงเวลารายงานการเงิน">
@@ -683,6 +685,20 @@ export function buildFinanceReportsHtml({
             </div>
           </div>` : ''}
       </section>` : ''}
+
+    ${intelligence ? renderFinancialInsightsCardHtml({
+      intelligence,
+      title: 'วิเคราะห์เชิงลึกและคำแนะนำ',
+      subtitle: `เชื่อมโยงกับข้อมูลรายงาน${intelligence.monthLabel ? ` · ${intelligence.monthLabel}` : ''}`,
+      maxInsights: 4,
+      maxRecommendations: 3,
+      dataTestAttr: 'data-rep-intelligence-card',
+      askPrompts: [
+        'เดือนนี้ใช้เงินมากกว่าเดือนที่แล้วหรือไม่?',
+        'หมวดไหนมีค่าใช้จ่ายสูงที่สุด?',
+        'ค่าใช้จ่ายอะไรเพิ่มขึ้นผิดปกติ?'
+      ]
+    }) : ''}
   `;
 }
 

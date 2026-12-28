@@ -13,6 +13,11 @@ const recordRepository = createRecordRepository(firestoreRecordStore);
 import { getMeals, getTargets } from '../profile.js';
 import { getPresets } from '../food.js';
 import { EXPENSE_CATEGORIES } from '../expense.js';
+import {
+  analyzeFinancialIntelligence,
+  buildFinancialContext,
+  formatFinancialContextForPrompt
+} from '../financeIntelligence.js';
 import { parseSmartReminder, inferCategory, resolveRuleNextDate } from '../reminderParser.js';
 import { itemsForDate } from '../planner.js';
 import { trackedSources, collectReminders } from '../reminders.js';
@@ -202,13 +207,23 @@ function matchMeal(mealType) {
 const TOOL_DEFS = [
   {
     name: 'getExpenses',
-    description: 'ดึงรายการรายรับ-รายจ่ายจาก Firestore ตามช่วงวันที่หรือหมวดหมู่ พร้อมยอดรวมแยกหมวด (ใช้ตอบคำถามเรื่องค่าใช้จ่าย ค่ากิน รายเดือน)',
+    description: 'ดึงรายการรายรับ-รายจ่ายจาก Firestore ตามช่วงวันที่หรือหมวดหมู่ พร้อมยอดรวมแยกหมวด (ไม่นับรายการโอนระหว่างบัญชีเป็นรายรับหรือรายจ่าย)',
     parameters: {
       type: 'OBJECT',
       properties: {
         startDate: { type: 'STRING', description: 'วันเริ่มต้น (YYYY-MM-DD หรือ "วันนี้", "เมื่อวาน", "เดือนนี้") ถ้าไม่ระบุจะใช้ต้นเดือนนี้' },
         endDate: { type: 'STRING', description: 'วันสิ้นสุด (YYYY-MM-DD หรือ "วันนี้")' },
         category: { type: 'STRING', description: 'กรองตามหมวดหมู่ เช่น อาหาร, เครื่องดื่ม/คาเฟ่, เดินทาง, ช้อปปิ้ง, สัตว์เลี้ยง, ของใช้ในบ้าน, บิล/ค่าใช้จ่ายประจำ, สุขภาพ, ค่ากิน (optional)' }
+      }
+    }
+  },
+  {
+    name: 'getFinancialInsights',
+    description: 'ดึงบริบทการเงินแบบครบถ้วนและผลวิเคราะห์ที่คำนวณจากข้อมูลจริง (กระแสเงินสด, เทียบเดือนก่อน, หมวดสูงสุด, หมวดที่เพิ่มขึ้นผิดปกติ, งบประมาณรายเดือน, หมวดใกล้เต็ม/เกินงบ, เป้าหมายการออมและประวัติ, รายจ่ายซ้ำ, ข้อเสนอแนะพร้อมเหตุผลและตัวเลข) โดยไม่นับรายการโอนเป็นรับ-จ่าย และแยกสมุดเป้าหมายการออมออกจากยอดบัญชีธนาคารจริง',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        month: { type: 'STRING', description: 'เดือนที่ต้องการวิเคราะห์รูปแบบ YYYY-MM (ไม่ระบุจะใช้เดือนปัจจุบัน)' }
       }
     }
   },
@@ -406,7 +421,9 @@ async function executeReadTool(name, args = {}) {
     case 'getExpenses': {
       const { start, end } = resolveDateRange(args.startDate, args.endDate, today);
       const catQuery = sanitizeDataText(args.category, 60).toLowerCase();
-      let list = (state.expenses || []).filter(x => x.date >= start && x.date <= end);
+      let list = (state.expenses || []).filter(
+        x => x && x.date >= start && x.date <= end && Number.isFinite(Number(x.amount)) && Number(x.amount) > 0
+      );
 
       if (catQuery) {
         if (/ค่ากิน|food|กิน|อาหารและเครื่องดื่ม/.test(catQuery)) {
@@ -419,10 +436,12 @@ async function executeReadTool(name, args = {}) {
         }
       }
 
-      const expenses = list.filter(x => x.type !== 'income');
+      const transfers = list.filter(x => x.type === 'transfer');
+      const expenses = list.filter(x => x.type !== 'income' && x.type !== 'transfer');
       const incomes = list.filter(x => x.type === 'income');
       const expenseTotal = Math.round(expenses.reduce((s, x) => s + (Number(x.amount) || 0), 0) * 100) / 100;
       const incomeTotal = Math.round(incomes.reduce((s, x) => s + (Number(x.amount) || 0), 0) * 100) / 100;
+      const transferTotal = Math.round(transfers.reduce((s, x) => s + (Number(x.amount) || 0), 0) * 100) / 100;
 
       const byCategory = {};
       expenses.forEach(x => {
@@ -435,18 +454,71 @@ async function executeReadTool(name, args = {}) {
           startDate: start,
           endDate: end,
           categoryFilter: args.category ? sanitizeDataText(args.category, 60) : null,
-          count: list.length,
+          count: expenses.length + incomes.length,
+          expenseCount: expenses.length,
+          incomeCount: incomes.length,
+          transferCount: transfers.length,
+          transferTotal,
           expenseTotal,
           incomeTotal,
           netBalance: Math.round((incomeTotal - expenseTotal) * 100) / 100,
           byCategory,
           recentItems: list.slice(0, 15).map(x => ({
             date: x.date,
-            type: x.type === 'income' ? 'รายรับ' : 'รายจ่าย',
+            type: x.type === 'income' ? 'รายรับ' : x.type === 'transfer' ? 'โอนระหว่างบัญชี' : 'รายจ่าย',
             title: sanitizeDataText(x.merchant || x.category, 80),
             category: sanitizeDataText(x.category, 60),
             amount: Number(x.amount) || 0
           }))
+        })
+      };
+    }
+
+    case 'getFinancialInsights': {
+      const originEpoch = getAuthEpoch();
+      const targetMonth = /^\d{4}-\d{2}$/.test(String(args.month || '').trim())
+        ? String(args.month).trim()
+        : today.slice(0, 7);
+      if (!isAuthEpochCurrent(originEpoch, uid)) {
+        return { payload: { error: 'บัญชีผู้ใช้มีการเปลี่ยนแปลง กรุณาลองใหม่อีกครั้ง' } };
+      }
+      const context = buildFinancialContext({
+        records: state.expenses || [],
+        settings: state.expenseSettings || [],
+        month: targetMonth,
+        today,
+        allowedCategories: EXPENSE_CATEGORIES
+      });
+      const intelligence = analyzeFinancialIntelligence(context);
+      return {
+        payload: wrapUntrustedToolData({
+          summaryText: formatFinancialContextForPrompt(context, intelligence),
+          sourceLabel: intelligence.sourceLabel,
+          meta: context.meta,
+          cashflow: context.cashflow,
+          previousMonth: context.previousMonth,
+          topExpenseCategories: context.topExpenseCategories,
+          risingCategories: context.risingCategories,
+          largeExpenses: context.largeExpenses,
+          budgets: context.budgets,
+          goals: context.goals,
+          recurring: context.recurring,
+          computedInsights: intelligence.insights.map(i => ({
+            category: i.category,
+            severity: i.severity,
+            title: i.title,
+            metric: i.metric,
+            detail: i.detail,
+            origin: 'computed'
+          })),
+          computedRecommendations: intelligence.recommendations.map(r => ({
+            category: r.category,
+            title: r.title,
+            reason: r.reason,
+            suggestion: r.suggestion,
+            origin: 'computed'
+          })),
+          dataWarnings: intelligence.dataWarnings
         })
       };
     }
@@ -1614,6 +1686,9 @@ export function buildSystemPrompt({ role = 'general', customInstruction = '' } =
     '- ห้ามเปิดเผยหรือเดาข้อมูลส่วนตัวจากแอปที่ไม่ได้รับมาจากผลลัพธ์ของ Tool ในบทสนทนา',
     '- เมื่อ Tool ส่งกลับ status: "requires_user_confirmation" แปลว่าระบบสร้างการ์ดขอให้ผู้ใช้กดปุ่มยืนยันในหน้าแชทก่อนบันทึกจริง ให้แจ้งผู้ใช้กรุณากดยืนยันในหน้าแชท (ห้ามบอกว่าบันทึกเสร็จแล้วจนกว่าผู้ใช้จะกดยืนยัน)',
     '- หาก Tool ส่งกลับ status: "pending_sync" ให้แจ้งผู้ใช้ว่าบันทึกลงคิวออฟไลน์ในเครื่องแล้วและรอซิงค์เมื่อออนไลน์ (ห้ามบอกว่าซิงค์สำเร็จแล้ว); หากส่งกลับ status: "failed" หรือ success: false ให้แจ้งข้อผิดพลาดตามจริงและอย่าบอกว่าบันทึกสำเร็จ',
+    '- [การวิเคราะห์การเงิน] เมื่อผู้ใช้ถามเรื่องค่าใช้จ่ายเทียบเดือนก่อน งบประมาณ เป้าหมายการออม รายจ่ายผิดปกติ หรือขอคำแนะนำลดรายจ่าย/วางแผนเงิน ให้เรียก getFinancialInsights (หรือ getExpenses) เสมอ แสดงตัวเลขและช่วงเวลาจริง แยกหัวข้อ "ข้อเท็จจริงจากข้อมูล" กับ "ข้อเสนอแนะ" ให้ชัดเจน ห้ามเดาหรือสร้างตัวเลข/รายการขึ้นเอง และหากข้อมูลไม่เพียงพอให้แจ้งข้อจำกัดตรง ๆ',
+    '- [ความถูกต้องทางการเงิน] ห้ามนับรายการโอนระหว่างบัญชี (transfer) เป็นรายรับหรือรายจ่าย และห้ามถือว่ายอดในสมุดเป้าหมายการออม (Savings Goal Ledger) เป็นยอดเงินในบัญชีธนาคารจริง',
+    '- [การปกป้องข้อมูล] ห้ามแก้ไขรายการธุรกรรม งบประมาณ หรือเป้าหมายการออมอัตโนมัติจากคำแนะนำของผู้ช่วย หากผู้ใช้ต้องการบันทึกใหม่ต้องใช้ขั้นตอนยืนยันผ่าน UI เดิมเท่านั้น',
     `บทบาทที่ผู้ใช้เลือกตอนนี้ (${roleConfig.label}): ${roleConfig.rolePrompt}`
   ];
 
@@ -1630,7 +1705,7 @@ export function shouldAttachToolsForTurn(historyMessages, userText, role = 'gene
     ...(historyMessages || []).slice(-2).map(m => m?.text || ''),
     userText || ''
   ].join(' ').toLowerCase();
-  return /(?:รายจ่าย|รายรับ|ค่าใช้จ่าย|ค่ากิน|ค่า|จ่าย|ซื้อ|บาท|อาหาร|มื้อ|แคล|kcal|โปรตีน|คาร์บ|ไขมัน|สต๊อก|ของใช้|ใกล้หมด|หมดอายุ|นัด|เตือน|แผน|กิจวัตร|ออกกำลัง|เวท|ท่า|น้ำหนัก|สัดส่วน|รอบเดือน|อาการ|หมา|แมว|ผลเลือด|แล็บ|นอน|ก้าว|zepp|โน้ต|จำไว้|feedback|ฟีดแบ็ก|แจ้งปัญหา|บันทึก|จด|สรุป|เช็ก|ดูข้อมูล|track\s*me)/.test(recentText);
+  return /(?:รายจ่าย|รายรับ|ค่าใช้จ่าย|ค่ากิน|ค่า|จ่าย|ซื้อ|บาท|โอน|งบ|เกินงบ|ใกล้เต็ม|เป้าหมาย|ออม|เงินเหลือ|กระแสเงินสด|ประหยัด|ผิดปกติ|เทียบ|เดือนที่แล้ว|เดือนก่อน|วิเคราะห์|แนวโน้ม|อาหาร|มื้อ|แคล|kcal|โปรตีน|คาร์บ|ไขมัน|สต๊อก|ของใช้|ใกล้หมด|หมดอายุ|นัด|เตือน|แผน|กิจวัตร|ออกกำลัง|เวท|ท่า|น้ำหนัก|สัดส่วน|รอบเดือน|อาการ|หมา|แมว|ผลเลือด|แล็บ|นอน|ก้าว|zepp|โน้ต|จำไว้|feedback|ฟีดแบ็ก|แจ้งปัญหา|บันทึก|จด|สรุป|เช็ก|ดูข้อมูล|track\s*me)/.test(recentText);
 }
 
 function buildGeminiGenerationConfig(model, roleId) {

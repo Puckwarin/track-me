@@ -4307,3 +4307,129 @@ html.tm-keyboard-open .ai-chat-drawer {
   }
 }
 
+
+
+/* ============================================================
+   Batch 3 — Financial Intelligence & Smart Insights (Pastel Blue)
+   ============================================================ */
+.fi-list {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.fi-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 1rem;
+  border: 1px solid #dbeafe;
+  background: #f8fbff;
+}
+
+.fi-item.is-over {
+  border-color: #fecdd3;
+  background: #fff5f6;
+}
+
+.fi-item.is-warn {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.fi-item.is-good {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.fi-item-ico {
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+  color: #2563eb;
+}
+
+.fi-item.is-over .fi-item-ico { color: #be123c; }
+.fi-item.is-warn .fi-item-ico { color: #b45309; }
+.fi-item.is-good .fi-item-ico { color: #15803d; }
+
+.fi-metric {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #1e3a8a;
+  background: #e0f2fe;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.fi-item.is-over .fi-metric { color: #9f1239; background: #ffe4e6; }
+.fi-item.is-warn .fi-metric { color: #92400e; background: #fef3c7; }
+.fi-item.is-good .fi-metric { color: #166534; background: #dcfce7; }
+
+.fi-origin-note {
+  font-size: 0.6875rem;
+  color: #64748b;
+}
+
+.fi-rec-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6875rem 0.875rem;
+  border-radius: 0.875rem;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.fi-action-link {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #1d4ed8;
+  background: transparent;
+  border: 0;
+  padding: 0.25rem 0.375rem;
+  min-height: 36px;
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 0.5rem;
+}
+
+.fi-action-link:hover,
+.fi-action-link:focus-visible {
+  background: #eff6ff;
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+}
+
+.fi-ask-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.fi-ask-chip {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #1e40af;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  padding: 0.45rem 0.75rem;
+  min-height: 40px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.fi-ask-chip:hover,
+.fi-ask-chip:focus-visible {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fi-ask-chip { transition: none; }
+}

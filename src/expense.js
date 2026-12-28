@@ -28,6 +28,7 @@ import {
 } from './financeAnalytics.js';
 import { buildFinanceDashboardHtml, hydrateFinanceDashboard } from './financeDashboard.js';
 import { buildFinanceReportsHtml, hydrateFinanceReports } from './financeReports.js';
+import { analyzeFinancialIntelligence, buildFinancialContext } from './financeIntelligence.js';
 import {
   GOAL_ENTRY_TYPES,
   OVERALL_BUDGET_KEY,
@@ -617,8 +618,9 @@ export function mountExpense(el) {
           <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('report', { size: 17, className: 'text-brand' })}<span>ประวัติรายรับ-รายจ่าย</span></h3>
           <span data-ex-month-badge class="tm-badge tm-badge-info"></span>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <span id="ex-count" class="text-xs text-slate-500 tabular-nums"></span>
+          <button type="button" class="btn btn-soft !px-3 text-xs min-h-[44px]" data-ai-ask="อธิบายรูปแบบค่าใช้จ่ายเดือนนี้และหมวดที่เปลี่ยนแปลงเด่นชัด">${iconSvg('sparkles', { size: 14 })} วิเคราะห์ด้วย AI</button>
           <button type="button" data-fin-add="expense" class="btn btn-primary !px-3 text-xs min-h-[44px]">${iconSvg('plus', { size: 14 })} เพิ่มรายการ</button>
           <button type="button" id="ex-export-csv" class="btn btn-soft !px-3 text-xs min-h-[44px]">${iconSvg('csv', { size: 14 })} ส่งออก CSV</button>
         </div>
@@ -688,6 +690,49 @@ export function mountExpense(el) {
       setExpenseTab('budgets');
       renderExpense();
       return;
+    }
+    const aiAskBtn = e.target.closest('[data-ai-ask]');
+    if (aiAskBtn) {
+      const prompt = String(aiAskBtn.dataset.aiAsk || '').trim();
+      if (prompt) {
+        import('./chatWidget.js')
+          .then(mod => mod.openChatWithPrompt?.(prompt, { autoSend: true }))
+          .catch(() => toast('ไม่สามารถเปิดผู้ช่วย AI ได้ในขณะนี้', 'err'));
+      }
+      return;
+    }
+    const intelActionBtn = e.target.closest('[data-intel-action]');
+    if (intelActionBtn) {
+      const actionType = intelActionBtn.dataset.intelAction;
+      if (actionType === 'open_reports') {
+        setExpenseTab('reports');
+        renderExpense();
+        return;
+      }
+      if (actionType === 'open_history') {
+        const catLabel = intelActionBtn.dataset.intelCat || '';
+        const rawCats = String(intelActionBtn.dataset.intelRaw || '').split('||').filter(Boolean);
+        const start = intelActionBtn.dataset.intelStart || '';
+        const end = intelActionBtn.dataset.intelEnd || '';
+        const label = intelActionBtn.dataset.intelLabel || '';
+        if (start && end) {
+          historyRangeFilter = { start, end, label, categoryLabel: catLabel, rawCategories: rawCats };
+        }
+        historyDateStart = '';
+        historyDateEnd = '';
+        historyAccountFilter = '';
+        if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+        if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+        if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+        if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'expense';
+        if ($r('#ex-filter-cat')) {
+          $r('#ex-filter-cat').value = !(start && end) && catLabel && EXPENSE_CATEGORIES.includes(catLabel) ? catLabel : '';
+        }
+        if ($r('#ex-search')) $r('#ex-search').value = '';
+        setExpenseTab('history');
+        renderExpense();
+        return;
+      }
     }
     const bpSubBtn = e.target.closest('[data-bp-subtab]');
     if (bpSubBtn) {
@@ -2978,6 +3023,28 @@ export function renderExpense() {
   const reportBudgetTracker = calculateMonthlyBudgetTracker(state.expenses || [], state.expenseSettings || [], reportBudgetMonth, EXPENSE_CATEGORIES);
   const reportBudgetHistory = buildMonthlyBudgetHistory(state.expenses || [], state.expenseSettings || [], reportBudgetMonth, 6, EXPENSE_CATEGORIES);
 
+  const finIntelContext = buildFinancialContext({
+    records: state.expenses || [],
+    settings: state.expenseSettings || [],
+    month: budgetMonth,
+    today,
+    allowedCategories: EXPENSE_CATEGORIES
+  });
+  const finIntelligence = analyzeFinancialIntelligence(finIntelContext);
+
+  const bpIntelContext = budgetPlannerMonth === budgetMonth
+    ? finIntelContext
+    : buildFinancialContext({
+        records: state.expenses || [],
+        settings: state.expenseSettings || [],
+        month: budgetPlannerMonth,
+        today,
+        allowedCategories: EXPENSE_CATEGORIES
+      });
+  const bpIntelligence = budgetPlannerMonth === budgetMonth
+    ? finIntelligence
+    : analyzeFinancialIntelligence(bpIntelContext);
+
   const dashHost = $r('#ex-finance-dashboard');
   if (dashHost) {
     dashHost.innerHTML = buildFinanceDashboardHtml({
@@ -2991,7 +3058,8 @@ export function renderExpense() {
       isLoading: isDashboardLoading,
       syncError: syncErr,
       budgetTracker: budgetTrackerForDash,
-      goalsSummary
+      goalsSummary,
+      intelligence: finIntelligence
     });
     hydrateFinanceDashboard(dashHost, { summary: dashData.valid ? dashData.summary : null });
   }
@@ -3012,7 +3080,16 @@ export function renderExpense() {
       budgetReport: {
         tracker: reportBudgetTracker,
         monthlyHistory: reportBudgetHistory
-      }
+      },
+      intelligence: reportBudgetMonth === budgetMonth
+        ? finIntelligence
+        : analyzeFinancialIntelligence(buildFinancialContext({
+            records: state.expenses || [],
+            settings: state.expenseSettings || [],
+            month: reportBudgetMonth,
+            today,
+            allowedCategories: EXPENSE_CATEGORIES
+          }))
     });
     hydrateFinanceReports(repHost);
   }
@@ -3028,7 +3105,8 @@ export function renderExpense() {
       goalFilter,
       isLoading: isDashboardLoading,
       syncError: syncErr,
-      hasCachedData: Boolean((state.expenses?.length || 0) > 0 || (state.expenseSettings?.length || 0) > 0)
+      hasCachedData: Boolean((state.expenses?.length || 0) > 0 || (state.expenseSettings?.length || 0) > 0),
+      intelligence: bpIntelligence
     });
   }
 
