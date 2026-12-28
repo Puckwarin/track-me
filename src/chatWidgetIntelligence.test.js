@@ -282,6 +282,11 @@ describe('Chat Widget — per-account isolation, timeout retry, and openChatWith
     expect(localStorage.getItem('trackme_ai_chat_history:acct-a')).toContain('ความลับบัญชี A');
     expect(localStorage.getItem('trackme_ai_chat_history')).toBeNull();
 
+    // Simulate draft text and open role panel before account switch
+    const inputEl = document.querySelector('#ai-chat-input');
+    inputEl.value = 'ข้อความค้างจากบัญชี A';
+    document.querySelector('#ai-chat-role-panel')?.classList.remove('hidden');
+
     // Switch to Account B via reset hooks
     stateMod.state.uid = 'acct-b';
     stateMod.runAccountResetHooks?.();
@@ -290,5 +295,7 @@ describe('Chat Widget — per-account isolation, timeout retry, and openChatWith
     const bHtml = document.querySelector('#ai-chat-messages').innerHTML;
     expect(bHtml).not.toContain('ความลับบัญชี A');
     expect(bHtml).not.toContain('99,999');
+    expect(document.querySelector('#ai-chat-input').value).toBe('');
+    expect(document.querySelector('#ai-chat-role-panel').classList.contains('hidden')).toBe(true);
   });
 });

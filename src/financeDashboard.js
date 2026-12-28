@@ -169,7 +169,7 @@ export function buildFinanceDashboardHtml({
       <div class="tm-seg tm-seg--scroll fin-period-seg" role="tablist" aria-label="ช่วงเวลาการเงิน">
         ${FINANCE_PERIODS.map(p => {
           const active = periodKey === p.key;
-          return `<button type="button" role="tab" data-fin-period="${esc(p.key)}" aria-selected="${active}" aria-pressed="${active}" class="tm-seg-btn${active ? ' is-active' : ''}">${esc(p.label)}</button>`;
+          return `<button type="button" role="tab" data-fin-period="${esc(p.key)}" aria-selected="${active}" class="tm-seg-btn${active ? ' is-active' : ''}">${esc(p.label)}</button>`;
         }).join('')}
       </div>
       <div id="fin-custom-range" class="fin-custom-range${periodKey === 'custom' ? '' : ' hidden'}">
@@ -428,8 +428,8 @@ export function buildFinanceDashboardHtml({
 
     <section class="card space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h4 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('sparkles', { size: 16, className: 'text-brand' })}<span>สรุปและข้อสังเกตทางการเงิน</span></h4>
-        <span class="text-[11px] text-slate-500">วิเคราะห์จากข้อมูลที่บันทึกจริงเท่านั้น</span>
+        <h4 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('report', { size: 16, className: 'text-brand' })}<span>สรุปตัวเลขใน${esc(period.label)}</span></h4>
+        <span class="text-[11px] text-slate-500">ข้อเท็จจริงจากรายการในช่วงเวลาที่เลือก</span>
       </div>
       ${insightsHtml}
       ${summary.transferCount > 0 ? `<p class="text-[11px] text-slate-500">หมายเหตุ: ไม่นับรายการโอนระหว่างบัญชี (${summary.transferCount} รายการ) ในยอดรายรับ-รายจ่ายและสัดส่วนหมวดหมู่</p>` : ''}
@@ -442,9 +442,9 @@ export function buildFinanceDashboardHtml({
             <h4 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('sliders', { size: 16, className: 'text-brand' })}<span>สรุปงบประมาณ${esc(budgetTracker.monthLabel)}</span></h4>
             <p class="text-[11px] text-slate-500">${budgetTracker.overallBudget !== null ? 'เทียบรายจ่ายจริงทั้งเดือนกับงบรวม' : 'รวมหมวดที่ตั้งงบไว้ (ไม่นับโอนเงิน)'}</p>
           </div>
-          <button type="button" data-open-budget-tab="budget" class="ov-card-link">จัดการงบประมาณ →</button>
+          <button type="button" data-open-budget-tab="budget" data-open-budget-month="${esc(budgetTracker.month)}" class="ov-card-link">จัดการงบประมาณ →</button>
         </div>
-        <div class="bp-kpi-grid !grid-cols-3 tabular-nums">
+        <div class="bp-kpi-grid bp-kpi-grid--3 tabular-nums">
           <div class="bp-kpi-card">
             <span class="bp-kpi-label">งบประมาณรวม</span>
             <b class="bp-kpi-val text-slate-800">฿${formatMoneyTh(budgetTracker.effectiveTotalBudget)}</b>
@@ -464,7 +464,7 @@ export function buildFinanceDashboardHtml({
         ${(budgetTracker.overCount > 0 || budgetTracker.nearCount > 0) ? `
           <div class="flex flex-wrap gap-1.5">
             ${budgetTracker.items.filter(i => i.status === 'over' || i.status === 'near').slice(0, 4).map(i => `
-              <button type="button" class="bp-alert-chip ${i.status === 'over' ? 'is-over' : 'is-near'}" data-open-budget-tab="budget">
+              <button type="button" class="bp-alert-chip ${i.status === 'over' ? 'is-over' : 'is-near'}" data-open-budget-tab="budget" data-open-budget-month="${esc(budgetTracker.month)}">
                 <span aria-hidden="true">${i.icon}</span>
                 <span>${esc(i.category)}: ${i.status === 'over' ? `เกิน ฿${formatMoneyTh(i.overAmount)}` : `ใช้ไป ${i.usedPct}%`}</span>
               </button>`).join('')}

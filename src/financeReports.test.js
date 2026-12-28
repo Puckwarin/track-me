@@ -235,7 +235,7 @@ describe('Reports UI HTML rendering states', () => {
     expect(compareHtml).toContain('ไม่นับรายการโอน');
     expect(compareHtml).toContain('กราฟแนวโน้มรายรับและรายจ่าย');
     expect(compareHtml).toContain('ตารางเปรียบเทียบช่วงเวลา');
-    expect(compareHtml).toContain('ข้อสังเกตจากข้อมูลจริง');
+    expect(compareHtml).toContain('ข้อเท็จจริงจากตัวเลขในช่วงนี้');
     expect(compareHtml).toContain('ไม่มีข้อมูลช่วงก่อน');
 
     const netHtml = buildFinanceReportsHtml({ records, chartMode: 'net', today: '2026-04-15' });

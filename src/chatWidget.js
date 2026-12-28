@@ -151,9 +151,20 @@ function syncChatAccountSession() {
   activeRequestController?.abort();
   activeRequestController = null;
   isBusy = false;
+  isRolePanelOpen = false;
+  drawerTrigger = null;
   activeChatUid = currentUid;
   messages.length = 0;
   messages.push(...loadStoredHistory(currentUid));
+  if (typeof document !== 'undefined') {
+    const inputEl = $('#ai-chat-input');
+    if (inputEl) {
+      inputEl.value = '';
+      autoResizeInput();
+    }
+    $('#ai-chat-role-panel')?.classList.add('hidden');
+    $('#ai-chat-role-toggle')?.setAttribute('aria-expanded', 'false');
+  }
 }
 
 function formatInlineMarkdown(escapedLine) {
@@ -1385,10 +1396,19 @@ registerAccountResetHook(() => {
   activeRequestController?.abort();
   activeRequestController = null;
   isBusy = false;
+  isRolePanelOpen = false;
+  drawerTrigger = null;
   activeChatUid = state.uid || null;
   messages.length = 0;
   if (activeChatUid) messages.push(...loadStoredHistory(activeChatUid));
   if (typeof document !== 'undefined') {
+    const inputEl = $('#ai-chat-input');
+    if (inputEl) {
+      inputEl.value = '';
+      autoResizeInput();
+    }
+    $('#ai-chat-role-panel')?.classList.add('hidden');
+    $('#ai-chat-role-toggle')?.setAttribute('aria-expanded', 'false');
     updateBusyUi();
     renderMessages();
   }

@@ -28,6 +28,7 @@ import {
 } from './financeAnalytics.js';
 import { buildFinanceDashboardHtml, hydrateFinanceDashboard } from './financeDashboard.js';
 import { buildFinanceReportsHtml, hydrateFinanceReports } from './financeReports.js';
+import { resolveReportPeriod } from './financeReportsAnalytics.js';
 import { analyzeFinancialIntelligence, buildFinancialContext } from './financeIntelligence.js';
 import {
   GOAL_ENTRY_TYPES,
@@ -687,6 +688,10 @@ export function mountExpense(el) {
     const openBudgetTabBtn = e.target.closest('[data-open-budget-tab]');
     if (openBudgetTabBtn) {
       budgetPlannerSubTab = openBudgetTabBtn.dataset.openBudgetTab === 'goals' ? 'goals' : 'budget';
+      const targetMonth = openBudgetTabBtn.dataset.openBudgetMonth || '';
+      if (/^\d{4}-\d{2}$/.test(targetMonth)) {
+        budgetPlannerMonth = targetMonth;
+      }
       setExpenseTab('budgets');
       renderExpense();
       return;
@@ -715,8 +720,11 @@ export function mountExpense(el) {
         const start = intelActionBtn.dataset.intelStart || '';
         const end = intelActionBtn.dataset.intelEnd || '';
         const label = intelActionBtn.dataset.intelLabel || '';
+        const sourceTab = ['summary', 'reports', 'budgets'].includes(activeExpenseTab) ? activeExpenseTab : null;
         if (start && end) {
-          historyRangeFilter = { start, end, label, categoryLabel: catLabel, rawCategories: rawCats };
+          historyRangeFilter = { start, end, label, categoryLabel: catLabel, rawCategories: rawCats, sourceTab };
+        } else {
+          historyRangeFilter = null;
         }
         historyDateStart = '';
         historyDateEnd = '';
@@ -802,7 +810,8 @@ export function mountExpense(el) {
         end: bpDrillCatBtn.dataset.bpDrillEnd,
         label: bpDrillCatBtn.dataset.bpDrillLabel || '',
         categoryLabel: bpDrillCatBtn.dataset.bpDrillCat || '',
-        rawCategories: String(bpDrillCatBtn.dataset.bpDrillRaw || '').split('||').filter(Boolean)
+        rawCategories: String(bpDrillCatBtn.dataset.bpDrillRaw || '').split('||').filter(Boolean),
+        sourceTab: 'budgets'
       };
       historyDateStart = '';
       historyDateEnd = '';
@@ -907,7 +916,8 @@ export function mountExpense(el) {
         end: repDrillCat.dataset.repDrillEnd,
         label: repDrillCat.dataset.repDrillLabel || '',
         categoryLabel: repDrillCat.dataset.repDrillCat || '',
-        rawCategories: String(repDrillCat.dataset.repDrillRaw || '').split('||').filter(Boolean)
+        rawCategories: String(repDrillCat.dataset.repDrillRaw || '').split('||').filter(Boolean),
+        sourceTab: 'reports'
       };
       historyDateStart = '';
       historyDateEnd = '';
@@ -929,7 +939,8 @@ export function mountExpense(el) {
         end: repViewAll.dataset.repDrillEnd,
         label: repViewAll.dataset.repDrillLabel || '',
         categoryLabel: '',
-        rawCategories: []
+        rawCategories: [],
+        sourceTab: 'reports'
       };
       historyDateStart = '';
       historyDateEnd = '';
@@ -962,7 +973,8 @@ export function mountExpense(el) {
         end: finDrillCat.dataset.finDrillEnd,
         label: finDrillCat.dataset.finDrillLabel || '',
         categoryLabel: finDrillCat.dataset.finDrillCat || '',
-        rawCategories: String(finDrillCat.dataset.finDrillRaw || '').split('||').filter(Boolean)
+        rawCategories: String(finDrillCat.dataset.finDrillRaw || '').split('||').filter(Boolean),
+        sourceTab: 'summary'
       };
       historyDateStart = '';
       historyDateEnd = '';
@@ -984,7 +996,8 @@ export function mountExpense(el) {
         end: finViewAll.dataset.finDrillEnd,
         label: finViewAll.dataset.finDrillLabel || '',
         categoryLabel: '',
-        rawCategories: []
+        rawCategories: [],
+        sourceTab: 'summary'
       };
       historyDateStart = '';
       historyDateEnd = '';
@@ -997,6 +1010,16 @@ export function mountExpense(el) {
       if ($r('#ex-search')) $r('#ex-search').value = '';
       setExpenseTab('history');
       renderExpense();
+      return;
+    }
+    const drillBackBtn = e.target.closest('[data-ex-drill-back]');
+    if (drillBackBtn) {
+      const targetTab = drillBackBtn.dataset.exDrillBack;
+      historyRangeFilter = null;
+      if (['summary', 'reports', 'budgets'].includes(targetTab)) {
+        setExpenseTab(targetTab);
+        renderExpense();
+      }
       return;
     }
     if (e.target.closest('#ex-drill-clear')) {
@@ -1261,14 +1284,35 @@ export function mountExpense(el) {
       renderExpense();
     } else if (e.target.id === 'ex-filter-start') {
       historyDateStart = e.target.value;
+      if (historyDateStart) historyRangeFilter = null;
       renderExpense();
     } else if (e.target.id === 'ex-filter-end') {
       historyDateEnd = e.target.value;
+      if (historyDateEnd) historyRangeFilter = null;
       renderExpense();
     } else if (e.target.id === 'ex-filter-account') {
       historyAccountFilter = e.target.value;
       renderExpense();
     }
+  });
+  root.addEventListener('keydown', e => {
+    const tab = e.target.closest('[role="tab"]');
+    if (!tab) return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const list = tab.closest('[role="tablist"]');
+    if (!list) return;
+    const tabs = [...list.querySelectorAll('[role="tab"]:not([disabled])')];
+    const idx = tabs.indexOf(tab);
+    if (idx < 0 || tabs.length < 2) return;
+    e.preventDefault();
+    let nextIdx = idx;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabs.length - 1;
+    const nextTab = tabs[nextIdx];
+    nextTab?.click();
+    nextTab?.focus?.();
   });
   $r('#ex-date').addEventListener('change', renderExpense);
   ['ex-search', 'ex-filter-type', 'ex-filter-cat'].forEach(id => {
@@ -3019,7 +3063,15 @@ export function renderExpense() {
 
   const budgetTrackerForDash = calculateMonthlyBudgetTracker(state.expenses || [], state.expenseSettings || [], budgetMonth, EXPENSE_CATEGORIES);
   const goalsSummary = summarizeGoals(state.expenseSettings || [], { today });
-  const reportBudgetMonth = /^\d{4}-\d{2}$/.test(curMonth) ? curMonth : today.slice(0, 7);
+  const resolvedReportPeriod = resolveReportPeriod(reportPeriod, {
+    today,
+    selectedMonth: curMonth,
+    customStart: reportCustomStart,
+    customEnd: reportCustomEnd
+  });
+  const reportBudgetMonth = resolvedReportPeriod.valid && /^\d{4}-\d{2}/.test(resolvedReportPeriod.end || '')
+    ? resolvedReportPeriod.end.slice(0, 7)
+    : (/^\d{4}-\d{2}$/.test(curMonth) ? curMonth : today.slice(0, 7));
   const reportBudgetTracker = calculateMonthlyBudgetTracker(state.expenses || [], state.expenseSettings || [], reportBudgetMonth, EXPENSE_CATEGORIES);
   const reportBudgetHistory = buildMonthlyBudgetHistory(state.expenses || [], state.expenseSettings || [], reportBudgetMonth, 6, EXPENSE_CATEGORIES);
 
@@ -3214,7 +3266,16 @@ export function renderExpense() {
         historyRangeFilter.label ? `ช่วง ${historyRangeFilter.label}` : `${fmtDate(historyRangeFilter.start)} – ${fmtDate(historyRangeFilter.end)}`,
         historyRangeFilter.categoryLabel ? `หมวด ${historyRangeFilter.categoryLabel}` : ''
       ].filter(Boolean).join(' · ');
-      drillBanner.innerHTML = `<span class="fin-drill-chip">${iconSvg('sliders', { size: 13 })}<span>กำลังดู: ${esc(parts)}</span><button type="button" id="ex-drill-clear" class="ml-1 inline-flex items-center justify-center rounded-full p-0.5 hover:bg-white/70" aria-label="ล้างตัวกรองจากภาพรวม">${iconSvg('close', { size: 13 })}</button></span>`;
+      const backLabels = {
+        summary: 'กลับไปภาพรวม',
+        reports: 'กลับไปรายงาน',
+        budgets: 'กลับไปงบ & เป้าหมาย'
+      };
+      const backTab = backLabels[historyRangeFilter.sourceTab] ? historyRangeFilter.sourceTab : '';
+      const backBtnHtml = backTab
+        ? `<button type="button" class="fin-drill-back-btn" data-ex-drill-back="${backTab}">${iconSvg('chevron-left', { size: 13 })}<span>${backLabels[backTab]}</span></button>`
+        : '';
+      drillBanner.innerHTML = `${backBtnHtml}<span class="fin-drill-chip">${iconSvg('sliders', { size: 13 })}<span>กำลังดู: ${esc(parts)}</span><button type="button" id="ex-drill-clear" class="ml-1 inline-flex items-center justify-center rounded-full p-0.5 hover:bg-white/70" aria-label="ล้างตัวกรองจากภาพรวม">${iconSvg('close', { size: 13 })}</button></span>`;
     } else {
       drillBanner.classList.add('hidden');
       drillBanner.innerHTML = '';

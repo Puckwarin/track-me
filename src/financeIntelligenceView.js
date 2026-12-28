@@ -10,7 +10,8 @@ function severityIcon(severity) {
 function actionButtonHtml(action, label) {
   if (!action) return '';
   if (action.type === 'open_budget') {
-    return `<button type="button" class="fi-action-link" data-open-budget-tab="budget">จัดการงบ →</button>`;
+    const monthAttr = action.month ? ` data-open-budget-month="${esc(action.month)}"` : '';
+    return `<button type="button" class="fi-action-link" data-open-budget-tab="budget"${monthAttr}>จัดการงบ →</button>`;
   }
   if (action.type === 'open_goals') {
     return `<button type="button" class="fi-action-link" data-open-budget-tab="goals">ดูเป้าหมาย →</button>`;

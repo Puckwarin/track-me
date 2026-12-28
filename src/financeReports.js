@@ -278,7 +278,7 @@ export function buildFinanceReportsHtml({
       <div class="tm-seg tm-seg--scroll fin-period-seg" role="tablist" aria-label="ช่วงเวลารายงาน">
         ${REPORT_PERIODS.map(p => {
           const active = periodKey === p.key;
-          return `<button type="button" role="tab" data-rep-period="${esc(p.key)}" aria-selected="${active}" aria-pressed="${active}" class="tm-seg-btn${active ? ' is-active' : ''}">${esc(p.label)}</button>`;
+          return `<button type="button" role="tab" data-rep-period="${esc(p.key)}" aria-selected="${active}" class="tm-seg-btn${active ? ' is-active' : ''}">${esc(p.label)}</button>`;
         }).join('')}
       </div>
       <div id="rep-custom-range" class="fin-custom-range${periodKey === 'custom' ? '' : ' hidden'}">
@@ -608,8 +608,8 @@ export function buildFinanceReportsHtml({
 
     <section class="card space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h4 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('sparkles', { size: 16, className: 'text-brand' })}<span>ข้อสังเกตจากข้อมูลจริง</span></h4>
-        <span class="text-[11px] text-slate-500">ไม่มีการคาดการณ์หรือคำแนะนำทางการเงิน</span>
+        <h4 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('report', { size: 16, className: 'text-brand' })}<span>ข้อเท็จจริงจากตัวเลขในช่วงนี้</span></h4>
+        <span class="text-[11px] text-slate-500">สรุปเฉพาะตัวเลขจริงในช่วงเวลาที่เลือก</span>
       </div>
       ${insightsHtml}
       ${summary.transferCount > 0 ? `<p class="text-[11px] text-slate-500">หมายเหตุ: รายการโอนระหว่างบัญชี ${summary.transferCount} รายการ (รวม ฿${formatMoneyTh(summary.transferTotal)}) ถูกแยกไว้และไม่ถูกนำไปคำนวณในยอดรายรับ รายจ่าย สัดส่วนหมวดหมู่ และกราฟแนวโน้ม</p>` : ''}
@@ -622,10 +622,10 @@ export function buildFinanceReportsHtml({
             <h4 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('sliders', { size: 16, className: 'text-brand' })}<span>เปรียบเทียบงบประมาณ vs รายจ่ายจริง (${esc(budgetReport.tracker.monthLabel)})</span></h4>
             <p class="text-[11px] text-slate-500">แยกคำนวณเฉพาะรายจ่ายจริง ไม่นับรายรับและการโอนระหว่างบัญชี</p>
           </div>
-          <button type="button" data-open-budget-tab="budget" class="ov-card-link">แก้ไขงบประมาณ →</button>
+          <button type="button" data-open-budget-tab="budget" data-open-budget-month="${esc(budgetReport.tracker.month)}" class="ov-card-link">แก้ไขงบประมาณ →</button>
         </div>
         ${budgetReport.tracker.hasAnyBudget ? `
-          <div class="bp-kpi-grid !grid-cols-3 tabular-nums">
+          <div class="bp-kpi-grid bp-kpi-grid--3 tabular-nums">
             <div class="bp-kpi-card">
               <span class="bp-kpi-label">งบประมาณเดือนนี้</span>
               <b class="bp-kpi-val text-slate-800">฿${formatMoneyTh(budgetReport.tracker.effectiveTotalBudget)}</b>
