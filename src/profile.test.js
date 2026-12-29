@@ -371,4 +371,36 @@ describe('meal migration & impact helpers', () => {
       quickDefaults: { expenseType: 'expense', foodMealId: 'breakfast', workoutType: 'pilates' }
     });
   });
+
+  it('clears stale kcalOverride from in-memory state.profile immediately when cleared to null', async () => {
+    const { buildProfilePayload, getTargets, mergeSavedProfileState } = await import('./profile.js');
+    const prevProfile = {
+      sex: 'male',
+      birthYear: new Date().getFullYear() - 30,
+      heightCm: 170,
+      weightKg: 70,
+      activity: 'sedentary',
+      adjust: -300,
+      kcalOverride: 1500,
+      proteinPerKg: 1.6,
+      fatPct: 25,
+      quickDefaults: { foodMealId: 'lunch' }
+    };
+    const clearedDraft = { ...prevProfile, kcalOverride: null };
+    const savedPayload = buildProfilePayload(clearedDraft, [{ id: 'lunch', name: 'มื้อเที่ยง' }]);
+    expect(savedPayload).not.toHaveProperty('kcalOverride');
+
+    const nextState = mergeSavedProfileState(prevProfile, savedPayload, clearedDraft);
+    expect(nextState).not.toHaveProperty('kcalOverride');
+    expect(nextState.quickDefaults).toEqual({ foodMealId: 'lunch' });
+    // TDEE for 30yo 170cm 70kg sedentary male is 1941; with adjust -300 => 1641 (NOT stale 1500)
+    expect(getTargets(nextState).kcal).toBe(1641);
+
+    // Keeping a valid override still preserves it
+    const overrideDraft = { ...prevProfile, kcalOverride: 1750 };
+    const overridePayload = buildProfilePayload(overrideDraft, [{ id: 'lunch', name: 'มื้อเที่ยง' }]);
+    const nextOverrideState = mergeSavedProfileState(prevProfile, overridePayload, overrideDraft);
+    expect(nextOverrideState.kcalOverride).toBe(1750);
+    expect(getTargets(nextOverrideState).kcal).toBe(1750);
+  });
 });

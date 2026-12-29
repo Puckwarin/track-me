@@ -980,7 +980,7 @@ async function save({ skipRenameConfirm = false } = {}) {
       await recordRepository.upsert(uid, 'settings', 'profile', { profile: rec, updatedAt: rec.updatedAt });
       if (!isAuthEpochCurrent(epoch, uid)) return;
 
-      state.profile = { ...(state.profile || {}), ...rec };
+      state.profile = mergeSavedProfileState(state.profile, rec, p);
       if (renamedPairs.length && Array.isArray(state.todayFood)) {
         state.todayFood = state.todayFood.map(r => {
           const match = renamedPairs.find(pair => (r.mealId && r.mealId === pair.id) || normMealName(rawMealOf(r)) === normMealName(pair.prevName));
@@ -1023,4 +1023,12 @@ export function buildProfilePayload(p = {}, meals = DEFAULT_MEALS, now = new Dat
     if (rec[k] === null || rec[k] === undefined) delete rec[k];
   }
   return rec;
+}
+
+export function mergeSavedProfileState(prevProfile, savedPayload, draftProfile = {}) {
+  const next = { ...(prevProfile && typeof prevProfile === 'object' ? prevProfile : {}), ...savedPayload };
+  if (draftProfile?.kcalOverride === null || draftProfile?.kcalOverride === undefined) {
+    delete next.kcalOverride;
+  }
+  return next;
 }

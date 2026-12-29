@@ -352,7 +352,23 @@ function handleNext() {
       return;
     }
     if (result.profile) {
-      const profile = { ...result.profile, updatedAt: new Date() };
+      const existingProfile =
+        state.profile && typeof state.profile === 'object' && !Array.isArray(state.profile)
+          ? { ...state.profile }
+          : {};
+      delete existingProfile.id;
+      delete existingProfile.schemaVersion;
+      delete existingProfile.profile;
+      const existingQuickDefaults =
+        existingProfile.quickDefaults && typeof existingProfile.quickDefaults === 'object' && !Array.isArray(existingProfile.quickDefaults)
+          ? { ...existingProfile.quickDefaults }
+          : undefined;
+      const profile = {
+        ...existingProfile,
+        ...result.profile,
+        ...(existingQuickDefaults ? { quickDefaults: existingQuickDefaults } : {}),
+        updatedAt: new Date()
+      };
       state.profile = { ...(state.profile || {}), ...profile };
       refreshProfile();
       recordRepository.upsert(uid, 'settings', 'profile', { profile, updatedAt: profile.updatedAt })

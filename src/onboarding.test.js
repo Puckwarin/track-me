@@ -675,4 +675,57 @@ describe('onboarding UI & async session safety', () => {
     expect(status.isConnected).toBe(false);
     expect(status.textContent).toBe('กำลังทดสอบ Gemini...');
   });
+
+  it('preserves pre-existing quickDefaults and profile fields when saving step 2 onboarding profile', async () => {
+    mocks.upsert.mockResolvedValueOnce(undefined);
+
+    stateModule.bumpAuthEpoch();
+    stateModule.state.uid = 'alice';
+    stateModule.state.user = { uid: 'alice', metadata: NEW_USER_META };
+    const existingProfile = {
+      id: 'profile',
+      schemaVersion: '1.0',
+      meals: [{ id: 'breakfast', name: 'มื้อเช้า' }],
+      kcalOverride: 1650,
+      proteinPerKg: 1.6,
+      fatPct: 25,
+      quickDefaults: { expenseType: 'expense', foodMealId: 'breakfast', workoutType: 'walk' }
+    };
+    stateModule.state.profile = existingProfile;
+    globalThis.localStorage.setItem('trackme:onboarding:v1:alice', JSON.stringify({
+      version: 1,
+      status: 'in_progress',
+      step: 1
+    }));
+
+    onboardingModule.mountOnboarding(stateModule.state.user, existingProfile);
+    await fakeDom.onboardingRoot.querySelector('#onb-next').click();
+    fakeDom.onboardingRoot.querySelector('#onb-sex').value = 'female';
+    fakeDom.onboardingRoot.querySelector('#onb-birth').value = '1995';
+    fakeDom.onboardingRoot.querySelector('#onb-height').value = '165';
+    fakeDom.onboardingRoot.querySelector('#onb-weight').value = '58';
+    await fakeDom.onboardingRoot.querySelector('#onb-next').click();
+
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    const [uid, col, id, transform] = mocks.upsert.mock.calls[0];
+    expect([uid, col, id]).toEqual(['alice', 'settings', 'profile']);
+    const payload = transform(null);
+    expect(payload.id).toBe('profile');
+    expect(payload.schemaVersion).toBe('1.0');
+    expect(payload.profile).toMatchObject({
+      sex: 'female',
+      birthYear: 1995,
+      heightCm: 165,
+      weightKg: 58,
+      meals: [{ id: 'breakfast', name: 'มื้อเช้า' }],
+      kcalOverride: 1650,
+      proteinPerKg: 1.6,
+      fatPct: 25,
+      quickDefaults: { expenseType: 'expense', foodMealId: 'breakfast', workoutType: 'walk' }
+    });
+    expect(payload.profile).not.toHaveProperty('id');
+    expect(payload.profile).not.toHaveProperty('schemaVersion');
+    expect(payload.profile.quickDefaults).not.toBe(existingProfile.quickDefaults);
+    expect(payload.updatedAt).toBe(payload.profile.updatedAt);
+  });
 });
