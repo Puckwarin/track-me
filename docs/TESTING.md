@@ -27,8 +27,10 @@ Coverage thresholds are 10% statements, 8% branches, 7% functions, and 12% lines
 ผลตรวจสอบล่าสุด (`v8.0.0` Beta · V1.1 Batches 1–6 Version & Documentation Prep, 2026-12-29):
 
 - `npm run lock:check`: ผ่าน (`1,236` entries, `0 missing optionalDependencies`; เวอร์ชัน `8.0.0`)
-- Targeted unit tests (`npx vitest run src/uiOverhaul.test.js src/v11Batch6.test.js`): ผ่าน **17/17 tests (`2/2` files)** รวมการยืนยัน version sync `8.0.0` และ Batch 6 notification reliability *(ไม่ได้รัน full suite ซ้ำในรอบอัปเดตเอกสารนี้; อ้างอิงผลเต็มรอบปิดงาน Batch 6 ก่อนหน้า: Vitest 14/14 ไฟล์ในชุดที่เกี่ยวข้อง / ESLint / build ผ่าน และต้องรอ CI บน PR #41 สำหรับ full coverage + Emulator)*
-- `npm run build`: ผ่าน (`vite v6.4.6`, `286 modules transformed`; Entry JS `1,331.25 kB` / `355.72 kB` gzip, CSS `213.29 kB` / `38.79 kB` gzip; `PWA v1.3.0` precache `67 entries`, `3,580.67 KiB`) — **ข้อสังเกต:** Vite แจ้ง warning ว่า `firebase/firestore` และ `src/firestore.js` ถูกทั้ง dynamic import และ static import จึงถูกรวมกลับเข้า entry chunk `index-*.js` (ดูรายละเอียดใน [PERFORMANCE.md](PERFORMANCE.md))
+- Targeted unit tests (รอบ version sync + Batch 6): `src/uiOverhaul.test.js`, `src/v11Batch6.test.js` ผ่าน **17/17 tests (`2/2` files)**
+- Targeted Firebase/Firestore tests (หลังแก้ import แยก Firestore chunk): `src/runtimeErrorMonitor.test.js`, `src/sync.test.js`, `src/batch.test.js`, `src/accountIsolation.test.js`, `src/auth.test.js`, `src/profile.test.js`, `src/homeWidgetContract.test.js`, `src/v11Batch2.test.js` ผ่าน **65/65 tests (`8/8` files)**
+- `npm run lint` (`eslint src`): ผ่าน ไม่มี errors หรือ warnings
+- `npm run build`: ผ่าน (`vite v6.4.6`, `286 modules transformed`, **0 warnings**; Entry JS `629.42 kB` / `172.88 kB` gzip, Firestore dynamic chunk `698.58 kB` / `182.43 kB` gzip, CSS `213.29 kB` / `38.79 kB` gzip; `PWA v1.3.0` precache `70 entries`, `3,584.82 KiB`) — ดูการเปรียบเทียบก่อน/หลังใน [PERFORMANCE.md](PERFORMANCE.md)
 - Markdown link audit: ไม่พบลิงก์เสียในเอกสารที่สร้างหรือปรับปรุงรอบ `v8.0.0` (`README.md`, `CHANGELOG.md`, `docs/USER_GUIDE.md`, `docs/RELEASE_NOTES_V8.md` และเอกสารหลักใน `docs/`) *(พบเพียงข้อความตัวอย่าง `[...](URL)` ในบันทึกประวัติเดิมของ `docs/CHANGELOG.md`)*
 - **ข้อจำกัดสภาพแวดล้อมในเครื่องพัฒนา:** ไม่มี Java 21 (รัน Firestore Rules/Persistence Emulator ไม่ได้) และไม่มี Playwright/Chromium (`npm run test:e2e` รันไม่ได้ในเครื่องนี้) — ต้องยืนยันผ่าน GitHub Actions CI บน PR #41 และ Manual UAT บนเบราว์เซอร์/อุปกรณ์จริงก่อนปล่อย Stable
 

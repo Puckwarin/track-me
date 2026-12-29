@@ -12,7 +12,6 @@ import { getHomeShortcuts, readNavigationPreferences } from './navigation.js';
 import { animateNumberTicker, bindChartInspector } from './ui.js';
 import { createSubmitLock } from './batch.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
-import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { guardPreviewWrite } from './preview.js';
 
 export const HOME_WIDGET_IDS = ['shortcuts', 'daily-overview', 'planner', 'summary'];
@@ -65,7 +64,18 @@ let remindersLoadPromise = null;
 let selectedHomeDate = localDateStr();
 let calendarWindowStart = addDays(localDateStr(), -2);
 const homeTaskLock = createSubmitLock();
-const homeRepo = createRecordRepository(firestoreRecordStore);
+let homeRepoPromise = null;
+function loadHomeRepo() {
+  if (!homeRepoPromise) {
+    homeRepoPromise = import('./repositories/firestoreRecordStore.js')
+      .then(({ firestoreRecordStore }) => createRecordRepository(firestoreRecordStore))
+      .catch(error => {
+        homeRepoPromise = null;
+        throw error;
+      });
+  }
+  return homeRepoPromise;
+}
 const HOME_CAL_DAYS = 14;
 const TH_SHORT_DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 
@@ -669,6 +679,8 @@ async function handleHomeTaskToggle(input) {
         state.workouts = (state.workouts || []).map(w => (w.id === id ? { ...w, status: nextDone ? 'done' : 'planned' } : w));
         renderHomeDayOverview();
         try {
+          const homeRepo = await loadHomeRepo();
+          if (!isAuthEpochCurrent(epoch, uid)) return;
           await homeRepo.update(uid, 'workout_records', id, { status: nextDone ? 'done' : 'planned', updatedAt: new Date() });
           if (!isAuthEpochCurrent(epoch, uid)) return;
           toast(nextDone ? 'บันทึกออกกำลังกายเสร็จแล้ว' : 'เปลี่ยนเป็นยังไม่เสร็จแล้ว');
@@ -699,6 +711,8 @@ async function handleHomeTaskToggle(input) {
           const payload = plMod?.buildPlannerPayload
             ? plMod.buildPlannerPayload(nextPlannerRaw, curPlanner)
             : { ...nextPlannerRaw, updatedAt: new Date() };
+          const homeRepo = await loadHomeRepo();
+          if (!isAuthEpochCurrent(epoch, uid)) return;
           await homeRepo.set(uid, 'settings', 'planner', payload);
           if (!isAuthEpochCurrent(epoch, uid)) return;
           plannerFeature?.renderPlanner?.();

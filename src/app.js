@@ -18,7 +18,6 @@ import { SANITIZERS } from './schema.js';
 import { $, esc, localDateStr, addDays, toast, trapFocus } from './util.js';
 import { isSessionTransitionError } from './batch.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
-import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { quarantineLegacyGlobalKeys } from './storageIsolation.js';
 import { APP_VERSION_LABEL } from './version.js';
 import { watch, stopAll, renderSyncStatus } from './sync.js';
@@ -38,7 +37,29 @@ import { getFrequentExpenses, getFrequentFoods } from './quickCapture.js';
 
 let firestoreRuntimePromise = null;
 let firestoreRuntime = null;
-const recordRepository = createRecordRepository(firestoreRecordStore);
+let firestoreRecordStorePromise = null;
+let recordRepositoryPromise = null;
+function loadFirestoreRecordStore() {
+  if (!firestoreRecordStorePromise) {
+    firestoreRecordStorePromise = import('./repositories/firestoreRecordStore.js')
+      .catch(error => {
+        firestoreRecordStorePromise = null;
+        throw error;
+      });
+  }
+  return firestoreRecordStorePromise;
+}
+function loadRecordRepository() {
+  if (!recordRepositoryPromise) {
+    recordRepositoryPromise = loadFirestoreRecordStore()
+      .then(({ firestoreRecordStore }) => createRecordRepository(firestoreRecordStore))
+      .catch(error => {
+        recordRepositoryPromise = null;
+        throw error;
+      });
+  }
+  return recordRepositoryPromise;
+}
 function unwrapProfileSetting(record) {
   if (!record) return null;
   return record.profile && typeof record.profile === 'object'
@@ -62,7 +83,7 @@ function loadFirestoreRuntime() {
 }
 
 setRuntimeErrorSink(createRuntimeErrorSink({
-  writeLogs: (uid, reports) => firestoreRecordStore.createRuntimeErrorLogs(uid, reports),
+  writeLogs: (uid, reports) => loadFirestoreRecordStore().then(({ firestoreRecordStore }) => firestoreRecordStore.createRuntimeErrorLogs(uid, reports)),
   getEpoch: getAuthEpoch,
   isEpochCurrent: isAuthEpochCurrent,
   isPreview: isPreviewMode
@@ -797,6 +818,8 @@ async function migrateLegacyExpensesIfNeeded(uid) {
 
   migratingLegacyExpenses = true;
   try {
+    const recordRepository = await loadRecordRepository();
+    if (!isCurrent()) return;
     const existingRecords = await recordRepository.list(uid, 'expense_records');
     if (!isCurrent()) return;
     const existingIds = new Set(existingRecords.map(doc => doc.id));

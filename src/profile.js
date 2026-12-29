@@ -6,9 +6,19 @@ import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { resolveRecordMealName } from './foodCalculations.js';
 import { createSubmitLock } from './batch.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
-import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 
-const recordRepository = createRecordRepository(firestoreRecordStore);
+let recordRepositoryPromise = null;
+function loadRecordRepository() {
+  if (!recordRepositoryPromise) {
+    recordRepositoryPromise = import('./repositories/firestoreRecordStore.js')
+      .then(({ firestoreRecordStore }) => createRecordRepository(firestoreRecordStore))
+      .catch(error => {
+        recordRepositoryPromise = null;
+        throw error;
+      });
+  }
+  return recordRepositoryPromise;
+}
 
 export const ACTIVITY = [
   ['sedentary', 'นั่งทำงานเป็นหลัก แทบไม่ออกกำลังกาย', 1.2],
@@ -425,6 +435,8 @@ async function fetchUserFoodRecords(uid, { force = false } = {}) {
   foodRecordsPromise = Promise.resolve()
     .then(async () => {
       if (!isAuthEpochCurrent(epoch, uid)) return [];
+      const recordRepository = await loadRecordRepository();
+      if (!isAuthEpochCurrent(epoch, uid)) return [];
       const list = await recordRepository.list(uid, 'food_records');
       if (!isAuthEpochCurrent(epoch, uid)) return [];
       cachedFoodRecords = list;
@@ -450,6 +462,8 @@ async function commitFoodRecordUpdates(uid, updates) {
       updatedAt: now
     }
   }));
+  const recordRepository = await loadRecordRepository();
+  if (!isAuthEpochCurrent(epoch, uid)) return 0;
   let committed = 0;
   for (let start = 0; start < ops.length; start += 450) {
     if (!isAuthEpochCurrent(epoch, uid)) return committed;
@@ -956,6 +970,8 @@ async function save({ skipRenameConfirm = false } = {}) {
       const renamedPairs = impact.renamed.map(r => ({ id: r.id, prevName: r.prevName, nextName: r.nextName }));
       const rec = buildProfilePayload(p, nextMeals);
 
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      const recordRepository = await loadRecordRepository();
       if (!isAuthEpochCurrent(epoch, uid)) return;
       await recordRepository.upsert(uid, 'settings', 'profile', { profile: rec, updatedAt: new Date() });
       if (!isAuthEpochCurrent(epoch, uid)) return;
