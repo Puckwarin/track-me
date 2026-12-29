@@ -11,7 +11,7 @@
   --hx-protein-bg: #DCEBFC; --hx-protein-fg: #194971; --hx-protein-bar: #4A90D4;
   --hx-carb-bg: #CBE6FA;    --hx-carb-fg: #194971;    --hx-carb-bar: #5B9BD5;
   --hx-fat-bg: #E7F2FD;     --hx-fat-fg: #194971;     --hx-fat-bar: #8FC2EC;
-  --hx-plan-bg: #EAF3FD;    --hx-plan-fg: #194971;    --hx-plan-btn: #2F6FAE; --hx-plan-btn-fg: #FFFFFF;
+  --hx-plan-bg: #EAF3FD;    --hx-plan-fg: #194971;    --hx-plan-btn: var(--color-brand-fill, #287DBF); --hx-plan-btn-fg: #FFFFFF;
   --hx-plan-ico-bg: #CBE6FA;
   --hx-danger: #B03F58;
   --hx-ring-over: #C95B72;

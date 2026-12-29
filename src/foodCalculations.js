@@ -352,4 +352,84 @@ export function buildFoodAdvice(totals = {}, targets = {}, { hasItems = true } =
   };
 }
 
+function diceCoefficient(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (a.length < 2 || b.length < 2) return 0;
+  const bigramsA = new Map();
+  for (let i = 0; i < a.length - 1; i++) {
+    const g = a.slice(i, i + 2);
+    bigramsA.set(g, (bigramsA.get(g) || 0) + 1);
+  }
+  let overlap = 0;
+  for (let i = 0; i < b.length - 1; i++) {
+    const g = b.slice(i, i + 2);
+    const cnt = bigramsA.get(g) || 0;
+    if (cnt > 0) {
+      overlap += 1;
+      bigramsA.set(g, cnt - 1);
+    }
+  }
+  return (2 * overlap) / (a.length - 1 + b.length - 1);
+}
 
+/**
+ * ค้นหาเมนูที่ชื่อตรงกันหรือคล้ายกันในคลังอาหาร (สำหรับ Duplicate Food Handling WP3.3)
+ */
+export function findSimilarFoods(candidateName, library = [], { excludeId = null, threshold = 0.62 } = {}) {
+  const target = normFoodName(candidateName);
+  if (!target) return { exactMatches: [], similarMatches: [], allMatches: [] };
+  const exactMatches = [];
+  const similarMatches = [];
+  const compact = s => s.replace(/[\s\-_()[\]·/]+/g, '');
+  const targetCompact = compact(target);
+
+  for (const entry of library || []) {
+    if (!entry || (excludeId && entry.id === excludeId)) continue;
+    const key = normFoodName(entry.name);
+    if (!key) continue;
+    if (key === target || compact(key) === targetCompact) {
+      exactMatches.push({ food: entry, similarity: 1, matchType: 'exact' });
+      continue;
+    }
+    const keyCompact = compact(key);
+    const isSub = targetCompact.length >= 3 && keyCompact.length >= 3 && (keyCompact.includes(targetCompact) || targetCompact.includes(keyCompact));
+    const sim = Math.max(diceCoefficient(target, key), diceCoefficient(targetCompact, keyCompact));
+    if (isSub || sim >= threshold) {
+      similarMatches.push({ food: entry, similarity: Math.max(sim, isSub ? 0.72 : 0), matchType: 'similar' });
+    }
+  }
+  similarMatches.sort((a, b) => b.similarity - a.similarity || String(a.food.name || '').localeCompare(String(b.food.name || ''), 'th'));
+  return {
+    exactMatches,
+    similarMatches,
+    allMatches: [...exactMatches, ...similarMatches]
+  };
+}
+
+/**
+ * สรุปรายการอาหารแยกตามวันที่ (dedupe ด้วย record.id เพื่อป้องกัน Sync/Retry นับซ้ำ)
+ */
+export function buildFoodHistoryDateSummary(records = []) {
+  const byDate = new Map();
+  const seenIds = new Set();
+  for (const rec of records || []) {
+    if (!rec || !rec.date) continue;
+    if (rec.id) {
+      if (seenIds.has(rec.id)) continue;
+      seenIds.add(rec.id);
+    }
+    const date = String(rec.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const cur = byDate.get(date) || { date, count: 0, calories: 0, protein: 0, carbs: 0, fat: 0, sugar: 0, sodium: 0 };
+    cur.count += 1;
+    cur.calories += num(rec.calories);
+    cur.protein += num(rec.protein);
+    cur.carbs += num(rec.carbs);
+    cur.fat += num(rec.fat);
+    cur.sugar += num(rec.sugar);
+    cur.sodium += num(rec.sodium);
+    byDate.set(date, cur);
+  }
+  return byDate;
+}

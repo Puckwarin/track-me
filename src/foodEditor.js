@@ -4,6 +4,7 @@ import { state, isAuthEpochCurrent, registerAccountResetHook } from './state.js'
 import { createSubmitLock } from './batch.js';
 import { $, esc, openModal, round1, toast, toNum } from './util.js';
 import { guessFoodCategory } from './foodParser.js';
+import { findSimilarFoods } from './foodCalculations.js';
 import { validateFoodPreset } from './foodValidation.js';
 import { iconSvg } from './icons.js';
 
@@ -131,9 +132,60 @@ export function openFoodEditor({ id, prefill = {}, scan, onSaved }) {
       confirmed: !scan || $('#e-confirm', m.el).checked
     });
     if (validationError) return toast(validationError, 'err');
-    const key = value => String(value).trim().toLocaleLowerCase('th').replace(/\s+/g, ' ');
-    const duplicate = [...state.customFoods.filter(f => f.id !== id), ...DEFAULT_PRESETS].find(f => key(f.name) === key(name));
-    if (duplicate) return toast(`มีเมนู “${duplicate.name}” อยู่ในคลังแล้ว`, 'err');
+    const matches = findSimilarFoods(name, [...state.customFoods.filter(f => f.id !== id), ...DEFAULT_PRESETS]);
+    if (!id && matches.allMatches.length > 0) {
+      const choice = await resolveDuplicateFoodDialog({
+        candidate: {
+          name, unit, calories: cal, protein, carbs, fat, sugar, sodium
+        },
+        exactMatches: matches.exactMatches,
+        similarMatches: matches.similarMatches
+      });
+      if (!m.isSessionCurrent() || choice.action === 'cancel') return;
+      if (choice.action === 'use-existing') {
+        toast(`ใช้เมนูเดิม “${choice.target.name}”`);
+        if (onSaved) onSaved({ ...choice.target, __duplicateAction: 'use-existing' });
+        m.close();
+        return;
+      }
+      if (choice.action === 'update-existing' && choice.target?.custom && choice.target?.id) {
+        const targetId = choice.target.id;
+        const updateRec = buildCustomFoodPayload({
+          name,
+          brand: g('brand').value.trim(),
+          unit,
+          gramsPerUnit,
+          category: g('category').value,
+          defaultQuantity: choice.target.defaultQuantity ?? v.defaultQuantity ?? null,
+          edibleFraction: Number.isFinite(v.edibleFraction) ? v.edibleFraction : (Number.isFinite(choice.target.edibleFraction) ? choice.target.edibleFraction : null),
+          favorite: isFav || choice.target.favorite === true,
+          calories: cal,
+          protein,
+          carbs,
+          fat,
+          sugar,
+          sodium
+        });
+        await foodEditorSubmitLock.run(`edit-custom-food:${targetId}`, async () => {
+          saveBtn.disabled = true;
+          try {
+            await updateCustomFood(m.uid, targetId, { ...updateRec, updatedAt: new Date() });
+            if (!m.isSessionCurrent()) return;
+            toast(`อัปเดตเมนูเดิม “${updateRec.name}” แล้ว (ไม่แก้ประวัติการกินเดิม)`);
+            if (onSaved) onSaved({ ...updateRec, id: targetId, custom: true, __duplicateAction: 'update-existing' });
+            m.close();
+          } catch (e) {
+            if (isAuthEpochCurrent(m.epoch, m.uid)) toast('อัปเดตเมนูไม่สำเร็จ: ' + e.message, 'err');
+          } finally {
+            if (saveBtn.isConnected) saveBtn.disabled = false;
+          }
+        });
+        return;
+      }
+      // choice.action === 'create-separate' falls through to create a new custom_foods doc with a new id
+    } else if (id && matches.exactMatches.length > 0) {
+      return toast(`มีเมนู “${matches.exactMatches[0].food.name}” อยู่ในคลังแล้ว`, 'err');
+    }
     const rec = buildCustomFoodPayload({
       name,
       brand: g('brand').value.trim(),
@@ -158,13 +210,91 @@ export function openFoodEditor({ id, prefill = {}, scan, onSaved }) {
           : await addCustomFood(m.uid, { ...rec, createdAt: new Date() });
         if (!m.isSessionCurrent()) return;
         toast('บันทึกเมนูแล้ว');
-        if (onSaved) onSaved({ ...rec, id: ref?.id || id });
+        if (onSaved) onSaved({ ...rec, id: ref?.id || id, __duplicateAction: id ? 'update-existing' : 'create-separate' });
         m.close();
       } catch (e) {
         if (isAuthEpochCurrent(m.epoch, m.uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
       } finally {
         if (saveBtn.isConnected) saveBtn.disabled = false;
       }
+    });
+  });
+}
+
+/**
+ * แสดงตัวเลือก 3 ทางเมื่อเพิ่มเมนูที่ชื่อตรงหรือคล้ายเมนูเดิมในคลังอาหาร (WP3.3)
+ */
+export function resolveDuplicateFoodDialog({ candidate = {}, exactMatches = [], similarMatches = [] } = {}) {
+  const candidates = [...exactMatches, ...similarMatches].slice(0, 5);
+  if (!candidates.length) return Promise.resolve({ action: 'create-separate', target: null });
+  const isExact = exactMatches.length > 0;
+  const formatNut = f => `${Math.round(Number(f?.calories) || 0)} kcal · P ${f?.protein ?? '-'} · C ${f?.carbs ?? '-'} · F ${f?.fat ?? '-'}${f?.sugar != null ? ` · น้ำตาล ${f.sugar}` : ''}${f?.sodium != null ? ` · Na ${f.sodium}` : ''}`;
+
+  return new Promise(resolve => {
+    let settled = false;
+    let close = () => {};
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      close();
+      resolve(result);
+    };
+    const m = openModal(`
+      <div class="space-y-3.5">
+        <div class="flex justify-between items-start gap-2">
+          <div>
+            <h3 class="font-bold text-base text-slate-800">${isExact ? 'พบเมนูชื่อซ้ำในคลังอาหาร' : 'พบเมนูชื่อคล้ายกันในคลังอาหาร'}</h3>
+            <p class="text-xs text-slate-600 mt-0.5">เมนูใหม่: <b>${esc(candidate.name || '')}</b> (${esc(formatNut(candidate))})</p>
+          </div>
+          <button type="button" data-dup-cancel class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+        </div>
+        <div class="space-y-2 max-h-48 overflow-y-auto pr-0.5" role="radiogroup" aria-label="เลือกเมนูเดิมที่ตรงกัน">
+          ${candidates.map((entry, idx) => {
+            const f = entry.food;
+            const badge = entry.matchType === 'exact' ? 'ชื่อตรงกัน' : 'ชื่อคล้ายกัน';
+            const srcLabel = f.custom ? 'คลังของฉัน' : 'เมนูมาตรฐาน';
+            return `
+              <label class="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 cursor-pointer hover:bg-sky-soft/60 text-xs">
+                <input type="radio" name="dup-target" value="${idx}" class="mt-0.5 accent-brand shrink-0" ${idx === 0 ? 'checked' : ''}>
+                <div class="min-w-0 flex-1">
+                  <p class="font-semibold text-slate-800">${esc(f.name)} <span class="font-normal text-slate-500">· ${badge} · ${srcLabel}</span></p>
+                  <p class="text-slate-600 tabular-nums mt-0.5">${esc(f.unit || 'หน่วย')} · ${esc(formatNut(f))}</p>
+                </div>
+              </label>`;
+          }).join('')}
+        </div>
+        <div class="grid grid-cols-1 gap-2 pt-1">
+          <button type="button" data-dup-action="use-existing" class="btn btn-primary w-full justify-center min-h-[44px] text-xs">ใช้เมนูเดิม (คงค่าโภชนาการและรหัสเมนูเดิม)</button>
+          <button type="button" data-dup-action="update-existing" class="btn btn-secondary w-full justify-center min-h-[44px] text-xs">อัปเดตข้อมูลเมนูเดิม (ไม่แก้ประวัติการกินเก่า)</button>
+          <button type="button" data-dup-action="create-separate" class="btn btn-outline w-full justify-center min-h-[44px] text-xs">เพิ่มเป็นเมนูแยก (สร้างรหัสเมนูและประวัตินับแยก)</button>
+          <button type="button" data-dup-cancel class="btn btn-ghost w-full justify-center min-h-[44px] text-xs">ยกเลิก</button>
+        </div>
+      </div>`, { staticBackdrop: true, onClose: () => finish({ action: 'cancel', target: null }) });
+    close = m.close;
+
+    const getSelected = () => {
+      const checked = m.el.querySelector('input[name="dup-target"]:checked');
+      return candidates[Number(checked?.value || 0)]?.food || candidates[0].food;
+    };
+    const updateBtn = m.el.querySelector('[data-dup-action="update-existing"]');
+    const syncUpdateBtn = () => {
+      const selected = getSelected();
+      if (!updateBtn) return;
+      const canUpdate = Boolean(selected?.custom && selected?.id);
+      updateBtn.disabled = !canUpdate;
+      updateBtn.title = canUpdate ? '' : 'เมนูมาตรฐานแก้ไขไม่ได้ — เลือกใช้เมนูเดิมหรือเพิ่มเป็นเมนูแยก';
+    };
+    m.el.addEventListener('change', e => {
+      if (e.target.name === 'dup-target') syncUpdateBtn();
+    });
+    syncUpdateBtn();
+
+    m.el.addEventListener('click', e => {
+      const cancelBtn = e.target.closest('[data-dup-cancel]');
+      if (cancelBtn) return finish({ action: 'cancel', target: null });
+      const actBtn = e.target.closest('[data-dup-action]');
+      if (!actBtn || actBtn.disabled) return;
+      finish({ action: actBtn.dataset.dupAction, target: getSelected() });
     });
   });
 }

@@ -464,6 +464,7 @@ const {
     },
     foodServiceMocks: {
       watchFoodRecords: vi.fn(),
+      getFoodRecordsInRange: vi.fn(async () => ({ docs: [] })),
       addFoodRecord: vi.fn(async () => {}),
       updateFoodRecord: vi.fn(async () => {}),
       deleteFoodRecord: vi.fn(async () => {}),
