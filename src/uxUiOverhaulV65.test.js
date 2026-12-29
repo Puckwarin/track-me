@@ -30,11 +30,13 @@ vi.mock('./sync.js', () => ({
 }));
 
 vi.mock('./preview.js', () => ({
-  guardPreviewWrite: vi.fn(() => false)
+  guardPreviewWrite: vi.fn(() => false),
+  isPreviewMode: vi.fn(() => false)
 }));
 
 vi.mock('./push.js', () => ({
-  syncPeriodRemindToPush: vi.fn()
+  syncPeriodRemindToPush: vi.fn(),
+  checkAndDispatchForegroundReminders: vi.fn(async () => ({ dispatched: 0, dueCount: 0, missedCount: 0, collapsed: false }))
 }));
 
 import { state } from './state.js';
@@ -533,7 +535,7 @@ describe('UX/UI Overhaul v6.5.0 (Phases A–C): Runtime Behavior & Contracts', (
 
     it('improves Expense month context clarity and adds inline sleep/steps form in Body without duplicate modal IDs', () => {
       const expSrc = readSrc('src/expense.js');
-      expect(expSrc).toContain('สรุป & งบประมาณ');
+      expect(expSrc).toContain('ภาพรวม & งบประมาณ');
       expect(expSrc).toContain('เดือนที่ดู');
       expect(expSrc).toContain('data-ex-month-badge');
       expect(expSrc).toContain('id="ex-date-month-hint"');

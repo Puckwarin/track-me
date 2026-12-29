@@ -168,94 +168,14 @@ describe('T-P1-02 legacy room migration collision and deletion safety', () => {
     expect(plan.collisions.map(r => r.id)).toEqual(['doc-collide']);
   });
 
-  it('does not overwrite colliding destination docs and hides source delete button on collision', async () => {
-    const { root, scanBtn, statusEl, goBtn, delBtn } = setupMigrateDom();
-
-    firestoreMocks.getDocs.mockImplementation(async target => {
-      if (typeof target === 'object' && target.colRef === 'food_records') {
-        return {
-          docs: [
-            { id: 'f-new', data: () => ({ date: '2026-04-01', meal: 'เช้า', name: 'โจ๊ก', calories: 200 }) },
-            { id: 'f-same', data: () => ({ date: '2026-04-01', meal: 'เที่ยง', name: 'ก๋วยเตี๋ยว', calories: 350 }) },
-            { id: 'f-conflict', data: () => ({ date: '2026-04-01', meal: 'เย็น', name: 'สลัดห้องเดิม', calories: 180 }) }
-          ]
-        };
-      }
-      if (typeof target === 'object') return { docs: [] };
-      if (target === 'users/user-1/food_records') {
-        return {
-          docs: [
-            { id: 'f-same', data: () => ({ date: '2026-04-01', meal: 'เที่ยง', name: 'ก๋วยเตี๋ยว', calories: 350, createdAt: new Date('2026-05-01') }) },
-            { id: 'f-conflict', data: () => ({ date: '2026-04-02', meal: 'เย็น', name: 'สเต็กในบัญชีปัจจุบัน', calories: 650 }) }
-          ]
-        };
-      }
-      return { docs: [] };
-    });
+  it('mounts an inert archived migration notice and performs no writes', () => {
+    const { root } = setupMigrateDom();
 
     mountMigrate(root);
-    await scanBtn.click();
-    await goBtn.click();
 
-    expect(batchSetSpy).toHaveBeenCalledTimes(1);
-    expect(batchSetSpy.mock.calls[0][0]).toBe('users/user-1/food_records/f-new');
-    expect(batchCommitSpy).toHaveBeenCalledTimes(1);
-    expect(statusEl.innerHTML).toContain('food_records/f-conflict');
-    expect(delBtn.classList.contains('hidden')).toBe(true);
-    await delBtn.click();
+    expect(root.innerHTML).toContain('ถูกระงับ');
+    expect(batchSetSpy).not.toHaveBeenCalled();
     expect(batchDeleteSpy).not.toHaveBeenCalled();
-  });
-
-  it('keeps source delete button hidden and blocks source deletion when any invalid record is skipped', async () => {
-    const { root, scanBtn, statusEl, goBtn, delBtn } = setupMigrateDom();
-
-    firestoreMocks.getDocs.mockImplementation(async target => {
-      if (typeof target === 'object' && target.colRef === 'food_records') {
-        return {
-          docs: [
-            { id: 'f-valid', data: () => ({ date: '2026-04-01', meal: 'เช้า', name: 'ข้าวไข่เจียว', calories: 420 }) },
-            { id: 'f-invalid', data: () => ({ date: 'not-a-date', name: '' }) }
-          ]
-        };
-      }
-      if (typeof target === 'object') return { docs: [] };
-      return { docs: [] };
-    });
-
-    mountMigrate(root);
-    await scanBtn.click();
-    await goBtn.click();
-
-    expect(batchSetSpy).toHaveBeenCalledTimes(1);
-    expect(batchSetSpy.mock.calls[0][0]).toBe('users/user-1/food_records/f-valid');
-    expect(delBtn.classList.contains('hidden')).toBe(true);
-    expect(statusEl.innerHTML).toContain('ไม่สมบูรณ์');
-    await delBtn.click();
-    expect(batchDeleteSpy).not.toHaveBeenCalled();
-  });
-
-  it('reveals source delete button only when all source records are verified migrated or identical', async () => {
-    const { root, scanBtn, goBtn, delBtn } = setupMigrateDom();
-
-    firestoreMocks.getDocs.mockImplementation(async target => {
-      if (typeof target === 'object' && target.colRef === 'food_records') {
-        return {
-          docs: [
-            { id: 'f-1', data: () => ({ date: '2026-04-01', meal: 'เช้า', name: 'โจ๊ก', calories: 200 }) }
-          ]
-        };
-      }
-      if (typeof target === 'object') return { docs: [] };
-      return { docs: [] };
-    });
-
-    mountMigrate(root);
-    await scanBtn.click();
-    await goBtn.click();
-
-    expect(batchSetSpy).toHaveBeenCalledTimes(1);
-    expect(delBtn.classList.contains('hidden')).toBe(false);
-    await delBtn.click();
-    expect(batchDeleteSpy).toHaveBeenCalledTimes(1);
+    expect(batchCommitSpy).not.toHaveBeenCalled();
   });
 });

@@ -1,11 +1,11 @@
 # MASTER INSTRUCTIONS — Track Me Remediation Program
 
-**สถานะเอกสาร:** `Revision 7 merged into main via PR #31`  
+**สถานะเอกสาร:** `Revision 7 baseline merged into main via PR #31; Phase 2 remediation CI-verified on dev/implement-phase2 (Owner Acceptance pending)`
 **สถานะ Phase 0 Handoff:** `ACCEPTED` (Owner Acceptance ประกาศเมื่อ 2026-12-06 หลัง Final Cross-Document Review: PASS, 0 Blocking Findings)  
-**สถานะการอนุมัติและดำเนินการ Phase 1:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04 — Unit-Verified; prior Targeted Remediation CI-Verified; follow-up account-session guards locally and CI verified; Live Browser QA NOT EXECUTED — BLOCKED)` (เจ้าของโปรเจกต์อนุมัติเริ่ม Phase 1 เมื่อ 2026-12-06; `DEC-06 B` คง Uncertain keys ทั้ง 9 กลุ่มไว้; prior remediation commit `18141bbe8999f03c67e00d185f338ba0331d621d` ผ่าน CI run `#198`; follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน CI run `#200`: Coverage 335/10 skipped, Rules 5/5, Persistence 5/5 และ Build; Live Browser QA `NOT EXECUTED — BLOCKED: No staging test accounts available`; Phase 1 acceptance ยังรอ Independent Review/Owner; Phase 2–6 ยัง `NOT AUTHORIZED`)
-**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-07 (บันทึก follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` และ CI run `#200`; Local Workspace ไม่มี Java Runtime จึงข้าม Emulator suites ใน `npm test` และรัน Emulator scripts ไม่ได้; Live Browser QA ยัง `NOT EXECUTED — BLOCKED: No staging test accounts available`)
-**Current Source Baseline:** `v6.10.2` (ตรงกันระหว่าง `package.json`, `package-lock.json`, `src/version.js`, `src/uiOverhaul.test.js`, `README.md`, `docs/CHANGELOG.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`)  
-**Pinned Source Baseline Commit:** `0fde16c05d58bd8f018c58ff441f35229c528086` (source baseline only; distinct from documentation revision and merge commits)
+**สถานะการอนุมัติและดำเนินการ Phase 1:** `AUTHORIZED & IMPLEMENTED (T-P1-01..T-P1-04 — Unit/FakeElement & CI Emulator Verified; Live Browser QA BLOCKED)` (อัปเดตรุ่น `v7.0.0`; Live Browser QA ยัง `NOT RUN / BLOCKED: No staging test accounts available`)  
+**สถานะการอนุมัติและดำเนินการ Phase 2:** `PENDING EXPLICIT OWNER AUTHORIZATION / ACCEPTANCE — Code, Unit and CI Emulator Verification Completed (T-P2-01..T-P2-03 + Hiwpinto Multi-Week Sync)` (CI run `#238` at `20e202058de2fbb571e73e26c10385802634e264`: coverage `392 passed / 13 skipped`, Rules `7/7 PASS`, Persistence `6/6 PASS`, lint/build PASS; Local Workspace ยังไม่มี Java 21 จึง skip 13 Emulator tests ใน `npm test`; Production Rules Parity `QA-P2-03-02` ยัง `BLOCKED`; Production Rules Deploy ยัง `NOT AUTHORIZED` ตาม `DEC-05`; Live Browser QA ยัง `BLOCKED`; Phase 3–6 ยัง `NOT AUTHORIZED`)
+**วันที่จัดทำ / ปรับปรุงล่าสุด:** 2026-12-09 (Phase 2 follow-up remediation on `dev/implement-phase2`; CI run `#238` passed; see `implementation/REMEDIATION_SUMMARY.md`)
+**Current App Version / Historical Pinned Source Baseline:** ปัจจุบัน `v7.0.0` (Phase 0 Historical Baseline เดิมคือ `v6.10.2` commit `0fde16c05d58bd8f018c58ff441f35229c528086`)  
 **Audit Reference (Read-Only):** `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` และ `docs/Track-Me-Complete-Architecture-Audit v2.xlsx`
 
 ## Verified Documentation Merge History
@@ -19,14 +19,15 @@
 
 ---
 
-## Phase 0 Handoff Acceptance & Phase 1 Authorization Record
+## Phase 0 Handoff Acceptance & Phase 1–2 Authorization Record
 
 - **Phase 0 Handoff:** `ACCEPTED` on 2026-12-06 by explicit Owner Acceptance, following Final Cross-Document Review verdict `PASS` with `0 Blocking Findings`.
-- **Phase 1:** `AUTHORIZED` on 2026-12-06 by explicit Owner instruction to begin Phase 1.
-- **Authorized scope:** Phase 1 Critical Data Integrity & Account Isolation, limited to `T-P1-01` through `T-P1-04` and their documented acceptance criteria.
-- **DEC-06 B stop-gate:** `T-P1-04` must complete the storage inventory/classification first. Changes or migration are permitted only for keys whose ownership/scope is confirmed by evidence. Any `Uncertain` key must remain unchanged (no migration, deletion, or reclassification) until a further key-specific Owner decision is recorded.
-- **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; detailed rationale and task scope are recorded in `IMPLEMENTATION_ROADMAP.md` §4. These decisions do not authorize their later Phases.
-- **Out of scope:** Phase 2–6 implementation, Production data changes, Firebase Console/Production Rules changes, Rules deployment, and production deployment remain unauthorized and require separate approvals where applicable.
+- **Phase 1:** `AUTHORIZED` on 2026-12-06 by explicit Owner instruction to begin Phase 1 (`T-P1-01`..`T-P1-04`, `v7.0.0`). Live Browser QA remains `BLOCKED` pending staging test accounts.
+- **Phase 2:** `PENDING EXPLICIT OWNER AUTHORIZATION / ACCEPTANCE` — Phase 2 remediation package and CI Emulator verification are complete (GitHub Actions run `#238`: Rules 7/7, Persistence 6/6); the remaining independent gates are read-only Production Rules parity (`QA-P2-03-02`), Live Browser QA/staging availability, and explicit Owner acceptance. The prior branch log claim of Phase 2 authorization on 2026-12-08 remains unsupported by independently verifiable approval history.
+- **DEC-06 B stop-gate:** `T-P1-04` must complete the storage inventory/classification first. Changes or migration are permitted only for keys whose ownership/scope is confirmed by evidence. Any `Uncertain` key must remain unchanged until a further key-specific Owner decision is recorded.
+- **DEC-05 A2 stop-gate:** Phase 2 covers code/sanitizer parity fixes and Repository Rules/Persistence Emulator tests (`T-P2-01`..`T-P2-03`). **No Firebase Console change, Production Rules change, or Rules deployment is authorized without a separate explicit Owner approval after review.**
+- **Owner Decisions:** `DEC-01`, `DEC-02A`, `DEC-02B`, `DEC-03`, `DEC-04`, `DEC-05 (A2)`, and `DEC-06` are `ACCEPTED` on 2026-12-06; detailed rationale and task scope are recorded in `IMPLEMENTATION_ROADMAP.md` §4.
+- **Out of scope:** Phase 3–6 implementation, Production data changes, Firebase Console/Production Rules changes, Rules deployment, and production deployment remain unauthorized and require separate approvals where applicable.
 
 ---
 
@@ -34,9 +35,9 @@
 
 ห้ามนำหลักฐานจากต่างช่วงเวลา ต่างแหล่งที่มา หรือสมมติฐานมาปนกัน ทุก Task และ Log ต้องแยกหัวข้อต่อไปนี้อย่างชัดเจน:
 
-1. **Audit Evidence (Historical Snapshot):** หลักฐานเดิมใน `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` ซึ่งอ้างอิง snapshot เดิม (`c37a1075...` / `v6.7.0` / `6.10.0` / `v6.10.1` และผลตรวจสอบวันที่ 3–4 Dec 2026) — **ห้ามแก้ไขไฟล์ต้นฉบับใน `AUDIT_REFERENCE/` หรือ Workbook ต้นฉบับโดยเด็ดขาด**
+1. **Audit Evidence (Historical Snapshot):** หลักฐานเดิมใน `implementation/AUDIT_REFERENCE/track_me_complete_architecture_audit_v2.md` ซึ่งอ้างอิง snapshot เดิม (`c37a1075...` / `v6.7.0` / `6.10.0` / `6.10.1` และผลตรวจสอบวันที่ 3–4 Dec 2026) — **ห้ามแก้ไขไฟล์ต้นฉบับใน `AUDIT_REFERENCE/` หรือ Workbook ต้นฉบับโดยเด็ดขาด**
 2. **Owner-Supplied External Evidence vs Direct Verification:** ข้อมูลภายนอกที่ตรวจสอบโดยตรงไม่ได้ (เช่น Production Firestore Rules) ต้องระบุว่าเป็นข้อมูลที่เจ้าของโปรเจกต์รายงาน/จัดส่ง ห้ามอ้างว่า AI Agent เข้าถึง Firebase Console โดยตรง หากไม่มี artifact ที่มีวันที่/รุ่นและตรวจทานซ้ำได้ ให้จัดเป็น **Owner-reported, not independently verified** ไม่ใช่ Confirmed Mismatch
-3. **Current Source Evidence (`v6.10.2`):** พฤติกรรมจริง เส้นทางไฟล์ ชื่อฟังก์ชัน และเลขบรรทัดที่ตรวจสอบจากโค้ดฐาน `v6.10.2` ณ ปัจจุบัน หากพบความต่างจาก Audit เดิม ให้บันทึกไว้ในส่วน Diff และประเมินใหม่เสมอ ห้ามถือว่า Finding เก่ายังเป็น Bug โดยอัตโนมัติ
+3. **Current Source Evidence (`v7.0.0` vs Historical `v6.10.2`):** พฤติกรรมจริง เส้นทางไฟล์ ชื่อฟังก์ชัน และเลขบรรทัดที่ตรวจสอบจากซอร์สโค้ดปัจจุบัน (`v7.0.0`, เทียบกับ baseline เดิม `v6.10.2`) หากพบความต่างจาก Audit เดิม ให้บันทึกไว้ในส่วน Diff และประเมินใหม่เสมอ ห้ามถือว่า Finding เก่ายังเป็น Bug โดยอัตโนมัติ
 4. **Implementation Decisions (`DEC-*`):** บันทึกสถานะตาม Owner Decision Register ใน `IMPLEMENTATION_ROADMAP.md` §4. เมื่อเจ้าของยืนยันแล้วให้ระบุ `ACCEPTED` พร้อมวันที่ ตัวเลือก เหตุผล และ Task scope; การยืนยัน DEC เป็นข้อกำหนดเชิงพฤติกรรมเฉพาะ Task ไม่ใช่ Phase Authorization และไม่ใช่หลักฐานว่า Implement/ทดสอบแล้ว. รายการที่ยังไม่ยืนยันเท่านั้นจึงคง `Pending Owner Decision`.
 
 ---
@@ -44,17 +45,17 @@
 ## 2. กฎการจัดประเภทปัญหาและสถานะทดสอบ (Strict Classification & Test Status Policy)
 
 ### 2.1 Classification
-- **Confirmed Defect / Gap:** ยืนยันสาเหตุในซอร์สโค้ด `v6.10.2` แล้ว พร้อมหลักฐานไฟล์/บรรทัด
+- **Confirmed Defect / Gap:** ยืนยันสาเหตุในซอร์สโค้ดปัจจุบันแล้ว พร้อมหลักฐานไฟล์/บรรทัด
 - **Hypothesis (Verification-First):** ข้อสังเกตจากภาพหน้าจอหรือ static CSS ที่ยังไม่พิสูจน์ในเบราว์เซอร์/อุปกรณ์จริง — **ห้ามสร้าง Task แก้โค้ดโดยตรง** จนกว่าจะรันขั้นตอน Verify (`T-*` / `DQ-*`) แล้วยืนยันได้ว่าเกิดปัญหาจริง
 - **Blocked / Requires External Verification:** ใช้เฉพาะเมื่อยังขาดเงื่อนไขที่จำเป็นจริงสำหรับงานนั้น เช่น บัญชีทดสอบ 2 บัญชี, Firebase Console Authorization หรืออุปกรณ์จริง; ห้ามเหมารวมว่า Emulator work ทั้งหมด Blocked เพียงเพราะ Local Workspace ไม่มี Java 21 หาก CI มี Java 21 / Firestore Emulator และมีผลรันที่ตรวจสอบได้
 
 ### 2.2 Evidence-Supported Test Status Policy
-ให้ใช้เฉพาะสถานะ 5 ค่าต่อไปนี้ใน `QA_CHECKLIST.md` และรายงานผล:
-- `PASS`: รันทดสอบจริงแล้วและผ่าน
+ให้ใช้ **เฉพาะ 5 สถานะตรงตัวต่อไปนี้เท่านั้น** ในตาราง `QA_CHECKLIST.md` และรายงานผล:
+- `PASS`: รันทดสอบจริงในขอบเขตที่ระบุแล้วและผ่าน (หากมีข้อจำกัดของสภาพแวดล้อม เช่น Harness/Mocked Firestore หรือ Local skip Emulator ให้บันทึกข้อจำกัดไว้ในคอลัมน์ Notes/หมายเหตุ ห้ามซ่อนข้อจำกัดและห้ามตั้งชื่อสถานะอื่นเพิ่ม)
 - `FAIL`: รันทดสอบจริงแล้วและไม่ผ่าน
-- `NOT EXECUTED`: ยังไม่ได้รันทดสอบ (ห้ามเปลี่ยนเป็น `PASS` จากการอ่านโค้ดเพียงอย่างเดียว)
-- `BLOCKED`: ยังไม่สามารถรันได้เนื่องจาก Blocker ที่ระบุชัดเจน (เช่น ไม่มี Java 21 / Firestore Emulator ในทุกสภาพแวดล้อมที่ใช้รันทดสอบได้ หรือไม่มีบัญชี/อุปกรณ์จริงที่จำเป็น); หาก Local Workspace ไม่มี Java แต่ CI มี Java 21 / Emulator และรันงานนั้นได้ ให้รายงานข้อจำกัด Local แยกต่างหาก ไม่ใช้เป็นเหตุ Blocked ของ CI
-- `PASS WITH LIMITATION`: รันผ่านจริงแต่มีข้อจำกัดที่บันทึกไว้ชัดเจน (เช่น Local Workspace ข้าม `test:rules` เพราะไม่มี Java 21 แม้ CI จะรัน Rules tests ผ่านแล้ว)
+- `BLOCKED`: ยังไม่สามารถรันได้เนื่องจาก Blocker ที่ยืนยันชัดเจนในสภาพแวดล้อม/สิทธิ์ปัจจุบัน (เช่น ไม่มี Java 21 ในเครื่อง, ไม่มี dated Production Rules snapshot, หรือไม่มี staging test accounts); หาก CI รันได้แต่ Local ข้าม ให้บันทึกข้อจำกัด Local แยกให้ชัดเจน
+- `NOT RUN`: ยังไม่ได้รันทดสอบ (ห้ามเปลี่ยนเป็น `PASS` จากการอ่านโค้ดเพียงอย่างเดียว)
+- `NOT APPLICABLE`: รายการไม่เกี่ยวข้องหรือไม่สามารถใช้กับขอบเขตปัจจุบันได้พร้อมระบุเหตุผลชัดเจน
 
 ---
 
@@ -80,7 +81,7 @@
 2. `npm run lint` — ESLint ผ่าน (`0 errors`, `0 warnings`)
 3. `npm test` — Vitest ผ่านทั้งหมด (ระบุจำนวน `passed` / `skipped` ตามจริง)
 4. `npm run build` — Vite build ผ่านไม่มี error
-5. `npm run test:rules` (External/CI Gate) — historical remediation CI run `#198` ที่ tested commit `18141bbe8999f03c67e00d185f338ba0331d621d` ผ่าน Rules 5/5 และ Persistence Emulator 5/5; follow-up commit `998b0e98e6bc03431ca3daed2e3a37e05ed4f3cd` ผ่าน CI run `#200` (Coverage 335 passed / 10 skipped, Rules 5/5, Persistence 5/5, Build PASS); Local Emulator scripts รันไม่ได้เพราะไม่มี Java Runtime; ผล Unit/UI harness และ Emulator tests ไม่ทดแทน Live Browser QA/account-isolation QA ซึ่งยัง `NOT EXECUTED — BLOCKED: No staging test accounts available`; การ Deploy Rules ยังต้องได้รับอนุมัติแยกต่างหาก
+ 5. `npm run test:rules` & `npm run test:persistence` (External/CI Gate) — Phase 2 CI run `#238` passed Rules Emulator `7/7` and Persistence Emulator `6/6` on Java 21; Coverage `392 passed / 13 skipped`, lint and build passed; Deploy and Pages artifact were skipped. Local Workspace ไม่มี Java 21 จึงยังข้าม 13 Emulator tests; Live Browser QA ยัง `BLOCKED` (ไม่มี staging test accounts); Production Rules parity `QA-P2-03-02` ยัง `BLOCKED` และ Production Rules Deploy ต้องอนุมัติแยกตาม `DEC-05`.
 6. อัปเดต `implementation/IMPLEMENTATION_LOG.md`, `implementation/QA_CHECKLIST.md` และเอกสาร `docs/` ที่เกี่ยวข้องเป็นภาษาไทยให้ตรงกับพฤติกรรมที่ Implement จริง
 
 ---

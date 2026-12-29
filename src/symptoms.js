@@ -1,10 +1,13 @@
-import { setDoc, deleteDoc } from 'firebase/firestore';
-import { userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, toast, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows } from './ui.js';
+import { createSubmitLock } from './batch.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export const SYMPTOMS = [
   ['cramps', 'ปวดท้อง'], ['backache', 'ปวดหลัง'], ['headache', 'ปวดหัว'],
@@ -55,10 +58,12 @@ function syncChoices() {
 let root;
 let activeSymptomsTab = 'symptoms';
 let pendingSelectedDate = null;
+const symptomsSubmitLock = createSubmitLock();
 
 registerAccountResetHook(() => {
   pendingSelectedDate = null;
   activeSymptomsTab = 'symptoms';
+  symptomsSubmitLock.clear();
   if (!root?.isConnected) return;
   const date = $('#s-date', root);
   if (date) date.value = localDateStr();
@@ -210,8 +215,17 @@ export function mountSymptoms(el) {
         danger: true
       });
       if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-      deleteDoc(userDoc(uid, 'symptom_records', delId))
-        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+      await symptomsSubmitLock.run(`del-sx:${delId}`, async () => {
+        delBtn.disabled = true;
+        try {
+          await recordRepository.delete(uid, 'symptom_records', delId);
+          if (isAuthEpochCurrent(epoch, uid)) toast('ลบบันทึกอาการแล้ว');
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+        } finally {
+          if (delBtn?.isConnected) delBtn.disabled = false;
+        }
+      });
       return;
     }
     const b = e.target.closest('[data-d]');
@@ -224,6 +238,7 @@ export function mountSymptoms(el) {
       const delId = delBtn.dataset.delSkin;
       const uid = state.uid;
       const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       const ok = await confirmDialog({
         title: 'ลบบันทึกผิว?',
         message: 'ลบบันทึกผิวของวันที่เลือก?',
@@ -232,15 +247,24 @@ export function mountSymptoms(el) {
         danger: true
       });
       if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-      deleteDoc(userDoc(uid, 'skin_records', delId))
-        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+      await symptomsSubmitLock.run(`del-skin:${delId}`, async () => {
+        delBtn.disabled = true;
+        try {
+          await recordRepository.delete(uid, 'skin_records', delId);
+          if (isAuthEpochCurrent(epoch, uid)) toast('ลบบันทึกผิวแล้ว');
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+        } finally {
+          if (delBtn?.isConnected) delBtn.disabled = false;
+        }
+      });
       return;
     }
     const b = e.target.closest('[data-skin-d]');
     if (b) selectDate(b.dataset.skinD, 'skin');
   });
   setSymptomsTab('symptoms');
-  loadForm();
+  renderList();
 }
 
 export function setDateOnly(d, targetTab = null) {
@@ -279,12 +303,17 @@ export function resetSymptomsToToday() {
     dateEl.value = today;
   }
   loadForm();
+  renderList();
   window.dispatchEvent(new CustomEvent('trackme:symptom-date-change', { detail: { date: '' } }));
 }
 
-const get = date => state.symptoms.find(s => s.id === date);
+const recordDateKey = r => (isValidCalendarDate(r?.date) ? r.date : (isValidCalendarDate(r?.id) ? r.id : String(r?.date || r?.id || '')));
+const sortRecordsDesc = list => (Array.isArray(list) ? list : [])
+  .slice()
+  .sort((a, b) => recordDateKey(b).localeCompare(recordDateKey(a)) || String(b?.id || '').localeCompare(String(a?.id || '')));
+const get = date => (Array.isArray(state.symptoms) ? state.symptoms : []).find(s => s?.id === date || s?.date === date);
 const SKIN_FIELDS = [['rash', 'ผื่น'], ['itch', 'คัน'], ['burning', 'แสบ'], ['redness', 'แดง'], ['peeling', 'ลอก'], ['dryness', 'แห้ง']];
-const getSkin = date => state.skinRecords?.find(s => s.id === date);
+const getSkin = date => (Array.isArray(state.skinRecords) ? state.skinRecords : []).find(s => s?.id === date || s?.date === date);
 
 export function loadForm() {
   if (!root) return;
@@ -309,23 +338,26 @@ function loadSkinForm() {
 
 export function renderList() {
   if (!root) return;
-  const rows = state.symptoms.slice().sort((a, b) => b.id.localeCompare(a.id)).slice(0, 10);
+  const rows = sortRecordsDesc(state.symptoms).slice(0, 10);
   $('#s-swipe-hint', root)?.classList.toggle('hidden', !rows.length);
   const sListEl = $('#s-list', root);
   sListEl.innerHTML = rows.length ? rows.map(r => {
-    const sx = SYMPTOMS.filter(([k]) => r.symptoms?.[k] > 0).map(([k, t]) => `${t} (${SEVERITY[r.symptoms[k]]})`).join(', ');
+    const dk = recordDateKey(r);
+    const sx = Array.isArray(r.symptoms)
+      ? r.symptoms.map(k => SYMPTOMS.find(([fk]) => fk === k)?.[1] || k).join(', ')
+      : SYMPTOMS.filter(([k]) => r.symptoms?.[k] > 0).map(([k, t]) => `${t} (${SEVERITY[r.symptoms[k]]})`).join(', ');
     return `<div class="tm-swipe-row">
       <div class="tm-swipe-actions">
-        <button type="button" data-d="${esc(r.id)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไขอาการ ${esc(fmtDate(r.id))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
-        <button type="button" data-del-sx="${esc(r.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบอาการ ${esc(fmtDate(r.id))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
+        <button type="button" data-d="${esc(dk)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไขอาการ ${esc(fmtDate(dk))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
+        <button type="button" data-del-sx="${esc(r.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบอาการ ${esc(fmtDate(dk))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
       </div>
       <div class="tm-swipe-card !flex-row items-center justify-between gap-2 !px-3 !py-2">
-        <button type="button" data-d="${esc(r.id)}" class="min-w-0 flex-1 text-left py-1 min-h-[44px] tabular-nums">
-          <b>${esc(fmtDate(r.id))}</b> <span class="text-slate-600">${esc(sx || 'ไม่มีอาการ')}</span>${r.mood ? ` · ${esc(MOODS[r.mood])}` : ''}
+        <button type="button" data-d="${esc(dk)}" class="min-w-0 flex-1 text-left py-1 min-h-[44px] tabular-nums">
+          <b>${esc(fmtDate(dk))}</b> <span class="text-slate-600">${esc(sx || 'ไม่มีอาการ')}</span>${r.mood ? ` · ${esc(MOODS[r.mood] || '')}` : ''}
         </button>
         <div class="tm-row-actions">
-          <button type="button" data-d="${esc(r.id)}" class="tm-row-action-btn" aria-label="แก้ไขอาการ ${esc(fmtDate(r.id))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
-          <button type="button" data-del-sx="${esc(r.id)}" class="tm-row-action-btn is-del" aria-label="ลบอาการ ${esc(fmtDate(r.id))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
+          <button type="button" data-d="${esc(dk)}" class="tm-row-action-btn" aria-label="แก้ไขอาการ ${esc(fmtDate(dk))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
+          <button type="button" data-del-sx="${esc(r.id)}" class="tm-row-action-btn is-del" aria-label="ลบอาการ ${esc(fmtDate(dk))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
         </div>
       </div>
     </div>`;
@@ -337,23 +369,26 @@ export function renderList() {
 
 export function renderSkinList() {
   if (!root) return;
-  const rows = (state.skinRecords || []).slice().sort((a, b) => b.id.localeCompare(a.id)).slice(0, 10);
+  const rows = sortRecordsDesc(state.skinRecords).slice(0, 10);
   $('#skin-swipe-hint', root)?.classList.toggle('hidden', !rows.length);
   const skinListEl = $('#skin-list', root);
   skinListEl.innerHTML = rows.length ? rows.map(r => {
-    const signs = SKIN_FIELDS.filter(([k]) => r.symptoms?.[k] > 0).map(([k, t]) => `${t} (${SEVERITY[r.symptoms[k]]})`).join(', ');
+    const dk = recordDateKey(r);
+    const signs = Array.isArray(r.symptoms)
+      ? r.symptoms.map(k => SKIN_FIELDS.find(([fk]) => fk === k)?.[1] || k).join(', ')
+      : SKIN_FIELDS.filter(([k]) => r.symptoms?.[k] > 0).map(([k, t]) => `${t} (${SEVERITY[r.symptoms[k]]})`).join(', ');
     return `<div class="tm-swipe-row">
       <div class="tm-swipe-actions">
-        <button type="button" data-skin-d="${esc(r.id)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไขบันทึกผิว ${esc(fmtDate(r.id))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
-        <button type="button" data-del-skin="${esc(r.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบบันทึกผิว ${esc(fmtDate(r.id))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
+        <button type="button" data-skin-d="${esc(dk)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไขบันทึกผิว ${esc(fmtDate(dk))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
+        <button type="button" data-del-skin="${esc(r.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบบันทึกผิว ${esc(fmtDate(dk))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
       </div>
       <div class="tm-swipe-card !flex-row items-center justify-between gap-2 !px-3 !py-2">
-        <button type="button" data-skin-d="${esc(r.id)}" class="min-w-0 flex-1 text-left py-1 min-h-[44px] tabular-nums">
-          <b>${esc(fmtDate(r.id))}</b> · ${esc(signs || 'ไม่มีอาการผิว')}${r.result ? `<span class="block text-xs text-slate-500">${esc(r.result)}</span>` : ''}
+        <button type="button" data-skin-d="${esc(dk)}" class="min-w-0 flex-1 text-left py-1 min-h-[44px] tabular-nums">
+          <b>${esc(fmtDate(dk))}</b> · ${esc(signs || 'ไม่มีอาการผิว')}${r.result ? `<span class="block text-xs text-slate-500">${esc(r.result)}</span>` : ''}
         </button>
         <div class="tm-row-actions">
-          <button type="button" data-skin-d="${esc(r.id)}" class="tm-row-action-btn" aria-label="แก้ไขบันทึกผิว ${esc(fmtDate(r.id))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
-          <button type="button" data-del-skin="${esc(r.id)}" class="tm-row-action-btn is-del" aria-label="ลบบันทึกผิว ${esc(fmtDate(r.id))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
+          <button type="button" data-skin-d="${esc(dk)}" class="tm-row-action-btn" aria-label="แก้ไขบันทึกผิว ${esc(fmtDate(dk))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
+          <button type="button" data-del-skin="${esc(r.id)}" class="tm-row-action-btn is-del" aria-label="ลบบันทึกผิว ${esc(fmtDate(dk))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
         </div>
       </div>
     </div>`;
@@ -362,28 +397,49 @@ export function renderSkinList() {
   loadSkinForm();
 }
 
-function save() {
+export function buildSymptomPayload({ date, symptoms, mood = null, stress = null, note = '', now = new Date() }) {
+  return { date, symptoms, mood, stress, note: String(note || '').trim(), updatedAt: now };
+}
+
+export function buildSkinPayload({ date, symptoms, result = '', now = new Date() }) {
+  return { date, symptoms, result: String(result || '').trim(), updatedAt: now };
+}
+
+async function save() {
   if (guardPreviewWrite('การบันทึกอาการรายวัน')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  if (!uid) return;
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const date = $('#s-date', root).value;
   if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ให้ถูกต้อง', 'err');
   const symptoms = {};
   SYMPTOMS.forEach(([k]) => { symptoms[k] = +$('#s-' + k, root).value; });
   const num = id => { const v = $('#' + id, root).value; return v === '' ? null : +v; };
-  // ใช้วันที่เป็น id → 1 วัน = 1 บันทึก บันทึกซ้ำคือแก้ไขของเดิม
-  setDoc(userDoc(uid, 'symptom_records', date), {
-    date, symptoms, mood: num('s-mood'), stress: num('s-stress'), note: $('#s-note', root).value.trim(), updatedAt: new Date()
-  }).then(() => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกอาการแล้ว'); })
-    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
+  const payload = buildSymptomPayload({
+    date, symptoms, mood: num('s-mood'), stress: num('s-stress'), note: $('#s-note', root).value
+  });
+  const saveBtn = $('#s-save', root);
+  await symptomsSubmitLock.run('sx-save', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      // ใช้วันที่เป็น id → 1 วัน = 1 บันทึก บันทึกซ้ำคือแก้ไขของเดิม
+      await recordRepository.replace(uid, 'symptom_records', { ...payload, id: date, schemaVersion: '1.0' });
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกอาการแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
 }
+
 async function del() {
   if (guardPreviewWrite('การลบบันทึกอาการ')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  if (!uid) return;
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const date = $('#s-date', root).value;
+  const targetId = get(date)?.id || date;
   const ok = await confirmDialog({
     title: 'ลบบันทึกอาการวันนี้?',
     message: 'ลบบันทึกอาการของวันนี้?',
@@ -392,28 +448,50 @@ async function del() {
     danger: true
   });
   if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-  deleteDoc(userDoc(uid, 'symptom_records', date))
-    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast(e.message, 'err'); });
+  const delBtn = $('#s-del', root);
+  await symptomsSubmitLock.run('sx-del', async () => {
+    if (delBtn) delBtn.disabled = true;
+    try {
+      await recordRepository.delete(uid, 'symptom_records', targetId);
+      if (isAuthEpochCurrent(epoch, uid)) toast('ลบบันทึกอาการแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (delBtn?.isConnected) delBtn.disabled = false;
+    }
+  });
 }
 
-function saveSkin() {
+async function saveSkin() {
   if (guardPreviewWrite('การบันทึกอาการผิว')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  if (!uid) return;
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const date = $('#s-date', root).value;
   if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ให้ถูกต้อง', 'err');
   const symptoms = Object.fromEntries(SKIN_FIELDS.map(([k]) => [k, +$('#skin-' + k, root).value]));
-  setDoc(userDoc(uid, 'skin_records', date), { date, symptoms, result: $('#skin-result', root).value.trim(), updatedAt: new Date() })
-    .then(() => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกอาการผิวแล้ว'); })
-    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกอาการผิวไม่สำเร็จ: ' + e.message, 'err'); });
+  const payload = buildSkinPayload({ date, symptoms, result: $('#skin-result', root).value });
+  const saveBtn = $('#skin-save', root);
+  await symptomsSubmitLock.run('skin-save', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await recordRepository.replace(uid, 'skin_records', { ...payload, id: date, schemaVersion: '1.0' });
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกอาการผิวแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกอาการผิวไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
 }
+
 async function delSkin() {
   if (guardPreviewWrite('การลบบันทึกผิว')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  if (!uid) return;
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const date = $('#s-date', root).value;
+  const targetId = getSkin(date)?.id || date;
   const ok = await confirmDialog({
     title: 'ลบบันทึกผิววันนี้?',
     message: 'ลบบันทึกผิวของวันนี้?',
@@ -422,6 +500,16 @@ async function delSkin() {
     danger: true
   });
   if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-  deleteDoc(userDoc(uid, 'skin_records', date))
-    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast(e.message, 'err'); });
+  const delBtn = $('#skin-del', root);
+  await symptomsSubmitLock.run('skin-del', async () => {
+    if (delBtn) delBtn.disabled = true;
+    try {
+      await recordRepository.delete(uid, 'skin_records', targetId);
+      if (isAuthEpochCurrent(epoch, uid)) toast('ลบบันทึกผิวแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (delBtn?.isConnected) delBtn.disabled = false;
+    }
+  });
 }

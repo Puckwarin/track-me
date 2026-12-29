@@ -1,23 +1,70 @@
 // บันทึกรายรับ-รายจ่าย + สแกนสลิปอัตโนมัติ (OCR ในเครื่องเท่านั้น ไม่เก็บรูปภาพลง Firebase)
-import { deleteDoc, setDoc } from 'firebase/firestore';
-import { db, userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
-import { $, esc, fmtDate, isValidCalendarDate, localDateStr, round1, toCsv, downloadFile, toast, openModal, confirmDialog } from './util.js';
+import { $, esc, fmtDate, isValidCalendarDate, localDateStr, shiftMonth, toCsv, downloadFile, toast, openModal, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
-import { animateNumberTicker, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
+import { bindSwipeRows, detailsToggleHtml, emptyState, errorState, loadingState, renderScanProgressStatus } from './ui.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { parseStatementText } from './statementParser.js';
 import {
-  advanceRecurringDate, calculateExpenseBudgets, detectRecurringExpenses,
+  advanceRecurringDate, detectRecurringExpenses,
   estimateMonthlyRecurringTotal, expenseSettingDocId, normalizeExpenseKeyword, suggestExpenseCategory
 } from './expenseLogic.js';
 import { getFrequentExpenses, readQuickDefaults, saveQuickDefaults } from './quickCapture.js';
 import {
-  commitChunkedOperations,
   createSubmitLock,
   isSessionTransitionError,
-  planSafeImportWrites
+  planSafeImportWrites,
+  SessionTransitionError
 } from './batch.js';
+import { syncState } from './sync.js';
+import {
+  buildFinanceDashboardData,
+  formatMoneyTh,
+  getFinanceCategoryIcon,
+  getTransactionTitle,
+  normalizeFinanceCategoryLabel
+} from './financeAnalytics.js';
+import { buildFinanceDashboardHtml, hydrateFinanceDashboard } from './financeDashboard.js';
+import { buildFinanceReportsHtml, hydrateFinanceReports } from './financeReports.js';
+import { resolveReportPeriod } from './financeReportsAnalytics.js';
+import { analyzeFinancialIntelligence, buildFinancialContext } from './financeIntelligence.js';
+import {
+  GOAL_ENTRY_TYPES,
+  OVERALL_BUDGET_KEY,
+  appendGoalEntry,
+  buildCopyPreviousMonthBudgetOps,
+  buildMonthlyBudgetHistory,
+  buildMonthlyBudgetPayload,
+  buildSavingsGoalPayload,
+  calculateMonthlyBudgetTracker,
+  computeGoalProgress,
+  editGoalDetailsPreservingHistory,
+  extractSavingsGoals,
+  formatMonthLabelTh,
+  monthlyBudgetDocId,
+  removeGoalEntry,
+  resolveMonthBudgets,
+  summarizeGoals,
+  validateBudgetInput,
+  validateGoalEntryInput,
+  validateGoalInput
+} from './budgetGoalsLogic.js';
+import { buildBudgetPlannerHtml, renderGoalHistoryRowsHtml } from './budgetGoalsView.js';
+import {
+  TRANSFER_CATEGORY,
+  buildTransactionUpdatePatch,
+  collectAvailableAccounts,
+  filterTransactions,
+  getActiveFilterChips,
+  getTransactionSourceLabel,
+  getTransactionTypeMeta,
+  groupTransactionsByDate,
+  normalizeTransactionType,
+  summarizeTransactions,
+  validateTransactionForm
+} from './transactionHelpers.js';
 
 export const EXPENSE_CATEGORIES = [
   'อาหาร',
@@ -64,12 +111,32 @@ let editing = null; // { id, oldMonth } | null
 let selectedMonth = localDateStr().slice(0, 7);
 let pendingStatement = [];
 let expenseRules = [];
-let expenseBudgets = {};
 let recurringExpenses = [];
 let analyzedRecurringCandidates = [];
 let frequentExpensePresets = [];
 let manualCategoryTouched = false;
+let dashboardPeriod = 'month';
+let dashboardChartMode = 'compare';
+let dashboardCustomStart = localDateStr().slice(0, 7) + '-01';
+let dashboardCustomEnd = localDateStr();
+let reportPeriod = 'this_month';
+let reportChartMode = 'compare';
+let reportCategoryMode = 'expense';
+let reportCustomStart = localDateStr().slice(0, 7) + '-01';
+let reportCustomEnd = localDateStr();
+let budgetPlannerSubTab = 'budget'; // 'budget' | 'goals'
+let budgetPlannerMonth = localDateStr().slice(0, 7);
+let goalFilter = 'active'; // 'active' | 'archived'
+let historyRangeFilter = null; // { start, end, label, categoryLabel, rawCategories } | null
+let historyDateStart = '';
+let historyDateEnd = '';
+let historyAccountFilter = '';
 const expenseSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
+
+function settingMutation(id, data) {
+  return { type: 'replace', collection: 'settings', record: { ...data, id, schemaVersion: '1.0' } };
+}
 
 export function resetExpenseState() {
   activeExpenseTab = 'log';
@@ -78,11 +145,26 @@ export function resetExpenseState() {
   selectedMonth = localDateStr().slice(0, 7);
   pendingStatement = [];
   expenseRules = [];
-  expenseBudgets = {};
   recurringExpenses = [];
   analyzedRecurringCandidates = [];
   frequentExpensePresets = [];
   manualCategoryTouched = false;
+  dashboardPeriod = 'month';
+  dashboardChartMode = 'compare';
+  dashboardCustomStart = localDateStr().slice(0, 7) + '-01';
+  dashboardCustomEnd = localDateStr();
+  reportPeriod = 'this_month';
+  reportChartMode = 'compare';
+  reportCategoryMode = 'expense';
+  reportCustomStart = localDateStr().slice(0, 7) + '-01';
+  reportCustomEnd = localDateStr();
+  budgetPlannerSubTab = 'budget';
+  budgetPlannerMonth = localDateStr().slice(0, 7);
+  goalFilter = 'active';
+  historyRangeFilter = null;
+  historyDateStart = '';
+  historyDateEnd = '';
+  historyAccountFilter = '';
   shareHandlingStarted = false;
   expenseSubmitLock.clear();
   if (root?.isConnected) {
@@ -95,7 +177,35 @@ export function resetExpenseState() {
     if (stmtStatus) stmtStatus.textContent = '';
     const monthEl = $r('#ex-month');
     if (monthEl) monthEl.value = selectedMonth;
+    const searchEl = $r('#ex-search');
+    if (searchEl) searchEl.value = '';
+    const typeEl = $r('#ex-filter-type');
+    if (typeEl) typeEl.value = 'all';
+    const catEl = $r('#ex-filter-cat');
+    if (catEl) catEl.value = '';
+    const accEl = $r('#ex-filter-account');
+    if (accEl) accEl.value = '';
+    const startEl = $r('#ex-filter-start');
+    if (startEl) startEl.value = '';
+    const endEl = $r('#ex-filter-end');
+    if (endEl) endEl.value = '';
     renderPendingStatement();
+    const dashHost = $r('#ex-finance-dashboard');
+    if (dashHost && !state.uid && !isPreviewMode()) dashHost.innerHTML = '';
+    const repHost = $r('#ex-finance-reports');
+    if (repHost && !state.uid && !isPreviewMode()) repHost.innerHTML = '';
+    const bpHost = $r('#ex-budget-planner');
+    if (bpHost && !state.uid && !isPreviewMode()) bpHost.innerHTML = '';
+    const drillBanner = $r('#ex-drill-banner');
+    if (drillBanner) {
+      drillBanner.innerHTML = '';
+      drillBanner.classList.add('hidden');
+    }
+    const activeFiltersEl = $r('#ex-active-filters');
+    if (activeFiltersEl) {
+      activeFiltersEl.innerHTML = '';
+      activeFiltersEl.classList.add('hidden');
+    }
   }
 }
 
@@ -105,7 +215,7 @@ registerAccountResetHook(() => {
 
 function setExpenseTab(tab) {
   if (!root) return;
-  activeExpenseTab = ['log', 'summary', 'history'].includes(tab) ? tab : 'log';
+  activeExpenseTab = ['log', 'summary', 'reports', 'budgets', 'history'].includes(tab) ? tab : 'log';
   root.querySelectorAll('[data-ex-tab]').forEach(btn => {
     const on = btn.dataset.exTab === activeExpenseTab;
     btn.classList.toggle('is-active', on);
@@ -113,6 +223,8 @@ function setExpenseTab(tab) {
   });
   $('#ex-panel-log', root)?.classList.toggle('hidden', activeExpenseTab !== 'log');
   $('#ex-panel-summary', root)?.classList.toggle('hidden', activeExpenseTab !== 'summary');
+  $('#ex-panel-reports', root)?.classList.toggle('hidden', activeExpenseTab !== 'reports');
+  $('#ex-panel-budgets', root)?.classList.toggle('hidden', activeExpenseTab !== 'budgets');
   $('#ex-panel-history', root)?.classList.toggle('hidden', activeExpenseTab !== 'history');
 }
 
@@ -124,10 +236,6 @@ function nowTimeStr() {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-function monthItems(monthStr) {
-  return (state.expenses || []).filter(x => (x.date || '').slice(0, 7) === monthStr);
-}
-
 function syncExpenseSettings() {
   const settings = Array.isArray(state.expenseSettings) ? state.expenseSettings : [];
   const legacyRules = settings.find(item => item.id === 'expense_rules')?.rules || [];
@@ -136,10 +244,6 @@ function syncExpenseSettings() {
     ...settings.filter(item => item.kind === 'expense_rule' && typeof item.keyword === 'string' && typeof item.category === 'string')
       .map(({ keyword, category }) => ({ keyword, category }))
   ];
-  expenseBudgets = Object.fromEntries(settings
-    .filter(item => item.kind === 'expense_budget' && EXPENSE_CATEGORIES.includes(item.category)
-      && Number.isFinite(Number(item.amount)) && Number(item.amount) > 0 && Number(item.amount) <= 100000000)
-    .map(item => [item.category, Number(item.amount)]));
   recurringExpenses = settings
     .filter(item => item.kind === 'expense_recurring' && /^[\w-]{1,80}$/.test(item.planId || '')
       && typeof item.merchant === 'string' && item.merchant.trim() && EXPENSE_CATEGORIES.includes(item.category)
@@ -176,20 +280,12 @@ async function rememberExpenseRules(rules, { uid = state.uid, epoch = getAuthEpo
   if (!latest.size) return;
   const entries = [...latest.values()].map(rule => {
     const id = expenseSettingDocId('expense_rule', rule.keyword);
-    const data = { kind: 'expense_rule', keyword: rule.keyword, category: rule.category, updatedAt: new Date().toISOString() };
+    const data = buildExpenseRulePayload(rule);
     return { id, data };
   });
-  const ops = entries.map(({ id, data }) => ({
-    cost: 1,
-    apply: batch => {
-      batch.set(userDoc(uid, 'settings', id), data);
-    }
-  }));
+  const ops = entries.map(({ id, data }) => settingMutation(id, data));
   try {
-    await commitChunkedOperations(ops, {
-      dbInstance: db,
-      isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-    });
+    if (isAuthEpochCurrent(epoch, uid) && !isPreviewMode()) await recordRepository.mutateMany(uid, ops);
     if (isAuthEpochCurrent(epoch, uid)) {
       for (const { id, data } of entries) {
         updateExpenseSetting(id, data);
@@ -201,7 +297,44 @@ async function rememberExpenseRules(rules, { uid = state.uid, epoch = getAuthEpo
   }
 }
 
-function buildExpensePayload(record) {
+export function buildExpenseRulePayload(rule, nowIso = new Date().toISOString()) {
+  return { kind: 'expense_rule', keyword: rule.keyword, category: rule.category, updatedAt: nowIso };
+}
+
+export function buildExpenseBudgetPayload(category, amount, nowIso = new Date().toISOString()) {
+  return { kind: 'expense_budget', category, amount, updatedAt: nowIso };
+}
+
+export function buildExpenseRecurringPayload({
+  planId,
+  merchant,
+  amount,
+  category,
+  frequency,
+  nextDate,
+  dayOfMonth,
+  lastConfirmedDate = null,
+  note = '',
+  createdAt = new Date().toISOString(),
+  updatedAt = new Date().toISOString()
+}) {
+  return {
+    kind: 'expense_recurring',
+    planId,
+    merchant: String(merchant || '').trim().slice(0, 120),
+    amount: Math.round(Number(amount) * 100) / 100,
+    category,
+    frequency,
+    nextDate,
+    dayOfMonth,
+    ...(lastConfirmedDate && { lastConfirmedDate }),
+    note: String(note || '').trim().slice(0, 200),
+    createdAt,
+    updatedAt
+  };
+}
+
+export function buildExpensePayload(record) {
   return {
     type: ['income', 'transfer'].includes(record.type) ? record.type : 'expense',
     amount: Math.round((Number(record.amount) || 0) * 100) / 100,
@@ -223,14 +356,27 @@ function explainExpenseWriteError(err) {
   return err?.message || 'ไม่สามารถบันทึกข้อมูลได้';
 }
 
-function saveTransactionRecord(record, prevEdit = null, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
+async function saveTransactionRecord(record, prevEdit = null, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
   if (!uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การบันทึกรายรับ-รายจ่าย')) return false;
   if (!isAuthEpochCurrent(epoch, uid)) return false;
+  if (prevEdit?.ownerUid && prevEdit.ownerUid !== uid) {
+    throw new Error('ไม่สามารถแก้ไขรายการของบัญชีอื่นได้');
+  }
   const targetMonth = record.date.slice(0, 7);
   const docId = prevEdit?.id || record.id;
-  setDoc(userDoc(uid, 'expense_records', docId), buildExpensePayload(record))
-    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
+  try {
+    if (prevEdit) {
+      const patch = buildTransactionUpdatePatch(record, prevEdit.original || null);
+      await recordRepository.update(uid, 'expense_records', docId, patch);
+    } else {
+      const payload = { ...buildExpensePayload(record), id: docId, schemaVersion: '1.0' };
+      await recordRepository.create(uid, 'expense_records', payload);
+    }
+  } catch (err) {
+    throw new Error(explainExpenseWriteError(err));
+  }
+  if (!isAuthEpochCurrent(epoch, uid)) return false;
   selectedMonth = targetMonth;
   return true;
 }
@@ -252,20 +398,15 @@ async function saveBatchExpenseRecords(records, { uid = state.uid, epoch = getAu
   if (!uid) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การบันทึกรายการจำนวนมาก')) return false;
   if (!records?.length) return false;
-  const ops = records.map(r => ({
-    cost: 1,
-    apply: batch => {
-      batch.set(userDoc(uid, 'expense_records', r.id), buildExpensePayload(r));
-    }
-  }));
   try {
-    await commitChunkedOperations(ops, {
-      dbInstance: db,
-      isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-    });
+    for (let index = 0; index < records.length; index += 450) {
+      if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new SessionTransitionError();
+      await recordRepository.createMany(uid, 'expense_records', records.slice(index, index + 450).map(record => ({
+        ...buildExpensePayload(record), id: record.id, schemaVersion: '1.0'
+      })));
+    }
     return true;
   } catch (err) {
-    if (isSessionTransitionError(err)) throw err;
     throw new Error(explainExpenseWriteError(err));
   }
 }
@@ -274,24 +415,29 @@ async function deleteTransactionRecord(id, dateStr, { uid = state.uid, epoch = g
   if (!uid || !isAuthEpochCurrent(epoch, uid)) throw new Error('กรุณาเข้าสู่ระบบก่อน');
   if (guardPreviewWrite('การลบรายรับ-รายจ่าย')) return false;
   try {
-    deleteDoc(userDoc(uid, 'expense_records', id))
-      .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
+    await recordRepository.delete(uid, 'expense_records', id);
   } catch (err) {
     throw new Error(explainExpenseWriteError(err));
   }
+  if (!isAuthEpochCurrent(epoch, uid)) return false;
   // หากรายการนี้ยังค้างอยู่ในเอกสารเก่า settings/exp_YYYY-MM ให้เอาออกด้วยเพื่อกันเด้งกลับ
   const m = (dateStr || localDateStr()).slice(0, 7);
   const legacyDoc = (state.legacyExpenseDocs || []).find(d => !d.migratedAt && (d.id === `exp_${m}` || d.month === m));
   if (legacyDoc && Array.isArray(legacyDoc.items) && legacyDoc.items.some(x => x.id === id)) {
     const remaining = legacyDoc.items.filter(x => x.id !== id);
-    setDoc(userDoc(uid, 'settings', legacyDoc.id), {
-      kind: 'expense_month',
-      month: m,
-      items: remaining,
-      updatedAt: new Date()
-    }, { merge: true }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(explainExpenseWriteError(err), 'err'); });
+    try {
+      await recordRepository.replace(uid, 'settings', {
+        id: legacyDoc.id, schemaVersion: '1.0',
+        kind: 'expense_month',
+        month: m,
+        items: remaining,
+        updatedAt: new Date()
+      }, { merge: true });
+    } catch (err) {
+      throw new Error(explainExpenseWriteError(err));
+    }
   }
-  return true;
+  return isAuthEpochCurrent(epoch, uid);
 }
 
 export function mountExpense(el) {
@@ -304,9 +450,11 @@ export function mountExpense(el) {
   const today = localDateStr();
   root.innerHTML = `
   <div class="lg:col-span-3 flex flex-wrap items-center justify-between gap-2.5">
-    <div class="tm-seg tm-seg--3 w-full sm:w-auto sm:flex-1 max-w-xl" role="tablist" aria-label="หมวดรายรับ-รายจ่าย">
+    <div class="tm-seg tm-seg--scroll sm:grid sm:grid-cols-5 w-full sm:w-auto sm:flex-1 max-w-3xl" role="tablist" aria-label="หมวดรายรับ-รายจ่าย">
       <button type="button" role="tab" data-ex-tab="log" aria-selected="true" class="tm-seg-btn is-active">บันทึก & นำเข้า</button>
-      <button type="button" role="tab" data-ex-tab="summary" aria-selected="false" class="tm-seg-btn">สรุป & งบประมาณ</button>
+      <button type="button" role="tab" data-ex-tab="summary" aria-selected="false" class="tm-seg-btn">ภาพรวม & งบประมาณ</button>
+      <button type="button" role="tab" data-ex-tab="reports" aria-selected="false" class="tm-seg-btn">รายงาน</button>
+      <button type="button" role="tab" data-ex-tab="budgets" aria-selected="false" class="tm-seg-btn">งบ & เป้าหมาย</button>
       <button type="button" role="tab" data-ex-tab="history" aria-selected="false" class="tm-seg-btn">ประวัติ</button>
     </div>
     <div class="flex items-center gap-2 shrink-0">
@@ -325,9 +473,12 @@ export function mountExpense(el) {
         <p class="text-xs text-slate-500">บันทึกรายการด้วยตนเอง หรือสแกนสลิป / วาง Statement จากฝั่งขวา</p>
       </header>
 
-      <div class="tm-seg tm-seg--2" role="tablist" aria-label="ประเภทรายการ">
-        <button type="button" role="tab" aria-selected="true" data-ex-type="expense" class="tm-seg-btn is-active">รายจ่าย (Expense)</button>
-        <button type="button" role="tab" aria-selected="false" data-ex-type="income" class="tm-seg-btn">รายรับ (Income)</button>
+      <div id="ex-edit-banner" class="tx-edit-banner hidden" role="status" aria-live="polite"></div>
+
+      <div class="tm-seg tm-seg--3" role="tablist" aria-label="ประเภทรายการ">
+        <button type="button" role="tab" aria-selected="true" data-ex-type="expense" class="tm-seg-btn is-active">รายจ่าย</button>
+        <button type="button" role="tab" aria-selected="false" data-ex-type="income" class="tm-seg-btn">รายรับ</button>
+        <button type="button" role="tab" aria-selected="false" data-ex-type="transfer" class="tm-seg-btn">โอนเงิน</button>
       </div>
 
       <div id="ex-quick-chips-wrap" class="hidden space-y-1.5 min-w-0">
@@ -336,27 +487,52 @@ export function mountExpense(el) {
       </div>
 
       <div class="space-y-3">
-        <div class="grid grid-cols-2 gap-2.5">
-          <div><label class="lbl" for="ex-amount">จำนวนเงิน (บาท) *</label><input id="ex-amount" type="number" step="0.01" min="0" inputmode="decimal" class="input" placeholder="0.00"></div>
-          <div><label class="lbl" for="ex-category">หมวดหมู่</label><select id="ex-category" class="input"></select></div>
+        <div id="ex-form-error" class="tx-form-alert hidden" role="alert" aria-live="assertive"></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="lbl" for="ex-amount">จำนวนเงิน (บาท) *</label>
+            <input id="ex-amount" type="number" step="0.01" min="0" inputmode="decimal" class="input font-semibold" placeholder="0.00" aria-describedby="ex-err-amount">
+            <p id="ex-err-amount" class="tx-field-err hidden" role="alert"></p>
+          </div>
+          <div id="ex-category-wrap">
+            <label class="lbl" for="ex-category">หมวดหมู่</label>
+            <select id="ex-category" class="input"></select>
+          </div>
+        </div>
+        <div id="ex-transfer-note" class="tx-transfer-note hidden">
+          ${iconSvg('swap', { size: 15, className: 'text-brand shrink-0 mt-0.5' })}
+          <span>รายการโอนระหว่างบัญชีจะถูกแยกไว้ชัดเจน และไม่ถูกนำไปนับรวมในยอดรายรับ–รายจ่ายบนภาพรวม</span>
         </div>
         <div class="grid grid-cols-2 gap-2.5">
-          <div><label class="lbl" for="ex-date">วันที่ *</label><input id="ex-date" type="date" class="input"></div>
-          <div><label class="lbl" for="ex-time">เวลา</label><input id="ex-time" type="time" class="input"></div>
+          <div>
+            <label class="lbl" for="ex-date">วันที่ *</label>
+            <input id="ex-date" type="date" class="input" aria-describedby="ex-err-date">
+            <p id="ex-err-date" class="tx-field-err hidden" role="alert"></p>
+          </div>
+          <div>
+            <label class="lbl" for="ex-time">เวลา</label>
+            <input id="ex-time" type="time" class="input" aria-describedby="ex-err-time">
+            <p id="ex-err-time" class="tx-field-err hidden" role="alert"></p>
+          </div>
         </div>
         <p id="ex-date-month-hint" class="hidden text-[11px] text-blue-700 bg-sky-soft/70 rounded-lg px-2.5 py-1.5"></p>
-        <details id="ex-optional-fields" class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2">
-          <summary class="tm-details-summary cursor-pointer text-xs font-semibold text-slate-700 select-none"><span>ตัวเลือกเพิ่มเติม · ร้านค้าและหมายเหตุ</span>${detailsToggleHtml({ compact: true })}</summary>
-          <div class="mt-3 space-y-3">
-            <div><label class="lbl" for="ex-merchant">ผู้รับเงิน / ร้านค้า / ที่มา</label><input id="ex-merchant" class="input" placeholder="เช่น 7-Eleven, ค่าอาหาร, เงินเดือน"></div>
-            <div><label class="lbl" for="ex-note">หมายเหตุ</label><input id="ex-note" class="input" placeholder="รายละเอียดเพิ่มเติม (ไม่บังคับ)"></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label id="ex-merchant-lbl" class="lbl" for="ex-merchant">ร้านค้า / ผู้รับเงิน</label>
+            <input id="ex-merchant" class="input" maxlength="120" placeholder="เช่น 7-Eleven, ค่าอาหาร, Grab" aria-describedby="ex-err-merchant">
+            <p id="ex-err-merchant" class="tx-field-err hidden" role="alert"></p>
           </div>
-        </details>
+          <div>
+            <label class="lbl" for="ex-note">หมายเหตุ (ไม่บังคับ)</label>
+            <input id="ex-note" class="input" maxlength="200" placeholder="รายละเอียดเพิ่มเติม" aria-describedby="ex-err-note">
+            <p id="ex-err-note" class="tx-field-err hidden" role="alert"></p>
+          </div>
+        </div>
       </div>
 
       <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" id="ex-cancel" class="btn btn-ghost w-full sm:w-auto justify-center hidden">${iconSvg('close', { size: 15 })} ยกเลิก</button>
-        <button type="button" id="ex-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึก</button>
+        <button type="button" id="ex-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึกรายการ</button>
       </div>
     </section>
 
@@ -381,7 +557,7 @@ export function mountExpense(el) {
           </summary>
           <div class="mt-2.5 space-y-2">
             <p class="text-xs text-slate-500">คัดลอกข้อความหลายบรรทัดจาก PDF Statement แล้ววางที่นี่ ข้อมูลยอดคงเหลือและเลขบัญชีจะไม่ถูกนำไปบันทึก</p>
-            <textarea id="ex-statement-text" rows="5" class="input w-full text-xs" placeholder="วางข้อความ Statement ที่นี่..."></textarea>
+            <textarea id="ex-statement-text" rows="5" class="input w-full text-xs" aria-label="วางข้อความ Statement" placeholder="วางข้อความ Statement ที่นี่..."></textarea>
             <div class="flex flex-wrap items-center justify-between gap-2"><p id="ex-statement-status" class="text-xs text-slate-500" aria-live="polite"></p><button type="button" id="ex-statement-parse" class="btn btn-primary !px-3 text-xs min-h-[44px]">${iconSvg('list-checks', { size: 14 })} อ่าน Statement</button></div>
           </div>
         </details>
@@ -400,27 +576,40 @@ export function mountExpense(el) {
     </div>
   </div>
 
-  <div id="ex-panel-summary" class="hidden lg:col-span-3 grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-    <section class="card space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('overview', { size: 17, className: 'text-brand' })}<span>สรุปประจำเดือน</span></h3>
-        <span data-ex-month-badge class="tm-badge tm-badge-info"></span>
-      </div>
-      <div id="ex-summary" class="grid grid-cols-3 gap-2.5"></div>
-      <div id="ex-breakdown" class="space-y-1.5 pt-1"></div>
-      <div class="border-t border-slate-100 pt-3 space-y-2">
-        <div class="flex items-center justify-between gap-2"><h4 class="text-sm font-bold text-slate-700">งบรายจ่ายตามหมวด</h4><button type="button" id="ex-budget-edit" class="btn btn-soft !px-3 text-xs min-h-[44px]">${iconSvg('sliders', { size: 14 })} ตั้งงบ</button></div>
-        <div id="ex-budget-list" class="space-y-2"></div>
-      </div>
-    </section>
+  <div id="ex-panel-summary" class="hidden lg:col-span-3 space-y-4">
+    <div id="ex-finance-dashboard" class="space-y-4"></div>
 
-    <section class="card space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <div><h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('repeat', { size: 17, className: 'text-brand' })}<span>รายจ่ายประจำ</span></h3><p class="text-xs text-slate-500">ถึงกำหนดแล้วจะรอให้คุณยืนยันก่อนบันทึก</p></div>
-        <button type="button" id="ex-recurring-add" class="btn btn-primary !px-3 text-xs min-h-[44px]">${iconSvg('plus', { size: 14 })} เพิ่มรายการ</button>
-      </div>
-      <div id="ex-recurring-list" class="space-y-2"></div>
-    </section>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <section class="card space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('sliders', { size: 17, className: 'text-brand' })}<span>งบรายจ่ายตามหมวด</span></h3>
+            <p class="text-xs text-slate-500">ติดตามงบประมาณรายเดือนตามช่วงเวลาที่เลือก</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span data-ex-budget-month-badge class="tm-badge tm-badge-info"></span>
+            <button type="button" id="ex-budget-edit" class="btn btn-soft !px-3 text-xs min-h-[44px]">${iconSvg('sliders', { size: 14 })} ตั้งงบ</button>
+          </div>
+        </div>
+        <div id="ex-budget-list" class="space-y-2"></div>
+      </section>
+
+      <section class="card space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div><h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('repeat', { size: 17, className: 'text-brand' })}<span>รายจ่ายประจำ</span></h3><p class="text-xs text-slate-500">ถึงกำหนดแล้วจะรอให้คุณยืนยันก่อนบันทึก</p></div>
+          <button type="button" id="ex-recurring-add" class="btn btn-primary !px-3 text-xs min-h-[44px]">${iconSvg('plus', { size: 14 })} เพิ่มรายการ</button>
+        </div>
+        <div id="ex-recurring-list" class="space-y-2"></div>
+      </section>
+    </div>
+  </div>
+
+  <div id="ex-panel-reports" class="hidden lg:col-span-3 space-y-4">
+    <div id="ex-finance-reports" class="space-y-4"></div>
+  </div>
+
+  <div id="ex-panel-budgets" class="hidden lg:col-span-3 space-y-4">
+    <div id="ex-budget-planner" class="space-y-4"></div>
   </div>
 
   <div id="ex-panel-history" class="hidden lg:col-span-3 space-y-4">
@@ -430,22 +619,44 @@ export function mountExpense(el) {
           <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('report', { size: 17, className: 'text-brand' })}<span>ประวัติรายรับ-รายจ่าย</span></h3>
           <span data-ex-month-badge class="tm-badge tm-badge-info"></span>
         </div>
-        <div class="flex items-center gap-2">
-          <span id="ex-count" class="text-xs text-slate-500"></span>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="ex-count" class="text-xs text-slate-500 tabular-nums"></span>
+          <button type="button" class="btn btn-soft !px-3 text-xs min-h-[44px]" data-ai-ask="อธิบายรูปแบบค่าใช้จ่ายเดือนนี้และหมวดที่เปลี่ยนแปลงเด่นชัด">${iconSvg('sparkles', { size: 14 })} วิเคราะห์ด้วย AI</button>
+          <button type="button" data-fin-add="expense" class="btn btn-primary !px-3 text-xs min-h-[44px]">${iconSvg('plus', { size: 14 })} เพิ่มรายการ</button>
           <button type="button" id="ex-export-csv" class="btn btn-soft !px-3 text-xs min-h-[44px]">${iconSvg('csv', { size: 14 })} ส่งออก CSV</button>
         </div>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <input id="ex-search" class="input text-xs" aria-label="ค้นหาร้านค้าหรือหมายเหตุ" placeholder="ค้นหาร้านค้า / โน้ต">
-        <select id="ex-filter-type" class="input text-xs" aria-label="กรองตามประเภท">
-          <option value="all">ทุกประเภท</option>
-          <option value="expense">เฉพาะรายจ่าย</option>
-          <option value="income">เฉพาะรายรับ</option>
-        </select>
-        <select id="ex-filter-cat" class="input text-xs" aria-label="กรองตามหมวดหมู่"><option value="">ทุกหมวดหมู่</option></select>
+
+      <div id="ex-history-sync-warn" class="fin-sync-warn hidden" role="status"></div>
+      <div id="ex-drill-banner" class="hidden flex flex-wrap items-center gap-2"></div>
+
+      <div class="tx-filter-panel" role="search" aria-label="ค้นหาและกรองรายการ">
+        <div class="tx-search-wrap">
+          <span class="tx-search-icon" aria-hidden="true">${iconSvg('search', { size: 15 })}</span>
+          <input id="ex-search" type="search" class="input tx-search-input text-xs" aria-label="ค้นหาร้านค้า หมวดหมู่ หรือหมายเหตุ" placeholder="ค้นหาร้านค้า / ที่มา / หมวดหมู่ / หมายเหตุ">
+          <button type="button" id="ex-search-clear" class="tx-search-clear hidden" aria-label="ล้างคำค้นหา">${iconSvg('close', { size: 14 })}</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          <select id="ex-filter-type" class="input text-xs" aria-label="กรองตามประเภท">
+            <option value="all">ทุกประเภท</option>
+            <option value="expense">เฉพาะรายจ่าย</option>
+            <option value="income">เฉพาะรายรับ</option>
+            <option value="transfer">โอนระหว่างบัญชี</option>
+          </select>
+          <select id="ex-filter-cat" class="input text-xs" aria-label="กรองตามหมวดหมู่"><option value="">ทุกหมวดหมู่</option></select>
+          <input id="ex-filter-start" type="date" class="input text-xs" aria-label="ตั้งแต่วันที่" title="ตั้งแต่วันที่">
+          <input id="ex-filter-end" type="date" class="input text-xs" aria-label="ถึงวันที่" title="ถึงวันที่">
+        </div>
+        <div id="ex-filter-account-wrap" class="hidden">
+          <label class="lbl !mb-0.5 text-[11px]" for="ex-filter-account">กรองตามบัญชี (ข้อมูลเดิม)</label>
+          <select id="ex-filter-account" class="input text-xs" aria-label="กรองตามบัญชี"><option value="">ทุกบัญชี</option></select>
+        </div>
       </div>
+
+      <div id="ex-active-filters" class="tx-active-filters hidden" aria-label="ตัวกรองที่ใช้งานอยู่"></div>
+      <div id="ex-scope-summary" class="tx-scope-summary hidden tabular-nums"></div>
       <p id="ex-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
-      <div id="ex-list" class="tm-swipe-list tm-swipe-list--cards"></div>
+      <div id="ex-list"></div>
     </section>
   </div>`;
 
@@ -459,7 +670,12 @@ export function mountExpense(el) {
     if (!root?.isConnected || e.detail?.tab !== 'expense') return;
     const fid = String(e.detail?.focusId || '');
     if (fid === 'ex-list' || fid === 'ex-history') setExpenseTab('history');
-    else if (fid === 'ex-summary' || fid === 'ex-recurring-list') setExpenseTab('summary');
+    else if (fid === 'ex-reports' || fid === 'ex-finance-reports') setExpenseTab('reports');
+    else if (fid === 'ex-budgets' || fid === 'ex-budget-planner' || fid === 'ex-goals') {
+      budgetPlannerSubTab = fid === 'ex-goals' ? 'goals' : 'budget';
+      setExpenseTab('budgets');
+      renderExpense();
+    } else if (fid === 'ex-summary' || fid === 'ex-recurring-list') setExpenseTab('summary');
     else setExpenseTab('log');
   });
 
@@ -467,6 +683,382 @@ export function mountExpense(el) {
     const tabBtn = e.target.closest('[data-ex-tab]');
     if (tabBtn) {
       setExpenseTab(tabBtn.dataset.exTab);
+      return;
+    }
+    const openBudgetTabBtn = e.target.closest('[data-open-budget-tab]');
+    if (openBudgetTabBtn) {
+      budgetPlannerSubTab = openBudgetTabBtn.dataset.openBudgetTab === 'goals' ? 'goals' : 'budget';
+      const targetMonth = openBudgetTabBtn.dataset.openBudgetMonth || '';
+      if (/^\d{4}-\d{2}$/.test(targetMonth)) {
+        budgetPlannerMonth = targetMonth;
+      }
+      setExpenseTab('budgets');
+      renderExpense();
+      return;
+    }
+    const aiAskBtn = e.target.closest('[data-ai-ask]');
+    if (aiAskBtn) {
+      const prompt = String(aiAskBtn.dataset.aiAsk || '').trim();
+      if (prompt) {
+        import('./chatWidget.js')
+          .then(mod => mod.openChatWithPrompt?.(prompt, { autoSend: true }))
+          .catch(() => toast('ไม่สามารถเปิดผู้ช่วย AI ได้ในขณะนี้', 'err'));
+      }
+      return;
+    }
+    const intelActionBtn = e.target.closest('[data-intel-action]');
+    if (intelActionBtn) {
+      const actionType = intelActionBtn.dataset.intelAction;
+      if (actionType === 'open_reports') {
+        setExpenseTab('reports');
+        renderExpense();
+        return;
+      }
+      if (actionType === 'open_history') {
+        const catLabel = intelActionBtn.dataset.intelCat || '';
+        const rawCats = String(intelActionBtn.dataset.intelRaw || '').split('||').filter(Boolean);
+        const start = intelActionBtn.dataset.intelStart || '';
+        const end = intelActionBtn.dataset.intelEnd || '';
+        const label = intelActionBtn.dataset.intelLabel || '';
+        const sourceTab = ['summary', 'reports', 'budgets'].includes(activeExpenseTab) ? activeExpenseTab : null;
+        if (start && end) {
+          historyRangeFilter = { start, end, label, categoryLabel: catLabel, rawCategories: rawCats, sourceTab };
+        } else {
+          historyRangeFilter = null;
+        }
+        historyDateStart = '';
+        historyDateEnd = '';
+        historyAccountFilter = '';
+        if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+        if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+        if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+        if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'expense';
+        if ($r('#ex-filter-cat')) {
+          $r('#ex-filter-cat').value = !(start && end) && catLabel && EXPENSE_CATEGORIES.includes(catLabel) ? catLabel : '';
+        }
+        if ($r('#ex-search')) $r('#ex-search').value = '';
+        setExpenseTab('history');
+        renderExpense();
+        return;
+      }
+    }
+    const bpSubBtn = e.target.closest('[data-bp-subtab]');
+    if (bpSubBtn) {
+      budgetPlannerSubTab = bpSubBtn.dataset.bpSubtab === 'goals' ? 'goals' : 'budget';
+      renderExpense();
+      return;
+    }
+    const bpMonthShiftBtn = e.target.closest('[data-bp-month-shift]');
+    if (bpMonthShiftBtn) {
+      const delta = Number(bpMonthShiftBtn.dataset.bpMonthShift) || 0;
+      if (delta !== 0) {
+        budgetPlannerMonth = shiftMonth(budgetPlannerMonth, delta);
+        selectedMonth = budgetPlannerMonth;
+        if ($r('#ex-month')) $r('#ex-month').value = budgetPlannerMonth;
+        historyRangeFilter = null;
+        renderExpense();
+      }
+      return;
+    }
+    if (e.target.closest('[data-bp-add-budget]')) {
+      openSingleBudgetModal({ month: budgetPlannerMonth });
+      return;
+    }
+    if (e.target.closest('[data-bp-set-overall]')) {
+      const resolved = resolveMonthBudgets(state.expenseSettings || [], budgetPlannerMonth, EXPENSE_CATEGORIES);
+      openOverallBudgetModal({ month: budgetPlannerMonth, currentAmount: resolved.overall });
+      return;
+    }
+    if (e.target.closest('[data-bp-del-overall]')) {
+      await handleDeleteOverallBudget(budgetPlannerMonth);
+      return;
+    }
+    if (e.target.closest('[data-bp-copy-prev]')) {
+      await handleCopyPreviousMonthBudget(budgetPlannerMonth);
+      return;
+    }
+    const bpQuickCatBtn = e.target.closest('[data-bp-quick-cat]');
+    if (bpQuickCatBtn) {
+      const cat = bpQuickCatBtn.dataset.bpQuickCat;
+      const suggested = Math.ceil((Number(bpQuickCatBtn.dataset.bpQuickAmt) || 0) / 100) * 100;
+      openSingleBudgetModal({ month: budgetPlannerMonth, category: cat, amount: suggested > 0 ? suggested : '' });
+      return;
+    }
+    const bpEditCatBtn = e.target.closest('[data-bp-edit-cat]');
+    if (bpEditCatBtn) {
+      openSingleBudgetModal({
+        month: budgetPlannerMonth,
+        category: bpEditCatBtn.dataset.bpEditCat,
+        amount: bpEditCatBtn.dataset.bpEditAmt,
+        isEdit: true
+      });
+      return;
+    }
+    const bpDelCatBtn = e.target.closest('[data-bp-del-cat]');
+    if (bpDelCatBtn) {
+      await handleDeleteCategoryBudget(
+        budgetPlannerMonth,
+        bpDelCatBtn.dataset.bpDelCat,
+        bpDelCatBtn.dataset.bpDelDefault === '1'
+      );
+      return;
+    }
+    const bpDrillCatBtn = e.target.closest('[data-bp-drill-cat]');
+    if (bpDrillCatBtn) {
+      historyRangeFilter = {
+        start: bpDrillCatBtn.dataset.bpDrillStart,
+        end: bpDrillCatBtn.dataset.bpDrillEnd,
+        label: bpDrillCatBtn.dataset.bpDrillLabel || '',
+        categoryLabel: bpDrillCatBtn.dataset.bpDrillCat || '',
+        rawCategories: String(bpDrillCatBtn.dataset.bpDrillRaw || '').split('||').filter(Boolean),
+        sourceTab: 'budgets'
+      };
+      historyDateStart = '';
+      historyDateEnd = '';
+      historyAccountFilter = '';
+      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'expense';
+      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      if ($r('#ex-search')) $r('#ex-search').value = '';
+      setExpenseTab('history');
+      renderExpense();
+      return;
+    }
+    const glFilterBtn = e.target.closest('[data-gl-filter]');
+    if (glFilterBtn) {
+      goalFilter = glFilterBtn.dataset.glFilter === 'archived' ? 'archived' : 'active';
+      renderExpense();
+      return;
+    }
+    if (e.target.closest('[data-gl-new]')) {
+      openGoalModal(null);
+      return;
+    }
+    const glEditBtn = e.target.closest('[data-gl-edit]');
+    if (glEditBtn) {
+      const hit = extractSavingsGoals(state.expenseSettings || []).find(g => g.planId === glEditBtn.dataset.glEdit);
+      if (hit) openGoalModal(hit);
+      return;
+    }
+    const glEntryBtn = e.target.closest('[data-gl-add-entry]');
+    if (glEntryBtn) {
+      const hit = extractSavingsGoals(state.expenseSettings || []).find(g => g.planId === glEntryBtn.dataset.glAddEntry);
+      if (hit) openGoalEntryModal(hit, glEntryBtn.dataset.glEntryType === 'withdrawal' ? 'withdrawal' : 'contribution');
+      return;
+    }
+    const glHistoryBtn = e.target.closest('[data-gl-history]');
+    if (glHistoryBtn) {
+      const hit = extractSavingsGoals(state.expenseSettings || []).find(g => g.planId === glHistoryBtn.dataset.glHistory);
+      if (hit) openGoalHistoryModal(hit);
+      return;
+    }
+    const glArchiveBtn = e.target.closest('[data-gl-toggle-archive]');
+    if (glArchiveBtn) {
+      const hit = extractSavingsGoals(state.expenseSettings || []).find(g => g.planId === glArchiveBtn.dataset.glToggleArchive);
+      if (hit) await handleToggleArchiveGoal(hit);
+      return;
+    }
+    const glDeleteBtn = e.target.closest('[data-gl-delete]');
+    if (glDeleteBtn) {
+      const hit = extractSavingsGoals(state.expenseSettings || []).find(g => g.planId === glDeleteBtn.dataset.glDelete);
+      if (hit) await handleDeleteGoal(hit);
+      return;
+    }
+    const finPeriodBtn = e.target.closest('[data-fin-period]');
+    if (finPeriodBtn) {
+      const nextPeriod = finPeriodBtn.dataset.finPeriod;
+      if (nextPeriod === 'custom' && (!dashboardCustomStart || !dashboardCustomEnd)) {
+        const nowStr = localDateStr();
+        dashboardCustomStart = `${nowStr.slice(0, 7)}-01`;
+        dashboardCustomEnd = nowStr;
+      }
+      dashboardPeriod = nextPeriod;
+      renderExpense();
+      return;
+    }
+    const finChartBtn = e.target.closest('[data-fin-chart]');
+    if (finChartBtn) {
+      dashboardChartMode = finChartBtn.dataset.finChart === 'net' ? 'net' : 'compare';
+      renderExpense();
+      return;
+    }
+    const repPeriodBtn = e.target.closest('[data-rep-period]');
+    if (repPeriodBtn) {
+      const nextPeriod = repPeriodBtn.dataset.repPeriod;
+      if (nextPeriod === 'custom' && (!reportCustomStart || !reportCustomEnd)) {
+        const nowStr = localDateStr();
+        reportCustomStart = `${nowStr.slice(0, 7)}-01`;
+        reportCustomEnd = nowStr;
+      }
+      reportPeriod = nextPeriod;
+      renderExpense();
+      return;
+    }
+    const repChartBtn = e.target.closest('[data-rep-chart]');
+    if (repChartBtn) {
+      const mode = repChartBtn.dataset.repChart;
+      reportChartMode = ['compare', 'net', 'prev_expense'].includes(mode) ? mode : 'compare';
+      renderExpense();
+      return;
+    }
+    const repCatModeBtn = e.target.closest('[data-rep-cat-mode]');
+    if (repCatModeBtn) {
+      reportCategoryMode = repCatModeBtn.dataset.repCatMode === 'income' ? 'income' : 'expense';
+      renderExpense();
+      return;
+    }
+    const repDrillCat = e.target.closest('[data-rep-drill-cat]');
+    if (repDrillCat) {
+      historyRangeFilter = {
+        start: repDrillCat.dataset.repDrillStart,
+        end: repDrillCat.dataset.repDrillEnd,
+        label: repDrillCat.dataset.repDrillLabel || '',
+        categoryLabel: repDrillCat.dataset.repDrillCat || '',
+        rawCategories: String(repDrillCat.dataset.repDrillRaw || '').split('||').filter(Boolean),
+        sourceTab: 'reports'
+      };
+      historyDateStart = '';
+      historyDateEnd = '';
+      historyAccountFilter = '';
+      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = repDrillCat.dataset.repDrillType === 'income' ? 'income' : 'expense';
+      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      if ($r('#ex-search')) $r('#ex-search').value = '';
+      setExpenseTab('history');
+      renderExpense();
+      return;
+    }
+    const repViewAll = e.target.closest('[data-rep-view-all]');
+    if (repViewAll) {
+      historyRangeFilter = {
+        start: repViewAll.dataset.repDrillStart,
+        end: repViewAll.dataset.repDrillEnd,
+        label: repViewAll.dataset.repDrillLabel || '',
+        categoryLabel: '',
+        rawCategories: [],
+        sourceTab: 'reports'
+      };
+      historyDateStart = '';
+      historyDateEnd = '';
+      historyAccountFilter = '';
+      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      if ($r('#ex-search')) $r('#ex-search').value = '';
+      setExpenseTab('history');
+      renderExpense();
+      return;
+    }
+    const finAddBtn = e.target.closest('[data-fin-add]');
+    if (finAddBtn) {
+      prefillExpenseForm({ type: finAddBtn.dataset.finAdd === 'income' ? 'income' : 'expense' });
+      return;
+    }
+    const finEditBtn = e.target.closest('[data-fin-edit]');
+    if (finEditBtn) {
+      const hit = (state.expenses || []).find(x => x.id === finEditBtn.dataset.finEdit);
+      if (hit) startEdit(hit);
+      return;
+    }
+    const finDrillCat = e.target.closest('[data-fin-drill-cat]');
+    if (finDrillCat) {
+      historyRangeFilter = {
+        start: finDrillCat.dataset.finDrillStart,
+        end: finDrillCat.dataset.finDrillEnd,
+        label: finDrillCat.dataset.finDrillLabel || '',
+        categoryLabel: finDrillCat.dataset.finDrillCat || '',
+        rawCategories: String(finDrillCat.dataset.finDrillRaw || '').split('||').filter(Boolean),
+        sourceTab: 'summary'
+      };
+      historyDateStart = '';
+      historyDateEnd = '';
+      historyAccountFilter = '';
+      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'expense';
+      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      if ($r('#ex-search')) $r('#ex-search').value = '';
+      setExpenseTab('history');
+      renderExpense();
+      return;
+    }
+    const finViewAll = e.target.closest('[data-fin-view-all]');
+    if (finViewAll) {
+      historyRangeFilter = {
+        start: finViewAll.dataset.finDrillStart,
+        end: finViewAll.dataset.finDrillEnd,
+        label: finViewAll.dataset.finDrillLabel || '',
+        categoryLabel: '',
+        rawCategories: [],
+        sourceTab: 'summary'
+      };
+      historyDateStart = '';
+      historyDateEnd = '';
+      historyAccountFilter = '';
+      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      if ($r('#ex-search')) $r('#ex-search').value = '';
+      setExpenseTab('history');
+      renderExpense();
+      return;
+    }
+    const drillBackBtn = e.target.closest('[data-ex-drill-back]');
+    if (drillBackBtn) {
+      const targetTab = drillBackBtn.dataset.exDrillBack;
+      historyRangeFilter = null;
+      if (['summary', 'reports', 'budgets'].includes(targetTab)) {
+        setExpenseTab(targetTab);
+        renderExpense();
+      }
+      return;
+    }
+    if (e.target.closest('#ex-drill-clear')) {
+      historyRangeFilter = null;
+      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+      renderExpense();
+      return;
+    }
+    if (e.target.closest('#ex-search-clear')) {
+      if ($r('#ex-search')) {
+        $r('#ex-search').value = '';
+        $r('#ex-search').focus();
+      }
+      renderExpense();
+      return;
+    }
+    const removeChipBtn = e.target.closest('[data-ex-clear-filter]');
+    if (removeChipBtn) {
+      const key = removeChipBtn.dataset.exClearFilter;
+      if (key === 'search' && $r('#ex-search')) $r('#ex-search').value = '';
+      else if (key === 'type' && $r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+      else if (key === 'category' && $r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+      else if (key === 'account') {
+        historyAccountFilter = '';
+        if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+      } else if (key === 'range') {
+        historyDateStart = '';
+        historyDateEnd = '';
+        if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+        if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+      } else if (key === 'drill' || key === 'drill-cat') {
+        historyRangeFilter = null;
+      }
+      renderExpense();
+      return;
+    }
+    if (e.target.closest('#ex-filter-clear-all, [data-ex-clear-all]')) {
+      clearHistoryFilters();
+      renderExpense();
       return;
     }
     const quickChip = e.target.closest('[data-ex-quick]');
@@ -477,9 +1069,10 @@ export function mountExpense(el) {
     }
     const typeBtn = e.target.closest('[data-ex-type]');
     if (typeBtn) {
-      txType = typeBtn.dataset.exType === 'income' ? 'income' : 'expense';
+      txType = normalizeTransactionType(typeBtn.dataset.exType);
       manualCategoryTouched = false;
-      updateTypeUi(readDefaultCategoryForType(txType));
+      clearFormErrors();
+      updateTypeUi(txType === 'transfer' ? TRANSFER_CATEGORY : readDefaultCategoryForType(txType));
       applyManualCategorySuggestion();
       return;
     }
@@ -527,7 +1120,7 @@ export function mountExpense(el) {
           cancelText: 'ยกเลิก',
           danger: true
         });
-        if (ok && isAuthEpochCurrent(epoch, uid)) deleteRecurringPlan(plan, { uid, epoch });
+        if (ok && isAuthEpochCurrent(epoch, uid)) await deleteRecurringPlan(plan, { uid, epoch });
       }
       return;
     }
@@ -571,32 +1164,51 @@ export function mountExpense(el) {
       const id = delBtn.dataset.exDel;
       const hit = (state.expenses || []).find(x => x.id === id);
       if (!hit) return;
-      const monthLabel = hit.date ? hit.date.slice(0, 7) : selectedMonth;
-      const catLabel = hit.category || 'อื่น ๆ';
-      const impactNotes = [
-        `• ยอดสรุปประจำเดือน ${monthLabel}${hit.type !== 'income' ? ` และงบประมาณหมวด “${catLabel}”` : ''} จะถูกคำนวณใหม่`,
-        '• รายงานภาพรวมและไฟล์ส่งออก PDF / CSV จะอัปเดตตาม',
-        ...(hit.source === 'recurring' ? ['• รายการนี้เกิดจาก “รายจ่ายประจำ” — การลบรายการนี้จะไม่ลบแผนรายจ่ายประจำรอบถัดไป'] : [])
-      ].join('\n');
       const uid = state.uid;
       const epoch = getAuthEpoch();
       if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+      const typeMeta = getTransactionTypeMeta(hit.type);
+      const catLabel = normalizeFinanceCategoryLabel(hit.category, hit.type);
+      const titleLabel = getTransactionTitle(hit);
+      const monthLabel = hit.date ? hit.date.slice(0, 7) : selectedMonth;
+      const impactNotes = hit.type === 'transfer'
+        ? [
+            '• รายการนี้เป็นรายการโอนระหว่างบัญชี — การลบจะไม่กระทบยอดรายรับ–รายจ่ายรวมบนภาพรวม',
+            '• ประวัติรายรับ-รายจ่ายและไฟล์ส่งออก CSV จะอัปเดตตาม'
+          ].join('\n')
+        : [
+            `• ยอดสรุปภาพรวมเดือน ${monthLabel}${hit.type !== 'income' ? ` และงบประมาณหมวด “${catLabel}”` : ''} จะถูกคำนวณใหม่`,
+            '• กราฟแนวโน้ม ข้อสังเกตทางการเงิน และไฟล์ส่งออก CSV จะอัปเดตตาม',
+            ...(hit.source === 'recurring' ? ['• รายการนี้เกิดจาก “รายจ่ายประจำ” — การลบจะไม่ลบแผนรายจ่ายประจำรอบถัดไป'] : [])
+          ].join('\n');
       const ok = await confirmDialog({
-        title: 'ลบรายการรายรับ-รายจ่าย?',
-        message: `ลบรายการ “${hit.merchant || catLabel} (${fmtMoney(hit.amount)} ฿)” ?\n\nผลกระทบ:\n${impactNotes}`,
+        title: `ลบรายการ${typeMeta.label}?`,
+        message: `ลบรายการ “${titleLabel}” (${typeMeta.sign}${fmtMoney(hit.amount)} ฿ · ${fmtDate(hit.date)}) ?\n\nผลกระทบ:\n${impactNotes}`,
         confirmText: 'ลบรายการ',
         cancelText: 'ยกเลิก',
         danger: true
       });
       if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-      try {
-        const deleted = await deleteTransactionRecord(hit.id, hit.date, { uid, epoch });
-        if (!deleted || !isAuthEpochCurrent(epoch, uid)) return;
-        if (editing?.id === hit.id) resetForm();
-        toast('ลบรายการแล้ว');
-      } catch (err) {
-        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
-      }
+      await expenseSubmitLock.run(`delete:${hit.id}`, async () => {
+        if (delBtn.isConnected) delBtn.disabled = true;
+        try {
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          const currentHit = (state.expenses || []).find(x => x.id === hit.id);
+          if (!currentHit) {
+            toast('ไม่พบรายการนี้ในบัญชีปัจจุบันแล้ว', 'err');
+            return;
+          }
+          const deleted = await deleteTransactionRecord(hit.id, hit.date, { uid, epoch });
+          if (!deleted || !isAuthEpochCurrent(epoch, uid)) return;
+          if (editing?.id === hit.id) resetForm();
+          toast('ลบรายการแล้ว');
+          renderExpense();
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+        } finally {
+          if (delBtn.isConnected) delBtn.disabled = false;
+        }
+      });
     }
   });
 
@@ -610,9 +1222,12 @@ export function mountExpense(el) {
   });
 
   $r('#ex-save').addEventListener('click', saveManualForm);
+  $r('#ex-amount').addEventListener('input', () => clearFieldError('amount'));
+  $r('#ex-date').addEventListener('input', () => clearFieldError('date'));
+  $r('#ex-time').addEventListener('input', () => clearFieldError('time'));
   $r('#ex-category').addEventListener('change', () => { manualCategoryTouched = true; });
-  $r('#ex-merchant').addEventListener('input', applyManualCategorySuggestion);
-  $r('#ex-note').addEventListener('input', applyManualCategorySuggestion);
+  $r('#ex-merchant').addEventListener('input', () => { clearFieldError('merchant'); applyManualCategorySuggestion(); });
+  $r('#ex-note').addEventListener('input', () => { clearFieldError('note'); applyManualCategorySuggestion(); });
   $r('#ex-statement-parse').addEventListener('click', processStatementPaste);
   $r('#ex-pending-clear').addEventListener('click', clearPendingStatement);
   $r('#ex-pending-import').addEventListener('click', importSelectedStatementItems);
@@ -647,7 +1262,57 @@ export function mountExpense(el) {
   $r('#ex-export-csv').addEventListener('click', exportMonthCsv);
   $r('#ex-month').addEventListener('change', () => {
     selectedMonth = $r('#ex-month').value || localDateStr().slice(0, 7);
+    budgetPlannerMonth = selectedMonth;
+    historyRangeFilter = null;
+    if (dashboardPeriod === 'prev_month' || dashboardPeriod === 'today' || dashboardPeriod === 'week') {
+      dashboardPeriod = 'month';
+    }
     renderExpense();
+  });
+  root.addEventListener('change', e => {
+    if (e.target.id === 'fin-custom-start') {
+      dashboardCustomStart = e.target.value;
+      renderExpense();
+    } else if (e.target.id === 'fin-custom-end') {
+      dashboardCustomEnd = e.target.value;
+      renderExpense();
+    } else if (e.target.id === 'rep-custom-start') {
+      reportCustomStart = e.target.value;
+      renderExpense();
+    } else if (e.target.id === 'rep-custom-end') {
+      reportCustomEnd = e.target.value;
+      renderExpense();
+    } else if (e.target.id === 'ex-filter-start') {
+      historyDateStart = e.target.value;
+      if (historyDateStart) historyRangeFilter = null;
+      renderExpense();
+    } else if (e.target.id === 'ex-filter-end') {
+      historyDateEnd = e.target.value;
+      if (historyDateEnd) historyRangeFilter = null;
+      renderExpense();
+    } else if (e.target.id === 'ex-filter-account') {
+      historyAccountFilter = e.target.value;
+      renderExpense();
+    }
+  });
+  root.addEventListener('keydown', e => {
+    const tab = e.target.closest('[role="tab"]');
+    if (!tab) return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const list = tab.closest('[role="tablist"]');
+    if (!list) return;
+    const tabs = [...list.querySelectorAll('[role="tab"]:not([disabled])')];
+    const idx = tabs.indexOf(tab);
+    if (idx < 0 || tabs.length < 2) return;
+    e.preventDefault();
+    let nextIdx = idx;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabs.length - 1;
+    const nextTab = tabs[nextIdx];
+    nextTab?.click();
+    nextTab?.focus?.();
   });
   $r('#ex-date').addEventListener('change', renderExpense);
   ['ex-search', 'ex-filter-type', 'ex-filter-cat'].forEach(id => {
@@ -659,7 +1324,89 @@ export function mountExpense(el) {
   renderExpense();
 }
 
+function clearHistoryFilters() {
+  historyRangeFilter = null;
+  historyDateStart = '';
+  historyDateEnd = '';
+  historyAccountFilter = '';
+  if ($r('#ex-search')) $r('#ex-search').value = '';
+  if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+  if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
+  if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+  if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+  if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+}
+
+function clearFieldError(field) {
+  if (!root) return;
+  const map = {
+    amount: ['#ex-amount', '#ex-err-amount'],
+    date: ['#ex-date', '#ex-err-date'],
+    time: ['#ex-time', '#ex-err-time'],
+    merchant: ['#ex-merchant', '#ex-err-merchant'],
+    note: ['#ex-note', '#ex-err-note']
+  };
+  const pair = map[field];
+  if (!pair) return;
+  const inp = $r(pair[0]);
+  const errEl = $r(pair[1]);
+  if (inp) {
+    inp.classList.remove('tx-invalid-input');
+    if (typeof inp.removeAttribute === 'function') inp.removeAttribute('aria-invalid');
+    else if (inp.attrs) delete inp.attrs['aria-invalid'];
+  }
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+}
+
+function clearFormErrors() {
+  ['amount', 'date', 'time', 'merchant', 'note'].forEach(clearFieldError);
+  const banner = root ? $r('#ex-form-error') : null;
+  if (banner) {
+    banner.innerHTML = '';
+    banner.classList.add('hidden');
+  }
+}
+
+function showFormValidationErrors(errors = {}) {
+  clearFormErrors();
+  const fieldIds = {
+    amount: ['#ex-amount', '#ex-err-amount'],
+    date: ['#ex-date', '#ex-err-date'],
+    time: ['#ex-time', '#ex-err-time'],
+    merchant: ['#ex-merchant', '#ex-err-merchant'],
+    note: ['#ex-note', '#ex-err-note']
+  };
+  let firstInput = null;
+  for (const [key, msg] of Object.entries(errors)) {
+    const pair = fieldIds[key];
+    if (!pair || !msg) continue;
+    const inp = $r(pair[0]);
+    const errEl = $r(pair[1]);
+    if (inp) {
+      inp.classList.add('tx-invalid-input');
+      inp.setAttribute?.('aria-invalid', 'true');
+      if (!firstInput) firstInput = inp;
+    }
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    }
+  }
+  firstInput?.focus?.({ preventScroll: false });
+}
+
+function showFormAlert(message) {
+  const banner = root ? $r('#ex-form-error') : null;
+  if (!banner) return;
+  banner.innerHTML = `${iconSvg('alert', { size: 15, className: 'shrink-0 mt-0.5' })}<span>${esc(message)}</span>`;
+  banner.classList.remove('hidden');
+}
+
 function readDefaultCategoryForType(type) {
+  if (type === 'transfer') return TRANSFER_CATEGORY;
   const defaults = readQuickDefaults(state.uid);
   const cats = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const preferred = type === 'income' ? defaults.incomeCategory : defaults.expenseCategory;
@@ -678,17 +1425,23 @@ export function prefillExpenseForm(preset = {}) {
   if (!root) return;
   setExpenseTab('log');
   editing = null;
-  txType = preset.type === 'income' ? 'income' : 'expense';
-  manualCategoryTouched = Boolean(preset.category);
-  const cats = txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-  const preferredCat = cats.includes(preset.category) ? preset.category : readDefaultCategoryForType(txType);
+  clearFormErrors();
+  txType = normalizeTransactionType(preset.type);
+  manualCategoryTouched = Boolean(preset.category) || txType === 'transfer';
+  const cats = txType === 'income' ? INCOME_CATEGORIES : txType === 'transfer' ? [TRANSFER_CATEGORY] : EXPENSE_CATEGORIES;
+  const preferredCat = txType === 'transfer'
+    ? TRANSFER_CATEGORY
+    : (cats.includes(preset.category) ? preset.category : readDefaultCategoryForType(txType));
   updateTypeUi(preferredCat);
   if ($r('#ex-amount')) $r('#ex-amount').value = preset.amount > 0 ? String(preset.amount) : '';
   if ($r('#ex-date')) $r('#ex-date').value = preset.date || localDateStr();
   if ($r('#ex-time')) $r('#ex-time').value = preset.time || nowTimeStr();
-  if ($r('#ex-merchant')) $r('#ex-merchant').value = preset.merchant || '';
+  if ($r('#ex-merchant')) $r('#ex-merchant').value = preset.merchant || preset.payee || '';
   if ($r('#ex-note')) $r('#ex-note').value = preset.note || '';
-  if ($r('#ex-optional-fields')) $r('#ex-optional-fields').open = Boolean(preset.merchant || preset.note);
+  if ($r('#ex-edit-banner')) {
+    $r('#ex-edit-banner').innerHTML = '';
+    $r('#ex-edit-banner').classList.add('hidden');
+  }
   $r('#ex-save').innerHTML = `${iconSvg('check', { size: 15 })} บันทึกรายการ`;
   $r('#ex-cancel').classList.add('hidden');
   renderExpense();
@@ -723,13 +1476,48 @@ function updateTypeUi(preferredCategory = null) {
     b.className = `tm-seg-btn${active ? ' is-active' : ''}`;
     b.setAttribute('aria-selected', String(active));
   });
-  const cats = txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-  const cur = preferredCategory && cats.includes(preferredCategory) ? preferredCategory : $r('#ex-category').value;
-  $r('#ex-category').innerHTML = cats.map(c => `<option value="${esc(c)}">${CAT_ICONS[c] || '💸'} ${esc(c)}</option>`).join('');
-  if (cats.includes(cur)) $r('#ex-category').value = cur;
+  const isTransfer = txType === 'transfer';
+  const catWrap = $r('#ex-category-wrap');
+  const transferNote = $r('#ex-transfer-note');
+  const merchantLbl = $r('#ex-merchant-lbl');
+  const merchantInp = $r('#ex-merchant');
+  const catSel = $r('#ex-category');
+
+  if (catWrap) catWrap.classList.toggle('hidden', isTransfer);
+  if (transferNote) transferNote.classList.toggle('hidden', !isTransfer);
+  if (merchantLbl) {
+    merchantLbl.textContent = isTransfer
+      ? 'รายละเอียดการโอน (จาก/ไปบัญชี)'
+      : txType === 'income'
+        ? 'ที่มาของรายรับ / ผู้จ่าย'
+        : 'ร้านค้า / ผู้รับเงิน';
+  }
+  if (merchantInp) {
+    merchantInp.placeholder = isTransfer
+      ? 'เช่น โอนจากกสิกรไปบัญชีออม'
+      : txType === 'income'
+        ? 'เช่น เงินเดือน, ฟรีแลนซ์, คืนเงิน'
+        : 'เช่น 7-Eleven, ค่าอาหาร, Grab';
+  }
+
+  if (catSel) {
+    if (isTransfer) {
+      catSel.innerHTML = `<option value="${esc(TRANSFER_CATEGORY)}">↔️ ${esc(TRANSFER_CATEGORY)}</option>`;
+      catSel.value = TRANSFER_CATEGORY;
+    } else {
+      const cats = txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+      const cur = preferredCategory && cats.includes(preferredCategory) ? preferredCategory : catSel.value;
+      const extraOpt = preferredCategory && !cats.includes(preferredCategory) ? preferredCategory : '';
+      const opts = extraOpt ? [...cats, extraOpt] : cats;
+      catSel.innerHTML = opts.map(c => `<option value="${esc(c)}">${CAT_ICONS[c] || getFinanceCategoryIcon(c)} ${esc(c)}</option>`).join('');
+      if (opts.includes(cur)) catSel.value = cur;
+      else if (extraOpt) catSel.value = extraOpt;
+    }
+  }
 }
 
 function applyManualCategorySuggestion() {
+  if (txType === 'transfer') return;
   const category = $r('#ex-category');
   const merchant = $r('#ex-merchant')?.value.trim();
   const note = $r('#ex-note')?.value.trim();
@@ -758,70 +1546,166 @@ export function resetExpenseToToday() {
 function resetForm() {
   editing = null;
   manualCategoryTouched = false;
+  clearFormErrors();
   applyExpenseQuickDefaults();
-  $r('#ex-amount').value = '';
-  $r('#ex-date').value = localDateStr();
-  $r('#ex-time').value = nowTimeStr();
-  $r('#ex-merchant').value = '';
-  $r('#ex-note').value = '';
-  if ($r('#ex-optional-fields')) $r('#ex-optional-fields').open = false;
-  $r('#ex-save').innerHTML = `${iconSvg('check', { size: 15 })} บันทึกรายการ`;
-  $r('#ex-cancel').classList.add('hidden');
+  if ($r('#ex-amount')) $r('#ex-amount').value = '';
+  if ($r('#ex-date')) $r('#ex-date').value = localDateStr();
+  if ($r('#ex-time')) $r('#ex-time').value = nowTimeStr();
+  if ($r('#ex-merchant')) $r('#ex-merchant').value = '';
+  if ($r('#ex-note')) $r('#ex-note').value = '';
+  if ($r('#ex-edit-banner')) {
+    $r('#ex-edit-banner').innerHTML = '';
+    $r('#ex-edit-banner').classList.add('hidden');
+  }
+  if ($r('#ex-save')) {
+    $r('#ex-save').disabled = false;
+    $r('#ex-save').innerHTML = `${iconSvg('check', { size: 15 })} บันทึกรายการ`;
+  }
+  if ($r('#ex-cancel')) $r('#ex-cancel').classList.add('hidden');
   clearOcrStatus();
 }
 
 function startEdit(item) {
+  if (!item || !root) return;
   setExpenseTab('log');
-  editing = { id: item.id, oldMonth: (item.date || localDateStr()).slice(0, 7) };
-  txType = item.type === 'income' ? 'income' : 'expense';
+  clearFormErrors();
+  editing = {
+    id: item.id,
+    oldMonth: (item.date || localDateStr()).slice(0, 7),
+    ownerUid: state.uid || null,
+    original: { ...item }
+  };
+  txType = normalizeTransactionType(item.type);
   manualCategoryTouched = true;
-  updateTypeUi();
+  const normalizedCat = normalizeFinanceCategoryLabel(item.category, txType);
+  const preferredCat = txType === 'transfer'
+    ? TRANSFER_CATEGORY
+    : (item.category && (EXPENSE_CATEGORIES.includes(item.category) || INCOME_CATEGORIES.includes(item.category))
+        ? item.category
+        : normalizedCat);
+  updateTypeUi(preferredCat);
   $r('#ex-amount').value = item.amount ?? '';
-  $r('#ex-category').value = item.category || (txType === 'income' ? 'อื่น ๆ' : 'อาหาร');
+  if (txType !== 'transfer') $r('#ex-category').value = preferredCat;
   $r('#ex-date').value = item.date || localDateStr();
   $r('#ex-time').value = item.time || '';
-  $r('#ex-merchant').value = item.merchant || '';
+  $r('#ex-merchant').value = item.merchant || item.payee || '';
   $r('#ex-note').value = item.note || '';
-  if ($r('#ex-optional-fields')) $r('#ex-optional-fields').open = Boolean(item.merchant || item.note);
+  const banner = $r('#ex-edit-banner');
+  if (banner) {
+    const typeMeta = getTransactionTypeMeta(txType);
+    const sourceLabel = getTransactionSourceLabel(item.source);
+    const title = getTransactionTitle(item);
+    banner.innerHTML = `
+      <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+        <span class="tx-type-badge is-${typeMeta.key}">${esc(typeMeta.label)}</span>
+        <span class="font-semibold truncate">กำลังแก้ไข: ${esc(title)}</span>
+        <span class="text-[11px] opacity-80">(${esc(fmtDate(item.date))}${item.source && item.source !== 'manual' ? ` · ${esc(sourceLabel)}` : ''})</span>
+      </div>`;
+    banner.classList.remove('hidden');
+  }
   $r('#ex-save').innerHTML = `${iconSvg('save', { size: 15 })} บันทึกการแก้ไข`;
   $r('#ex-cancel').classList.remove('hidden');
   root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $r('#ex-amount')?.focus({ preventScroll: true });
 }
 
-function saveManualForm() {
-  const amount = Number($r('#ex-amount').value);
-  const date = $r('#ex-date').value;
-  if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('กรอกจำนวนเงินให้ถูกต้องก่อนค่ะ (ไม่เกิน 100,000,000 บาท)', 'err');
-  if (!isValidCalendarDate(date)) return toast('เลือกวันที่ให้ถูกต้องก่อนค่ะ', 'err');
+async function saveManualForm() {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+  if (guardPreviewWrite('การบันทึกรายรับ-รายจ่าย')) return;
 
-  const record = {
-    id: editing ? editing.id : 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+  const prevEdit = editing;
+  if (prevEdit?.ownerUid && prevEdit.ownerUid !== uid) {
+    resetForm();
+    showFormAlert('ไม่สามารถแก้ไขรายการของบัญชีอื่นได้ ระบบล้างฟอร์มเพื่อความปลอดภัยแล้ว');
+    toast('ไม่สามารถแก้ไขรายการของบัญชีอื่นได้', 'err');
+    return;
+  }
+
+  const validation = validateTransactionForm({
     type: txType,
-    amount: Math.round(amount * 100) / 100,
-    category: $r('#ex-category').value || 'อื่น ๆ',
-    date,
-    ...($r('#ex-time').value && { time: $r('#ex-time').value }),
-    merchant: $r('#ex-merchant').value.trim().slice(0, 120),
-    note: $r('#ex-note').value.trim().slice(0, 200),
-    source: 'manual',
-    createdAt: new Date().toISOString()
+    amountRaw: $r('#ex-amount')?.value ?? '',
+    date: $r('#ex-date')?.value ?? '',
+    time: $r('#ex-time')?.value ?? '',
+    category: $r('#ex-category')?.value || 'อื่น ๆ',
+    merchant: $r('#ex-merchant')?.value ?? '',
+    note: $r('#ex-note')?.value ?? ''
+  });
+
+  if (!validation.valid) {
+    showFormValidationErrors(validation.errors);
+    const firstMsg = Object.values(validation.errors)[0] || 'กรุณาตรวจสอบข้อมูลให้ถูกต้อง';
+    toast(firstMsg, 'err');
+    return;
+  }
+
+  clearFormErrors();
+  const clean = validation.sanitized;
+  const preservedSource = prevEdit?.original?.source && ['slip_ocr', 'statement', 'recurring'].includes(prevEdit.original.source)
+    ? prevEdit.original.source
+    : 'manual';
+  const record = {
+    id: prevEdit ? prevEdit.id : 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+    type: clean.type,
+    amount: clean.amount,
+    category: clean.category,
+    date: clean.date,
+    ...(clean.time && { time: clean.time }),
+    merchant: clean.merchant,
+    note: clean.note,
+    source: preservedSource,
+    createdAt: prevEdit?.original?.createdAt || new Date().toISOString()
   };
 
-  try {
-    if (!saveTransactionRecord(record, editing)) return;
-    saveQuickDefaults(state.uid, {
-      expenseType: record.type,
-      [record.type === 'income' ? 'incomeCategory' : 'expenseCategory']: record.category
-    });
-    if (record.type === 'expense' && record.merchant) {
-      rememberExpenseRules([{ keyword: record.merchant, category: record.category }]);
+  const saveBtn = $r('#ex-save');
+  await expenseSubmitLock.run('manual-save', async () => {
+    const idleHtml = prevEdit
+      ? `${iconSvg('save', { size: 15 })} บันทึกการแก้ไข`
+      : `${iconSvg('check', { size: 15 })} บันทึกรายการ`;
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = prevEdit ? 'กำลังอัปเดต…' : 'กำลังบันทึก…';
     }
-    toast(editing ? 'อัปเดตรายการแล้ว' : (txType === 'income' ? 'บันทึกรายรับแล้ว 💰' : 'บันทึกรายจ่ายแล้ว 💸'));
-    resetForm();
-    if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
-  } catch (err) {
-    toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
-  }
+    try {
+      const saved = await saveTransactionRecord(record, prevEdit, { uid, epoch });
+      if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
+      if (record.type !== 'transfer') {
+        saveQuickDefaults(uid, {
+          expenseType: record.type,
+          [record.type === 'income' ? 'incomeCategory' : 'expenseCategory']: record.category
+        });
+      }
+      if (record.type === 'expense' && record.merchant) {
+        await rememberExpenseRules([{ keyword: record.merchant, category: record.category }], { uid, epoch });
+      }
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      const doneMsg = prevEdit
+        ? 'อัปเดตรายการแล้ว'
+        : record.type === 'income'
+          ? 'บันทึกรายรับแล้ว 💰'
+          : record.type === 'transfer'
+            ? 'บันทึกรายการโอนเงินแล้ว ↔️'
+            : 'บันทึกรายจ่ายแล้ว 💸';
+      toast(doneMsg);
+      resetForm();
+      if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
+      renderExpense();
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) {
+        const msg = err?.message || 'เกิดข้อผิดพลาดระหว่างบันทึกข้อมูล';
+        showFormAlert(`บันทึกไม่สำเร็จ: ${msg} — ข้อมูลในฟอร์มยังอยู่ครบ กรุณาลองใหม่อีกครั้ง`);
+        toast('บันทึกไม่สำเร็จ: ' + msg, 'err');
+      }
+    } finally {
+      if (saveBtn?.isConnected) {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = editing
+          ? `${iconSvg('save', { size: 15 })} บันทึกการแก้ไข`
+          : (prevEdit && !editing ? `${iconSvg('check', { size: 15 })} บันทึกรายการ` : idleHtml);
+      }
+    }
+  });
 }
 
 function resolveSlipCategory(parsed) {
@@ -969,26 +1853,35 @@ function openBatchSlipsConfirmModal(results) {
     </p>
     ${failedItems.length ? `<div class="rounded-xl bg-rose-50 border border-rose-200 p-2 text-xs text-rose-700 mb-3">${failedItems.map(x => `<p>• ${esc(x.fileName)}: ${esc(x.error || 'อ่านไม่สำเร็จ')}</p>`).join('')}</div>` : ''}
     <div class="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
-      ${okItems.map(({ fileName, parsed }, idx) => `
-        <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2" data-ms-row="${idx}">
+      ${okItems.map(({ fileName, parsed }, idx) => {
+        const amtConf = parsed.confidence?.amount || (parsed.amount ? 'high' : 'none');
+        const amtBadgeCls = amtConf === 'high' ? 'text-green-700' : 'text-amber-700 font-semibold';
+        const amtBadgeText = parsed.amount
+          ? `${fmtMoney(parsed.amount)} ฿${amtConf === 'high' ? '' : ' · ตรวจยอด'}`
+          : 'กรุณากรอกยอดเงิน';
+        const hasWarn = Array.isArray(parsed.warnings) && parsed.warnings.length > 0;
+        return `
+        <div class="rounded-2xl border ${hasWarn ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200 bg-slate-50/70'} p-3 space-y-2" data-ms-row="${idx}">
           <label class="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
             <span class="flex items-center gap-2"><input type="checkbox" class="ms-chk" checked> สลิป ${idx + 1} (${esc(fileName)})</span>
-            <span class="text-[11px] ${parsed.amount ? 'text-green-700' : 'text-amber-700'}">${parsed.amount ? `${fmtMoney(parsed.amount)} ฿` : 'กรุณากรอกยอดเงิน'}</span>
+            <span class="text-[11px] ${amtBadgeCls}">${amtBadgeText}</span>
           </label>
+          ${hasWarn ? `<p class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">${esc(parsed.warnings.join(' · '))}</p>` : ''}
           <div class="grid grid-cols-2 gap-2">
             <div><label class="lbl" for="ms-amt-${idx}">ยอดเงิน (บาท) *</label><input id="ms-amt-${idx}" type="number" step="0.01" min="0" inputmode="decimal" class="input ms-amt text-xs font-bold text-rose-700" value="${parsed.amount ?? ''}" placeholder="0.00"></div>
             <div><label class="lbl" for="ms-cat-${idx}">หมวดหมู่</label><select id="ms-cat-${idx}" class="input ms-cat text-xs">${EXPENSE_CATEGORIES.map(c => `<option value="${esc(c)}" ${c === parsed.category ? 'selected' : ''}>${CAT_ICONS[c] || '💸'} ${esc(c)}</option>`).join('')}</select></div>
           </div>
           <div class="grid grid-cols-2 gap-2">
-            <div><label class="lbl" for="ms-date-${idx}">วันที่โอน</label><input id="ms-date-${idx}" type="date" class="input ms-date text-xs" value="${esc(parsed.date || localDateStr())}"></div>
-            <div><label class="lbl" for="ms-time-${idx}">เวลา</label><input id="ms-time-${idx}" type="time" class="input ms-time text-xs" value="${esc(parsed.time || nowTimeStr())}"></div>
+            <div><label class="lbl" for="ms-date-${idx}">วันที่โอน${parsed.detectedDate === false ? ' (ยังไม่แน่ใจ)' : ''}</label><input id="ms-date-${idx}" type="date" class="input ms-date text-xs" value="${esc(parsed.date || localDateStr())}"></div>
+            <div><label class="lbl" for="ms-time-${idx}">เวลา${parsed.detectedTime === false ? ' (ยังไม่แน่ใจ)' : ''}</label><input id="ms-time-${idx}" type="time" class="input ms-time text-xs" value="${esc(parsed.time || nowTimeStr())}"></div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input class="input ms-merchant text-xs" aria-label="ผู้รับเงินหรือร้านค้า" value="${esc(parsed.merchant || '')}" placeholder="ผู้รับเงิน / ร้านค้า">
             <input class="input ms-note text-xs" aria-label="หมายเหตุ / บันทึกช่วยจำ" value="${esc(parsed.note || '')}" placeholder="หมายเหตุ / บันทึกช่วยจำ">
           </div>
           ${parsed.rawText ? `<details class="tm-details text-[11px] text-slate-500"><summary class="tm-details-summary cursor-pointer"><span>ดูข้อความ OCR</span>${detailsToggleHtml({ compact: true })}</summary><pre class="mt-1 whitespace-pre-wrap max-h-24 overflow-y-auto">${esc(parsed.rawText)}</pre></details>` : ''}
-        </div>`).join('')}
+        </div>`;
+      }).join('')}
     </div>
     <div class="flex justify-end gap-2 mt-4">
       <button type="button" data-close class="btn btn-ghost">ยกเลิก</button>
@@ -1103,23 +1996,33 @@ export function openSlipConfirmModal(rawParsed) {
     <p class="text-xs text-green-800 bg-ok-soft rounded-xl px-3 py-2 mb-3">
       ประมวลผล OCR บนเครื่องของคุณเท่านั้น และล้างรูปภาพออกจากหน่วยความจำแล้ว — บันทึกเฉพาะข้อความ/ตัวเลขเป็น <b>รายจ่าย (Expense)</b>
     </p>
+    ${Array.isArray(parsed.warnings) && parsed.warnings.length ? `<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 mb-3 text-xs text-amber-800 space-y-0.5">
+      <p class="font-semibold">จุดที่ควรตรวจสอบก่อนบันทึก:</p>
+      ${parsed.warnings.map(w => `<p>• ${esc(w)}</p>`).join('')}
+    </div>` : ''}
     <div class="space-y-3">
       <div class="grid grid-cols-2 gap-2.5">
         <div>
-          <label class="lbl" for="sl-amount">ยอดเงินที่อ่านได้ (บาท) *</label>
+          <div class="flex items-center justify-between gap-1">
+            <label class="lbl" for="sl-amount">ยอดเงินที่อ่านได้ (บาท) *</label>
+            <span class="text-[11px] font-semibold ${parsed.confidence?.amount === 'high' ? 'text-emerald-700' : 'text-amber-700'}">${parsed.confidence?.amount === 'high' ? 'มั่นใจสูง' : (parsed.amount != null ? 'ควรตรวจ' : 'ต้องกรอก')}</span>
+          </div>
           <input id="sl-amount" type="number" step="0.01" min="0" inputmode="decimal" class="input font-bold text-rose-700" value="${parsed.amount ?? ''}" placeholder="0.00">
         </div>
         <div>
-          <label class="lbl" for="sl-category">หมวดหมู่รายจ่าย</label>
+          <div class="flex items-center justify-between gap-1">
+            <label class="lbl" for="sl-category">หมวดหมู่รายจ่าย</label>
+            <span class="text-[11px] ${parsed.category && parsed.category !== 'อื่น ๆ' ? 'text-emerald-700' : 'text-slate-500'}">${parsed.category && parsed.category !== 'อื่น ๆ' ? 'แนะนำอัตโนมัติ' : 'ยังไม่แน่ใจ'}</span>
+          </div>
           <select id="sl-category" class="input">${EXPENSE_CATEGORIES.map(c => `<option value="${esc(c)}" ${c === parsed.category ? 'selected' : ''}>${CAT_ICONS[c] || '💸'} ${esc(c)}</option>`).join('')}</select>
         </div>
       </div>
       <div class="grid grid-cols-2 gap-2.5">
-        <div><label class="lbl" for="sl-date">วันที่โอน</label><input id="sl-date" type="date" class="input" value="${esc(parsed.date || localDateStr())}"></div>
-        <div><label class="lbl" for="sl-time">เวลา</label><input id="sl-time" type="time" class="input" value="${esc(parsed.time || nowTimeStr())}"></div>
+        <div><label class="lbl" for="sl-date">วันที่โอน${parsed.detectedDate === false ? ' (ยังไม่พบบนสลิป)' : ''}</label><input id="sl-date" type="date" class="input" value="${esc(parsed.date || localDateStr())}"></div>
+        <div><label class="lbl" for="sl-time">เวลา${parsed.detectedTime === false ? ' (ยังไม่พบบนสลิป)' : ''}</label><input id="sl-time" type="time" class="input" value="${esc(parsed.time || nowTimeStr())}"></div>
       </div>
       <div>
-        <label class="lbl" for="sl-merchant">ผู้รับเงิน / ร้านค้า</label>
+        <label class="lbl" for="sl-merchant">ผู้รับเงิน / ร้านค้า${parsed.merchant ? '' : ' (ไม่พบในสลิป)'}</label>
         <input id="sl-merchant" class="input" value="${esc(parsed.merchant || '')}" placeholder="ระบุชื่อร้านค้าหรือผู้รับเงิน">
       </div>
       <div>
@@ -1158,51 +2061,53 @@ export function openSlipConfirmModal(rawParsed) {
   merchantInp?.addEventListener('input', resuggestSingle);
   noteInp?.addEventListener('input', resuggestSingle);
 
-  $('#sl-confirm', m.el).addEventListener('click', async () => {
-    const uid = state.uid;
-    const epoch = getAuthEpoch();
-    if (!uid || !m.isSessionCurrent()) {
-      m.close();
-      return;
-    }
-    const amount = Number($('#sl-amount', m.el).value);
-    const date = $('#sl-date', m.el).value;
-    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('กรุณากรอกยอดเงินที่ถูกต้อง (ไม่เกิน 100,000,000 บาท)', 'err');
-    if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ให้ถูกต้อง', 'err');
-
-    const record = {
-      id: 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-      type: 'expense',
-      amount: Math.round(amount * 100) / 100,
-      category: $('#sl-category', m.el).value || 'อื่น ๆ',
-      date,
-      ...($('#sl-time', m.el).value && { time: $('#sl-time', m.el).value }),
-      merchant: $('#sl-merchant', m.el).value.trim().slice(0, 120),
-      note: $('#sl-note', m.el).value.trim().slice(0, 200),
-      source: 'slip_ocr',
-      createdAt: new Date().toISOString()
-    };
-
-    if (guardPreviewWrite('การบันทึกสลิป')) return;
-    const btn = $('#sl-confirm', m.el);
-    btn.disabled = true;
-    try {
-      const saved = await saveTransactionRecord(record, null, { uid, epoch });
-      if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
-      const learnedRules = collectLearnedRulesFromRecord(record);
-      if (learnedRules.length) {
-        await rememberExpenseRules(learnedRules, { uid, epoch });
+  $('#sl-confirm', m.el).addEventListener('click', () => {
+    void expenseSubmitLock.run('slip-single', async () => {
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !m.isSessionCurrent()) {
+        m.close();
+        return;
       }
-      if (!isAuthEpochCurrent(epoch, uid)) return;
-      if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
-      toast(`บันทึกรายจ่าย ${fmtMoney(record.amount)} บาท แล้ว 💸`);
-      clearOcrStatus();
-      m.close();
-    } catch (err) {
-      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
-    } finally {
-      if (btn?.isConnected) btn.disabled = false;
-    }
+      const amount = Number($('#sl-amount', m.el).value);
+      const date = $('#sl-date', m.el).value;
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('กรุณากรอกยอดเงินที่ถูกต้อง (ไม่เกิน 100,000,000 บาท)', 'err');
+      if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ให้ถูกต้อง', 'err');
+
+      const record = {
+        id: 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+        type: 'expense',
+        amount: Math.round(amount * 100) / 100,
+        category: $('#sl-category', m.el).value || 'อื่น ๆ',
+        date,
+        ...($('#sl-time', m.el).value && { time: $('#sl-time', m.el).value }),
+        merchant: $('#sl-merchant', m.el).value.trim().slice(0, 120),
+        note: $('#sl-note', m.el).value.trim().slice(0, 200),
+        source: 'slip_ocr',
+        createdAt: new Date().toISOString()
+      };
+
+      if (guardPreviewWrite('การบันทึกสลิป')) return;
+      const btn = $('#sl-confirm', m.el);
+      if (btn) btn.disabled = true;
+      try {
+        const saved = await saveTransactionRecord(record, null, { uid, epoch });
+        if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
+        const learnedRules = collectLearnedRulesFromRecord(record);
+        if (learnedRules.length) {
+          await rememberExpenseRules(learnedRules, { uid, epoch });
+        }
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
+        toast(`บันทึกรายจ่าย ${fmtMoney(record.amount)} บาท แล้ว 💸`);
+        clearOcrStatus();
+        m.close();
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (btn?.isConnected) btn.disabled = false;
+      }
+    });
   });
 }
 
@@ -1379,29 +2284,31 @@ async function importSelectedStatementItems() {
 }
 
 function renderExpenseBudgets(month) {
-  const progress = calculateExpenseBudgets(state.expenses || [], expenseBudgets, month);
-  $r('#ex-budget-list').innerHTML = progress.length ? progress.map(item => {
+  const tracker = calculateMonthlyBudgetTracker(state.expenses || [], state.expenseSettings || [], month, EXPENSE_CATEGORIES);
+  const targetEl = $r('#ex-budget-list');
+  if (!targetEl) return;
+  targetEl.innerHTML = tracker.items.length ? tracker.items.map(item => {
     const over = item.status === 'over';
     const near = item.status === 'near';
-    const percent = Math.round((item.spent / item.amount) * 100);
     const tone = over ? 'text-rose-700 bg-rose-500' : near ? 'text-amber-700 bg-amber-500' : 'text-slate-600 bg-brand';
-    const message = over ? `เกินงบ ${fmtMoney(item.spent - item.amount)} ฿`
+    const message = over ? `เกินงบ ${fmtMoney(item.overAmount)} ฿`
       : near ? `ใกล้ถึงงบ · เหลือ ${fmtMoney(item.remaining)} ฿`
-        : `ใช้ไป ${fmtMoney(item.spent)} / ${fmtMoney(item.amount)} ฿`;
+        : `ใช้ไป ${fmtMoney(item.spent)} / ${fmtMoney(item.budget)} ฿`;
     return `<div class="space-y-1 tabular-nums">
       <div class="flex justify-between gap-2 text-xs"><b class="text-slate-700">${CAT_ICONS[item.category] || '💸'} ${esc(item.category)}</b><span class="${tone.split(' ')[0]}">${esc(message)}</span></div>
-      <div class="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full ${tone.split(' ')[1]}" style="width:${Math.min(100, percent)}%"></div></div>
+      <div class="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full ${tone.split(' ')[1]}" style="width:${Math.min(100, item.progressPct)}%"></div></div>
     </div>`;
   }).join('') : '<p class="text-xs text-slate-500">ยังไม่ได้ตั้งงบรายหมวดสำหรับเดือนนี้</p>';
 }
 
-function openExpenseBudgetEditor() {
+function openExpenseBudgetEditor(targetMonth = budgetPlannerMonth || selectedMonth) {
+  const resolved = resolveMonthBudgets(state.expenseSettings || [], targetMonth, EXPENSE_CATEGORIES);
   const fields = EXPENSE_CATEGORIES.map((category, index) => `
     <div><label class="lbl" for="ex-budget-${index}">${CAT_ICONS[category] || '💸'} ${esc(category)}</label>
-      <input id="ex-budget-${index}" type="number" min="0" max="100000000" step="0.01" inputmode="decimal" class="input" value="${expenseBudgets[category] ?? ''}" placeholder="ไม่ตั้งงบ"></div>`).join('');
+      <input id="ex-budget-${index}" type="number" min="0" max="100000000" step="0.01" inputmode="decimal" class="input" value="${resolved.categories[category] ?? ''}" placeholder="ไม่ตั้งงบ"></div>`).join('');
   const modal = openModal(`
-    <div class="flex justify-between items-center mb-3"><h3 class="font-bold text-lg">ตั้งงบรายเดือน</h3><button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button></div>
-    <p class="text-xs text-slate-500 mb-3">งบใช้กับเดือนที่เลือกในหน้ารายจ่าย และจะแจ้งเตือนเมื่อใช้ถึง 80% หรือเกินงบ</p>
+    <div class="flex justify-between items-center mb-3"><h3 class="font-bold text-lg">ตั้งงบรายเดือน (${esc(formatMonthLabelTh(targetMonth, { long: true }))})</h3><button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button></div>
+    <p class="text-xs text-slate-500 mb-3">บันทึกเป็นงบเฉพาะเดือนที่เลือก และจะแจ้งเตือนเมื่อใช้ถึง 80% หรือเกินงบ</p>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${fields}</div>
     <div class="flex justify-end gap-2 mt-4"><button data-close type="button" class="btn btn-ghost">${iconSvg('close', { size: 15 })} ยกเลิก</button><button id="ex-budget-save" type="button" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกงบ</button></div>`, { wide: true });
 
@@ -1424,17 +2331,15 @@ function openExpenseBudgetEditor() {
 
       const uid = state.uid;
       const epoch = getAuthEpoch();
-      const pendingChanges = [];
       const ops = [];
       for (const category of EXPENSE_CATEGORIES) {
-        const id = expenseSettingDocId('expense_budget', category);
-        if (next[category] && next[category] !== expenseBudgets[category]) {
-          const data = { kind: 'expense_budget', category, amount: next[category], updatedAt: new Date().toISOString() };
-          ops.push({ cost: 1, apply: batch => batch.set(userDoc(uid, 'settings', id), data) });
-          pendingChanges.push({ type: 'set', id, data });
-        } else if (!next[category] && expenseBudgets[category]) {
-          ops.push({ cost: 1, apply: batch => batch.delete(userDoc(uid, 'settings', id)) });
-          pendingChanges.push({ type: 'delete', id });
+        const id = monthlyBudgetDocId(targetMonth, category);
+        const existingMonthDocId = resolved.docIds[category] || null;
+        if (next[category]) {
+          const record = buildMonthlyBudgetPayload(targetMonth, category, next[category]);
+          ops.push({ type: 'replace', collection: 'settings', record });
+        } else if (existingMonthDocId) {
+          ops.push({ type: 'delete', collection: 'settings', id });
         }
       }
 
@@ -1442,16 +2347,12 @@ function openExpenseBudgetEditor() {
       if (btn) btn.disabled = true;
       try {
         if (ops.length) {
-          await commitChunkedOperations(ops, {
-            dbInstance: db,
-            isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-          });
+          await recordRepository.mutateMany(uid, ops);
         }
         if (!isAuthEpochCurrent(epoch, uid)) return;
-        for (const ch of pendingChanges) {
-          if (ch.type === 'set') updateExpenseSetting(ch.id, ch.data);
-          else removeExpenseSetting(ch.id);
-        }
+        for (const op of ops) op.type === 'delete'
+          ? removeExpenseSetting(op.id)
+          : updateExpenseSetting(op.record.id, op.record);
         modal.close();
         renderExpense();
         toast('บันทึกงบรายเดือนแล้ว');
@@ -1462,6 +2363,499 @@ function openExpenseBudgetEditor() {
         }
       }
     });
+  });
+}
+
+function openSingleBudgetModal({ month, category = '', amount = '', isEdit = false } = {}) {
+  const resolved = resolveMonthBudgets(state.expenseSettings || [], month, EXPENSE_CATEGORIES);
+  const existingCats = resolved.isMonthSpecific ? Object.keys(resolved.categories) : [];
+  const availableCats = isEdit ? [category] : EXPENSE_CATEGORIES;
+  const catOptions = availableCats.map(c =>
+    `<option value="${esc(c)}"${c === category ? ' selected' : ''}>${CAT_ICONS[c] || '💸'} ${esc(c)}${!isEdit && existingCats.includes(c) ? ' (มีงบแล้ว)' : ''}</option>`
+  ).join('');
+  const modal = openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="font-bold text-lg">${isEdit ? `แก้ไขงบหมวด ${esc(category)}` : 'เพิ่มงบประมาณหมวดหมู่'}</h3>
+      <button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+    </div>
+    <p class="text-xs text-slate-500 mb-3">เดือน: <b>${esc(formatMonthLabelTh(month, { long: true }))}</b></p>
+    <div id="bp-modal-err" class="tx-form-alert hidden mb-3" role="alert"></div>
+    <div class="space-y-3">
+      <div>
+        <label class="lbl" for="bp-cat-select">หมวดหมู่รายจ่าย *</label>
+        <select id="bp-cat-select" class="input"${isEdit ? ' disabled' : ''}>${catOptions}</select>
+      </div>
+      <div>
+        <label class="lbl" for="bp-cat-amount">วงเงินงบประมาณ (บาท) *</label>
+        <input id="bp-cat-amount" type="number" step="0.01" min="0" max="100000000" inputmode="decimal" class="input font-semibold" value="${esc(amount)}" placeholder="เช่น 5000">
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 mt-4">
+      <button data-close type="button" class="btn btn-ghost">ยกเลิก</button>
+      <button id="bp-cat-save" type="button" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกงบ</button>
+    </div>`);
+
+  $('#bp-cat-save', modal.el).addEventListener('click', () => {
+    void expenseSubmitLock.run(`bp-save:${month}`, async () => {
+      if (!modal.isSessionCurrent()) { modal.close(); return; }
+      if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+      if (guardPreviewWrite('การบันทึกงบประมาณรายเดือน')) return;
+      const chosenCat = isEdit ? category : $('#bp-cat-select', modal.el).value;
+      const rawAmt = $('#bp-cat-amount', modal.el).value;
+      const check = validateBudgetInput({
+        month,
+        category: chosenCat,
+        amount: rawAmt,
+        allowedCategories: EXPENSE_CATEGORIES,
+        existingCategories: existingCats,
+        isEdit
+      });
+      const errBox = $('#bp-modal-err', modal.el);
+      if (!check.valid) {
+        if (errBox) {
+          errBox.textContent = Object.values(check.errors)[0];
+          errBox.classList.remove('hidden');
+        }
+        return;
+      }
+      if (errBox) errBox.classList.add('hidden');
+      const record = buildMonthlyBudgetPayload(check.data.month, check.data.category, check.data.amount);
+      const btn = $('#bp-cat-save', modal.el);
+      if (btn) btn.disabled = true;
+      try {
+        await recordRepository.replace(modal.uid, 'settings', record);
+        if (!isAuthEpochCurrent(modal.epoch, modal.uid)) return;
+        updateExpenseSetting(record.id, record);
+        modal.close();
+        renderExpense();
+        toast(`${isEdit ? 'แก้ไข' : 'เพิ่ม'}งบหมวด “${check.data.category}” แล้ว`);
+      } catch (err) {
+        if (btn?.isConnected) btn.disabled = false;
+        if (!isSessionTransitionError(err)) toast(`บันทึกงบไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+      }
+    });
+  });
+}
+
+function openOverallBudgetModal({ month, currentAmount = null } = {}) {
+  const modal = openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="font-bold text-lg">${currentAmount !== null ? 'แก้ไขงบรวมทั้งเดือน' : 'ตั้งงบรวมทั้งเดือน'}</h3>
+      <button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+    </div>
+    <p class="text-xs text-slate-500 mb-3">งบรวมใช้เทียบกับรายจ่ายจริงทั้งหมดของเดือน <b>${esc(formatMonthLabelTh(month, { long: true }))}</b> (ไม่นับรายการโอนเงิน)</p>
+    <div id="bp-overall-err" class="tx-form-alert hidden mb-3" role="alert"></div>
+    <div>
+      <label class="lbl" for="bp-overall-amount">งบประมาณรวมทั้งเดือน (บาท) *</label>
+      <input id="bp-overall-amount" type="number" step="0.01" min="0" max="100000000" inputmode="decimal" class="input font-semibold" value="${currentAmount ?? ''}" placeholder="เช่น 20000">
+    </div>
+    <div class="flex justify-end gap-2 mt-4">
+      <button data-close type="button" class="btn btn-ghost">ยกเลิก</button>
+      <button id="bp-overall-save" type="button" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกงบรวม</button>
+    </div>`);
+
+  $('#bp-overall-save', modal.el).addEventListener('click', () => {
+    void expenseSubmitLock.run(`bp-overall:${month}`, async () => {
+      if (!modal.isSessionCurrent()) { modal.close(); return; }
+      if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+      if (guardPreviewWrite('การบันทึกงบรวมรายเดือน')) return;
+      const check = validateBudgetInput({
+        month,
+        category: OVERALL_BUDGET_KEY,
+        amount: $('#bp-overall-amount', modal.el).value,
+        isEdit: true
+      });
+      const errBox = $('#bp-overall-err', modal.el);
+      if (!check.valid) {
+        if (errBox) {
+          errBox.textContent = Object.values(check.errors)[0];
+          errBox.classList.remove('hidden');
+        }
+        return;
+      }
+      const record = buildMonthlyBudgetPayload(month, OVERALL_BUDGET_KEY, check.data.amount);
+      const btn = $('#bp-overall-save', modal.el);
+      if (btn) btn.disabled = true;
+      try {
+        await recordRepository.replace(modal.uid, 'settings', record);
+        if (!isAuthEpochCurrent(modal.epoch, modal.uid)) return;
+        updateExpenseSetting(record.id, record);
+        modal.close();
+        renderExpense();
+        toast('บันทึกงบรวมเดือนนี้แล้ว');
+      } catch (err) {
+        if (btn?.isConnected) btn.disabled = false;
+        if (!isSessionTransitionError(err)) toast(`บันทึกงบรวมไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+      }
+    });
+  });
+}
+
+async function handleDeleteCategoryBudget(month, category, isDefault) {
+  if (guardPreviewWrite('การลบงบประมาณ')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+  const note = isDefault
+    ? `งบหมวด “${category}” เป็นงบตั้งต้นเดิม การลบจะลบค่าตั้งต้นนี้สำหรับทุกเดือนที่ยังไม่ได้ตั้งงบเฉพาะเดือน`
+    : `ลบงบหมวด “${category}” ของเดือน ${formatMonthLabelTh(month, { long: true })} หรือไม่?`;
+  const ok = await confirmDialog({
+    title: 'ลบงบประมาณหมวดหมู่?',
+    message: note,
+    confirmText: 'ลบงบประมาณ',
+    cancelText: 'ยกเลิก',
+    danger: true
+  });
+  if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+  const docId = isDefault
+    ? expenseSettingDocId('expense_budget', category)
+    : monthlyBudgetDocId(month, category);
+  await expenseSubmitLock.run(`bp-del:${docId}`, async () => {
+    try {
+      await recordRepository.delete(uid, 'settings', docId);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      removeExpenseSetting(docId);
+      renderExpense();
+      toast(`ลบงบหมวด “${category}” แล้ว`);
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) toast(`ลบงบไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+    }
+  });
+}
+
+async function handleDeleteOverallBudget(month) {
+  if (guardPreviewWrite('การลบงบรวม')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+  const ok = await confirmDialog({
+    title: 'ลบงบรวมเดือนนี้?',
+    message: `ลบงบรวมทั้งเดือนของ ${formatMonthLabelTh(month, { long: true })} หรือไม่? (งบแยกตามหมวดหมู่จะยังอยู่)`,
+    confirmText: 'ลบงบรวม',
+    cancelText: 'ยกเลิก',
+    danger: true
+  });
+  if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+  const docId = monthlyBudgetDocId(month, OVERALL_BUDGET_KEY);
+  await expenseSubmitLock.run(`bp-del-overall:${month}`, async () => {
+    try {
+      await recordRepository.delete(uid, 'settings', docId);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      removeExpenseSetting(docId);
+      renderExpense();
+      toast('ลบงบรวมเดือนนี้แล้ว');
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) toast(`ลบงบรวมไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+    }
+  });
+}
+
+async function handleCopyPreviousMonthBudget(targetMonth) {
+  if (guardPreviewWrite('การคัดลอกงบประมาณ')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+  const plan = buildCopyPreviousMonthBudgetOps(state.expenseSettings || [], targetMonth, EXPENSE_CATEGORIES);
+  if (!plan.valid) return toast(plan.error, 'err');
+  const existing = resolveMonthBudgets(state.expenseSettings || [], targetMonth, EXPENSE_CATEGORIES);
+  const overwriteNote = existing.isMonthSpecific
+    ? '\n\nหมายเหตุ: รายการหมวดที่ตรงกันในเดือนนี้จะถูกปรับทับด้วยงบจากเดือนก่อน'
+    : '';
+  const ok = await confirmDialog({
+    title: 'คัดลอกงบจากเดือนก่อน?',
+    message: `คัดลอกงบประมาณ ${plan.count} รายการจาก ${formatMonthLabelTh(plan.sourceMonth, { long: true })} มายัง ${formatMonthLabelTh(targetMonth, { long: true })} หรือไม่?${overwriteNote}`,
+    confirmText: 'คัดลอกงบประมาณ',
+    cancelText: 'ยกเลิก',
+    danger: false
+  });
+  if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+  await expenseSubmitLock.run(`bp-copy:${targetMonth}`, async () => {
+    try {
+      await recordRepository.mutateMany(uid, plan.ops);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      for (const op of plan.ops) updateExpenseSetting(op.record.id, op.record);
+      renderExpense();
+      toast(`คัดลอกงบ ${plan.count} รายการจาก ${formatMonthLabelTh(plan.sourceMonth)} แล้ว`);
+    } catch (err) {
+      if (!isSessionTransitionError(err) && isAuthEpochCurrent(epoch, uid)) {
+        toast(`คัดลอกงบไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+      }
+    }
+  });
+}
+
+function openGoalModal(existingGoal = null) {
+  const isEdit = Boolean(existingGoal);
+  const modal = openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="font-bold text-lg">${isEdit ? 'แก้ไขเป้าหมายการออม' : 'สร้างเป้าหมายการออมใหม่'}</h3>
+      <button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+    </div>
+    <p class="text-xs text-slate-500 mb-3">${isEdit ? 'การแก้ไขรายละเอียดจะไม่กระทบประวัติการออมเดิม' : 'ยอดออมบันทึกด้วยตนเอง แยกจากยอดเงินในบัญชีธนาคารจริง'}</p>
+    <div id="gl-modal-err" class="tx-form-alert hidden mb-3" role="alert"></div>
+    <div class="space-y-3">
+      <div>
+        <label class="lbl" for="gl-name">ชื่อเป้าหมาย *</label>
+        <input id="gl-name" class="input" maxlength="80" value="${esc(existingGoal?.name || '')}" placeholder="เช่น เงินสำรองฉุกเฉิน, ทริปญี่ปุ่น">
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label class="lbl" for="gl-target">ยอดเป้าหมาย (บาท) *</label>
+          <input id="gl-target" type="number" step="0.01" min="0" max="100000000" inputmode="decimal" class="input font-semibold" value="${existingGoal?.amount ?? ''}" placeholder="50000">
+        </div>
+        <div>
+          <label class="lbl" for="gl-date">วันที่เป้าหมาย (ไม่บังคับ)</label>
+          <input id="gl-date" type="date" class="input" value="${esc(existingGoal?.nextDate || '')}">
+        </div>
+      </div>
+      ${!isEdit ? `
+        <div>
+          <label class="lbl" for="gl-initial">ยอดออมเริ่มต้น (บาท, ไม่บังคับ)</label>
+          <input id="gl-initial" type="number" step="0.01" min="0" max="100000000" inputmode="decimal" class="input" placeholder="0">
+        </div>` : ''}
+      <div>
+        <label class="lbl" for="gl-note">หมายเหตุ (ไม่บังคับ)</label>
+        <input id="gl-note" class="input" maxlength="200" value="${esc(existingGoal?.note || '')}" placeholder="รายละเอียดเพิ่มเติม">
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 mt-4">
+      <button data-close type="button" class="btn btn-ghost">ยกเลิก</button>
+      <button id="gl-save" type="button" class="btn btn-primary">${iconSvg('save', { size: 15 })} ${isEdit ? 'บันทึกการแก้ไข' : 'สร้างเป้าหมาย'}</button>
+    </div>`);
+
+  $('#gl-save', modal.el).addEventListener('click', () => {
+    void expenseSubmitLock.run(`goal-save:${existingGoal?.planId || 'new'}`, async () => {
+      if (!modal.isSessionCurrent()) { modal.close(); return; }
+      if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+      if (guardPreviewWrite('การบันทึกเป้าหมายการออม')) return;
+      const check = validateGoalInput({
+        name: $('#gl-name', modal.el).value,
+        targetAmount: $('#gl-target', modal.el).value,
+        targetDate: $('#gl-date', modal.el).value,
+        initialSaved: isEdit ? '' : $('#gl-initial', modal.el)?.value,
+        note: $('#gl-note', modal.el).value,
+        isEdit
+      });
+      const errBox = $('#gl-modal-err', modal.el);
+      if (!check.valid) {
+        if (errBox) {
+          errBox.textContent = Object.values(check.errors)[0];
+          errBox.classList.remove('hidden');
+        }
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      let payload;
+      if (isEdit) {
+        const latestGoal = extractSavingsGoals(state.expenseSettings || []).find(g => g.planId === existingGoal.planId) || existingGoal;
+        payload = editGoalDetailsPreservingHistory(latestGoal, check.data, nowIso);
+      } else {
+        const initItems = check.data.initialSaved > 0
+          ? [{
+              id: `ge_init_${Date.now().toString(36)}`,
+              type: 'initial',
+              amount: check.data.initialSaved,
+              date: localDateStr(),
+              note: 'ยอดออมเริ่มต้น',
+              createdAt: nowIso
+            }]
+          : [];
+        payload = buildSavingsGoalPayload({
+          name: check.data.name,
+          targetAmount: check.data.targetAmount,
+          targetDate: check.data.targetDate,
+          note: check.data.note,
+          items: initItems,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        });
+      }
+      const btn = $('#gl-save', modal.el);
+      if (btn) btn.disabled = true;
+      try {
+        await recordRepository.replace(modal.uid, 'settings', payload);
+        if (!isAuthEpochCurrent(modal.epoch, modal.uid)) return;
+        updateExpenseSetting(payload.id, payload);
+        modal.close();
+        renderExpense();
+        toast(isEdit ? 'อัปเดตเป้าหมายแล้ว' : 'สร้างเป้าหมายการออมแล้ว');
+      } catch (err) {
+        if (btn?.isConnected) btn.disabled = false;
+        if (!isSessionTransitionError(err)) toast(`บันทึกเป้าหมายไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+      }
+    });
+  });
+}
+
+function openGoalEntryModal(goal, defaultType = 'contribution') {
+  const progress = computeGoalProgress(goal);
+  const modal = openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="font-bold text-lg">บันทึกรายการเป้าหมาย “${esc(goal.name)}”</h3>
+      <button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+    </div>
+    <p class="text-xs text-slate-500 mb-3">ยอดที่บันทึกไว้ปัจจุบัน: <b class="text-brand-dark">฿${formatMoneyTh(progress.savedAmount)}</b> / ฿${formatMoneyTh(progress.targetAmount)}</p>
+    <div id="gl-entry-err" class="tx-form-alert hidden mb-3" role="alert"></div>
+    <div class="space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label class="lbl" for="gl-entry-type">ประเภทรายการ</label>
+          <select id="gl-entry-type" class="input">
+            <option value="contribution"${defaultType === 'contribution' ? ' selected' : ''}>ออมเพิ่ม (+)</option>
+            <option value="withdrawal"${defaultType === 'withdrawal' ? ' selected' : ''}>ถอนออก (−)</option>
+            <option value="correction_in">ปรับเพิ่มยอด (+)</option>
+            <option value="correction_out">ปรับลดยอด (−)</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl" for="gl-entry-amount">จำนวนเงิน (บาท) *</label>
+          <input id="gl-entry-amount" type="number" step="0.01" min="0" max="100000000" inputmode="decimal" class="input font-semibold" placeholder="0.00">
+        </div>
+      </div>
+      <div>
+        <label class="lbl" for="gl-entry-date">วันที่ *</label>
+        <input id="gl-entry-date" type="date" class="input" value="${esc(localDateStr())}">
+      </div>
+      <div>
+        <label class="lbl" for="gl-entry-note">หมายเหตุ (ไม่บังคับ)</label>
+        <input id="gl-entry-note" class="input" maxlength="200" placeholder="เช่น โอนเข้าบัญชีออม, ปรับยอดให้ตรง">
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 mt-4">
+      <button data-close type="button" class="btn btn-ghost">ยกเลิก</button>
+      <button id="gl-entry-save" type="button" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึกรายการ</button>
+    </div>`);
+
+  $('#gl-entry-save', modal.el).addEventListener('click', () => {
+    void expenseSubmitLock.run(`goal-entry:${goal.planId}`, async () => {
+      if (!modal.isSessionCurrent()) { modal.close(); return; }
+      if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+      if (guardPreviewWrite('การบันทึกยอดออมเป้าหมาย')) return;
+      const latestGoal = extractSavingsGoals(state.expenseSettings || []).find(g => g.planId === goal.planId) || goal;
+      const latestProgress = computeGoalProgress(latestGoal);
+      const check = validateGoalEntryInput({
+        type: $('#gl-entry-type', modal.el).value,
+        amount: $('#gl-entry-amount', modal.el).value,
+        date: $('#gl-entry-date', modal.el).value,
+        note: $('#gl-entry-note', modal.el).value,
+        currentSaved: latestProgress.savedAmount
+      });
+      const errBox = $('#gl-entry-err', modal.el);
+      if (!check.valid) {
+        if (errBox) {
+          errBox.textContent = Object.values(check.errors)[0];
+          errBox.classList.remove('hidden');
+        }
+        return;
+      }
+      const nextPayload = appendGoalEntry(latestGoal, check.data);
+      const btn = $('#gl-entry-save', modal.el);
+      if (btn) btn.disabled = true;
+      try {
+        await recordRepository.replace(modal.uid, 'settings', nextPayload);
+        if (!isAuthEpochCurrent(modal.epoch, modal.uid)) return;
+        updateExpenseSetting(nextPayload.id, nextPayload);
+        modal.close();
+        renderExpense();
+        toast(`บันทึก${GOAL_ENTRY_TYPES[check.data.type]?.label || 'รายการ'} ฿${formatMoneyTh(check.data.amount)} แล้ว`);
+      } catch (err) {
+        if (btn?.isConnected) btn.disabled = false;
+        if (!isSessionTransitionError(err)) toast(`บันทึกไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+      }
+    });
+  });
+}
+
+function openGoalHistoryModal(goal) {
+  const progress = computeGoalProgress(goal);
+  const modal = openModal(`
+    <div class="flex justify-between items-center mb-2">
+      <h3 class="font-bold text-lg">ประวัติการออม: ${esc(progress.name)}</h3>
+      <button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+    </div>
+    <p class="text-xs text-slate-500 mb-3 tabular-nums">บันทึกออมสะสมสุทธิ <b class="text-brand-dark">฿${formatMoneyTh(progress.savedAmount)}</b> (เพิ่มรวม ฿${formatMoneyTh(progress.totalAdded)} · ถอน/ปรับลด ฿${formatMoneyTh(progress.totalWithdrawn)})</p>
+    <div id="gl-history-list" class="space-y-2 max-h-[50vh] overflow-y-auto pr-1">${renderGoalHistoryRowsHtml(progress)}</div>
+    <div class="flex justify-end gap-2 mt-4">
+      <button data-close type="button" class="btn btn-soft">ปิด</button>
+    </div>`, { wide: true });
+
+  modal.el.addEventListener('click', async e => {
+    const delBtn = e.target.closest('[data-gl-entry-del]');
+    if (!delBtn) return;
+    if (!modal.isSessionCurrent()) { modal.close(); return; }
+    if (guardPreviewWrite('การลบประวัติการออม')) return;
+    const entryId = delBtn.dataset.glEntryDel;
+    const ok = await confirmDialog({
+      title: 'ลบรายการประวัติการออม?',
+      message: 'ต้องการลบรายการนี้ออกจากประวัติเป้าหมายหรือไม่? ยอดออมสะสมจะถูกคำนวณใหม่ทันที',
+      confirmText: 'ลบรายการ',
+      cancelText: 'ยกเลิก',
+      danger: true
+    });
+    if (!ok || !modal.isSessionCurrent()) return;
+    await expenseSubmitLock.run(`goal-entry-del:${entryId}`, async () => {
+      const latestGoal = extractSavingsGoals(state.expenseSettings || []).find(g => g.planId === goal.planId);
+      if (!latestGoal) return;
+      const nextPayload = removeGoalEntry(latestGoal, entryId);
+      try {
+        await recordRepository.replace(modal.uid, 'settings', nextPayload);
+        if (!isAuthEpochCurrent(modal.epoch, modal.uid)) return;
+        updateExpenseSetting(nextPayload.id, nextPayload);
+        const refreshed = computeGoalProgress(nextPayload);
+        const listBox = $('#gl-history-list', modal.el);
+        if (listBox) listBox.innerHTML = renderGoalHistoryRowsHtml(refreshed);
+        renderExpense();
+        toast('ลบรายการออกจากประวัติแล้ว');
+      } catch (err) {
+        if (!isSessionTransitionError(err)) toast(`ลบไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+      }
+    });
+  });
+}
+
+async function handleToggleArchiveGoal(goal) {
+  if (guardPreviewWrite('การเปลี่ยนสถานะเป้าหมาย')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+  const nextStatus = goal.status === 'archived' ? 'active' : 'archived';
+  const payload = editGoalDetailsPreservingHistory(goal, { status: nextStatus });
+  await expenseSubmitLock.run(`goal-archive:${goal.planId}`, async () => {
+    try {
+      await recordRepository.replace(uid, 'settings', payload);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      updateExpenseSetting(payload.id, payload);
+      renderExpense();
+      toast(nextStatus === 'archived' ? 'เก็บถาวรเป้าหมายแล้ว' : 'กู้คืนเป้าหมายกลับมาใช้งานแล้ว');
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) toast(`อัปเดตสถานะไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+    }
+  });
+}
+
+async function handleDeleteGoal(goal) {
+  if (guardPreviewWrite('การลบเป้าหมายการออม')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+  const ok = await confirmDialog({
+    title: 'ลบเป้าหมายการออม?',
+    message: `ลบเป้าหมาย “${goal.name}” พร้อมประวัติการออม ${goal.items?.length || 0} รายการหรือไม่? การลบไม่สามารถย้อนกลับได้ (หากต้องการเก็บประวัติไว้ ให้เลือก “เก็บถาวร”)`,
+    confirmText: 'ลบเป้าหมาย',
+    cancelText: 'ยกเลิก',
+    danger: true
+  });
+  if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+  await expenseSubmitLock.run(`goal-del:${goal.planId}`, async () => {
+    try {
+      await recordRepository.delete(uid, 'settings', goal.id);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      removeExpenseSetting(goal.id);
+      renderExpense();
+      toast(`ลบเป้าหมาย “${goal.name}” แล้ว`);
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) toast(`ลบเป้าหมายไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+    }
   });
 }
 
@@ -1489,7 +2883,7 @@ function openRecurringEditor(plan = null, { isEdit = Boolean(plan?.planId) } = {
     </div>
     <div class="flex justify-end gap-2 mt-4"><button data-close type="button" class="btn btn-ghost">${iconSvg('close', { size: 15 })} ยกเลิก</button><button id="ex-recurring-save" type="button" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกรายการ</button></div>`);
 
-  $('#ex-recurring-save', modal.el).addEventListener('click', () => {
+  $('#ex-recurring-save', modal.el).addEventListener('click', async () => {
     if (!modal.isSessionCurrent()) {
       modal.close();
       return;
@@ -1509,31 +2903,58 @@ function openRecurringEditor(plan = null, { isEdit = Boolean(plan?.planId) } = {
     const dayOfMonth = plan?.nextDate === nextDate && Number.isInteger(plan.dayOfMonth)
       ? plan.dayOfMonth
       : Number(nextDate.slice(-2));
-    const data = {
-      kind: 'expense_recurring', planId, merchant: merchant.slice(0, 120),
-      amount: Math.round(amount * 100) / 100, category, frequency, nextDate, dayOfMonth,
-      note: $('#ex-recurring-note', modal.el).value.trim().slice(0, 200),
-      createdAt: (isEdit && plan?.createdAt) || new Date().toISOString(), updatedAt: new Date().toISOString()
-    };
+    const data = buildExpenseRecurringPayload({
+      planId,
+      merchant,
+      amount,
+      category,
+      frequency,
+      nextDate,
+      dayOfMonth,
+      lastConfirmedDate: isEdit ? plan?.lastConfirmedDate : null,
+      note: $('#ex-recurring-note', modal.el).value,
+      createdAt: (isEdit && plan?.createdAt) || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
     const id = expenseSettingDocId('expense_recurring', planId);
-    updateExpenseSetting(id, data);
-    setDoc(userDoc(modal.uid, 'settings', id), data)
-      .catch(err => { if (isAuthEpochCurrent(modal.epoch, modal.uid)) toast(`บันทึกประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'); });
-    modal.close();
-    renderExpense();
-    toast(isEdit ? 'อัปเดตรายการประจำแล้ว' : 'เพิ่มรายการประจำแล้ว');
+    const saveBtn = $('#ex-recurring-save', modal.el);
+    await expenseSubmitLock.run(`recurring-edit:${planId}`, async () => {
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        await recordRepository.replace(modal.uid, 'settings', { ...data, id, schemaVersion: '1.0' });
+        if (!isAuthEpochCurrent(modal.epoch, modal.uid)) return;
+        updateExpenseSetting(id, data);
+        modal.close();
+        renderExpense();
+        toast(isEdit ? 'อัปเดตรายการประจำแล้ว' : 'เพิ่มรายการประจำแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(modal.epoch, modal.uid)) {
+          toast(`บันทึกประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+        }
+      } finally {
+        if (modal.el?.isConnected && saveBtn?.isConnected) saveBtn.disabled = false;
+      }
+    });
   });
 }
 
-function deleteRecurringPlan(plan, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
+async function deleteRecurringPlan(plan, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
   if (guardPreviewWrite('การลบรายการประจำ')) return;
   if (!uid || !isAuthEpochCurrent(epoch, uid)) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
   const id = expenseSettingDocId('expense_recurring', plan.planId);
-  removeExpenseSetting(id);
-  deleteDoc(userDoc(uid, 'settings', id))
-    .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(`ลบรายการประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err'); });
-  renderExpense();
-  toast('ลบรายการประจำแล้ว');
+  await expenseSubmitLock.run(`recurring-del:${plan.planId}`, async () => {
+    try {
+      await recordRepository.delete(uid, 'settings', id);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      removeExpenseSetting(id);
+      renderExpense();
+      toast('ลบรายการประจำแล้ว');
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) {
+        toast(`ลบรายการประจำไม่สำเร็จ: ${explainExpenseWriteError(err)}`, 'err');
+      }
+    }
+  });
 }
 
 function recordRecurringExpense(plan, { uid = state.uid, epoch = getAuthEpoch() } = {}) {
@@ -1564,15 +2985,11 @@ function recordRecurringExpense(plan, { uid = state.uid, epoch = getAuthEpoch() 
       lastConfirmedDate: today,
       createdAt: updatedPlan.createdAt, updatedAt: updatedPlan.updatedAt
     };
-    const ops = [
-      { cost: 1, apply: batch => batch.set(userDoc(uid, 'expense_records', recordId), buildExpensePayload(record)) },
-      { cost: 1, apply: batch => batch.set(userDoc(uid, 'settings', settingId), updatedPlanData) }
-    ];
     try {
-      await commitChunkedOperations(ops, {
-        dbInstance: db,
-        isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-      });
+      await recordRepository.mutateMany(uid, [
+        { type: 'create', collection: 'expense_records', record: { ...buildExpensePayload(record), id: recordId, schemaVersion: '1.0' } },
+        settingMutation(settingId, updatedPlanData)
+      ]);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       updateExpenseSetting(settingId, updatedPlanData);
       renderExpense();
@@ -1585,17 +3002,22 @@ function recordRecurringExpense(plan, { uid = state.uid, epoch = getAuthEpoch() 
   });
 }
 
+function getCurrentHistoryFilters(curMonth) {
+  return {
+    search: ($r('#ex-search')?.value || '').trim(),
+    type: $r('#ex-filter-type')?.value || 'all',
+    category: $r('#ex-filter-cat')?.value || '',
+    account: historyAccountFilter || $r('#ex-filter-account')?.value || '',
+    selectedMonth: curMonth,
+    dateStart: historyDateStart || $r('#ex-filter-start')?.value || '',
+    dateEnd: historyDateEnd || $r('#ex-filter-end')?.value || '',
+    drill: historyRangeFilter
+  };
+}
+
 function getFilteredMonthItems(curMonth) {
-  const inMonth = monthItems(curMonth);
-  const q = ($r('#ex-search')?.value || '').trim().toLowerCase();
-  const fType = $r('#ex-filter-type')?.value || 'all';
-  const fCat = $r('#ex-filter-cat')?.value || '';
-  return inMonth.filter(x => {
-    if (fType !== 'all' && x.type !== fType) return false;
-    if (fCat && x.category !== fCat) return false;
-    if (q && !`${x.merchant || ''} ${x.note || ''} ${x.category || ''}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
+  const result = filterTransactions(state.expenses || [], getCurrentHistoryFilters(curMonth));
+  return result.valid ? result.items : [];
 }
 
 function exportMonthCsv() {
@@ -1644,52 +3066,124 @@ export function renderExpense() {
       ? `รายการนี้จะบันทึกเข้าเดือน ${formatMonthLabel(formMonth)} และสลับตัวกรองด้านบนตามให้อัตโนมัติ`
       : '';
   }
-  const inMonth = monthItems(curMonth);
+  const today = localDateStr();
+  const expensesLoaded = Boolean(state.loaded?.expenses || isPreviewMode() || (state.expenses?.length || 0) > 0);
+  const syncErr = syncState?.error || null;
+  const isDashboardLoading = Boolean(state.uid && !expensesLoaded && !syncErr);
+  const dashData = buildFinanceDashboardData(state.expenses || [], {
+    periodKey: dashboardPeriod,
+    today,
+    selectedMonth: curMonth,
+    customStart: dashboardCustomStart,
+    customEnd: dashboardCustomEnd,
+    recentLimit: 6
+  });
+  const budgetMonth = dashData.valid ? dashData.period.budgetMonth : curMonth;
+  const budgetMonthLabel = formatMonthLabel(budgetMonth);
+  root.querySelectorAll('[data-ex-budget-month-badge]').forEach(el => { el.textContent = budgetMonthLabel ? `เดือน ${budgetMonthLabel}` : ''; });
 
-  const hasMonthItems = inMonth.length > 0;
-  const totalIncome = inMonth.filter(x => x.type === 'income').reduce((s, x) => s + (Number(x.amount) || 0), 0);
-  const totalExpense = inMonth.filter(x => x.type === 'expense').reduce((s, x) => s + (Number(x.amount) || 0), 0);
-  const net = totalIncome - totalExpense;
+  const budgetTrackerForDash = calculateMonthlyBudgetTracker(state.expenses || [], state.expenseSettings || [], budgetMonth, EXPENSE_CATEGORIES);
+  const goalsSummary = summarizeGoals(state.expenseSettings || [], { today });
+  const resolvedReportPeriod = resolveReportPeriod(reportPeriod, {
+    today,
+    selectedMonth: curMonth,
+    customStart: reportCustomStart,
+    customEnd: reportCustomEnd
+  });
+  const reportBudgetMonth = resolvedReportPeriod.valid && /^\d{4}-\d{2}/.test(resolvedReportPeriod.end || '')
+    ? resolvedReportPeriod.end.slice(0, 7)
+    : (/^\d{4}-\d{2}$/.test(curMonth) ? curMonth : today.slice(0, 7));
+  const reportBudgetTracker = calculateMonthlyBudgetTracker(state.expenses || [], state.expenseSettings || [], reportBudgetMonth, EXPENSE_CATEGORIES);
+  const reportBudgetHistory = buildMonthlyBudgetHistory(state.expenses || [], state.expenseSettings || [], reportBudgetMonth, 6, EXPENSE_CATEGORIES);
 
-  $r('#ex-summary').innerHTML = `
-    <div class="rounded-2xl bg-ok-soft/70 p-3 tabular-nums">
-      <p class="text-[11px] text-green-800">รายรับ</p>
-      <p class="text-base sm:text-lg font-bold text-green-900">${hasMonthItems ? `<span id="ex-sum-inc">+${fmtMoney(totalIncome)}</span> <small class="text-[11px] font-normal">฿</small>` : '<span class="text-sm font-medium text-green-800">ยังไม่มีรายการ</span>'}</p>
-    </div>
-    <div class="rounded-2xl bg-pink-soft/70 p-3 tabular-nums">
-      <p class="text-[11px] text-rose-800">รายจ่าย</p>
-      <p class="text-base sm:text-lg font-bold text-rose-900">${hasMonthItems ? `<span id="ex-sum-exp">-${fmtMoney(totalExpense)}</span> <small class="text-[11px] font-normal">฿</small>` : '<span class="text-sm font-medium text-rose-800">ยังไม่มีรายการ</span>'}</p>
-    </div>
-    <div class="rounded-2xl bg-sky-soft/70 p-3 tabular-nums">
-      <p class="text-[11px] text-blue-800">สุทธิ</p>
-      <p class="text-base sm:text-lg font-bold ${hasMonthItems ? (net >= 0 ? 'text-blue-900' : 'text-rose-700') : 'text-blue-800'}">${hasMonthItems ? `<span id="ex-sum-net">${net >= 0 ? '+' : '-'}${fmtMoney(Math.abs(net))}</span> <small class="text-[11px] font-normal">฿</small>` : '—'}</p>
-    </div>`;
+  const finIntelContext = buildFinancialContext({
+    records: state.expenses || [],
+    settings: state.expenseSettings || [],
+    month: budgetMonth,
+    today,
+    allowedCategories: EXPENSE_CATEGORIES
+  });
+  const finIntelligence = analyzeFinancialIntelligence(finIntelContext);
 
-  if (hasMonthItems) {
-    const dec = n => (Math.abs(n % 1) > 0.005 ? 2 : 0);
-    animateNumberTicker($r('#ex-sum-inc'), totalIncome, { prefix: '+', decimals: dec(totalIncome) });
-    animateNumberTicker($r('#ex-sum-exp'), totalExpense, { prefix: '-', decimals: dec(totalExpense) });
-    animateNumberTicker($r('#ex-sum-net'), Math.abs(net), { prefix: net >= 0 ? '+' : '-', decimals: dec(net) });
+  const bpIntelContext = budgetPlannerMonth === budgetMonth
+    ? finIntelContext
+    : buildFinancialContext({
+        records: state.expenses || [],
+        settings: state.expenseSettings || [],
+        month: budgetPlannerMonth,
+        today,
+        allowedCategories: EXPENSE_CATEGORIES
+      });
+  const bpIntelligence = budgetPlannerMonth === budgetMonth
+    ? finIntelligence
+    : analyzeFinancialIntelligence(bpIntelContext);
+
+  const dashHost = $r('#ex-finance-dashboard');
+  if (dashHost) {
+    dashHost.innerHTML = buildFinanceDashboardHtml({
+      records: state.expenses || [],
+      periodKey: dashboardPeriod,
+      chartMode: dashboardChartMode,
+      today,
+      selectedMonth: curMonth,
+      customStart: dashboardCustomStart,
+      customEnd: dashboardCustomEnd,
+      isLoading: isDashboardLoading,
+      syncError: syncErr,
+      budgetTracker: budgetTrackerForDash,
+      goalsSummary,
+      intelligence: finIntelligence
+    });
+    hydrateFinanceDashboard(dashHost, { summary: dashData.valid ? dashData.summary : null });
   }
 
-  // สัดส่วนรายจ่ายตามหมวดในเดือนที่เลือก
-  const byCat = {};
-  inMonth.filter(x => x.type === 'expense').forEach(x => {
-    const c = x.category || 'อื่น ๆ';
-    byCat[c] = (byCat[c] || 0) + (Number(x.amount) || 0);
-  });
-  const catEntries = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
-  $r('#ex-breakdown').innerHTML = catEntries.length
-    ? catEntries.slice(0, 6).map(([c, val]) => {
-        const pct = totalExpense ? Math.round((val / totalExpense) * 100) : 0;
-        return `<div class="space-y-0.5 text-xs tabular-nums">
-          <div class="flex justify-between text-slate-600"><span>${CAT_ICONS[c] || '💸'} ${esc(c)}</span><b>${fmtMoney(val)} ฿ (${round1(pct)}%)</b></div>
-          <div class="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full bg-brand/80" style="width:${pct}%"></div></div>
-        </div>`;
-      }).join('')
-    : '<p class="text-xs text-slate-500">ยังไม่มีรายจ่ายในเดือนนี้</p>';
-  renderExpenseBudgets(curMonth);
-  const today = localDateStr();
+  const repHost = $r('#ex-finance-reports');
+  if (repHost) {
+    repHost.innerHTML = buildFinanceReportsHtml({
+      records: state.expenses || [],
+      periodKey: reportPeriod,
+      chartMode: reportChartMode,
+      categoryMode: reportCategoryMode,
+      today,
+      selectedMonth: curMonth,
+      customStart: reportCustomStart,
+      customEnd: reportCustomEnd,
+      isLoading: isDashboardLoading,
+      syncError: syncErr,
+      budgetReport: {
+        tracker: reportBudgetTracker,
+        monthlyHistory: reportBudgetHistory
+      },
+      intelligence: reportBudgetMonth === budgetMonth
+        ? finIntelligence
+        : analyzeFinancialIntelligence(buildFinancialContext({
+            records: state.expenses || [],
+            settings: state.expenseSettings || [],
+            month: reportBudgetMonth,
+            today,
+            allowedCategories: EXPENSE_CATEGORIES
+          }))
+    });
+    hydrateFinanceReports(repHost);
+  }
+
+  const bpHost = $r('#ex-budget-planner');
+  if (bpHost) {
+    const bpTracker = calculateMonthlyBudgetTracker(state.expenses || [], state.expenseSettings || [], budgetPlannerMonth, EXPENSE_CATEGORIES);
+    bpHost.innerHTML = buildBudgetPlannerHtml({
+      subTab: budgetPlannerSubTab,
+      budgetMonth: budgetPlannerMonth,
+      tracker: bpTracker,
+      goalsSummary,
+      goalFilter,
+      isLoading: isDashboardLoading,
+      syncError: syncErr,
+      hasCachedData: Boolean((state.expenses?.length || 0) > 0 || (state.expenseSettings?.length || 0) > 0),
+      intelligence: bpIntelligence
+    });
+  }
+
+  renderExpenseBudgets(budgetMonth);
   analyzedRecurringCandidates = detectRecurringExpenses(state.expenses || [], recurringExpenses);
   const monthlyEstimate = estimateMonthlyRecurringTotal(recurringExpenses, analyzedRecurringCandidates);
 
@@ -1747,66 +3241,240 @@ export function renderExpense() {
   recurringListEl.innerHTML = estimateBanner + plannedHtml + detectedHtml;
   bindSwipeRows(recurringListEl);
 
-  // อัปเดตตัวเลือกหมวดหมู่ในตัวกรอง
+  // อัปเดตตัวเลือกหมวดหมู่ในตัวกรอง (รวมทุกหมวดที่ใช้งานจริงและโอนระหว่างบัญชี)
   const filterCatSel = $r('#ex-filter-cat');
   const prevCat = filterCatSel.value;
-  const allCats = [...new Set([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES])];
+  const dynamicCats = (state.expenses || [])
+    .map(x => normalizeFinanceCategoryLabel(x?.category, x?.type))
+    .filter(Boolean);
+  const allCats = [...new Set([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES, TRANSFER_CATEGORY, ...dynamicCats])];
   filterCatSel.innerHTML = '<option value="">ทุกหมวดหมู่</option>' + allCats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
   if (allCats.includes(prevCat)) filterCatSel.value = prevCat;
 
-  const q = ($r('#ex-search')?.value || '').trim().toLowerCase();
-  const fType = $r('#ex-filter-type')?.value || 'all';
-  const fCat = filterCatSel.value || '';
+  // แสดงตัวกรองบัญชีเฉพาะเมื่อมีข้อมูลเดิมที่มีฟิลด์ account เท่านั้น (ไม่สร้าง schema ใหม่)
+  const availableAccounts = collectAvailableAccounts(state.expenses || []);
+  const accountWrap = $r('#ex-filter-account-wrap');
+  const accountSel = $r('#ex-filter-account');
+  if (accountWrap && accountSel) {
+    accountWrap.classList.toggle('hidden', availableAccounts.length === 0);
+    if (availableAccounts.length) {
+      accountSel.innerHTML = '<option value="">ทุกบัญชี</option>' + availableAccounts.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+      if (availableAccounts.includes(historyAccountFilter)) accountSel.value = historyAccountFilter;
+      else {
+        historyAccountFilter = '';
+        accountSel.value = '';
+      }
+    } else {
+      historyAccountFilter = '';
+      accountSel.value = '';
+    }
+  }
 
-  const filtered = inMonth.filter(x => {
-    if (fType !== 'all' && x.type !== fType) return false;
-    if (fCat && x.category !== fCat) return false;
-    if (q && !`${x.merchant || ''} ${x.note || ''} ${x.category || ''}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
+  const historySyncWarn = $r('#ex-history-sync-warn');
+  if (historySyncWarn) {
+    const showWarn = Boolean(syncErr && (state.expenses?.length || 0) > 0);
+    historySyncWarn.classList.toggle('hidden', !showWarn);
+    historySyncWarn.innerHTML = showWarn
+      ? `${iconSvg('alert', { size: 15, className: 'shrink-0' })}<span>เชื่อมต่อเซิร์ฟเวอร์ขัดข้อง (${esc(syncErr)}) — กำลังแสดงข้อมูลที่มีอยู่ในเครื่อง</span>`
+      : '';
+  }
 
+  const drillBanner = $r('#ex-drill-banner');
+  if (drillBanner) {
+    if (historyRangeFilter?.start && historyRangeFilter?.end && !historyDateStart && !historyDateEnd) {
+      drillBanner.classList.remove('hidden');
+      const parts = [
+        historyRangeFilter.label ? `ช่วง ${historyRangeFilter.label}` : `${fmtDate(historyRangeFilter.start)} – ${fmtDate(historyRangeFilter.end)}`,
+        historyRangeFilter.categoryLabel ? `หมวด ${historyRangeFilter.categoryLabel}` : ''
+      ].filter(Boolean).join(' · ');
+      const backLabels = {
+        summary: 'กลับไปภาพรวม',
+        reports: 'กลับไปรายงาน',
+        budgets: 'กลับไปงบ & เป้าหมาย'
+      };
+      const backTab = backLabels[historyRangeFilter.sourceTab] ? historyRangeFilter.sourceTab : '';
+      const backBtnHtml = backTab
+        ? `<button type="button" class="fin-drill-back-btn" data-ex-drill-back="${backTab}">${iconSvg('chevron-left', { size: 13 })}<span>${backLabels[backTab]}</span></button>`
+        : '';
+      drillBanner.innerHTML = `${backBtnHtml}<span class="fin-drill-chip">${iconSvg('sliders', { size: 13 })}<span>กำลังดู: ${esc(parts)}</span><button type="button" id="ex-drill-clear" class="ml-1 inline-flex items-center justify-center rounded-full p-0.5 hover:bg-white/70" aria-label="ล้างตัวกรองจากภาพรวม">${iconSvg('close', { size: 13 })}</button></span>`;
+    } else {
+      drillBanner.classList.add('hidden');
+      drillBanner.innerHTML = '';
+    }
+  }
+
+  const filters = getCurrentHistoryFilters(curMonth);
+  const searchClearBtn = $r('#ex-search-clear');
+  if (searchClearBtn) searchClearBtn.classList.toggle('hidden', !filters.search);
+
+  const activeChips = getActiveFilterChips(filters);
+  const activeFiltersEl = $r('#ex-active-filters');
+  if (activeFiltersEl) {
+    if (activeChips.length) {
+      activeFiltersEl.classList.remove('hidden');
+      activeFiltersEl.innerHTML = activeChips.map(chip => `
+        <span class="tx-filter-chip">
+          <span>${esc(chip.label)}</span>
+          <button type="button" class="tx-filter-chip-btn" data-ex-clear-filter="${esc(chip.key)}" aria-label="ลบตัวกรอง ${esc(chip.label)}">${iconSvg('close', { size: 12 })}</button>
+        </span>`).join('') + `<button type="button" id="ex-filter-clear-all" class="tx-clear-all-btn">${iconSvg('eraser', { size: 13 })}<span>ล้างทั้งหมด</span></button>`;
+    } else {
+      activeFiltersEl.classList.add('hidden');
+      activeFiltersEl.innerHTML = '';
+    }
+  }
+
+  const listEl = $r('#ex-list');
+  const scopeSummaryEl = $r('#ex-scope-summary');
+
+  if (isDashboardLoading) {
+    $r('#ex-count').textContent = 'กำลังโหลด…';
+    if (scopeSummaryEl) {
+      scopeSummaryEl.innerHTML = '';
+      scopeSummaryEl.classList.add('hidden');
+    }
+    $r('#ex-swipe-hint')?.classList.add('hidden');
+    listEl.innerHTML = `<div role="status" aria-live="polite">${loadingState({ label: 'กำลังโหลดประวัติรายการของคุณ…' })}</div>`;
+    return;
+  }
+
+  if (syncErr && (state.expenses?.length || 0) === 0) {
+    $r('#ex-count').textContent = '0 รายการ';
+    if (scopeSummaryEl) {
+      scopeSummaryEl.innerHTML = '';
+      scopeSummaryEl.classList.add('hidden');
+    }
+    $r('#ex-swipe-hint')?.classList.add('hidden');
+    listEl.innerHTML = `<div role="alert">${errorState({ message: `โหลดประวัติรายการไม่สำเร็จ (${syncErr}) กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่` })}</div>`;
+    return;
+  }
+
+  const filterResult = filterTransactions(state.expenses || [], filters);
+  if (!filterResult.valid) {
+    $r('#ex-count').textContent = 'ช่วงวันที่ไม่ถูกต้อง';
+    if (scopeSummaryEl) {
+      scopeSummaryEl.innerHTML = '';
+      scopeSummaryEl.classList.add('hidden');
+    }
+    $r('#ex-swipe-hint')?.classList.add('hidden');
+    listEl.innerHTML = `<div role="alert">${errorState({ message: filterResult.error })}</div>`;
+    return;
+  }
+
+  const filtered = filterResult.items;
+  const hasScopeItems = filterResult.scopeItems.length > 0;
   $r('#ex-count').textContent = `${filtered.length} รายการ`;
-  const sorted = filtered.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.time || '').localeCompare(String(a.time || '')));
-  const filterActive = Boolean(q || fType !== 'all' || fCat);
-  const showAllHistory = filterActive || Boolean($r('#ex-history-more')?.open);
+
+  const totals = summarizeTransactions(filtered);
+  if (scopeSummaryEl) {
+    if (filtered.length) {
+      scopeSummaryEl.classList.remove('hidden');
+      scopeSummaryEl.innerHTML = `
+        <div class="tx-summary-item is-income">
+          <span class="tx-summary-label">รายรับ (${totals.incomeCount})</span>
+          <span class="tx-summary-val text-emerald-800">+${formatMoneyTh(totals.income)} ฿</span>
+        </div>
+        <div class="tx-summary-item is-expense">
+          <span class="tx-summary-label">รายจ่าย (${totals.expenseCount})</span>
+          <span class="tx-summary-val text-rose-800">-${formatMoneyTh(totals.expense)} ฿</span>
+        </div>
+        <div class="tx-summary-item">
+          <span class="tx-summary-label">ยอดสุทธิ</span>
+          <span class="tx-summary-val ${totals.net >= 0 ? 'text-brand-dark' : 'text-rose-700'}">${totals.net >= 0 ? '+' : '-'}${formatMoneyTh(Math.abs(totals.net))} ฿</span>
+        </div>
+        <div class="tx-summary-item is-transfer">
+          <span class="tx-summary-label">โอนเงิน (${totals.transferCount})</span>
+          <span class="tx-summary-val text-slate-700">↔ ${formatMoneyTh(totals.transferTotal)} ฿</span>
+        </div>`;
+    } else {
+      scopeSummaryEl.innerHTML = '';
+      scopeSummaryEl.classList.add('hidden');
+    }
+  }
+
   const renderExpenseRow = x => {
-    const isInc = x.type === 'income';
-    const isTransfer = x.type === 'transfer';
-    const rowTitle = x.merchant || x.category;
-    return `<article class="tm-swipe-row is-soft tabular-nums">
+    const typeMeta = getTransactionTypeMeta(x.type);
+    const amountCls = typeMeta.key === 'income'
+      ? 'text-emerald-700'
+      : typeMeta.key === 'transfer'
+        ? 'text-brand-dark'
+        : 'text-rose-700';
+    const sourceBadge = x.source === 'slip_ocr'
+      ? '<span class="tx-meta-tag is-slip">สลิป</span>'
+      : x.source === 'recurring'
+        ? '<span class="tx-meta-tag is-recurring">ประจำ</span>'
+        : x.source === 'statement'
+          ? '<span class="tx-meta-tag is-statement">Statement</span>'
+          : '';
+    const detailParts = [
+      x.categoryLabel,
+      ...(x.accountLabel ? [`บัญชี ${x.accountLabel}`] : []),
+      ...(x.time ? [`${x.time} น.`] : []),
+      ...(x.note ? [x.note] : [])
+    ];
+    return `<article class="tm-swipe-row is-${typeMeta.key} tabular-nums" data-tx-type="${typeMeta.key}">
       <div class="tm-swipe-actions">
-        <button type="button" data-ex-edit="${esc(x.id)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไข ${esc(rowTitle)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
-        <button type="button" data-ex-del="${esc(x.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบ ${esc(rowTitle)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
+        <button type="button" data-ex-edit="${esc(x.id)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไข ${esc(x.title)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
+        <button type="button" data-ex-del="${esc(x.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบ ${esc(x.title)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
       </div>
-      <div class="tm-swipe-card !flex-row items-center justify-between gap-2 !px-3 !py-2.5">
+      <div class="tm-swipe-card !flex-row items-center justify-between gap-2.5 !px-3 !py-2.5">
         <div class="flex items-center gap-2.5 min-w-0 flex-1">
-          <span class="emoji-bubble emoji-sm" aria-hidden="true">${CAT_ICONS[x.category] || '💸'}</span>
-          <div class="min-w-0">
+          <span class="emoji-bubble emoji-sm shrink-0" aria-hidden="true">${CAT_ICONS[x.categoryLabel] || x.icon}</span>
+          <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-1.5">
-              <b class="text-sm text-slate-800 truncate">${esc(rowTitle)}</b>
-              <span class="text-[11px] text-slate-500">· ${esc(x.category)}</span>
-              ${x.source === 'slip_ocr' ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-soft text-blue-700">สลิป</span>' : ''}
-              ${x.source === 'recurring' ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">ประจำ</span>' : ''}
+              <b class="text-sm text-slate-800 truncate">${esc(x.title)}</b>
+              <span class="tx-type-badge is-${typeMeta.key}">${esc(typeMeta.label)}</span>
+              ${sourceBadge}
             </div>
-            <p class="text-[11px] text-slate-500">${esc(fmtDate(x.date))}${x.time ? ` · ${esc(x.time)} น.` : ''}${x.note ? ` · ${esc(x.note)}` : ''}</p>
+            <p class="text-[11px] text-slate-600 mt-0.5 truncate">${esc(detailParts.join(' · '))}</p>
           </div>
         </div>
-        <div class="flex items-center gap-3 shrink-0">
-          <p class="text-sm font-bold ${isInc ? 'text-green-700' : 'text-rose-700'}">${isInc ? '+' : isTransfer ? '↔ ' : '-'}${fmtMoney(x.amount)} ฿</p>
+        <div class="flex items-center gap-2.5 shrink-0">
+          <div class="tx-amount-col">
+            <p class="text-sm font-bold ${amountCls}">${typeMeta.sign}${formatMoneyTh(x.amount)} ฿</p>
+            ${x.date ? `<span class="text-[10px] text-slate-500 sm:hidden">${esc(fmtDate(x.date))}</span>` : ''}
+          </div>
           <div class="tm-row-actions">
-            <button type="button" data-ex-edit="${esc(x.id)}" class="tm-row-action-btn" aria-label="แก้ไข ${esc(rowTitle)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
-            <button type="button" data-ex-del="${esc(x.id)}" class="tm-row-action-btn is-del" aria-label="ลบ ${esc(rowTitle)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
+            <button type="button" data-ex-edit="${esc(x.id)}" class="tm-row-action-btn" aria-label="แก้ไข ${esc(x.title)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
+            <button type="button" data-ex-del="${esc(x.id)}" class="tm-row-action-btn is-del" aria-label="ลบ ${esc(x.title)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
           </div>
         </div>
       </div>
     </article>`;
   };
-  const recent = showAllHistory ? sorted : sorted.slice(0, 5);
-  const older = showAllHistory ? [] : sorted.slice(5);
-  const listEl = $r('#ex-list');
-  $r('#ex-swipe-hint')?.classList.toggle('hidden', !sorted.length);
-  listEl.innerHTML = sorted.length
-    ? `${recent.map(renderExpenseRow).join('')}${older.length ? `<details id="ex-history-more" class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2"><summary class="tm-details-summary cursor-pointer text-xs font-semibold text-slate-700 select-none"><span>ดูรายการเก่าทั้งหมด (${older.length})</span>${detailsToggleHtml({ compact: true })}</summary><div class="mt-2 tm-swipe-list tm-swipe-list--cards">${older.map(renderExpenseRow).join('')}</div></details>` : ''}`
-    : `<p class="text-xs text-slate-500 text-center py-6">${hasMonthItems ? 'ไม่มีรายการที่ตรงกับเงื่อนไขการค้นหา' : 'ยังไม่มีรายการรับ-จ่ายในเดือนนี้'}</p>`;
-  bindSwipeRows(listEl);
+
+  const groups = groupTransactionsByDate(filtered, { today });
+  $r('#ex-swipe-hint')?.classList.toggle('hidden', !groups.length);
+  if (groups.length) {
+    listEl.innerHTML = groups.map(group => {
+      const dayParts = [];
+      if (group.summary.income > 0) dayParts.push(`<span class="text-emerald-700">+${formatMoneyTh(group.summary.income)} ฿</span>`);
+      if (group.summary.expense > 0) dayParts.push(`<span class="text-rose-700">-${formatMoneyTh(group.summary.expense)} ฿</span>`);
+      if (group.summary.transferCount > 0) dayParts.push(`<span class="text-brand-dark">โอน ${group.summary.transferCount}</span>`);
+      return `<div class="tx-day-group" data-tx-date-group="${esc(group.date)}">
+        <div class="tx-day-head">
+          <h4 class="tx-day-title">${esc(group.label)} <span class="text-[11px] font-normal text-slate-500">(${group.items.length})</span></h4>
+          <div class="tx-day-totals tabular-nums">${dayParts.join('')}</div>
+        </div>
+        <div class="tm-swipe-list tm-swipe-list--cards">
+          ${group.items.map(renderExpenseRow).join('')}
+        </div>
+      </div>`;
+    }).join('');
+    bindSwipeRows(listEl);
+  } else {
+    const emptyTitle = hasScopeItems
+      ? 'ไม่พบรายการที่ตรงกับตัวกรอง'
+      : (historyDateStart || historyDateEnd || historyRangeFilter)
+        ? 'ยังไม่มีรายการในช่วงวันที่ที่เลือก'
+        : 'ยังไม่มีรายการรับ-จ่ายในเดือนนี้';
+    const emptyDesc = hasScopeItems
+      ? 'ลองเปลี่ยนคำค้นหา ประเภท หรือหมวดหมู่ หรือล้างตัวกรองทั้งหมด'
+      : 'เริ่มบันทึกรายรับ รายจ่าย หรือรายการโอนเงิน เพื่อติดตามประวัติการเงินของคุณ';
+    listEl.innerHTML = `
+      ${emptyState({ icon: 'expense', title: emptyTitle, description: emptyDesc })}
+      <div class="flex flex-wrap justify-center gap-2 pb-2">
+        ${activeChips.length ? `<button type="button" data-ex-clear-all class="btn btn-soft btn-sm min-h-[44px]">${iconSvg('eraser', { size: 14 })} ล้างตัวกรองทั้งหมด</button>` : ''}
+        <button type="button" data-fin-add="expense" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('plus', { size: 14 })} เพิ่มรายการ</button>
+      </div>`;
+  }
 }

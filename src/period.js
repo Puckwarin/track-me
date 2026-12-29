@@ -1,19 +1,113 @@
-import { addDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { userCol, userDoc } from './firestore.js';
+import { doc } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
-import { $, esc, fmtDate, isValidCalendarDate, localDateStr, daysBetween, addDays, toast, confirmDialog } from './util.js';
+import { $, esc, fmtDate, isValidCalendarDate, localDateStr, daysBetween, addDays, openModal, toast, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows } from './ui.js';
-import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
+import { periodStats, predictPeriodEndDate, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
+import { createSubmitLock } from './batch.js';
 import {
   getScopedPeriodDismissed,
   getScopedPeriodNotified,
   setScopedPeriodDismissed,
   setScopedPeriodNotified
 } from './storageIsolation.js';
+import { getNotificationPreferences } from './push.js';
 
-export { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays };
+export { periodStats, predictPeriodEndDate, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays };
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
+const periodSubmitLock = createSubmitLock();
+
+export function buildPeriodCreatePayload(record, now = new Date()) {
+  return { ...record, createdAt: now };
+}
+
+export function buildPeriodEndPatch(end, now = new Date()) {
+  return { end, updatedAt: now };
+}
+
+export function buildPeriodUpdatePatch(record, now = new Date()) {
+  return {
+    start: record.start,
+    end: record.end || null,
+    flow: record.flow || '',
+    note: record.note || '',
+    updatedAt: now
+  };
+}
+
+export function checkPeriodOverlap(records, candidate, excludeId = null) {
+  const cStart = typeof candidate?.start === 'string' ? candidate.start.trim() : '';
+  const cEnd = candidate?.end ? String(candidate.end).trim() : cStart;
+  if (!isValidCalendarDate(cStart) || !isValidCalendarDate(cEnd) || cEnd < cStart) {
+    return { overlap: false, type: null, conflict: null };
+  }
+  for (const p of records || []) {
+    if (!p || (excludeId !== null && p.id === excludeId)) continue;
+    const pStart = typeof p.start === 'string' ? p.start.trim() : '';
+    if (!isValidCalendarDate(pStart)) continue;
+    if (pStart === cStart) {
+      return { overlap: true, type: 'duplicate_start', conflict: p };
+    }
+    const pEnd = p.end && isValidCalendarDate(p.end) && p.end >= pStart ? p.end : pStart;
+    if (cStart <= pEnd && pStart <= cEnd) {
+      return { overlap: true, type: 'overlap', conflict: p };
+    }
+  }
+  return { overlap: false, type: null, conflict: null };
+}
+
+export const VALID_PERIOD_FLOWS = new Set(['', 'น้อย', 'ปานกลาง', 'มาก', 'light', 'medium', 'heavy', 'spotting']);
+
+export function validatePeriodInput({ start, end = null, flow = '', note = '' } = {}) {
+  const startDate = typeof start === 'string' ? start.trim() : '';
+  if (!isValidCalendarDate(startDate)) {
+    return { valid: false, error: 'กรุณาเลือกวันแรกที่ประจำเดือนมาให้ถูกต้อง' };
+  }
+  const endDate = end == null ? '' : (typeof end === 'string' ? end.trim() : '__invalid__');
+  if (endDate === '__invalid__' || (endDate && !isValidCalendarDate(endDate))) {
+    return { valid: false, error: 'กรุณาเลือกวันสุดท้ายให้ถูกต้อง' };
+  }
+  if (endDate && endDate < startDate) {
+    return { valid: false, error: 'วันสุดท้ายต้องไม่ก่อนวันแรก' };
+  }
+  if (flow != null && typeof flow !== 'string') {
+    return { valid: false, error: 'ปริมาณประจำเดือนไม่ถูกต้อง' };
+  }
+  const cleanFlow = String(flow || '').trim();
+  if (!VALID_PERIOD_FLOWS.has(cleanFlow)) {
+    return { valid: false, error: 'ปริมาณประจำเดือนไม่ถูกต้อง' };
+  }
+  const cleanNote = typeof note === 'string' ? note.trim().slice(0, 200) : '';
+  return {
+    valid: true,
+    record: {
+      start: startDate,
+      end: endDate || null,
+      flow: cleanFlow,
+      note: cleanNote
+    }
+  };
+}
+
+export function validatePeriodEndUpdate(record, endDate) {
+  const startDate = typeof record?.start === 'string' ? record.start.trim() : '';
+  if (!isValidCalendarDate(startDate)) {
+    return { valid: false, error: 'ไม่พบวันเริ่มต้นที่ถูกต้องของรอบเดือนนี้' };
+  }
+  const cleanEnd = typeof endDate === 'string' ? endDate.trim() : '';
+  if (!isValidCalendarDate(cleanEnd)) {
+    return { valid: false, error: 'กรุณาเลือกวันสุดท้ายให้ถูกต้อง' };
+  }
+  if (cleanEnd < startDate) {
+    return { valid: false, error: 'วันสุดท้ายต้องไม่ก่อนวันแรก' };
+  }
+  return { valid: true, end: cleanEnd };
+}
 
 let root, activePeriodTab = 'main', selectedCalDate = '', cal = (() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })();
 
@@ -104,10 +198,10 @@ export function mountPeriod(el) {
     <div class="card space-y-3 lg:col-span-2">
       <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('list', { size: 17, className: 'text-pink-500' })}<span>ประวัติประจำเดือน</span></h3>
       <div id="p-history-wrap">
-        <p id="p-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อลบ</p>
+        <p id="p-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
         <div id="p-mobile-list" class="lg:hidden tm-swipe-list tm-swipe-list--cards tabular-nums"></div>
         <div class="hidden lg:block overflow-x-auto"><table class="w-full text-left text-sm">
-          <thead class="period-table-head"><tr><th class="p-3">เริ่ม</th><th class="p-3">สิ้นสุด</th><th class="p-3 text-right">มา (วัน)</th><th class="p-3 text-right">รอบ (วัน)</th><th class="p-3">หมายเหตุ</th><th class="p-3 text-center">ลบ</th></tr></thead>
+          <thead class="period-table-head"><tr><th class="p-3">เริ่ม</th><th class="p-3">สิ้นสุด</th><th class="p-3 text-right">มา (วัน)</th><th class="p-3 text-right">รอบ (วัน)</th><th class="p-3">หมายเหตุ</th><th class="p-3 text-center">จัดการ</th></tr></thead>
           <tbody id="p-body" class="divide-y divide-slate-100 tabular-nums"></tbody></table></div>
       </div>
     </div>
@@ -171,7 +265,14 @@ export function mountPeriod(el) {
     }
   });
   $('#p-history-wrap', root).addEventListener('click', async e => {
+    const edit = e.target.closest('[data-edit]');
     const end = e.target.closest('[data-end]'), del = e.target.closest('[data-del]');
+    if (edit) {
+      const p = state.period.find(i => i.id === edit.dataset.edit);
+      if (!p) return toast('ไม่พบบันทึกรอบเดือนที่ต้องการแก้ไข', 'err');
+      openPeriodEditModal(p);
+      return;
+    }
     if (end) {
       if (guardPreviewWrite('การอัปเดตวันสิ้นสุดรอบเดือน')) return;
       const p = state.period.find(i => i.id === end.dataset.end); if (!p) return;
@@ -179,8 +280,21 @@ export function mountPeriod(el) {
       const uid = state.uid;
       const epoch = getAuthEpoch();
       if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
-      updateDoc(userDoc(uid, 'period_records', p.id), { end: d < p.start ? p.start : d })
-        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+      const candidateEnd = isValidCalendarDate(p.start) && d < p.start ? p.start : d;
+      const checked = validatePeriodEndUpdate(p, candidateEnd);
+      if (!checked.valid) return toast(checked.error, 'err');
+      await periodSubmitLock.run(`period-end:${p.id}`, async () => {
+        end.disabled = true;
+        try {
+          await recordRepository.update(uid, 'period_records', p.id, buildPeriodEndPatch(checked.end));
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          toast('อัปเดตวันสิ้นสุดแล้ว');
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast(err?.message || 'อัปเดตไม่สำเร็จ', 'err');
+        } finally {
+          if (end.isConnected) end.disabled = false;
+        }
+      });
     }
     if (del) {
       if (guardPreviewWrite('การลบบันทึกรอบเดือน')) return;
@@ -196,8 +310,16 @@ export function mountPeriod(el) {
         danger: true
       });
       if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-      deleteDoc(userDoc(uid, 'period_records', delId))
-        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+      await periodSubmitLock.run(`period-del:${delId}`, async () => {
+        del.disabled = true;
+        try {
+          await recordRepository.delete(uid, 'period_records', delId);
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast(err?.message || 'ลบไม่สำเร็จ', 'err');
+        } finally {
+          if (del.isConnected) del.disabled = false;
+        }
+      });
     }
   });
   setPeriodTab('main');
@@ -222,13 +344,32 @@ function periodDays() {
   const set = new Set(), today = localDateStr();
   state.period.forEach(p => {
     if (!p.start) return;
-    const end = p.end || (daysBetween(p.start, today) > 9 ? addDays(p.start, 9) : today);   // ยังไม่ระบุวันสิ้นสุด: ไฮไลต์ถึงวันนี้ (สูงสุด 10 วัน)
-    for (let d = p.start; d <= end && set.size < 5000; d = addDays(d, 1)) set.add(d);
+    if (p.end && p.end >= p.start) {
+      for (let d = p.start; d <= p.end && set.size < 5000; d = addDays(d, 1)) set.add(d);
+    } else {
+      const pred = predictPeriodEndDate(p, state.period);
+      const maxOpenEnd = pred.predictedEnd && pred.predictedEnd < today ? pred.predictedEnd : today;
+      const cappedEnd = daysBetween(p.start, maxOpenEnd) > 9 ? addDays(p.start, 9) : maxOpenEnd;
+      const actualUntil = cappedEnd < p.start ? p.start : cappedEnd;
+      for (let d = p.start; d <= actualUntil && set.size < 5000; d = addDays(d, 1)) set.add(d);
+    }
   });
   return set;
 }
 function predictedDays() {
   const s = periodStats(state.period), set = new Set();
+  const actual = periodDays();
+  // 1) คาดการณ์วันสิ้นสุดของรอบปัจจุบันที่ยังไม่ระบุวันสิ้นสุด (แยกจากวันจริงบนปฏิทิน)
+  for (const p of state.period || []) {
+    if (!p?.start || p.end) continue;
+    const pred = predictPeriodEndDate(p, state.period);
+    if (pred.predictedEnd && pred.predictedEnd >= p.start) {
+      for (let d = p.start; d <= pred.predictedEnd && set.size < 5000; d = addDays(d, 1)) {
+        if (!actual.has(d)) set.add(d);
+      }
+    }
+  }
+  // 2) คาดการณ์รอบเดือนถัดไป
   if (s?.next) for (let i = 0; i < (s.avgDur || 5); i++) set.add(addDays(s.next, i));
   return set;
 }
@@ -301,11 +442,14 @@ export function render() {
   const desc = state.period.slice().sort((a, b) => b.start.localeCompare(a.start));
   $('#p-body', root).innerHTML = desc.length ? desc.map((p, i) => {
     const older = desc[i + 1];
-    const endCell = p.end ? esc(fmtDate(p.end)) : `<button type="button" data-end="${esc(p.id)}" class="chip period-end-chip min-h-[44px]">หมดวันนี้</button>`;
+    const pred = !p.end ? predictPeriodEndDate(p, state.period) : null;
+    const endCell = p.end
+      ? `<span class="text-slate-800">${esc(fmtDate(p.end))}</span>`
+      : `<div class="space-y-1"><div class="flex flex-wrap items-center gap-1.5"><button type="button" data-end="${esc(p.id)}" class="chip period-end-chip min-h-[44px]">หมดวันนี้</button>${pred?.predictedEnd ? `<span class="text-[11px] text-pink-700 font-medium">คาดการณ์ ~${esc(fmtDate(pred.predictedEnd))}</span>` : ''}</div></div>`;
     return `<tr class="period-table-row"><td class="p-3 font-medium whitespace-nowrap">${esc(fmtDate(p.start))}</td><td class="p-3 text-slate-600 whitespace-nowrap">${endCell}</td>
-      <td class="p-3 text-right text-slate-600">${p.end ? daysBetween(p.start, p.end) + 1 : '—'}</td><td class="p-3 text-right text-slate-600">${older ? daysBetween(older.start, p.start) : '—'}</td>
+      <td class="p-3 text-right text-slate-600">${p.end ? daysBetween(p.start, p.end) + 1 : (pred?.predictedDurationDays ? `<span class="text-pink-700 text-xs">~${pred.predictedDurationDays}</span>` : '—')}</td><td class="p-3 text-right text-slate-600">${older ? daysBetween(older.start, p.start) : '—'}</td>
       <td class="p-3 text-xs text-slate-500">${esc([p.flow, p.note].filter(Boolean).join(' · '))}</td>
-      <td class="p-3 text-center"><button type="button" data-del="${esc(p.id)}" class="tm-row-action-btn is-del !mx-auto" aria-label="ลบบันทึกประจำเดือน ${esc(fmtDate(p.start))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button></td></tr>`;
+      <td class="p-3 text-center whitespace-nowrap"><div class="inline-flex items-center justify-center gap-1"><button type="button" data-edit="${esc(p.id)}" class="tm-row-action-btn" aria-label="แก้ไขบันทึกประจำเดือน ${esc(fmtDate(p.start))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button><button type="button" data-del="${esc(p.id)}" class="tm-row-action-btn is-del" aria-label="ลบบันทึกประจำเดือน ${esc(fmtDate(p.start))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button></div></td></tr>`;
   }).join('') : '<tr><td colspan="6" class="p-5 text-center text-slate-500 text-xs">ยังไม่มีข้อมูลประจำเดือน — เพิ่มวันแรกที่มาด้านบนได้เลย</td></tr>';
 
   const mobileList = $('#p-mobile-list', root);
@@ -313,19 +457,23 @@ export function render() {
   if (mobileList) {
     mobileList.innerHTML = desc.length ? desc.map((p, i) => {
       const older = desc[i + 1];
-      const dur = p.end ? `${daysBetween(p.start, p.end) + 1} วัน` : 'ยังไม่สิ้นสุด';
+      const pred = !p.end ? predictPeriodEndDate(p, state.period) : null;
+      const dur = p.end
+        ? `${daysBetween(p.start, p.end) + 1} วัน`
+        : (pred?.predictedEnd ? `ยังไม่สิ้นสุด (คาดการณ์หมด ~${fmtDate(pred.predictedEnd)} · ${pred.predictedDurationDays} วัน)` : 'ยังไม่สิ้นสุด');
       const cycle = older ? `รอบ ${daysBetween(older.start, p.start)} วัน` : '';
       const meta = [p.flow ? `ปริมาณ ${p.flow}` : '', p.note].filter(Boolean).join(' · ');
       return `
         <div class="tm-swipe-row is-soft text-xs">
-          <div class="tm-swipe-actions tm-swipe-actions--single">
+          <div class="tm-swipe-actions">
+            <button type="button" data-edit="${esc(p.id)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไขบันทึกประจำเดือน ${esc(fmtDate(p.start))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
             <button type="button" data-del="${esc(p.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบบันทึกประจำเดือน ${esc(fmtDate(p.start))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
           </div>
           <div class="tm-swipe-card !flex-row items-center justify-between gap-2 !p-2.5">
             <div class="min-w-0 flex-1 space-y-0.5">
               <div class="flex flex-wrap items-center gap-1.5">
                 <b class="text-sm text-slate-800">${esc(fmtDate(p.start))}</b>
-                <span class="text-slate-500">– ${p.end ? esc(fmtDate(p.end)) : 'ปัจจุบัน'}</span>
+                <span class="text-slate-500">– ${p.end ? esc(fmtDate(p.end)) : (pred?.predictedEnd ? `<span class="text-pink-700">คาดการณ์ ~${esc(fmtDate(pred.predictedEnd))}</span>` : 'ปัจจุบัน')}</span>
               </div>
               <p class="text-[11px] text-slate-500">${esc([dur, cycle, meta].filter(Boolean).join(' · '))}</p>
             </div>
@@ -339,55 +487,238 @@ export function render() {
   const s = periodStats(state.period), box = $('#p-stats', root);
   if (!s) box.innerHTML = '<p class="text-xs text-slate-500">บันทึกอย่างน้อย 2 รอบเพื่อดูสถิติ</p>';
   else {
+    const latestRec = desc[0];
+    const openPred = latestRec && !latestRec.end ? predictPeriodEndDate(latestRec, state.period) : null;
     const row = (a, b) => `<div class="flex justify-between gap-2"><span>${a}</span><b>${b}</b></div>`;
-    box.innerHTML = row('ครั้งล่าสุด', esc(fmtDate(s.lastStart))) + row('ผ่านมาแล้ว', daysBetween(s.lastStart, localDateStr()) + ' วัน') +
+    box.innerHTML = row('ครั้งล่าสุด', esc(fmtDate(s.lastStart))) +
+      (openPred?.predictedEnd ? row(`คาดว่าสิ้นสุด (${openPred.source === 'history' ? 'จากประวัติ' : 'ค่าเริ่มต้น'})`, `<span class="text-pink-700">~ ${esc(fmtDate(openPred.predictedEnd))} (${openPred.predictedDurationDays} วัน)</span>`) : '') +
+      row('ผ่านมาแล้ว', daysBetween(s.lastStart, localDateStr()) + ' วัน') +
       row('รอบเฉลี่ย', s.avgCycle ? s.avgCycle + ' วัน' : '—') + row('มาเฉลี่ย', s.avgDur ? s.avgDur + ' วัน' : '—') +
       row('คาดว่ารอบหน้า', s.next ? '~ ' + esc(fmtDate(s.next)) : '—') + row('จำนวนรอบที่บันทึก', s.count);
   }
   renderCalendar();
 }
 
+function openPeriodEditModal(record) {
+  if (!record?.id) {
+    toast('ไม่พบรหัสบันทึกรอบเดือนที่ต้องการแก้ไข', 'err');
+    return;
+  }
+  const initStart = isValidCalendarDate(record.start) ? record.start : '';
+  const initEnd = record.end && isValidCalendarDate(record.end) ? record.end : '';
+  const baseFlows = ['', 'น้อย', 'ปานกลาง', 'มาก'];
+  const currentFlow = typeof record.flow === 'string' ? record.flow.trim() : '';
+  const extraFlowOpt = currentFlow && !baseFlows.includes(currentFlow) && VALID_PERIOD_FLOWS.has(currentFlow)
+    ? `<option value="${esc(currentFlow)}" selected>${esc(currentFlow)}</option>`
+    : '';
+  const initDurText = initStart && initEnd && initEnd >= initStart
+    ? `ระยะเวลารอบนี้: ${daysBetween(initStart, initEnd) + 1} วัน`
+    : 'ยังไม่ระบุวันสิ้นสุด';
+
+  const modal = openModal(`
+    <div id="pm-edit-box" class="space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('period', { size: 18, className: 'text-pink-500' })}<span>แก้ไขประวัติรอบเดือน</span></h3>
+        <button type="button" data-close class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div><label class="lbl" for="pm-start">วันแรกที่มา *</label><input type="date" id="pm-start" class="input" value="${esc(initStart)}"></div>
+        <div><label class="lbl" for="pm-end">วันสุดท้าย (เว้นว่างได้ถ้ายังไม่หมด)</label><input type="date" id="pm-end" class="input" value="${esc(initEnd)}"></div>
+        <div>
+          <label class="lbl" for="pm-flow">ปริมาณ</label>
+          <select id="pm-flow" class="input">
+            <option value=""${currentFlow === '' ? ' selected' : ''}>ไม่ระบุ</option>
+            <option value="น้อย"${currentFlow === 'น้อย' ? ' selected' : ''}>น้อย</option>
+            <option value="ปานกลาง"${currentFlow === 'ปานกลาง' ? ' selected' : ''}>ปานกลาง</option>
+            <option value="มาก"${currentFlow === 'มาก' ? ' selected' : ''}>มาก</option>
+            ${extraFlowOpt}
+          </select>
+        </div>
+        <div><label class="lbl" for="pm-note">หมายเหตุ</label><input id="pm-note" class="input" placeholder="เช่น มาช้ากว่าปกติ" value="${esc(record.note || '')}"></div>
+      </div>
+      <div class="space-y-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11px] text-slate-500">เลือกระยะเวลาเร็ว:</span>
+          ${[5, 7, 10].map(d => `<button type="button" data-pm-dur="${d}" class="chip bg-slate-100 hover:bg-pink-50 text-slate-700 text-[11px] min-h-[36px] px-2.5">${d} วัน</button>`).join('')}
+        </div>
+        <p id="pm-duration-preview" class="text-xs text-slate-600 tabular-nums">${esc(initDurText)}</p>
+      </div>
+      <p id="pm-error" class="hidden text-xs text-rose-700 font-medium"></p>
+      <div class="flex flex-wrap justify-between gap-2 pt-1">
+        <button type="button" id="pm-clear-end" class="btn btn-ghost text-xs${initEnd ? '' : ' hidden'}">ล้างวันสิ้นสุด</button>
+        <div class="flex gap-2 ml-auto">
+          <button type="button" data-close class="btn btn-ghost text-xs">ยกเลิก</button>
+          <button type="button" id="pm-save" class="btn btn-pink text-xs">${iconSvg('check', { size: 15 })} บันทึกการแก้ไข</button>
+        </div>
+      </div>
+    </div>
+  `);
+
+  const box = modal?.box || document.getElementById('pm-edit-box');
+  if (!box) return;
+  const startEl = $('#pm-start', box);
+  const endEl = $('#pm-end', box);
+  const flowEl = $('#pm-flow', box);
+  const noteEl = $('#pm-note', box);
+  const previewEl = $('#pm-duration-preview', box);
+  const clearEndBtn = $('#pm-clear-end', box);
+  const errEl = $('#pm-error', box);
+
+  const showError = msg => {
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    }
+    toast(msg, 'err');
+  };
+
+  const syncPreview = () => {
+    const s = startEl?.value || '';
+    const e = endEl?.value || '';
+    clearEndBtn?.classList.toggle('hidden', !e);
+    if (!previewEl) return;
+    if (isValidCalendarDate(s) && isValidCalendarDate(e)) {
+      if (e < s) previewEl.textContent = 'วันสุดท้ายต้องไม่ก่อนวันแรก';
+      else previewEl.textContent = `ระยะเวลารอบนี้ (วันจริง): ${daysBetween(s, e) + 1} วัน`;
+    } else if (isValidCalendarDate(s) && !e) {
+      const pred = predictPeriodEndDate({ id: record.id, start: s, end: null }, state.period);
+      previewEl.textContent = pred.predictedEnd
+        ? `ยังไม่ระบุวันสิ้นสุดจริง · คาดการณ์ ~${fmtDate(pred.predictedEnd)} (${pred.predictedDurationDays} วัน${pred.source === 'history' ? ' จากประวัติ' : ' ค่าเริ่มต้น'})`
+        : 'ยังไม่ระบุวันสิ้นสุด';
+    } else {
+      previewEl.textContent = 'กรุณาเลือกวันแรกที่ประจำเดือนมาให้ถูกต้อง';
+    }
+  };
+
+  startEl?.addEventListener('change', syncPreview);
+  endEl?.addEventListener('change', syncPreview);
+  box.querySelectorAll('[data-pm-dur]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const s = startEl?.value || '';
+      const dur = Number(btn.dataset.pmDur);
+      if (!isValidCalendarDate(s) || !Number.isInteger(dur) || dur < 1) {
+        return showError('กรุณาเลือกวันแรกที่ประจำเดือนมาก่อน');
+      }
+      if (endEl) endEl.value = addDays(s, dur - 1);
+      syncPreview();
+    });
+  });
+  clearEndBtn?.addEventListener('click', () => {
+    if (endEl) endEl.value = '';
+    syncPreview();
+  });
+
+  $('#pm-save', box)?.addEventListener('click', async () => {
+    if (guardPreviewWrite('การแก้ไขรอบเดือน')) return;
+    if (!modal?.isSessionCurrent?.()) {
+      modal?.close?.();
+      return;
+    }
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) {
+      modal?.close?.();
+      return;
+    }
+    const checked = validatePeriodInput({
+      start: startEl?.value || '',
+      end: endEl?.value || '',
+      flow: flowEl?.value || '',
+      note: noteEl?.value || ''
+    });
+    if (!checked.valid) {
+      showError(checked.error);
+      return;
+    }
+    const overlapCheck = checkPeriodOverlap(state.period, checked.record, record.id);
+    if (overlapCheck.overlap) {
+      const c = overlapCheck.conflict;
+      const rangeText = c.end ? `${fmtDate(c.start)} – ${fmtDate(c.end)}` : fmtDate(c.start);
+      const msg = overlapCheck.type === 'duplicate_start'
+        ? `มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว (${rangeText})`
+        : `ช่วงวันที่ทับซ้อนกับรอบเดือนที่บันทึกไว้ (${rangeText})`;
+      showError(msg);
+      return;
+    }
+    if (errEl) errEl.classList.add('hidden');
+
+    const saveBtn = $('#pm-save', box);
+    await periodSubmitLock.run(`period-edit:${record.id}`, async () => {
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        await recordRepository.update(uid, 'period_records', record.id, buildPeriodUpdatePatch(checked.record));
+        if (!isAuthEpochCurrent(epoch, uid)) {
+          modal?.close?.();
+          return;
+        }
+        modal?.close?.();
+        toast('แก้ไขบันทึกรอบเดือนแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) {
+          showError('แก้ไขไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'));
+        }
+      } finally {
+        if (saveBtn?.isConnected) saveBtn.disabled = false;
+      }
+    });
+  });
+}
+
 async function save() {
   if (guardPreviewWrite('การบันทึกรอบเดือน')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  if (!uid) return;
-  const start = $('#p-start', root).value, end = $('#p-end', root).value;
-  const flow = $('#p-flow', root).value, note = $('#p-note', root).value.trim();
-  if (!isValidCalendarDate(start)) return toast('กรุณาเลือกวันแรกที่ประจำเดือนมาให้ถูกต้อง', 'err');
-  if (end && !isValidCalendarDate(end)) return toast('กรุณาเลือกวันสุดท้ายให้ถูกต้อง', 'err');
-  if (end && end < start) return toast('วันสุดท้ายต้องไม่ก่อนวันแรก', 'err');
-  if (state.period.some(p => p.start === start)) {
-    const ok = await confirmDialog({
-      title: 'มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว',
-      message: 'มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว ต้องการเพิ่มซ้ำหรือไม่?',
-      confirmText: 'เพิ่มซ้ำ',
-      cancelText: 'ยกเลิก',
-      danger: false
-    });
-    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-  }
-  addDoc(userCol(uid, 'period_records'), { start, end: end || null, flow, note, createdAt: new Date() })
-    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
-  ['p-end', 'p-note'].forEach(id => { $('#' + id, root).value = ''; });
-  $('#p-flow', root).value = '';
-  $('#p-start', root).value = localDateStr();
-  toast('บันทึกรอบเดือนแล้ว');
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+  await periodSubmitLock.run('period-save', async () => {
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+    const start = $('#p-start', root).value, end = $('#p-end', root).value;
+    const flow = $('#p-flow', root).value, note = $('#p-note', root).value;
+    const checked = validatePeriodInput({ start, end, flow, note });
+    if (!checked.valid) return toast(checked.error, 'err');
+    const { record } = checked;
+    if (state.period.some(p => p.start === record.start)) {
+      const ok = await confirmDialog({
+        title: 'มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว',
+        message: 'มีบันทึกที่เริ่มวันเดียวกันอยู่แล้ว ต้องการเพิ่มซ้ำหรือไม่?',
+        confirmText: 'เพิ่มซ้ำ',
+        cancelText: 'ยกเลิก',
+        danger: false
+      });
+      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    }
+    const saveBtn = $('#p-save', root);
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const id = doc(userCol(uid, 'period_records')).id;
+      await recordRepository.create(uid, 'period_records', { ...buildPeriodCreatePayload(record), id, schemaVersion: '1.0' });
+      if (!isAuthEpochCurrent(epoch, uid) || !root?.isConnected) return;
+      ['p-end', 'p-note'].forEach(id => { $('#' + id, root).value = ''; });
+      $('#p-flow', root).value = '';
+      $('#p-start', root).value = localDateStr();
+      toast('บันทึกรอบเดือนแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + (e?.message || 'เกิดข้อผิดพลาด'), 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
 }
 
-// ---------- การแจ้งเตือน (ทำงานเมื่อเปิดแอป — ไม่มี server push เพราะต้องใช้แผนเสียเงิน) ----------
+// ---------- การแจ้งเตือนรอบเดือน (In-app / Browser Notification / optional GitHub Actions 12:15 น.) ----------
 export function checkReminder() {
   const banner = $('#reminder-banner');
   if (!banner) return;
   banner.classList.add('hidden');
   if (!state.uid) return;
+  const prefs = getNotificationPreferences();
+  if (!prefs.categories.period) return;
   const days = getPeriodRemindDays();
   const s = periodStats(state.period);
   if (days < 0 || !s?.next) return;
   const until = daysBetween(localDateStr(), s.next);
   if (until < -7 || until > days) return;
   const text = until === 0 ? 'วันนี้ประจำเดือนน่าจะมา (ค่าประมาณ)' : until < 0 ? `เลยวันคาดการณ์ประจำเดือนมา ${-until} วัน (~${fmtDate(s.next)})` : `ประจำเดือนน่าจะมาในอีก ${until} วัน (~${fmtDate(s.next)}) · ค่าประมาณ`;
-  if (getScopedPeriodDismissed(state.uid) !== s.next) {
+  if (prefs.inAppEnabled && getScopedPeriodDismissed(state.uid) !== s.next) {
     banner.innerHTML = `<div class="max-w-6xl mx-auto px-4 py-1.5 flex items-center justify-between gap-3 text-sm"><span class="inline-flex items-center gap-2 min-w-0">${iconSvg('period', { size: 16, className: 'text-pink-600 shrink-0' })}<span>${esc(text)}</span></span><button id="rem-x" type="button" class="text-pink-700 underline text-xs font-semibold min-h-[44px] px-2 shrink-0">ปิด</button></div>`;
     banner.classList.remove('hidden');
     $('#rem-x', banner).addEventListener('click', () => {
@@ -396,8 +727,18 @@ export function checkReminder() {
       window.dispatchEvent(new Event('trackme:reminders'));
     });
   }
-  if ('Notification' in window && Notification.permission === 'granted' && getScopedPeriodNotified(state.uid) !== s.next) {
+  if (prefs.browserEnabled && 'Notification' in window && Notification.permission === 'granted' && getScopedPeriodNotified(state.uid) !== s.next) {
     setScopedPeriodNotified(state.uid, s.next);
-    navigator.serviceWorker?.ready.then(r => r.showNotification('Track Me', { body: text, icon: import.meta.env.BASE_URL + 'icon-192.png' })).catch(() => {});
+    const title = 'Track Me';
+    const opts = { body: text, icon: import.meta.env.BASE_URL + 'icon-192.png', tag: `trackme-period-${s.next}` };
+    try {
+      if (navigator.serviceWorker?.ready) {
+        navigator.serviceWorker.ready.then(r => r.showNotification(title, opts)).catch(() => {});
+      } else if (typeof Notification === 'function') {
+        new Notification(title, opts);
+      }
+    } catch {
+      // Ignore browser notification errors in restricted contexts
+    }
   }
 }

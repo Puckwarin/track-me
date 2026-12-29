@@ -9,6 +9,7 @@ import {
   filterRestoreRows,
   markExistingRestoreItems
 } from './backup.js';
+import { COLLECTIONS } from './collections.js';
 
 const snapOf = rows => ({
   docs: rows.map(({ id, ...rest }) => ({
@@ -18,6 +19,33 @@ const snapOf = rows => ({
 });
 
 describe('backup export, restore planning, and batched commit', () => {
+  it('generates full scope from the complete actual application collection set', async () => {
+    const data = await collectBackupData(
+      'uid-full',
+      COLLECTIONS,
+      async collection => snapOf([])
+    );
+    const payload = buildBackupPayload(data, '2026-12-22');
+
+    expect(payload.backupScope.type).toBe('full');
+    expect(payload.backupScope.collections).toEqual(COLLECTIONS);
+  });
+
+  it('does not add collections or mislabel partial export data', () => {
+    const payload = buildBackupPayload({
+      food_records: [{ id: 'synthetic-food', date: '2026-12-22', name: 'Synthetic' }],
+      body_records: []
+    }, '2026-12-22');
+
+    expect(payload.backupScope.type).toBe('partial');
+    expect(payload.backupScope.collections).toEqual(['body_records', 'food_records']);
+  });
+
+  it('rejects empty or malformed backup data rather than generating a scope', () => {
+    expect(() => buildBackupPayload({}, '2026-12-22')).toThrow('backup_data_must_be_non_empty_object');
+    expect(() => buildBackupPayload([], '2026-12-22')).toThrow('backup_data_must_be_non_empty_object');
+  });
+
   it('excludes settings/push, converts timestamps, and flattens legacy expense_month docs during export', async () => {
     const fakeTimestamp = { toDate: () => new Date('2026-11-17T05:15:00.000Z') };
     const collections = {
@@ -54,12 +82,15 @@ describe('backup export, restore planning, and batched commit', () => {
     expect(data.expense_records.find(r => r.id === 'lg1')?.amount).toBe(55);
 
     const payload = buildBackupPayload(data, '2026-11-17');
-    expect(payload).toEqual({
+    expect(payload).toMatchObject({
       app: BACKUP_APP,
       version: BACKUP_VERSION,
+      schemaVersion: '1.0',
       exportDate: '2026-11-17',
-      data
+      backupScope: { type: 'partial' },
     });
+    expect(payload.backupScope.collections).toEqual(['expense_records', 'food_records', 'settings']);
+    expect(payload.data).toBe(data);
   });
 
   it('rejects oversized, malformed, or non-TrackMe backup files', () => {
@@ -138,7 +169,7 @@ describe('backup export, restore planning, and batched commit', () => {
       .toEqual(['f_new']);
   });
 
-  it('commits restore rows in batches of up to 400 operations per batch', async () => {
+  it('commits restore rows in repository batches of up to 400 operations per transaction', async () => {
     const rows = Array.from({ length: 805 }, (_, i) => ({
       c: 'food_records',
       id: `item_${i}`,
@@ -146,30 +177,35 @@ describe('backup export, restore planning, and batched commit', () => {
     }));
 
     const batches = [];
-    const createBatch = vi.fn(() => {
-      const ops = [];
-      const b = {
-        set: vi.fn((ref, data) => ops.push({ ref, data })),
-        commit: vi.fn(async () => {})
-      };
-      batches.push({ b, ops });
-      return b;
-    });
-    const docRef = vi.fn((uid, c, id) => `${uid}/${c}/${id}`);
+    const repository = { mutateMany: vi.fn(async (_uid, ops) => batches.push(ops)) };
 
     await commitRestoreRows('uid-1', rows, {
-      firestore: {},
-      createBatch,
-      docRef
+      repository
     });
 
-    expect(createBatch).toHaveBeenCalledTimes(3);
-    expect(batches[0].ops).toHaveLength(400);
-    expect(batches[1].ops).toHaveLength(400);
-    expect(batches[2].ops).toHaveLength(5);
-    expect(batches[0].b.commit).toHaveBeenCalledTimes(1);
-    expect(batches[1].b.commit).toHaveBeenCalledTimes(1);
-    expect(batches[2].b.commit).toHaveBeenCalledTimes(1);
-    expect(batches[2].ops[4].ref).toBe('uid-1/food_records/item_804');
+    expect(repository.mutateMany).toHaveBeenCalledTimes(3);
+    expect(batches[0]).toHaveLength(400);
+    expect(batches[1]).toHaveLength(400);
+    expect(batches[2]).toHaveLength(5);
+    expect(batches[2][4]).toMatchObject({ type: 'create', collection: 'food_records', record: { id: 'item_804', schemaVersion: '1.0' } });
+  });
+
+  it('reports partial batch failure counts without claiming success', async () => {
+    let commitCount = 0;
+    const repository = { mutateMany: vi.fn(async () => {
+      commitCount += 1;
+      if (commitCount === 2) throw new Error('synthetic transaction failure');
+    }) };
+    const rows = Array.from({ length: 805 }, (_, i) => ({ c: 'food_records', id: `item_${i}`, data: {} }));
+
+    await expect(commitRestoreRows('uid-1', rows, {
+      repository,
+      batchSize: 400
+    })).rejects.toMatchObject({
+      code: 'RESTORE_BATCH_FAILED',
+      committedBatches: 1,
+      committedRecords: 400,
+      failedBatchIndex: 1
+    });
   });
 });

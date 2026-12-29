@@ -39,6 +39,15 @@ vi.mock('./firestore.js', () => ({
   userCol: mocks.userCol,
   userDoc: mocks.userDoc
 }));
+vi.mock('./repositories/firestoreRecordStore.js', () => ({ firestoreRecordStore: {} }));
+vi.mock('./repositories/recordRepository.js', () => ({
+  createRecordRepository: () => ({
+    create: (uid, collection, record) => mocks.addDoc(mocks.userCol(uid, collection), record),
+    update: (uid, collection, id, patch) => mocks.updateDoc(mocks.userDoc(uid, collection, id), patch),
+    delete: (uid, collection, id) => mocks.deleteDoc(mocks.userDoc(uid, collection, id)),
+    createMany: async (uid, collection, records) => Promise.all(records.map(record => mocks.addDoc(mocks.userCol(uid, collection), record)))
+  })
+}));
 
 vi.mock('./sync.js', () => ({
   watch: vi.fn()
@@ -73,7 +82,8 @@ vi.mock('./period.js', () => ({
 }));
 
 vi.mock('./push.js', () => ({
-  syncPeriodRemindToPush: vi.fn()
+  syncPeriodRemindToPush: vi.fn(),
+  checkAndDispatchForegroundReminders: vi.fn(async () => ({ dispatched: 0, dueCount: 0, missedCount: 0, collapsed: false }))
 }));
 
 import { state, bumpAuthEpoch } from './state.js';
@@ -525,11 +535,7 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
       });
 
       const commitDeferred = deferred();
-      const batchMock = {
-        set: vi.fn(),
-        commit: vi.fn(() => commitDeferred.promise)
-      };
-      mocks.writeBatch.mockReturnValue(batchMock);
+      mocks.addDoc.mockReturnValueOnce(commitDeferred.promise);
 
       openFoodHistorySearch();
       // Let initial async search resolve and renderGroups execute
@@ -544,14 +550,14 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
 
       // First click starts copy and disables all copy buttons
       resEl.dispatch('click', { target: mealBtn });
-      expect(mocks.writeBatch).toHaveBeenCalledTimes(1);
+      expect(mocks.addDoc).toHaveBeenCalledTimes(1);
       expect(mealBtn.disabled).toBe(true);
       expect(itemBtn.disabled).toBe(true);
       expect(mealBtn.textContent).toBe('กำลังบันทึก...');
 
       // Concurrent click on another copy button must be ignored
       resEl.dispatch('click', { target: itemBtn });
-      expect(mocks.writeBatch).toHaveBeenCalledTimes(1);
+      expect(mocks.addDoc).toHaveBeenCalledTimes(1);
 
       // Failure shows error toast and restores buttons cleanly
       commitDeferred.reject(new Error('permission denied'));

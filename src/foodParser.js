@@ -32,6 +32,23 @@ function parseMacro(tail, letter) {
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
+function parseOptionalNutrient(tail, pattern, unitPattern) {
+  if (!tail) return null;
+  const re = new RegExp(`(?:^|[\\s/|·,;:()])(?:${pattern})\\s*:?\\s*(\\d+(?:,\\d{3})*(?:\\.\\d+)?)\\s*(?:${unitPattern})?(?=$|[\\s/|·,;:()])`, 'i');
+  const m = tail.match(re);
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, ''));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function parseSugar(tail) {
+  return parseOptionalNutrient(tail, 'น้ำตาล|sugar|sugars|s', 'g|กรัม');
+}
+
+function parseSodium(tail) {
+  return parseOptionalNutrient(tail, 'โซเดียม|sodium|na', 'mg|มก\\.?|มิลลิกรัม');
+}
+
 function splitNameAmountUnit(prefix) {
   const text = String(prefix || '').trim();
   if (!text) return null;
@@ -53,7 +70,7 @@ function roundNum(value, decimals = 1) {
   return Math.round((Number(value) || 0) * factor) / factor;
 }
 
-function normalizeFoodRow({ name, amount, unit, hasExplicitUnit, calories, protein, carbs, fat }) {
+function normalizeFoodRow({ name, amount, unit, hasExplicitUnit, calories, protein, carbs, fat, sugar = null, sodium = null }) {
   const isGrams = GRAM_UNIT_RE.test(unit);
   const isMl = ML_UNIT_RE.test(unit);
   const portionUnit = isGrams ? 'g' : (isMl ? 'ml' : (unit || 'หน่วย'));
@@ -64,6 +81,11 @@ function normalizeFoodRow({ name, amount, unit, hasExplicitUnit, calories, prote
   const amountDisplay = hasExplicitUnit
     ? `${Number(amount.toFixed(2))} ${unit}`
     : '1 หน่วย';
+
+  const hasSugar = sugar !== null && Number.isFinite(Number(sugar)) && Number(sugar) >= 0;
+  const hasSodium = sodium !== null && Number.isFinite(Number(sodium)) && Number(sodium) >= 0;
+  const sugarVal = hasSugar ? Number(sugar) : null;
+  const sodiumVal = hasSodium ? Number(sodium) : null;
 
   return {
     name,
@@ -79,11 +101,15 @@ function normalizeFoodRow({ name, amount, unit, hasExplicitUnit, calories, prote
     protein: roundNum(protein, 1),
     carbs: roundNum(carbs, 1),
     fat: roundNum(fat, 1),
+    sugar: sugarVal === null ? null : roundNum(sugarVal, 1),
+    sodium: sodiumVal === null ? null : Math.round(sodiumVal),
     unitNutrition: {
       calories: calories / divisor,
       protein: protein / divisor,
       carbs: carbs / divisor,
-      fat: fat / divisor
+      fat: fat / divisor,
+      ...(sugarVal !== null && { sugar: sugarVal / divisor }),
+      ...(sodiumVal !== null && { sodium: sodiumVal / divisor })
     },
     libraryRecord: {
       name,
@@ -94,6 +120,8 @@ function normalizeFoodRow({ name, amount, unit, hasExplicitUnit, calories, prote
       protein: (isGrams || isMl) ? protein / divisor : roundNum(protein, 1),
       carbs: (isGrams || isMl) ? carbs / divisor : roundNum(carbs, 1),
       fat: (isGrams || isMl) ? fat / divisor : roundNum(fat, 1),
+      sugar: sugarVal === null ? null : ((isGrams || isMl) ? roundNum(sugarVal / divisor, 2) : roundNum(sugarVal, 1)),
+      sodium: sodiumVal === null ? null : ((isGrams || isMl) ? roundNum(sodiumVal / divisor, 1) : Math.round(sodiumVal)),
       category: guessFoodCategory(name),
       favorite: false
     }
@@ -103,7 +131,7 @@ function normalizeFoodRow({ name, amount, unit, hasExplicitUnit, calories, prote
 function parseNutrientCell(text, defaultVal = null) {
   const s = String(text ?? '').trim();
   if (!s || s === '-' || s === '—') return defaultVal;
-  const m = s.replace(/,/g, '').match(/^(\d+(?:\.\d+)?)\s*(?:kcal|cal|กิโลแคลอรี|แคลอรี|แคล|g|gram|grams|กรัม)?$/i);
+  const m = s.replace(/,/g, '').match(/^(\d+(?:\.\d+)?)\s*(?:kcal|cal|กิโลแคลอรี|แคลอรี|แคล|mg|มก\.?|มิลลิกรัม|g|gram|grams|กรัม)?$/i);
   if (!m) return null;
   const n = Number(m[1]);
   return Number.isFinite(n) && n >= 0 ? n : null;
@@ -139,12 +167,31 @@ export function parseFoodLine(rawLine, lineNumber = 1) {
     if (isTableSeparatorOrHeader(delimitedCols)) return null;
 
     if (delimitedCols.length >= 7) {
-      const [name, amountText, unitText, calText, pText, cText, fText] = delimitedCols;
+      const [name, amountText, unitText, calText, pText, cText, fText, sugarText = '', sodiumText = ''] = delimitedCols;
       const amount = Number(amountText);
       const calories = parseNutrientCell(calText, null);
       const protein = parseNutrientCell(pText, 0);
       const carbs = parseNutrientCell(cText, 0);
       const fat = parseNutrientCell(fText, 0);
+      const sugar = sugarText ? parseNutrientCell(sugarText, null) : null;
+      const sodium = sodiumText ? parseNutrientCell(sodiumText, null) : null;
+      // Check if it's a 7-col compact table: name | kcal | P | C | F | sugar | sodium
+      if ((!Number.isFinite(amount) || amount <= 0) && parseNutrientCell(amountText, null) !== null && parseNutrientCell(unitText, null) !== null) {
+        const splitCompact = splitNameAmountUnit(name);
+        const cCal = parseNutrientCell(amountText, null);
+        const cP = parseNutrientCell(unitText, 0);
+        const cC = parseNutrientCell(calText, 0);
+        const cF = parseNutrientCell(pText, 0);
+        const cSugar = cText ? parseNutrientCell(cText, null) : null;
+        const cSodium = fText ? parseNutrientCell(fText, null) : null;
+        if (splitCompact && ![cCal, cP, cC, cF].some(v => v === null)) {
+          return {
+            lineNumber,
+            raw: rawLine,
+            item: normalizeFoodRow({ ...splitCompact, calories: cCal, protein: cP, carbs: cC, fat: cF, sugar: cSugar, sodium: cSodium })
+          };
+        }
+      }
       if (!name || !unitText || !Number.isFinite(amount) || amount <= 0 || [calories, protein, carbs, fat].some(v => v === null)) {
         return { lineNumber, raw: rawLine, error: `บรรทัด ${lineNumber}: ข้อมูลรูปแบบคอลัมน์ไม่ครบหรือไม่ใช่ตัวเลขบวก` };
       }
@@ -159,13 +206,40 @@ export function parseFoodLine(rawLine, lineNumber = 1) {
           calories,
           protein,
           carbs,
-          fat
+          fat,
+          sugar,
+          sodium
         })
       };
     }
 
     if (delimitedCols.length === 6) {
       const [nameCol, portionCol, calText, pText, cText, fText] = delimitedCols;
+      // Support 6-col compact table: name | kcal | P | C | F | sugar
+      const compactCal = parseNutrientCell(portionCol, null);
+      const portionLooksNumericOnly = /^\s*\d+(?:,\d{3})*(?:\.\d+)?\s*(?:kcal|cal|แคล|แคลอรี)?\s*$/i.test(portionCol);
+      if (portionLooksNumericOnly && compactCal !== null && !/\s/.test(nameCol.trim() === '' ? '' : 'ok')) {
+        const cP = parseNutrientCell(calText, 0);
+        const cC = parseNutrientCell(pText, 0);
+        const cF = parseNutrientCell(cText, 0);
+        const cSugar = fText ? parseNutrientCell(fText, null) : null;
+        const splitCompact = splitNameAmountUnit(nameCol);
+        if (splitCompact && ![cP, cC, cF].some(v => v === null) && (parseNutrientCell(pText, null) !== null || parseNutrientCell(cText, null) !== null)) {
+          // Prefer explicit portion format when portionCol has no unit and fText looks like fat number
+          const calories = parseNutrientCell(calText, null);
+          const protein = parseNutrientCell(pText, 0);
+          const carbs = parseNutrientCell(cText, 0);
+          const fat = parseNutrientCell(fText, 0);
+          const splitStd = splitNameAmountUnit(`${nameCol} ${portionCol}`.trim());
+          if (!splitStd || [calories, protein, carbs, fat].some(v => v === null)) {
+            return {
+              lineNumber,
+              raw: rawLine,
+              item: normalizeFoodRow({ ...splitCompact, calories: compactCal, protein: cP, carbs: cC, fat: cF, sugar: cSugar })
+            };
+          }
+        }
+      }
       const calories = parseNutrientCell(calText, null);
       const protein = parseNutrientCell(pText, 0);
       const carbs = parseNutrientCell(cText, 0);
@@ -198,7 +272,7 @@ export function parseFoodLine(rawLine, lineNumber = 1) {
     // ถ้าไม่เข้าเกณฑ์ตาราง ลองตกไปตรวจรูปแบบข้อความบรรทัดเดียว (เช่น กรณีมี | คั่นระหว่าง P / C / F)
   }
 
-  // 2) รูปแบบสรุปบรรทัดเดียว: [ชื่อเมนูและปริมาณ] [ตัวเลข] kcal|แคล / P[โปรตีน] / C[คาร์บ] / F[ไขมัน]
+  // 2) รูปแบบสรุปบรรทัดเดียว: [ชื่อเมนูและปริมาณ] [ตัวเลข] kcal|แคล / P[โปรตีน] / C[คาร์บ] / F[ไขมัน] (/ น้ำตาล[g] / Na[mg])
   const calMatch = line.match(/^(.*?)\s+(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:kcal|กิโลแคลอรี|แคลอรี|แคล)(?=$|[\s/|·,;:])(.*)$/i);
   if (calMatch) {
     const prefix = calMatch[1].trim();
@@ -211,6 +285,8 @@ export function parseFoodLine(rawLine, lineNumber = 1) {
     const protein = parseMacro(tail, 'p');
     const carbs = parseMacro(tail, 'c');
     const fat = parseMacro(tail, 'f');
+    const sugar = parseSugar(tail);
+    const sodium = parseSodium(tail);
     return {
       lineNumber,
       raw: rawLine,
@@ -219,7 +295,9 @@ export function parseFoodLine(rawLine, lineNumber = 1) {
         calories,
         protein,
         carbs,
-        fat
+        fat,
+        sugar,
+        sodium
       })
     };
   }

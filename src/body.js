@@ -1,16 +1,20 @@
-import { addDoc, deleteDoc, setDoc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { doc } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, isValidCalendarDate, localDateStr, parseLocal, numField, openModal, round1, toast, confirmDialog } from './util.js';
 import { parseZeppCsv, mergeZeppDayRecords } from './zeppParser.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindChartInspector, bindSwipeRows } from './ui.js';
-import { BODY_MEASUREMENT_KEYS, bodyLatest, resolvedSleepHours, sortBodyDesc } from './bodyStats.js';
+import { BODY_MEASUREMENT_KEYS, bodyLatest, computeBodyRowDeltas, resolvedSleepHours, sortBodyDesc } from './bodyStats.js';
 import { getChartPalette, lineChartSvg } from './chartPrimitives.js';
-import { createSubmitLock, commitChunkedOperations, isSessionTransitionError } from './batch.js';
+import { createSubmitLock, isSessionTransitionError } from './batch.js';
 
-export { bodyLatest, sortBodyDesc };
+const recordRepository = createRecordRepository(firestoreRecordStore);
+
+export { bodyLatest, computeBodyRowDeltas, sortBodyDesc };
 
 const bodySubmitLock = createSubmitLock();
 registerAccountResetHook(() => {
@@ -113,10 +117,10 @@ export function mountBody(el) {
       <div class="card space-y-3">
         <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('list', { size: 17, className: 'text-brand' })}<span>ประวัติน้ำหนัก & สัดส่วน</span></h3>
         <div id="b-history-wrap">
-          <p id="b-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อลบ</p>
+          <p id="b-swipe-hint" class="tm-swipe-hint hidden">แตะ ⋯ หรือปัดซ้ายที่รายการเพื่อแก้ไขหรือลบ</p>
           <div id="b-mobile-list" class="lg:hidden tm-swipe-list tm-swipe-list--cards tabular-nums"></div>
           <div class="hidden lg:block overflow-x-auto"><table class="w-full text-left text-sm">
-            <thead class="bg-slate-50 text-slate-600"><tr><th class="p-3">วันที่</th><th class="p-3 text-right">น้ำหนัก</th><th class="p-3 text-right">อก</th><th class="p-3 text-right">เอว</th><th class="p-3 text-right">สะโพก</th><th class="p-3 text-right">แขน</th><th class="p-3 text-right">ขา</th><th class="p-3 text-center">ลบ</th></tr></thead>
+            <thead class="bg-slate-50 text-slate-600"><tr><th class="p-3">วันที่</th><th class="p-3 text-right">น้ำหนัก</th><th class="p-3 text-right">อก</th><th class="p-3 text-right">เอว</th><th class="p-3 text-right">สะโพก</th><th class="p-3 text-right">แขน</th><th class="p-3 text-right">ขา</th><th class="p-3 text-center">จัดการ</th></tr></thead>
             <tbody id="b-body" class="divide-y divide-slate-100 tabular-nums"></tbody></table></div>
         </div>
       </div>
@@ -227,6 +231,13 @@ export function mountBody(el) {
     renderSleepStepsChart();
   });
   $('#b-history-wrap', root).addEventListener('click', async e => {
+    const editBtn = e.target.closest('[data-b-edit]');
+    if (editBtn) {
+      const rec = (state.body || []).find(x => x.id === editBtn.dataset.bEdit);
+      if (!rec) return toast('ไม่พบบันทึกที่ต้องการแก้ไข', 'err');
+      openBodyMeasurementModal(rec);
+      return;
+    }
     const b = e.target.closest('[data-del]');
     if (!b) return;
     if (guardPreviewWrite('การลบข้อมูลสัดส่วน')) return;
@@ -242,7 +253,17 @@ export function mountBody(el) {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'body_records', delId)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+    await bodySubmitLock.run(`body-delete:${delId}`, async () => {
+      b.disabled = true;
+      try {
+        await recordRepository.delete(uid, 'body_records', delId);
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลน้ำหนักและสัดส่วนแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (b.isConnected) b.disabled = false;
+      }
+    });
   });
   $('#bz-list', root).addEventListener('click', async e => {
     const editBtn = e.target.closest('[data-ss-edit]');
@@ -266,7 +287,17 @@ export function mountBody(el) {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'body_records', delId)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+    await bodySubmitLock.run(`body-delete:${delId}`, async () => {
+      b.disabled = true;
+      try {
+        await recordRepository.delete(uid, 'body_records', delId);
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลการนอน/ก้าวเดินแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบข้อมูลไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (b.isConnected) b.disabled = false;
+      }
+    });
   });
   setBodyTab('body');
   render();
@@ -603,51 +634,50 @@ export function render() {
   const desc = sortBodyDesc(state.body);
   const weightRows = desc.filter(hasBodyMeasurement);
   const cell = v => (typeof v === 'number' ? v : '—');
-  const rowsWithMeta = weightRows.map((r, idx) => {
-    const prev = weightRows.slice(idx + 1).find(x => typeof x.weight === 'number');
-    let deltaVal = null;
-    if (typeof r.weight === 'number' && prev) {
-      const d = +(r.weight - prev.weight).toFixed(1);
-      if (d) deltaVal = d;
-    }
-    return { r, deltaVal };
-  });
+  const rowsWithMeta = computeBodyRowDeltas(weightRows);
+  const deltaTag = val => (val !== null && val !== 0
+    ? ` <span class="text-[10px] font-semibold ${val > 0 ? 'text-rose-600' : 'text-emerald-700'}">${val > 0 ? '+' : ''}${val}</span>`
+    : '');
 
-  $('#b-body', root).innerHTML = rowsWithMeta.length ? rowsWithMeta.map(({ r, deltaVal }) => {
+  $('#b-body', root).innerHTML = rowsWithMeta.length ? rowsWithMeta.map(({ r, deltas, deltaVal }) => {
     const delta = deltaVal !== null
       ? ` <span class="text-xs ${deltaVal > 0 ? 'text-rose-600' : 'text-green-700'}">${deltaVal > 0 ? '+' : ''}${deltaVal}</span>`
       : '';
     return `<tr class="hover:bg-sky-soft/30"><td class="p-3 font-medium whitespace-nowrap">${esc(fmtDate(r.date))}${r.note ? `<div class="text-xs text-slate-500 font-normal">${esc(r.note)}</div>` : ''}</td>
-      <td class="p-3 text-right">${cell(r.weight)}${delta}</td><td class="p-3 text-right text-slate-600">${cell(r.bust)}</td><td class="p-3 text-right text-slate-600">${cell(r.waist)}</td><td class="p-3 text-right text-slate-600">${cell(r.hip)}</td><td class="p-3 text-right text-slate-600">${cell(r.arm)}</td><td class="p-3 text-right text-slate-600">${cell(r.thigh)}</td>
-      <td class="p-3 text-center"><button type="button" data-del="${esc(r.id)}" class="tm-row-action-btn is-del !mx-auto" aria-label="ลบบันทึก ${esc(fmtDate(r.date))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button></td></tr>`;
+      <td class="p-3 text-right">${cell(r.weight)}${delta}</td><td class="p-3 text-right text-slate-600">${cell(r.bust)}${deltaTag(deltas.bust)}</td><td class="p-3 text-right text-slate-600">${cell(r.waist)}${deltaTag(deltas.waist)}</td><td class="p-3 text-right text-slate-600">${cell(r.hip)}${deltaTag(deltas.hip)}</td><td class="p-3 text-right text-slate-600">${cell(r.arm)}${deltaTag(deltas.arm)}</td><td class="p-3 text-right text-slate-600">${cell(r.thigh)}${deltaTag(deltas.thigh)}</td>
+      <td class="p-3 text-center whitespace-nowrap"><div class="inline-flex items-center justify-center gap-1"><button type="button" data-b-edit="${esc(r.id)}" class="tm-row-action-btn" aria-label="แก้ไขบันทึก ${esc(fmtDate(r.date))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button><button type="button" data-del="${esc(r.id)}" class="tm-row-action-btn is-del" aria-label="ลบบันทึก ${esc(fmtDate(r.date))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button></div></td></tr>`;
   }).join('') : '<tr><td colspan="8" class="p-5 text-center text-slate-500 text-xs">ยังไม่มีข้อมูลน้ำหนักหรือสัดส่วน</td></tr>';
 
   const mobileList = $('#b-mobile-list', root);
   $('#b-swipe-hint', root)?.classList.toggle('hidden', !rowsWithMeta.length);
   if (mobileList) {
-    const partBadges = r => [
-      ['อก', r.bust],
-      ['เอว', r.waist],
-      ['สะโพก', r.hip],
-      ['แขน', r.arm],
-      ['ขา', r.thigh]
+    const partBadges = (r, deltas) => [
+      ['อก', r.bust, deltas.bust],
+      ['เอว', r.waist, deltas.waist],
+      ['สะโพก', r.hip, deltas.hip],
+      ['แขน', r.arm, deltas.arm],
+      ['ขา', r.thigh, deltas.thigh]
     ].filter(([, v]) => typeof v === 'number');
-    mobileList.innerHTML = rowsWithMeta.length ? rowsWithMeta.map(({ r, deltaVal }) => {
-      const parts = partBadges(r);
+    mobileList.innerHTML = rowsWithMeta.length ? rowsWithMeta.map(({ r, deltas, deltaVal }) => {
+      const parts = partBadges(r, deltas);
       const deltaBadge = deltaVal !== null
         ? `<span class="text-[11px] font-semibold ${deltaVal > 0 ? 'text-rose-600' : 'text-emerald-700'}">${deltaVal > 0 ? '+' : ''}${deltaVal}</span>`
         : '';
       return `
         <div class="tm-swipe-row is-soft text-xs">
-          <div class="tm-swipe-actions tm-swipe-actions--single">
+          <div class="tm-swipe-actions">
+            <button type="button" data-b-edit="${esc(r.id)}" class="tm-swipe-action-btn is-edit" aria-label="แก้ไขบันทึก ${esc(fmtDate(r.date))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
             <button type="button" data-del="${esc(r.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบบันทึก ${esc(fmtDate(r.date))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
           </div>
           <div class="tm-swipe-card tm-swipe-card--stack !p-2.5 space-y-1.5">
-            <div class="flex flex-wrap items-center gap-2 min-w-0">
-              <span class="font-bold text-slate-800">${esc(fmtDate(r.date))}</span>
-              ${typeof r.weight === 'number' ? `<span class="inline-flex items-center gap-1 rounded-md bg-sky-soft/70 px-2 py-0.5 font-bold text-blue-700">${r.weight} กก.${deltaBadge ? ` ${deltaBadge}` : ''}</span>` : ''}
+            <div class="flex flex-wrap items-center justify-between gap-2 min-w-0">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="font-bold text-slate-800">${esc(fmtDate(r.date))}</span>
+                ${typeof r.weight === 'number' ? `<span class="inline-flex items-center gap-1 rounded-md bg-sky-soft/70 px-2 py-0.5 font-bold text-blue-700">${r.weight} กก.${deltaBadge ? ` ${deltaBadge}` : ''}</span>` : ''}
+              </div>
+              <button type="button" data-b-edit="${esc(r.id)}" class="chip bg-slate-100 hover:bg-sky-soft text-slate-700 text-[11px] min-h-[36px] px-2.5 shrink-0" aria-label="แก้ไขบันทึก ${esc(fmtDate(r.date))}">${iconSvg('edit-square', { size: 13 })} แก้ไข</button>
             </div>
-            ${parts.length ? `<div class="grid grid-cols-3 gap-1.5 text-[11px] text-slate-600">${parts.map(([lbl, val]) => `<div class="rounded-lg bg-white/80 px-2 py-1 flex items-center justify-between gap-1 border border-slate-100"><span class="text-slate-500">${lbl}</span><b class="text-slate-800">${val}</b></div>`).join('')}</div>` : ''}
+            ${parts.length ? `<div class="grid grid-cols-3 gap-1.5 text-[11px] text-slate-600">${parts.map(([lbl, val, d]) => `<div class="rounded-lg bg-white/80 px-2 py-1 flex items-center justify-between gap-1 border border-slate-100"><span class="text-slate-500">${lbl}</span><b class="text-slate-800">${val}${deltaTag(d)}</b></div>`).join('')}</div>` : ''}
             ${r.note ? `<p class="text-[11px] text-slate-500">${esc(r.note)}</p>` : ''}
           </div>
         </div>`;
@@ -660,7 +690,7 @@ export function render() {
   renderSleepStepsChart();
 }
 
-function buildSleepStepsPayload(item, fallbackSource = 'manual') {
+export function buildSleepStepsPayload(item, fallbackSource = 'manual') {
   const out = {
     date: item.date,
     source: item.source || fallbackSource,
@@ -781,14 +811,11 @@ function openZeppImportPreviewModal(records, defaultSource = 'zepp_csv') {
           const existing = (state.body || []).find(b => b.id === docId);
           const payload = buildSleepStepsPayload(item, defaultSource);
           if (!existing) payload.createdAt = new Date();
-          return {
-            apply: batch => batch.set(userDoc(modalUid, 'body_records', docId), payload, { merge: true })
-          };
+          return existing
+            ? { type: 'replace', collection: 'body_records', record: { ...existing, ...payload, id: docId, schemaVersion: '1.0' } }
+            : { type: 'create', collection: 'body_records', record: { ...payload, id: docId, schemaVersion: '1.0' } };
         });
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(modalEpoch, modalUid)
-        });
+        await recordRepository.mutateMany(modalUid, ops);
         if (!isAuthEpochCurrent(modalEpoch, modalUid)) {
           box.querySelector('[data-close]')?.click();
           return;
@@ -971,7 +998,7 @@ async function saveSleepSteps(container = root, prefix = 'bz', onDone = null) {
       }, 'manual');
       if (!existing) payload.createdAt = new Date();
 
-      await setDoc(userDoc(uid, 'body_records', docId), payload, { merge: true });
+      await recordRepository.upsert(uid, 'body_records', docId, { ...payload, id: docId, schemaVersion: '1.0' });
       if (!isAuthEpochCurrent(epoch, uid)) return;
 
       toast('บันทึกการนอน & ก้าวเดินแล้ว');
@@ -986,6 +1013,154 @@ async function saveSleepSteps(container = root, prefix = 'bz', onDone = null) {
   });
 }
 
+const BODY_FIELD_LABELS = {
+  weight: 'น้ำหนัก',
+  bust: 'รอบอก',
+  waist: 'รอบเอว',
+  hip: 'รอบสะโพก',
+  arm: 'รอบแขน',
+  thigh: 'รอบขา'
+};
+
+export function validateBodyMeasurementInput({ date, rec, note = '', allowEmptyMeasurements = false } = {}) {
+  const cleanDate = typeof date === 'string' ? date.trim() : '';
+  if (!isValidCalendarDate(cleanDate)) {
+    return { valid: false, error: 'กรุณาเลือกวันที่ให้ถูกต้อง' };
+  }
+  const normalized = {};
+  for (const key of BODY_MEASUREMENT_KEYS) {
+    const val = rec?.[key] ?? null;
+    if (val !== null && (typeof val !== 'number' || !Number.isFinite(val) || val <= 0 || val > 400)) {
+      return { valid: false, error: `ค่าไม่สมเหตุสมผล: ${BODY_FIELD_LABELS[key] || key}` };
+    }
+    normalized[key] = val;
+  }
+  if (!allowEmptyMeasurements && Object.values(normalized).every(v => v === null)) {
+    return { valid: false, error: 'กรุณากรอกอย่างน้อย 1 ค่า' };
+  }
+  return {
+    valid: true,
+    date: cleanDate,
+    rec: normalized,
+    note: typeof note === 'string' ? note.trim().slice(0, 200) : ''
+  };
+}
+
+export function buildBodyMeasurementPayload({ date, rec, note = '', now = new Date() }) {
+  return { date, ...rec, note, createdAt: now };
+}
+
+export function buildBodyMeasurementUpdatePatch({ date, rec, note = '', now = new Date() }) {
+  return { date, ...rec, note: typeof note === 'string' ? note.trim().slice(0, 200) : '', updatedAt: now };
+}
+
+function openBodyMeasurementModal(record) {
+  if (!record?.id) {
+    toast('ไม่พบรหัสบันทึกที่ต้องการแก้ไข', 'err');
+    return;
+  }
+  const initDate = isValidCalendarDate(record.date) ? record.date : localDateStr();
+  const fieldVal = key => (typeof record[key] === 'number' && Number.isFinite(record[key]) ? String(record[key]) : '');
+  const hasMergedSleepOrSteps = hasSleepOrSteps(record);
+
+  const modal = openModal(`
+    <div id="bm-edit-box" class="space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('body', { size: 18, className: 'text-brand' })}<span>แก้ไขน้ำหนัก &amp; สัดส่วน</span></h3>
+        <button type="button" data-close class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+      </div>
+      ${hasMergedSleepOrSteps ? '<p class="text-[11px] text-slate-600 rounded-xl bg-sky-soft/60 px-3 py-2">บันทึกนี้มีข้อมูลการนอนหรือก้าวเดินอยู่ด้วย ระบบจะเก็บรักษาข้อมูลส่วนนั้นไว้เหมือนเดิม</p>' : ''}
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div class="col-span-2 sm:col-span-1"><label class="lbl" for="bm-date">วันที่</label><input type="date" id="bm-date" class="input" value="${esc(initDate)}"></div>
+        <div><label class="lbl" for="bm-weight">น้ำหนัก (กก.)</label><input type="number" step="0.1" min="0.1" max="400" inputmode="decimal" id="bm-weight" class="input" value="${esc(fieldVal('weight'))}"></div>
+        <div><label class="lbl" for="bm-bust">รอบอก (ซม.)</label><input type="number" step="0.1" min="0.1" max="400" inputmode="decimal" id="bm-bust" class="input" value="${esc(fieldVal('bust'))}"></div>
+        <div><label class="lbl" for="bm-waist">รอบเอว (ซม.)</label><input type="number" step="0.1" min="0.1" max="400" inputmode="decimal" id="bm-waist" class="input" value="${esc(fieldVal('waist'))}"></div>
+        <div><label class="lbl" for="bm-hip">รอบสะโพก (ซม.)</label><input type="number" step="0.1" min="0.1" max="400" inputmode="decimal" id="bm-hip" class="input" value="${esc(fieldVal('hip'))}"></div>
+        <div><label class="lbl" for="bm-arm">รอบแขน (ซม.)</label><input type="number" step="0.1" min="0.1" max="400" inputmode="decimal" id="bm-arm" class="input" value="${esc(fieldVal('arm'))}"></div>
+        <div><label class="lbl" for="bm-thigh">รอบขา (ซม.)</label><input type="number" step="0.1" min="0.1" max="400" inputmode="decimal" id="bm-thigh" class="input" value="${esc(fieldVal('thigh'))}"></div>
+        <div class="col-span-2 sm:col-span-2"><label class="lbl" for="bm-note">หมายเหตุ</label><input id="bm-note" class="input" placeholder="ไม่บังคับ" value="${esc(record.note || '')}"></div>
+      </div>
+      <p id="bm-error" class="hidden text-xs text-rose-700 font-medium"></p>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close class="btn btn-ghost text-xs">ยกเลิก</button>
+        <button type="button" id="bm-save" class="btn btn-primary text-xs">${iconSvg('check', { size: 15 })} บันทึกการแก้ไข</button>
+      </div>
+    </div>
+  `);
+
+  const box = modal?.box || document.getElementById('bm-edit-box');
+  if (!box) return;
+  const errEl = $('#bm-error', box);
+  const showError = msg => {
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    }
+    toast(msg, 'err');
+  };
+
+  $('#bm-save', box)?.addEventListener('click', async () => {
+    if (guardPreviewWrite('การแก้ไขน้ำหนักและสัดส่วน')) return;
+    if (!modal?.isSessionCurrent?.()) {
+      modal?.close?.();
+      return;
+    }
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) {
+      modal?.close?.();
+      return;
+    }
+    const checked = validateBodyMeasurementInput({
+      date: $('#bm-date', box)?.value || '',
+      rec: {
+        weight: numField(box, 'bm-weight'),
+        bust: numField(box, 'bm-bust'),
+        waist: numField(box, 'bm-waist'),
+        hip: numField(box, 'bm-hip'),
+        arm: numField(box, 'bm-arm'),
+        thigh: numField(box, 'bm-thigh')
+      },
+      note: $('#bm-note', box)?.value || '',
+      allowEmptyMeasurements: hasMergedSleepOrSteps
+    });
+    if (!checked.valid) {
+      showError(checked.error);
+      return;
+    }
+    if (errEl) errEl.classList.add('hidden');
+
+    const saveBtn = $('#bm-save', box);
+    await bodySubmitLock.run(`body-edit:${record.id}`, async () => {
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        await recordRepository.update(
+          uid,
+          'body_records',
+          record.id,
+          buildBodyMeasurementUpdatePatch({ date: checked.date, rec: checked.rec, note: checked.note })
+        );
+        if (!isAuthEpochCurrent(epoch, uid)) {
+          modal?.close?.();
+          return;
+        }
+        modal?.close?.();
+        toast('แก้ไขน้ำหนัก/สัดส่วนแล้ว');
+      } catch (err) {
+        if (isSessionTransitionError(err)) {
+          modal?.close?.();
+          return;
+        }
+        if (isAuthEpochCurrent(epoch, uid)) {
+          showError('แก้ไขไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'));
+        }
+      } finally {
+        if (saveBtn?.isConnected) saveBtn.disabled = false;
+      }
+    });
+  });
+}
+
 async function save() {
   if (guardPreviewWrite('การบันทึกน้ำหนักและสัดส่วน')) return;
   const uid = state.uid;
@@ -993,16 +1168,18 @@ async function save() {
   if (!uid) return;
   const date = $('#b-date', root).value;
   const rec = { weight: numField(root, 'b-weight'), bust: numField(root, 'b-bust'), waist: numField(root, 'b-waist'), hip: numField(root, 'b-hip'), arm: numField(root, 'b-arm'), thigh: numField(root, 'b-thigh') };
-  if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ให้ถูกต้อง', 'err');
-  if (Object.values(rec).every(v => v === null)) return toast('กรุณากรอกอย่างน้อย 1 ค่า', 'err');
-  for (const [k, v] of Object.entries(rec)) if (v !== null && (v <= 0 || v > 400)) return toast('ค่าไม่สมเหตุสมผล: ' + k, 'err');
+  const checked = validateBodyMeasurementInput({ date, rec, note: $('#b-note', root).value });
+  if (!checked.valid) return toast(checked.error, 'err');
 
-  const note = $('#b-note', root).value.trim();
+  const note = checked.note;
   const saveBtn = $('#b-save', root);
   await bodySubmitLock.run('body-save', async () => {
     if (saveBtn) saveBtn.disabled = true;
     try {
-      await addDoc(userCol(uid, 'body_records'), { date, ...rec, note, createdAt: new Date() });
+      const id = doc(userCol(uid, 'body_records')).id;
+      await recordRepository.create(uid, 'body_records', {
+        ...buildBodyMeasurementPayload({ date, rec, note }), id, schemaVersion: '1.0'
+      });
       if (!isAuthEpochCurrent(epoch, uid)) return;
       ['b-weight', 'b-bust', 'b-waist', 'b-hip', 'b-arm', 'b-thigh', 'b-note'].forEach(id => {
         const inp = $('#' + id, root);

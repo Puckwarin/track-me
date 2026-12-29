@@ -354,7 +354,7 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
     exerciseFeedback: {} // [ri]: { rpe: number|null, rir: number|null }
   };
 
-  const totalSetsAll = countTotalSets(rows);
+  let totalSetsAll = countTotalSets(rows);
   const activeSections = SECTION_ORDER.filter(sec => rows.some(r => r.section === sec));
 
   const groups = activeSections.map(section => {
@@ -390,11 +390,18 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
               <div class="flex flex-wrap items-center justify-between gap-1.5 text-xs text-slate-500 pt-1">
                 <span class="tabular-nums font-semibold text-slate-700" data-card-progress="${ri}">0 / ${count} เซต</span>
                 <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" data-wa-inline-toggle="${ri}" class="wa-mini-btn" aria-expanded="false">${iconSvg('edit', { size: 12 })}<span>ปรับค่า</span></button>
                   <button type="button" data-next-set="${ri}" class="wa-next-set-btn">${iconSvg('check', { size: 14 })}<span>เสร็จเซตที่ 1</span></button>
                   ${count > 1 ? `<button type="button" data-toggle-all="${ri}" class="wa-mini-btn">เลือกครบทุกเซต</button>` : ''}
                 </div>
               </div>
-              <div class="flex flex-wrap gap-1.5">${checks}</div>
+              <div data-wa-inline-panel="${ri}" class="hidden rounded-xl border border-slate-200 bg-slate-50/90 p-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 items-end text-xs">
+                <div><label class="lbl text-[10px]" for="wa-edit-${ri}-w">น้ำหนัก (kg)</label><input id="wa-edit-${ri}-w" data-wa-edit-w="${ri}" type="number" step="0.5" min="0" inputmode="decimal" class="input min-h-[40px] text-xs tabular-nums" value="${r.weightKg ?? ''}" placeholder="-"></div>
+                <div><label class="lbl text-[10px]" for="wa-edit-${ri}-s">เซต</label><input id="wa-edit-${ri}-s" data-wa-edit-s="${ri}" type="number" min="1" max="30" inputmode="numeric" class="input min-h-[40px] text-xs tabular-nums" value="${count}"></div>
+                <div><label class="lbl text-[10px]" for="wa-edit-${ri}-r">${r.repUnit === 'sec' ? 'วินาที' : r.repUnit === 'min' ? 'นาที' : 'ครั้ง'}</label><input id="wa-edit-${ri}-r" data-wa-edit-r="${ri}" type="number" min="0" inputmode="numeric" class="input min-h-[40px] text-xs tabular-nums" value="${r.reps ?? ''}" placeholder="-"></div>
+                <button type="button" data-wa-inline-apply="${ri}" class="btn btn-primary btn-sm min-h-[40px] w-full">อัปเดต</button>
+              </div>
+              <div class="flex flex-wrap gap-1.5" data-set-list="${ri}">${checks}</div>
             </div>
           </div>
         </article>`;
@@ -1141,6 +1148,65 @@ export function runActiveWorkout(rows, onFinish, meta = {}) {
       });
       syncProgressUI();
       bodyEl?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const inlineToggle = e.target.closest('[data-wa-inline-toggle]');
+    if (inlineToggle) {
+      const ri = Number(inlineToggle.dataset.waInlineToggle);
+      const panel = m.el.querySelector(`[data-wa-inline-panel="${ri}"]`);
+      if (panel) {
+        const willOpen = panel.classList.contains('hidden');
+        panel.classList.toggle('hidden', !willOpen);
+        inlineToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        if (willOpen) panel.querySelector(`[data-wa-edit-w="${ri}"]`)?.focus();
+      }
+      return;
+    }
+
+    const inlineApply = e.target.closest('[data-wa-inline-apply]');
+    if (inlineApply) {
+      const ri = Number(inlineApply.dataset.waInlineApply);
+      const row = rows[ri];
+      const panel = m.el.querySelector(`[data-wa-inline-panel="${ri}"]`);
+      const card = m.el.querySelector(`[data-ex-card="${ri}"]`);
+      if (row && panel && card) {
+        const wRaw = panel.querySelector(`[data-wa-edit-w="${ri}"]`)?.value.trim();
+        const sRaw = panel.querySelector(`[data-wa-edit-s="${ri}"]`)?.value.trim();
+        const rRaw = panel.querySelector(`[data-wa-edit-r="${ri}"]`)?.value.trim();
+        const wVal = wRaw === '' ? null : Number(wRaw);
+        const sVal = sRaw === '' ? Math.max(1, Number(row.sets) || 1) : Math.round(Number(sRaw));
+        const rVal = rRaw === '' ? null : Number(rRaw);
+        if ((wVal !== null && (!Number.isFinite(wVal) || wVal < 0 || wVal >= 100000)) || !Number.isFinite(sVal) || sVal < 1 || sVal > 30 || (rVal !== null && (!Number.isFinite(rVal) || rVal < 0 || rVal >= 100000))) {
+          toast('กรุณากรอกน้ำหนัก (≥ 0), เซต (1–30) และจำนวน (≥ 0) ให้ถูกต้อง', 'err');
+          return;
+        }
+        row.weightKg = wVal;
+        row.sets = sVal;
+        row.reps = rVal;
+        totalSetsAll = countTotalSets(rows);
+        const { count: nextCount, weightText, setRepText } = formatExercisePrescription(row);
+        const metaRow = card.querySelector('.flex.flex-wrap.items-baseline');
+        if (metaRow) {
+          metaRow.innerHTML = `${weightText ? `<span class="font-semibold text-brand-dark">${esc(weightText)}</span><span class="text-slate-300" aria-hidden="true">·</span>` : ''}<strong class="font-bold text-slate-800">${esc(setRepText)}</strong>${row.note ? `<span class="text-slate-300" aria-hidden="true">·</span><span class="font-normal text-slate-600 break-words [overflow-wrap:anywhere]">${esc(row.note)}</span>` : ''}`;
+        }
+        const setList = card.querySelector(`[data-set-list="${ri}"]`);
+        if (setList) {
+          const prevChecked = [...setList.querySelectorAll('[data-done]')].map(cb => cb.checked);
+          card.dataset.exSets = String(nextCount);
+          setList.innerHTML = Array.from({ length: nextCount }, (_, si) => `
+            <label class="wa-set-btn" data-set-label="${ri}:${si}">
+              <input type="checkbox" data-done data-ri="${ri}" data-si="${si}" class="sr-only"${prevChecked[si] ? ' checked' : ''}>
+              <span class="inline-flex shrink-0 opacity-60" data-set-icon aria-hidden="true">${iconSvg(prevChecked[si] ? 'check-circle' : 'circle', { size: 13 })}</span>
+              <span class="whitespace-nowrap">เซต ${si + 1}</span>
+            </label>`).join('');
+        }
+        panel.classList.add('hidden');
+        const toggleBtn = card.querySelector(`[data-wa-inline-toggle="${ri}"]`);
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+        syncProgressUI();
+        toast(`อัปเดตค่า ${row.name} แล้ว`);
+      }
       return;
     }
 

@@ -144,6 +144,19 @@ describe('sync watch, snapshot metadata, and offline status indicator', () => {
     expect(cb).not.toHaveBeenCalled();
     expect(unsubMocks[0]).toHaveBeenCalledTimes(1);
     expect(syncState.pending.food).toBeUndefined();
+
+    // Delayed error from Account A listener must not pollute Account B syncState.error or runtime error monitor
+    const { reportRuntimeError } = await import('./runtimeErrorMonitor.js');
+    reportRuntimeError.mockClear();
+    listeners.get(q).onError(Object.assign(new Error('stale denied'), { code: 'permission-denied' }));
+    expect(syncState.error).toBeNull();
+    expect(reportRuntimeError).not.toHaveBeenCalled();
+
+    // Active error is cleared cleanly when stopAll runs on logout/switch
+    const { stopAll } = await import('./sync.js');
+    syncState.error = 'unavailable';
+    stopAll();
+    expect(syncState.error).toBeNull();
   });
 
   it('logs successful/pending-flushed/failed sync attempts to localStorage, builds diagnostic reports, and clears cleanly', async () => {

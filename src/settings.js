@@ -33,7 +33,11 @@ import {
   setPushHideDetails,
   enablePushNotifications,
   disablePushForThisDevice,
-  sendTestLocalNotification
+  sendTestLocalNotification,
+  getNotificationPermissionState,
+  getNotificationPreferences,
+  saveNotificationPreferences,
+  getNotificationSchedulerStatus
 } from './push.js';
 import { getPwaInstallState, triggerPwaInstall } from './pwaInstall.js';
 
@@ -87,10 +91,41 @@ export function mountSettings(el) {
       <div id="st-home-and-nav-body" class="space-y-5">
         <div id="st-home-widget-controls"></div>
         <hr class="border-slate-200">
-        <div id="st-nav-customize" class="space-y-4">
+        <div id="st-nav-customize" class="space-y-5">
           <div><label class="lbl" for="st-nav-landing">หน้าเริ่มต้นเมื่อเปิดแอป</label><select id="st-nav-landing" class="input"></select></div>
+
+          <section class="space-y-2" aria-labelledby="st-nav-bottom-title">
+            <div>
+              <h4 id="st-nav-bottom-title" class="text-sm font-semibold text-slate-700">แถบเมนูด้านล่าง (มือถือ)</h4>
+              <p class="text-xs text-slate-500">เลือกได้สูงสุด 4 เมนู และจัดลำดับได้ ปุ่มบันทึกด่วน (+) และปุ่ม “เพิ่มเติม” (เข้าถึงการตั้งค่าได้เสมอ) จะแสดงตลอด</p>
+            </div>
+            <div id="st-nav-bottom-preview" class="nav-preview-bar" aria-label="ตัวอย่างแถบเมนูด้านล่าง"></div>
+            <div id="st-nav-bottom-list" class="nav-pref-list"></div>
+          </section>
+
+          <section class="space-y-2" aria-labelledby="st-nav-more-title">
+            <div>
+              <h4 id="st-nav-more-title" class="text-sm font-semibold text-slate-700">ลำดับเมนูเพิ่มเติม (More Menu)</h4>
+              <p class="text-xs text-slate-500">ลากวางหรือกดปุ่มลูกศรเพื่อจัดลำดับ ลำดับนี้คงที่ในทุกหน้าและแยกจากแถบเมนูด้านล่าง</p>
+            </div>
+            <div id="st-nav-more-list" class="nav-pref-list"></div>
+          </section>
+
+          <section class="space-y-2" aria-labelledby="st-nav-modules-title">
+            <div>
+              <h4 id="st-nav-modules-title" class="text-sm font-semibold text-slate-700">การแสดงผลโมดูล</h4>
+              <p class="text-xs text-slate-500">ซ่อนโมดูลที่ไม่ได้ใช้เพื่อให้เมนูโล่งขึ้น ข้อมูลเดิมจะไม่ถูกลบและเปิดกลับมาได้ทุกเมื่อ</p>
+            </div>
+            <div id="st-nav-modules-list" class="nav-pref-list"></div>
+          </section>
+
+          <section class="space-y-2" aria-labelledby="st-nav-chat-title">
+            <h4 id="st-nav-chat-title" class="text-sm font-semibold text-slate-700">ปุ่มผู้ช่วยแชท (AI Assistant)</h4>
+            <div id="st-nav-chat-control"></div>
+          </section>
+
           <div><h4 class="text-sm font-semibold text-slate-700 mb-1">ทางลัดบนหน้าหลัก</h4><p class="text-xs text-slate-500 mb-2">เลือกได้สูงสุด 8 รายการ และใช้ปุ่มลูกศรจัดลำดับได้</p><div id="st-nav-favorites" class="nav-pref-list"></div></div>
-          <div><h4 class="text-sm font-semibold text-slate-700 mb-1">เมนูย่อย</h4><p class="text-xs text-slate-500 mb-2">จัดลำดับหรือซ่อนรายการเสริมได้ ตั้งค่าและแจ้งเตือนยังคงเข้าถึงได้เสมอ</p><div id="st-nav-submenus" class="space-y-4"></div></div>
+          <div><h4 class="text-sm font-semibold text-slate-700 mb-1">ลำดับเมนูย่อยตามหมวด</h4><p class="text-xs text-slate-500 mb-2">ปรับลำดับรายการภายในแต่ละกลุ่มสำหรับแถบเมนูด้านข้างบนเดสก์ท็อป</p><div id="st-nav-submenus" class="space-y-4"></div></div>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <button type="button" id="st-nav-reset" class="btn btn-ghost text-sm">รีเซ็ตเมนูเป็นค่าเริ่มต้น</button>
             <p class="text-xs text-slate-500" id="st-nav-storage-note">การปรับแต่งเมนูจะไม่เปลี่ยนข้อมูลสุขภาพหรือบัญชี</p>
@@ -101,11 +136,46 @@ export function mountSettings(el) {
 
     <div id="st-push-card" class="card space-y-3">
       <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('notifications', { size: 18, className: 'text-brand' })}<span>การแจ้งเตือน</span></h3>
-      <p class="text-xs text-slate-500">รับการแจ้งเตือน Planner, ตารางนัด และรอบเดือนทุกวันเวลา 12:15 น. แม้ไม่ได้เปิดแอปค้างไว้</p>
+      <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] text-slate-600 space-y-1 leading-relaxed">
+        <p><b>1. ในแอป (In-app):</b> แสดงแถบเตือน กระดิ่ง และปฏิทินหน้าหลักเมื่อเปิดแอป</p>
+        <p><b>2. เบราว์เซอร์ (Browser Notification):</b> แจ้งเตือนเมื่อเปิดแท็บแอปไว้และอนุญาตสิทธิ์แล้ว</p>
+        <p><b>3. รายวันอัตโนมัติ (Background Push):</b> ส่งสรุปรายวันเวลา <b>12:15 น. ICT</b> ผ่าน GitHub Actions เมื่อตั้งค่า VAPID &amp; Secrets ครบ (ไม่รองรับการส่ง Push แบบเรียลไทม์รายนาทีเมื่อปิดเบราว์เซอร์บน GitHub Pages)</p>
+      </div>
+      <div id="st-notif-perm-box" class="rounded-xl border border-slate-200 bg-white p-2.5 text-xs space-y-1"></div>
       <label class="flex items-start gap-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs text-slate-700 cursor-pointer">
         <input type="checkbox" id="st-push-hide-details" class="mt-0.5 w-4 h-4 accent-brand shrink-0">
         <span><b>ซ่อนรายละเอียดส่วนตัวบนหน้าจอล็อก (แนะนำ)</b><br><span class="text-[11px] text-slate-500">แสดงเฉพาะจำนวนรายการรวมบนแจ้งเตือน เพื่อไม่ให้ข้อมูลรอบเดือน สุขภาพ หรือนัดหมายแสดงบนหน้าจอล็อก</span></span>
       </label>
+      <div id="st-notif-prefs" class="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5 text-xs">
+        <p class="font-semibold text-slate-700">ช่องทาง &amp; เวลามาตรฐาน (สำหรับรายการไม่ระบุเวลา)</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label class="flex items-center gap-2 min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 cursor-pointer">
+            <input type="checkbox" id="st-notif-inapp" class="w-4 h-4 accent-brand shrink-0">
+            <span>แจ้งเตือนในแอป</span>
+          </label>
+          <label class="flex items-center gap-2 min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 cursor-pointer">
+            <input type="checkbox" id="st-notif-browser" class="w-4 h-4 accent-brand shrink-0">
+            <span>แจ้งเตือนบนเบราว์เซอร์</span>
+          </label>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label for="st-notif-time" class="text-slate-700 font-medium">เวลาแจ้งเตือนรายการทั้งวัน (เวลาเครื่อง)</label>
+          <input type="time" id="st-notif-time" class="input !w-auto min-h-[44px] text-xs tabular-nums" value="09:00">
+        </div>
+        <div class="space-y-1.5">
+          <p class="text-[11px] font-semibold text-slate-600">หมวดหมู่ที่ต้องการรับแจ้งเตือน</p>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="reminders" class="w-4 h-4 accent-brand"><span>เตือน &amp; นัดหมาย</span></label>
+            <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="period" class="w-4 h-4 accent-brand"><span>รอบเดือน</span></label>
+            <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="inventory" class="w-4 h-4 accent-brand"><span>ของใช้ &amp; สต๊อก</span></label>
+            <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="bills" class="w-4 h-4 accent-brand"><span>บิลประจำ</span></label>
+            <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="workouts" class="w-4 h-4 accent-brand"><span>ออกกำลังกาย</span></label>
+          </div>
+        </div>
+        <div class="flex justify-end">
+          <button type="button" id="st-notif-prefs-save" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('save', { size: 14 })} บันทึกการตั้งค่าแจ้งเตือน</button>
+        </div>
+      </div>
       <div id="st-ios-guide" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
         <b>สำหรับ iPhone / iPad (iOS 16.4+):</b> กรุณากดปุ่ม <b>แชร์ (Share)</b> → <b>เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</b> แล้วเปิดแอปจากไอคอนบนหน้าจอก่อนจึงจะกดเปิดรับการแจ้งเตือนได้
       </div>
@@ -125,6 +195,7 @@ export function mountSettings(el) {
       </div>
       <p id="st-notif-state" class="text-xs text-slate-500"></p>
       <p id="st-pwa-state" class="text-xs text-slate-500"></p>
+      <div id="st-notif-diag" class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] text-slate-600 space-y-1 tabular-nums"></div>
       <div class="flex flex-wrap gap-2 pt-1 border-t border-slate-100">
         <button type="button" data-page-go="notifications" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ดูแจ้งเตือนที่ถึงกำหนด</span></button>
         <button type="button" data-page-go="remind" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('remind', { size: 14 })}<span>จัดการรายการเตือน</span></button>
@@ -398,11 +469,78 @@ export function mountSettings(el) {
     });
   }
 
+  const permBox = $('#st-notif-perm-box', el);
+  const diagBox = $('#st-notif-diag', el);
+  const inAppChk = $('#st-notif-inapp', el);
+  const browserChk = $('#st-notif-browser', el);
+  const timeInput = $('#st-notif-time', el);
+  const savePrefsBtn = $('#st-notif-prefs-save', el);
+  const testBtn = $('#st-push-test', el);
+
+  const syncPrefsForm = () => {
+    const prefs = getNotificationPreferences();
+    const permMeta = getNotificationPermissionState();
+    if (inAppChk?.isConnected) inAppChk.checked = prefs.inAppEnabled;
+    if (browserChk?.isConnected) {
+      browserChk.checked = permMeta.permission === 'granted' && prefs.browserEnabled;
+      browserChk.disabled = permMeta.permission !== 'granted';
+    }
+    if (timeInput?.isConnected) timeInput.value = prefs.preferredTime;
+    el.querySelectorAll('[data-notif-cat]').forEach(chk => {
+      const cat = chk.dataset.notifCat;
+      if (cat && Object.prototype.hasOwnProperty.call(prefs.categories, cat)) {
+        chk.checked = Boolean(prefs.categories[cat]);
+      }
+    });
+  };
+
+  if (savePrefsBtn) {
+    savePrefsBtn.addEventListener('click', async () => {
+      savePrefsBtn.disabled = true;
+      try {
+        const categories = {};
+        el.querySelectorAll('[data-notif-cat]').forEach(chk => {
+          if (chk.dataset.notifCat) categories[chk.dataset.notifCat] = Boolean(chk.checked);
+        });
+        const permMeta = getNotificationPermissionState();
+        await saveNotificationPreferences({
+          inAppEnabled: Boolean(inAppChk?.checked),
+          browserEnabled: permMeta.permission === 'granted' && Boolean(browserChk?.checked),
+          preferredTime: timeInput?.value || '09:00',
+          categories
+        });
+        void import('./period.js').then(m => m.checkReminder?.());
+        toast('บันทึกการตั้งค่าแจ้งเตือนแล้ว');
+        await showPushStatus();
+      } catch (err) {
+        toast('บันทึกการตั้งค่าไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'err');
+      } finally {
+        savePrefsBtn.disabled = false;
+      }
+    });
+  }
+
   const showPushStatus = async () => {
     if (!ns?.isConnected) return;
     if (hideDetailsChk?.isConnected) hideDetailsChk.checked = getPushHideDetails();
+    syncPrefsForm();
     const st = await getPushStatus();
     if (!ns.isConnected) return;
+    const permMeta = st.permissionMeta || getNotificationPermissionState();
+    const sched = st.schedulerStatus || getNotificationSchedulerStatus();
+    const syncDiag = getSyncDiagnostics();
+
+    if (permBox?.isConnected) {
+      const toneCls = permMeta.tone === 'ok'
+        ? 'text-emerald-700'
+        : permMeta.tone === 'err'
+          ? 'text-rose-700'
+          : permMeta.tone === 'warn'
+            ? 'text-amber-800'
+            : 'text-slate-600';
+      permBox.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2"><span class="font-semibold text-slate-700">สิทธิ์เบราว์เซอร์</span><span class="font-semibold ${toneCls}">${esc(permMeta.label)}</span></div><p class="text-[11px] text-slate-500 leading-relaxed">${esc(permMeta.hint)}</p>`;
+    }
+
     if (iosGuide) iosGuide.classList.toggle('hidden', !(isIosDevice() && !isStandalonePwa()));
     if (!st.supported) {
       ns.className = 'text-xs text-slate-500';
@@ -410,19 +548,38 @@ export function mountSettings(el) {
         ? 'ต้องเพิ่มแอปลงหน้าจอโฮม (Add to Home Screen) ก่อนเปิดรับแจ้งเตือนบน iOS'
         : 'เบราว์เซอร์นี้ไม่รองรับ Web Push Notification (ต้องเปิดผ่าน HTTPS)';
       disableBtn.classList.add('hidden');
-      return;
-    }
-    if (st.subscribedHere) {
+    } else if (st.subscribedHere) {
       ns.className = 'text-xs text-green-700 font-medium';
-      ns.textContent = `เปิดรับแจ้งเตือน 12:15 น. บนอุปกรณ์นี้แล้ว (ลงทะเบียนรวม ${st.totalDevices} อุปกรณ์)`;
+      ns.textContent = `ลงทะเบียนรับ Push รายวัน 12:15 น. บนอุปกรณ์นี้แล้ว (รวม ${st.totalDevices} อุปกรณ์ · ทำงานเมื่อตั้งค่า GitHub Actions ครบ)`;
       enableBtn.innerHTML = `${iconSvg('cycle', { size: 15 })} อัปเดตการรับแจ้งเตือน`;
       disableBtn.classList.remove('hidden');
     } else {
-      const permMsg = st.permission === 'denied' ? 'ถูกบล็อกในเบราว์เซอร์ (เปิดอนุญาตใน Settings ก่อน)' : 'ยังไม่ได้เปิดรับแจ้งเตือนบนเครื่องนี้';
+      const permMsg = st.permission === 'denied'
+        ? 'ถูกบล็อกในเบราว์เซอร์ (เปิดอนุญาตในการตั้งค่าเบราว์เซอร์ก่อน)'
+        : 'ยังไม่ได้ลงทะเบียน Push รายวันบนเครื่องนี้';
       ns.className = st.permission === 'denied' ? 'text-xs text-rose-600' : 'text-xs text-slate-500';
-      ns.textContent = `สถานะ: ${permMsg}${st.totalDevices ? ` · มีอุปกรณ์อื่นลงทะเบียนไว้ ${st.totalDevices} เครื่อง` : ''}`;
+      ns.textContent = `สถานะ Push: ${permMsg}${st.totalDevices ? ` · มีอุปกรณ์อื่นลงทะเบียนไว้ ${st.totalDevices} เครื่อง` : ''}`;
       enableBtn.innerHTML = `${iconSvg('notifications', { size: 15 })} เปิดรับการแจ้งเตือน`;
       disableBtn.classList.toggle('hidden', st.totalDevices === 0);
+    }
+
+    if (diagBox?.isConnected) {
+      const schedLabel = sched.status === 'active'
+        ? 'กำลังติดตามเมื่อเปิดแอป'
+        : sched.status === 'paused'
+          ? 'พักการแจ้งเตือนชั่วคราว'
+          : sched.status === 'blocked'
+            ? 'ถูกบล็อกสิทธิ์ในเบราว์เซอร์'
+            : sched.status === 'error'
+              ? 'มีข้อผิดพลาดชั่วคราว'
+              : 'พร้อมตรวจสอบ';
+      const lastCheckedText = sched.lastCheckedAt ? fmtDateTime(Date.parse(sched.lastCheckedAt)) : 'ยังไม่ตรวจสอบ';
+      diagBox.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-1"><span>สถานะตัวเช็กแจ้งเตือน:</span><b class="text-slate-800">${esc(schedLabel)}</b></div>
+        <div class="flex flex-wrap items-center justify-between gap-1"><span>ตรวจสอบล่าสุด:</span><span>${esc(lastCheckedText)}</span></div>
+        <div class="flex flex-wrap items-center justify-between gap-1"><span>ถึงกำหนด / เลยกำหนด:</span><span>${sched.dueCount || 0} / ${sched.missedCount || 0} รายการ</span></div>
+        <div class="flex flex-wrap items-center justify-between gap-1"><span>สถานะซิงค์:</span><span>${esc(syncDiag.isPreview ? 'โหมดตัวอย่าง (ยังไม่ซิงค์)' : syncLineText())}</span></div>
+        ${sched.error ? `<p class="text-rose-700 font-medium pt-0.5">${esc(sched.error)}</p>` : ''}`;
     }
   };
 
@@ -457,15 +614,23 @@ export function mountSettings(el) {
     }
   });
 
-  $('#st-push-test', el).addEventListener('click', async () => {
+  testBtn.addEventListener('click', async () => {
+    testBtn.disabled = true;
     try {
       await sendTestLocalNotification();
-      toast('ส่งการแจ้งเตือนทดสอบแล้ว');
+      toast('ส่งการแจ้งเตือนทดสอบแล้ว (ไม่สร้างรายการจริง)');
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      testBtn.disabled = false;
     }
   });
 
+  const refreshPermOnReturn = () => {
+    if (!document.hidden) void showPushStatus();
+  };
+  document.addEventListener('visibilitychange', refreshPermOnReturn);
+  window.addEventListener('focus', refreshPermOnReturn);
   window.addEventListener('trackme:push-change', showPushStatus);
   showPushStatus();
 

@@ -2,6 +2,13 @@ import { addDays, fmtDate, localDateStr, round1 } from '../util.js';
 import { getPresets } from '../foodConstants.js';
 import { parseSmartReminder } from '../reminderParser.js';
 import { LOCAL_ROLE, LOCAL_HELP_TEXT } from './chatRoles.js';
+import { state } from '../state.js';
+import {
+  analyzeFinancialIntelligence,
+  answerFinancialQuestionLocal,
+  buildFinancialContext
+} from '../financeIntelligence.js';
+import { EXPENSE_CATEGORIES } from '../expense.js';
 import {
   assessWriteConfirmation,
   executeAssistantTool,
@@ -542,10 +549,47 @@ function formatReadSummary(toolName, payload, intent = {}) {
 }
 
 export async function runLocalAssistantCommand(userText, { today = localDateStr(), presets = getPresets() } = {}) {
+  const cleanText = stripLeadingDecor(userText);
+  const meta = { provider: 'แพตเทิร์นในเครื่อง', model: '0 โทเค็น', role: 'local' };
+
+  // WP5.2: Grounded 0-token financial intelligence answers (budget, goals, anomalies, MoM, savings, net cashflow)
+  if (cleanText && !isGenerativeQuestion(cleanText) && !/^(?:จด|บันทึก|จ่ายค่า|ซื้อ|เตือน|แจ้งเตือน|ตั้งเตือน|นัด)/.test(cleanText)) {
+    const isIntelQuery = /(?:เป้าหมาย.*ออม|ออม.*คืบหน้า|แผนออม|เงินออม.*ถึงไหน|เป้าหมายการเงิน|เก็บเงิน.*ได้เท่าไหร่|ใกล้เกินงบ|ใกล้เต็มงบ|เกินงบ|สถานะงบ|งบประมาณ|งบเหลือ|เหลือ.*งบ|งบเดือนนี้|เพิ่มขึ้นผิดปกติ|ผิดปกติ|สูงผิดปกติ|พุ่ง|มากกว่าเดือนที่แล้ว|เทียบเดือนที่แล้ว|เทียบเดือนก่อน|น้อยกว่าเดือนที่แล้ว|ต่างจากเดือนก่อน|เปลี่ยนจากเดือนก่อน|หมวดไหน.*สูง|หมวด.*แพงสุด|หมวด.*เยอะสุด|จ่าย.*หมวดไหน.*มาก|ใช้.*หมวดไหน.*มาก|ลดรายจ่าย|ประหยัด|ควรเริ่มจากหมวดไหน|ตัดค่าใช้จ่าย|ลดค่าใช้จ่าย|เงินเหลือ|เหลือเงิน|หักรายจ่าย|กระแสเงินสด|ยอดสุทธิ|ใช้เงินไปเท่าไหร่|รูปแบบค่าใช้จ่าย|วิเคราะห์.*การเงิน|วิเคราะห์.*รายจ่าย|อธิบายแนวโน้ม|แนวโน้มรายรับ|พฤติกรรมการใช้เงิน)/.test(cleanText);
+    if (isIntelQuery) {
+      if (!state.uid) {
+        return {
+          handled: true,
+          text: 'กรุณาเข้าสู่ระบบก่อนตรวจสอบข้อมูลการเงินนะคะ',
+          receipts: [],
+          pendingActions: [],
+          ...meta
+        };
+      }
+      const ctx = buildFinancialContext({
+        records: state.expenses || [],
+        settings: state.expenseSettings || [],
+        month: today.slice(0, 7),
+        today,
+        allowedCategories: EXPENSE_CATEGORIES
+      });
+      const intel = analyzeFinancialIntelligence(ctx);
+      const ans = answerFinancialQuestionLocal(cleanText, ctx, intel);
+      if (ans) {
+        return {
+          handled: true,
+          text: ans.text,
+          sourceLabel: ans.sourceLabel,
+          origin: 'computed',
+          receipts: [],
+          pendingActions: [],
+          ...meta
+        };
+      }
+    }
+  }
+
   const intent = parseLocalAssistantIntent(userText, { today, presets });
   if (!intent.matched) return { handled: false };
-
-  const meta = { provider: 'แพตเทิร์นในเครื่อง', model: '0 โทเค็น', role: 'local' };
 
   if (intent.kind === 'help') {
     return { handled: true, text: LOCAL_HELP_TEXT, receipts: [], pendingActions: [], ...meta };

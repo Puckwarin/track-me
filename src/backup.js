@@ -1,13 +1,19 @@
-import { getDocs, writeBatch } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { getDocs } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { guardPreviewWrite } from './preview.js';
 import { $, esc, localDateStr, downloadFile, toast, confirmDialog } from './util.js';
 import { SANITIZERS, COLLECTION_LABELS, docIdFor, isSensitivePushSettingsDoc, isLegacyExpenseMonthDoc } from './schema.js';
 import { iconSvg } from './icons.js';
 import { SessionTransitionError, isSessionTransitionError, createSubmitLock } from './batch.js';
+import { COLLECTIONS } from './collections.js';
+import { previewBackupRestore } from './migration/backupRestore.js';
+import { createApprovedRestorePlan, executeApprovedRestorePlan, previewRowCount } from './migration/restorePlan.js';
 
 const backupSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export const BACKUP_APP = 'Track Me';
 export const BACKUP_VERSION = '4.8.0';
@@ -67,8 +73,27 @@ export async function collectBackupData(uid, cols, fetchCollectionDocs = c => ge
 }
 
 export function buildBackupPayload(data, exportDate = localDateStr()) {
-  return { app: BACKUP_APP, version: BACKUP_VERSION, exportDate, data };
+  if (!isRecordData(data) || Object.keys(data).length === 0) {
+    throw new Error('backup_data_must_be_non_empty_object');
+  }
+  const exportCollections = Object.keys(data).filter(collection => Object.hasOwn(data, collection)).sort();
+  const expectedCollections = [...COLLECTIONS].sort();
+  const isComplete = exportCollections.length === expectedCollections.length
+    && expectedCollections.every(collection => exportCollections.includes(collection));
+  const backupScope = isComplete
+    ? { type: 'full', collections: Object.freeze([...COLLECTIONS]) }
+    : { type: 'partial', collections: Object.freeze([...exportCollections]) };
+  return {
+    app: BACKUP_APP,
+    version: BACKUP_VERSION,
+    schemaVersion: '1.0',
+    exportDate,
+    backupScope,
+    data
+  };
 }
+
+const isRecordData = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function buildRestorePlan(rawText, fileSize = 0) {
   if (fileSize > MAX_BACKUP_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกินไป');
@@ -131,21 +156,70 @@ export function filterRestoreRows(plan, cols, mode = 'skip') {
 }
 
 export async function commitRestoreRows(uid, rows, {
-  firestore = db,
-  createBatch = writeBatch,
-  docRef = userDoc,
+    repository = recordRepository,
   batchSize = RESTORE_BATCH_LIMIT,
   isCurrent = null
 } = {}) {
-  for (let i = 0; i < rows.length; i += batchSize) {
+  const chunkSize = Math.min(450, Math.max(1, batchSize));
+  let committedRecords = 0;
+  let committedBatches = 0;
+  for (let i = 0; i < rows.length; i += chunkSize) {
     if (typeof isCurrent === 'function' && !isCurrent()) {
-      throw new SessionTransitionError();
+      const interrupted = new SessionTransitionError();
+      interrupted.committedBatches = committedBatches;
+      interrupted.committedRecords = committedRecords;
+      throw interrupted;
     }
-    const b = createBatch(firestore);
-    rows.slice(i, i + batchSize).forEach(r => b.set(docRef(uid, r.c, r.id), r.data));
-    await b.commit();
+    const chunk = rows.slice(i, i + chunkSize);
+    try {
+      await repository.mutateMany(uid, chunk.map(row => ({
+        type: row.overwrite ? 'replace' : 'create',
+        collection: row.c,
+        record: { ...row.data, id: row.id, schemaVersion: '1.0' }
+      })));
+      if (typeof isCurrent === 'function' && !isCurrent()) {
+        const interrupted = new SessionTransitionError();
+        interrupted.committedBatches = committedBatches + 1;
+        interrupted.committedRecords = committedRecords + chunk.length;
+        throw interrupted;
+      }
+      committedBatches += 1;
+      committedRecords += chunk.length;
+    } catch (error) {
+      if (error instanceof SessionTransitionError) throw error;
+      const failed = new Error('restore_batch_failed');
+      failed.code = 'RESTORE_BATCH_FAILED';
+      failed.committedBatches = committedBatches;
+      failed.committedRecords = committedRecords;
+      failed.failedBatchIndex = i / chunkSize;
+      failed.cause = error;
+      throw failed;
+    }
   }
 }
+
+export async function commitApprovedRestorePlan(plan, {
+    uid,
+    epoch,
+    isCurrent,
+    fetchExisting = null
+  } = {}) {
+    const approved = await executeApprovedRestorePlan(plan, { uid, epoch, isCurrent, fetchExisting });
+    if (!approved.ok) return approved;
+    const rows = plan.rows.map(row => ({ c: row.collection, id: row.id, data: row.data, overwrite: plan.mode === 'overwrite' }));
+    try {
+      await commitRestoreRows(uid, rows, { isCurrent });
+      return { status: 'complete_success', committedBatches: Math.ceil(rows.length / RESTORE_BATCH_LIMIT), committedRecords: rows.length, failedBatches: 0, failedRecords: 0 };
+    } catch (error) {
+      if (error instanceof SessionTransitionError || error?.code === 'SESSION_INTERRUPTION') {
+        return { status: 'session_interruption', reason: 'session_changed', committedBatches: error.committedBatches || 0, committedRecords: error.committedRecords || 0 };
+      }
+      if (error?.code === 'RESTORE_BATCH_FAILED') {
+        return { status: 'partial_batch_failure', reason: 'batch_failed', committedBatches: error.committedBatches, committedRecords: error.committedRecords, failedBatchIndex: error.failedBatchIndex };
+      }
+      return { status: 'failure_before_write', reason: 'commit_failed', committedBatches: 0, committedRecords: 0 };
+    }
+  }
 
 export function mountBackup(el) {
   rootEl = el;
@@ -192,18 +266,42 @@ async function readFile(file, el) {
   try {
     const rawText = await file.text();
     if (!isAuthEpochCurrent(epoch, uid)) return;
-    const { exportDate, version, plan, bad } = buildRestorePlan(rawText, file.size);
-    // ตรวจว่ามีอยู่แล้วกี่รายการ (กันนำเข้าซ้ำ)
-    await markExistingRestoreItems(plan, uid);
+    if (file.size > MAX_BACKUP_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกินไป');
+    const payload = JSON.parse(rawText);
+    const existingByCollection = {};
+    for (const collectionName of Object.keys(payload?.data || {})) {
+      if (!COLLECTIONS.includes(collectionName)) continue;
+      existingByCollection[collectionName] = (await getDocs(userCol(uid, collectionName))).docs.map(doc => ({ id: doc.id }));
+    }
+    const preview = previewBackupRestore(payload, { existingByCollection });
     if (!isAuthEpochCurrent(epoch, uid)) return;
-    parsed = plan;
-    box.innerHTML = `<p class="font-semibold">ไฟล์สำรองวันที่ ${esc(exportDate)} (v${esc(version)})</p>
-      <table class="text-xs"><tbody>${Object.entries(plan).filter(([, l]) => l.length).map(([c, l]) => `<tr><td class="pr-4">${COLLECTION_LABELS[c]}</td><td class="pr-4">ทั้งหมด ${l.length}</td><td class="pr-4 text-green-700">ใหม่ ${l.filter(r => !r.exists).length}</td><td class="text-amber-700">มีอยู่แล้ว ${l.filter(r => r.exists).length}</td></tr>`).join('') || '<tr><td>ไม่พบข้อมูลที่นำเข้าได้</td></tr>'}</tbody></table>
-      ${bad ? `<p class="text-xs text-amber-700">ข้าม ${bad} รายการที่รูปแบบไม่ถูกต้อง</p>` : ''}
+    parsed = { preview, payload, uid, epoch, existingByCollection };
+    const collectionRows = Object.entries(preview.collections).map(([c, summary]) => {
+      const conflicts = preview.conflicts.filter(conflict => conflict.collection === c).length;
+      const status = summary.unsupported ? 'ไม่รองรับ Schema'
+        : summary.malformed ? 'โครงสร้างเสียหาย'
+        : summary.invalidRecordCount ? 'มีรายการไม่ถูกต้อง'
+        : summary.duplicateCount ? 'มี ID ซ้ำ'
+        : summary.eligible ? 'พร้อมกู้คืน' : 'ไม่พร้อมกู้คืน';
+      return `<tr><td class="pr-4">${esc(COLLECTION_LABELS[c] || c)}</td><td class="pr-4">ทั้งหมด ${summary.recordCount}</td><td class="pr-4 text-amber-700">ชน ${conflicts}</td><td>${esc(status)}</td></tr>`;
+    }).join('');
+    box.innerHTML = `<p class="font-semibold">ไฟล์สำรองวันที่ ${esc(payload.exportDate || '-')} (v${esc(payload.version || '?')}) — Schema ${esc(payload.schemaVersion || '-')}</p>
+      <table class="text-xs"><tbody>${collectionRows || '<tr><td>ไม่พบข้อมูล</td></tr>'}</tbody></table>
+      ${preview.errors.length ? `<p class="text-xs text-amber-700">รายการที่บล็อก: ${preview.errors.map(esc).join(', ')}</p>` : ''}
+      <fieldset id="bk-restore-selection" class="space-y-1"><legend class="text-xs font-semibold">เลือกหมวดสำหรับกู้คืน</legend>
+      ${Object.entries(preview.collections).filter(([, summary]) => !summary.unsupported).map(([c, summary]) => {
+        const conflicts = preview.conflicts.filter(conflict => conflict.collection === c && conflict.reason === 'existing_record_conflict').length;
+        const reason = summary.malformed ? 'โครงสร้างหมวดเสียหาย'
+          : summary.invalidRecordCount ? 'มีรายการไม่ถูกต้อง'
+          : summary.duplicateCount ? 'มี Document ID ซ้ำ'
+          : summary.eligible ? `ทั้งหมด ${summary.recordCount} รายการ; ชน ${conflicts}` : 'ไม่พร้อมกู้คืน';
+        return `<label class="flex items-center gap-2 min-h-[44px] text-xs ${summary.eligible ? '' : 'text-slate-400'}"><input type="checkbox" value="${esc(c)}" ${summary.eligible ? 'checked' : 'disabled'}><span>${esc(COLLECTION_LABELS[c] || c)} — ${esc(reason)}</span></label>`;
+      }).join('')}
+      </fieldset>
       <label class="flex items-center gap-2 min-h-[44px] text-xs cursor-pointer"><input type="radio" class="w-4 h-4 accent-brand shrink-0" name="bk-mode" value="skip" checked><span>เพิ่มเฉพาะรายการใหม่ (แนะนำ — ไม่ทับของเดิม)</span></label>
       <label class="flex items-center gap-2 min-h-[44px] text-xs cursor-pointer"><input type="radio" class="w-4 h-4 accent-brand shrink-0" name="bk-mode" value="overwrite"><span>เขียนทับรายการที่มีอยู่ด้วยข้อมูลในไฟล์</span></label>
-      <p class="text-xs text-slate-500">จะนำเข้าเฉพาะหมวดที่ติ๊กไว้ด้านบน</p>
-      <button id="bk-go" class="btn btn-primary">${iconSvg('upload', { size: 15 })} เริ่มกู้คืน</button>`;
+      <p class="text-xs text-slate-500">จะนำเข้าเฉพาะหมวดที่พร้อมกู้คืนและผู้ใช้เลือกไว้ด้านบน; หมวดไม่รองรับจะไม่ถูกเขียน</p>
+      <button id="bk-go" class="btn btn-primary"${preview.collections && Object.values(preview.collections).some(summary => summary.eligible) ? '' : ' disabled'}>${iconSvg('upload', { size: 15 })} เริ่มกู้คืน</button>`;
     $('#bk-go', box).addEventListener('click', () => restore(el, box));
   } catch (e) {
     if (isSessionTransitionError(e)) return;
@@ -218,30 +316,57 @@ async function restore(el, box) {
   const uid = state.uid;
   const epoch = getAuthEpoch();
   const mode = box.querySelector('input[name="bk-mode"]:checked').value;
-  const cols = selected(el);
-  const rows = filterRestoreRows(parsed, cols, mode);
-  if (!rows.length) return toast('ไม่มีรายการที่ต้องนำเข้า');
+  if (!parsed?.preview?.backupValid) return toast('ไฟล์สำรองไม่ผ่านเงื่อนไขสำคัญ');
+  const cols = [...box.querySelectorAll('#bk-restore-selection input:checked')].map(input => input.value)
+    .filter(c => parsed.preview.collections?.[c]?.eligible);
+  const counts = previewRowCount(parsed.preview, cols, mode);
+  if (!cols.length) return toast('ไม่มีหมวดที่พร้อมกู้คืน');
+  const unsupportedCount = Object.values(parsed.preview.collections).filter(summary => summary.unsupported).length;
+  const excludedCount = Object.values(parsed.preview.collections).reduce((total, summary) =>
+    total + (summary.invalidRecordCount || 0) + (summary.duplicateCount || 0), 0);
   const goBtn = $('#bk-go', box);
   await backupSubmitLock.run('restore', async () => {
+    const approval = createApprovedRestorePlan(parsed.preview, {
+      uid,
+      epoch,
+      selectedCollections: cols,
+      mode,
+      payload: parsed.payload,
+      existingByCollection: parsed.existingByCollection
+    });
+    if (!approval.ok) return toast('แผนกู้คืนไม่ผ่านการตรวจสอบ', 'err');
     const ok = await confirmDialog({
-      title: 'ยืนยันการกู้คืนข้อมูล?',
-      message: `นำเข้า ${rows.length} รายการ${mode === 'overwrite' ? ' (รวมเขียนทับของเดิม)' : ''} ยืนยันหรือไม่?`,
-      confirmText: mode === 'overwrite' ? 'กู้คืนและเขียนทับ' : 'เริ่มกู้คืน',
+      title: mode === 'overwrite' ? 'ยืนยันการเขียนทับข้อมูล?' : 'ยืนยันการกู้คืนข้อมูล?',
+      message: mode === 'overwrite'
+        ? `หมวดที่เลือก ${cols.length} หมวด\nรายการใหม่ ${counts.newCount}\nรายการเดิมที่จะเขียนทับ ${counts.existingCount}\nรายการที่ไม่รวม ${excludedCount}\nหมวดไม่รองรับที่ไม่กู้คืน ${unsupportedCount}`
+        : `หมวดที่เลือก ${cols.length} หมวด\nรายการใหม่ ${counts.newCount}\nรายการเดิมจะถูกข้าม\nรายการที่ไม่รวม ${excludedCount}\nหมวดไม่รองรับที่ไม่กู้คืน ${unsupportedCount}`,
+      confirmText: mode === 'overwrite' ? 'ยืนยันเขียนทับ' : 'เริ่มกู้คืน',
       cancelText: 'ยกเลิก',
       danger: mode === 'overwrite'
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
     if (goBtn) goBtn.disabled = true;
     try {
-      await commitRestoreRows(uid, rows, {
-        isCurrent: () => isAuthEpochCurrent(epoch, uid)
+      const result = await commitApprovedRestorePlan(approval.plan, {
+        uid,
+        epoch,
+        isCurrent: () => isAuthEpochCurrent(epoch, uid),
+        fetchExisting: async collection => (await recordRepository.list(uid, collection)).map(record => ({ id: record.id }))
       });
-      if (!isAuthEpochCurrent(epoch, uid)) return;
-      toast(`กู้คืนสำเร็จ ${rows.length} รายการ`);
-      box.classList.add('hidden');
-      parsed = null;
+      if (result.status === 'complete_success') {
+        toast(`กู้คืนสำเร็จ ${result.committedRecords} รายการ`);
+        box.classList.add('hidden');
+        parsed = null;
+      } else if (result.status === 'stale_plan') {
+        toast('ข้อมูลเปลี่ยนแปลงจาก Preview กรุณาตรวจไฟล์ใหม่', 'err');
+      } else if (result.status === 'session_interruption') {
+        toast('เซสชันเปลี่ยนระหว่างกู้คืน ระบบหยุดการเขียน', 'err');
+      } else if (result.status === 'partial_batch_failure') {
+        toast(`กู้คืนบางส่วน: สำเร็จ ${result.committedRecords} รายการ`, 'err');
+      } else {
+        toast('กู้คืนไม่สำเร็จ: ' + (result.reason || ''), 'err');
+      }
     } catch (e) {
-      if (isSessionTransitionError(e)) return;
       toast('กู้คืนไม่สำเร็จ: ' + e.message, 'err');
     } finally {
       if (goBtn?.isConnected) goBtn.disabled = false;

@@ -108,3 +108,21 @@
 - ลงทะเบียน Service Worker หลังโหลดหน้าเสร็จ เพื่อลดการแย่งเครือข่ายกับการโหลดหน้าแรก แต่ยังคงดาวน์โหลด asset ที่ precache ทั้งหมดเพื่อรองรับออฟไลน์ครบทุกหน้าหลังติดตั้ง/cache เสร็จ ดังนั้นยอดดาวน์โหลดรวมช่วงติดตั้ง PWA ไม่ได้ลดลงตามขนาด Entry
 - ขนาดเป็นผลจาก production build ไม่ใช่การวัดเครือข่ายหรือเวลาแสดงผลจริงบนอุปกรณ์; ยังไม่ได้ทดสอบ FCP/LCP, การติดตั้ง PWA และการใช้งานออฟไลน์ end-to-end บนอุปกรณ์จริง
 
+---
+
+## ผลวัด Production Build รุ่น v8.0.0 Beta (2026-12-29)
+
+ผลจากคำสั่ง `npm run build` จริงบน branch `feature/product-enhancement-v1-1` (หลังรวม V1.1 Batches 1–6 และอัปเดตเวอร์ชันเป็น `8.0.0`):
+
+| รายการ (`vite v6.4.6`) | v7.0.0 | v8.0.0 Beta (ก่อนแก้ import) | v8.0.0 Beta (หลังแก้) |
+|---|---:|---:|---:|
+| Modules transformed | 262 | 286 | **286** |
+| JavaScript Entry (`index`) | 561.09 kB / 154.19 kB gzip | 1,331.25 kB / 355.72 kB gzip | **629.42 kB / 172.88 kB gzip** |
+| Firestore SDK dynamic chunk (`index.esm`) | 698.58 kB / 182.43 kB gzip | รวมเข้า `index-*.js` | **698.58 kB / 182.43 kB gzip** |
+| `firestore.js` / `firestoreRecordStore.js` chunks | — | รวมเข้า `index-*.js` | **0.46 kB** / **3.25 kB** |
+| CSS (`index.css`) | 175.77 kB / 32.98 kB gzip | 213.29 kB / 38.79 kB gzip | **213.29 kB / 38.79 kB gzip** |
+| PWA precache | 68 รายการ / 3,079.45 KiB | 67 รายการ / 3,580.67 KiB | **70 รายการ / 3,584.82 KiB** |
+
+- **ผลลัพธ์การแก้ Static/Dynamic Import:** เปลี่ยนการ import `src/repositories/firestoreRecordStore.js` ใน `src/app.js`, `src/home.js` และ `src/profile.js` เป็น dynamic `import()` แบบ cached promise ทำให้ Entry Chunk ลดลง **`701.83 kB` minified (`-52.7%`) / `182.84 kB` gzip (`-51.4%`)**, `dist/index.html` ไม่มี `modulepreload` ของ Firestore SDK และ **ไม่พบ Vite/Rollup warnings** (0 static/dynamic warnings, 0 chunk-size warnings)
+- **Lazy Chunks ใหญ่สุดใน `v8.0.0 Beta`:** `expense` (`308.92 kB` / `74.57 kB` gzip), `workout` (`195.88 kB` / `49.42 kB` gzip), `food` (`153.42 kB` / `41.80 kB` gzip), `settings` (`92.68 kB` / `23.09 kB` gzip), `aiAssistant` (`67.03 kB` / `18.94 kB` gzip), `body` (`64.26 kB` / `17.22 kB` gzip), `care` (`57.07 kB` / `15.15 kB` gzip), `chatWidget` (`55.30 kB` / `14.96 kB` gzip)
+- ค่าทั้งหมดเป็นผลจาก build output ในเครื่องพัฒนา ไม่ใช่การวัด FCP/LCP จริงบนอุปกรณ์มือถือ

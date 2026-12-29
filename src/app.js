@@ -12,21 +12,22 @@ import './home.css';
 import { registerSW } from 'virtual:pwa-register';
 import { initPwaInstall } from './pwaInstall.js';
 
-import { initRuntimeErrorMonitoring, reportRuntimeError, setRuntimeErrorSink } from './runtimeErrorMonitor.js';
+import { createRuntimeErrorSink, initRuntimeErrorMonitoring, reportRuntimeError, setRuntimeErrorSink } from './runtimeErrorMonitor.js';
 import { state, on, emit, getAuthEpoch, isAuthEpochCurrent, resetCoreState, runAccountResetHooks } from './state.js';
-import { SANITIZERS } from './schema.js';
+import { SANITIZERS, unwrapProfileSetting } from './schema.js';
 import { $, esc, localDateStr, addDays, toast, trapFocus } from './util.js';
-import { commitChunkedOperations, isSessionTransitionError } from './batch.js';
+import { isSessionTransitionError } from './batch.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
 import { quarantineLegacyGlobalKeys } from './storageIsolation.js';
 import { APP_VERSION_LABEL } from './version.js';
 import { watch, stopAll, renderSyncStatus } from './sync.js';
 import { initAuth, exitPreviewMode } from './auth.js';
 import { isPreviewMode, getPreviewCollection, getPreviewFoodByDate } from './preview.js';
 import { CATEGORIES, GROUPS, groupOf } from './categories.js';
-import { getHomeShortcuts, getSubnavTabs, readNavigationPreferences } from './navigation.js';
+import { getBottomNavItems, getHomeShortcuts, getMoreMenuItems, getSubnavTabs, isChatEntryVisible, isModuleHidden, readNavigationPreferences } from './navigation.js';
 import { iconSvg, iconBubble } from './icons.js';
 import { getHomeWidgetConfig, mountHome, renderHome, resetHomePlannerState, resetHomePlannerToToday } from './home.js';
-import { ensureFocusedElementAboveBottomNav, measureBottomNavClearance } from './ui.js';
+import { bindGlobalTablistKeyboard, ensureFocusedElementAboveBottomNav, measureBottomNavClearance } from './ui.js';
 import { isFormToolbarTarget, mountInputToolbar } from './inputToolbar.js';
 import { getPeriodRemindDays } from './periodStats.js';
 import { createOnboardingProgressStore, shouldShowOnboarding } from './onboardingState.js';
@@ -36,6 +37,30 @@ import { getFrequentExpenses, getFrequentFoods } from './quickCapture.js';
 
 let firestoreRuntimePromise = null;
 let firestoreRuntime = null;
+let firestoreRecordStorePromise = null;
+let recordRepositoryPromise = null;
+function loadFirestoreRecordStore() {
+  if (!firestoreRecordStorePromise) {
+    firestoreRecordStorePromise = import('./repositories/firestoreRecordStore.js')
+      .catch(error => {
+        firestoreRecordStorePromise = null;
+        throw error;
+      });
+  }
+  return firestoreRecordStorePromise;
+}
+function loadRecordRepository() {
+  if (!recordRepositoryPromise) {
+    recordRepositoryPromise = loadFirestoreRecordStore()
+      .then(({ firestoreRecordStore }) => createRecordRepository(firestoreRecordStore))
+      .catch(error => {
+        recordRepositoryPromise = null;
+        throw error;
+      });
+  }
+  return recordRepositoryPromise;
+}
+
 function loadFirestoreRuntime() {
   if (!firestoreRuntimePromise) {
     firestoreRuntimePromise = Promise.all([
@@ -51,23 +76,12 @@ function loadFirestoreRuntime() {
   return firestoreRuntimePromise;
 }
 
-setRuntimeErrorSink(async (uid, reports) => {
-  if (!uid || isPreviewMode() || !Array.isArray(reports) || !reports.length) return;
-  const epoch = getAuthEpoch();
-  if (!isAuthEpochCurrent(epoch, uid)) return;
-  const runtime = await loadFirestoreRuntime();
-  if (!isAuthEpochCurrent(epoch, uid)) return;
-  const ops = reports.map(report => ({
-    apply: batch => batch.set(runtime.doc(runtime.userCol(uid, 'runtime_error_logs')), {
-      ...report,
-      receivedAt: runtime.serverTimestamp()
-    })
-  }));
-  return commitChunkedOperations(ops, {
-    createBatch: () => runtime.writeBatch(runtime.db),
-    isCurrent: () => isAuthEpochCurrent(epoch, uid)
-  });
-});
+setRuntimeErrorSink(createRuntimeErrorSink({
+  writeLogs: (uid, reports) => loadFirestoreRecordStore().then(({ firestoreRecordStore }) => firestoreRecordStore.createRuntimeErrorLogs(uid, reports)),
+  getEpoch: getAuthEpoch,
+  isEpochCurrent: isAuthEpochCurrent,
+  isPreview: isPreviewMode
+}));
 initRuntimeErrorMonitoring();
 registerSW();
 initPwaInstall();
@@ -111,6 +125,7 @@ function renderDesktopNav(activeTab = document.documentElement.dataset.page || '
 
   const renderGroup = (groupKey, iconName, label) => {
     const items = getSubnavTabs(groupKey, preferences, activeSub);
+    if (!items.length) return '';
     const isOpen = !collapsedDesktopGroups.has(groupKey);
     return `
       <details class="desktop-nav-group" data-nav-group="${esc(groupKey)}" ${isOpen ? 'open' : ''}>
@@ -129,26 +144,66 @@ function renderDesktopNav(activeTab = document.documentElement.dataset.page || '
       </details>`;
   };
 
+  const showOverview = !isModuleHidden('overview', preferences) || activeSub === 'overview';
+  const showFood = !isModuleHidden('food', preferences) || activeSub === 'food';
+  const showExpense = !isModuleHidden('expense', preferences) || activeSub === 'expense';
+
   host.innerHTML = `
     <button type="button" data-nav="home" data-tab="home" class="desktop-nav-item">
       <span class="rail-ico" aria-hidden="true">${iconSvg('home', { size: 19 })}</span>
       <span>หน้าหลัก</span>
     </button>
-    <button type="button" data-nav="overview" data-tab="overview" class="desktop-nav-item">
+    ${showOverview ? `<button type="button" data-nav="overview" data-tab="overview" class="desktop-nav-item">
       <span class="rail-ico" aria-hidden="true">${iconSvg('overview', { size: 19 })}</span>
       <span>ประวัติ &amp; รายงาน</span>
-    </button>
-    <button type="button" data-nav="food" data-tab="food" class="desktop-nav-item">
+    </button>` : ''}
+    ${showFood ? `<button type="button" data-nav="food" data-tab="food" class="desktop-nav-item">
       <span class="rail-ico" aria-hidden="true">${iconSvg('food', { size: 19 })}</span>
       <span>อาหาร</span>
-    </button>
+    </button>` : ''}
     ${renderGroup('health', 'health', 'สุขภาพ')}
-    <button type="button" data-nav="expense" data-tab="expense" class="desktop-nav-item">
+    ${showExpense ? `<button type="button" data-nav="expense" data-tab="expense" class="desktop-nav-item">
       <span class="rail-ico" aria-hidden="true">${iconSvg('expense', { size: 19 })}</span>
       <span>การเงิน</span>
-    </button>
+    </button>` : ''}
     ${renderGroup('care', 'care', 'ดูแล')}`;
 
+  syncNavActiveState(activeTab);
+}
+
+function renderBottomNav(activeTab = document.documentElement.dataset.page || 'home') {
+  const nav = $('#bottom-nav');
+  const inner = nav?.querySelector('.bottom-nav-inner');
+  if (!inner) return;
+  const preferences = readNavigationPreferences(state.uid);
+  const items = getBottomNavItems(preferences);
+  const splitIdx = Math.ceil(items.length / 2);
+  const before = items.slice(0, splitIdx);
+  const after = items.slice(splitIdx);
+  const totalCols = Math.min(6, Math.max(2, items.length + 2));
+  inner.dataset.cols = String(totalCols);
+  const moreSheetOpen = Boolean($('#more-sheet') && !$('#more-sheet').classList.contains('hidden'));
+  const activeInBottom = items.some(item => item.tab === activeTab);
+
+  const renderTabBtn = item => `
+    <button type="button" data-nav="${esc(item.group || item.tab)}" data-tab="${esc(item.tab)}" class="nav-item">
+      <span class="nav-ico" aria-hidden="true">${iconSvg(item.icon || item.tab, { size: 20 })}</span>
+      <span>${esc(item.compactLabel || item.label)}</span>
+    </button>`;
+
+  const quickExpanded = $('#quick-sheet') && !$('#quick-sheet').classList.contains('hidden') ? 'true' : 'false';
+  const plusBtn = `<button id="btn-quick-add" type="button" class="nav-plus" aria-label="เปิดเมนูบันทึกข้อมูลด่วน" aria-haspopup="dialog" aria-expanded="${quickExpanded}" aria-controls="quick-sheet">${iconSvg('plus', { size: 22, className: 'nav-plus-svg' })}</button>`;
+  const moreBtn = `<button type="button" data-more-open="1" class="nav-item${!activeInBottom && activeTab !== 'home' ? ' is-active' : ''}" aria-haspopup="dialog" aria-expanded="${moreSheetOpen ? 'true' : 'false'}" aria-controls="more-sheet">
+    <span class="nav-ico" aria-hidden="true">${iconSvg('more', { size: 20 })}</span>
+    <span>เพิ่มเติม</span>
+  </button>`;
+
+  inner.innerHTML = [
+    ...before.map(renderTabBtn),
+    plusBtn,
+    ...after.map(renderTabBtn),
+    moreBtn
+  ].join('');
   syncNavActiveState(activeTab);
 }
 
@@ -156,10 +211,9 @@ function syncNavActiveState(name) {
   const group = groupOf(name);
   const activeSub = name === 'weekly' || name === 'report' ? 'overview' : name;
   document.querySelectorAll('[data-nav]').forEach(b => {
-    const isBottomMore = Boolean(b.closest('#bottom-nav')) && b.dataset.nav === 'care';
     const on_ = b.dataset.tab
       ? b.dataset.tab === activeSub
-      : (isBottomMore ? (group === 'care' || group === 'health') : b.dataset.nav === group);
+      : b.dataset.nav === group;
     b.classList.toggle('is-active', on_);
     if (on_) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -172,11 +226,11 @@ function syncNavActiveState(name) {
 
 function renderSubnav(group, name) {
   const nav = $('#subnav');
+  if (!nav) return;
   const preferences = readNavigationPreferences(state.uid);
+  // ใช้ลำดับคงที่จาก moreMenuOrder เสมอ (ไม่สลับลำดับตามหน้าปัจจุบันอีกต่อไป)
   const tabs = (group === 'care' || group === 'health')
-    ? (group === 'care'
-      ? [...getSubnavTabs('care', preferences, name), ...getSubnavTabs('health', preferences, name)]
-      : [...getSubnavTabs('health', preferences, name), ...getSubnavTabs('care', preferences, name)])
+    ? getMoreMenuItems(preferences).filter(item => item.group === 'care' || item.group === 'health')
     : getSubnavTabs(group, preferences, name);
   const show = tabs.length >= 2;
   const useTiles = show && (group === 'health' || group === 'care');
@@ -284,6 +338,7 @@ let bellRefreshTimer = 0;
 function scheduleBellSync() {
   if (remindersLoader.get()) {
     updateBell();
+    void remindersLoader.get().runForegroundReminderCheck?.();
     return;
   }
   const hasPotentialReminders = Boolean(
@@ -297,7 +352,10 @@ function scheduleBellSync() {
   bellRefreshTimer = window.setTimeout(() => {
     bellRefreshTimer = 0;
     void remindersLoader.ensure().then(() => {
-      if (isAuthEpochCurrent(epoch, uid)) updateBell();
+      if (isAuthEpochCurrent(epoch, uid)) {
+        updateBell();
+        void remindersLoader.get()?.runForegroundReminderCheck?.();
+      }
     });
   }, 600);
 }
@@ -308,8 +366,12 @@ function checkPeriodReminderIfNeeded() {
     loadedPeriod.checkReminder?.();
     return;
   }
-  if (getPeriodRemindDays() >= 0 && (state.period || []).length) {
-    void periodLoader.ensure().then(m => m?.checkReminder?.());
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (uid && getPeriodRemindDays() >= 0 && (state.period || []).length) {
+    void periodLoader.ensure().then(m => {
+      if (isAuthEpochCurrent(epoch, uid)) m?.checkReminder?.();
+    });
   }
 }
 
@@ -321,6 +383,7 @@ function ensureChatWidgetMounted(openAfterLoad = false) {
     if (fab) fab.disabled = true;
     chatMountPromise = import('./chatWidget.js')
       .then(module => {
+        if (fab) fab.disabled = false;
         chatFeature = module;
         module.mountChatWidget(goTo);
         if (openAfterLoad) module.openChatWidget();
@@ -342,6 +405,15 @@ function ensureChatWidgetMounted(openAfterLoad = false) {
   return chatMountPromise;
 }
 
+function syncChatFabVisibility() {
+  const fab = $('#ai-chat-fab');
+  if (!fab) return;
+  const visible = isChatEntryVisible(readNavigationPreferences(state.uid));
+  fab.classList.toggle('hidden', !visible);
+  if (visible) fab.removeAttribute('aria-hidden');
+  else fab.setAttribute('aria-hidden', 'true');
+}
+
 function mountChatFab() {
   const fab = $('#ai-chat-fab');
   if (fab) {
@@ -352,6 +424,7 @@ function mountChatFab() {
         else void ensureChatWidgetMounted(true);
       });
     }
+    syncChatFabVisibility();
     return;
   }
   const host = $('#app-shell') || document.body;
@@ -370,6 +443,7 @@ function mountChatFab() {
       else void ensureChatWidgetMounted(true);
     });
   }
+  syncChatFabVisibility();
 }
 
 function updateStickyOffsets() {
@@ -430,6 +504,7 @@ export function showTab(name, { preserveDate = false } = {}) {
   $('#btn-bell').classList.toggle('is-active', name === 'notifications');
   $('#btn-settings').classList.toggle('is-active', name === 'settings');
   document.documentElement.dataset.page = name;
+  renderBottomNav(name);
   renderSubnav(group, lastSub[group]);
   let pending = Promise.resolve();
   if (!preserveDate && name === 'home') resetHomePlannerToToday();
@@ -553,14 +628,19 @@ function renderQuickFrequentSection() {
   box.innerHTML = sections.join('');
 }
 
-function openQuick(event) {
+function openQuick(event, triggerEl = null) {
   const sheet = $('#quick-sheet');
   const panel = $('#quick-sheet .sheet-panel') || sheet;
-  quickTrigger = event?.currentTarget instanceof HTMLElement
-    ? event.currentTarget
-    : (document.activeElement instanceof HTMLElement ? document.activeElement : $('#btn-quick-add'));
+  const preferences = readNavigationPreferences(state.uid);
+  const candidate = triggerEl
+    || (event?.target instanceof Element ? event.target.closest('#btn-quick-add') : null)
+    || event?.currentTarget;
+  quickTrigger = candidate instanceof HTMLElement && candidate.matches('button, [tabindex], a[href]')
+    ? candidate
+    : (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : $('#btn-quick-add'));
   renderQuickFrequentSection();
-  $('#quick-grid').innerHTML = CATEGORIES.map(c => `<button data-quick="${c.tab}" data-focus="${c.focus || ''}" class="cat-tile">${iconBubble(c.icon || c.key, { size: 22 })}<span>${c.label}</span></button>`).join('');
+  const visibleCategories = CATEGORIES.filter(c => !isModuleHidden(c.tab, preferences));
+  $('#quick-grid').innerHTML = visibleCategories.map(c => `<button data-quick="${c.tab}" data-focus="${c.focus || ''}" class="cat-tile">${iconBubble(c.icon || c.key, { size: 22 })}<span>${c.label}</span></button>`).join('');
   sheet.classList.remove('hidden');
   requestAnimationFrame(() => sheet.classList.add('is-open'));
   $('#btn-quick-add')?.setAttribute('aria-expanded', 'true');
@@ -577,6 +657,46 @@ function closeQuick() {
   setTimeout(() => sheet.classList.add('hidden'), 200);
   if (quickTrigger?.isConnected) quickTrigger.focus({ preventScroll: true });
   quickTrigger = null;
+}
+
+let moreTrigger = null;
+let releaseMoreTrap = () => {};
+function openMoreMenu(event, triggerEl = null) {
+  const sheet = $('#more-sheet');
+  const grid = $('#more-sheet-grid');
+  if (!sheet || !grid) return;
+  const panel = $('#more-sheet .sheet-panel') || sheet;
+  const candidate = triggerEl
+    || (event?.target instanceof Element ? event.target.closest('[data-more-open]') : null)
+    || event?.currentTarget;
+  moreTrigger = candidate instanceof HTMLElement && candidate.matches('button, [tabindex], a[href]')
+    ? candidate
+    : (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
+  const preferences = readNavigationPreferences(state.uid);
+  const activeTab = document.documentElement.dataset.page || 'home';
+  const items = getMoreMenuItems(preferences);
+  grid.innerHTML = items.map(item => `
+    <button type="button" data-more-tab="${esc(item.tab)}" class="cat-tile${item.tab === activeTab ? ' is-active' : ''}" ${item.tab === activeTab ? 'aria-current="page"' : ''}>
+      ${iconBubble(item.icon || item.tab, { size: 22 })}
+      <span>${esc(item.compactLabel || item.label)}</span>
+    </button>`).join('');
+  sheet.classList.remove('hidden');
+  requestAnimationFrame(() => sheet.classList.add('is-open'));
+  document.querySelector('[data-more-open]')?.setAttribute('aria-expanded', 'true');
+  releaseMoreTrap();
+  releaseMoreTrap = trapFocus(panel, { autoFocus: false });
+  grid.querySelector('button')?.focus({ preventScroll: true });
+}
+function closeMoreMenu() {
+  const sheet = $('#more-sheet');
+  if (!sheet) return;
+  releaseMoreTrap();
+  releaseMoreTrap = () => {};
+  sheet.classList.remove('is-open');
+  document.querySelector('[data-more-open]')?.setAttribute('aria-expanded', 'false');
+  setTimeout(() => sheet.classList.add('hidden'), 200);
+  if (moreTrigger?.isConnected) moreTrigger.focus({ preventScroll: true });
+  moreTrigger = null;
 }
 
 let scrollHideTimer = 0;
@@ -692,11 +812,11 @@ async function migrateLegacyExpensesIfNeeded(uid) {
 
   migratingLegacyExpenses = true;
   try {
-    const runtime = firestoreRuntime || await loadFirestoreRuntime();
+    const recordRepository = await loadRecordRepository();
     if (!isCurrent()) return;
-    const snapshot = await runtime.getDocs(runtime.userCol(uid, 'expense_records'));
+    const existingRecords = await recordRepository.list(uid, 'expense_records');
     if (!isCurrent()) return;
-    const existingIds = new Set(snapshot.docs.map(doc => doc.id));
+    const existingIds = new Set(existingRecords.map(doc => doc.id));
     const toWrite = new Map();
 
     for (const doc of legacyDocs) {
@@ -710,32 +830,20 @@ async function migrateLegacyExpensesIfNeeded(uid) {
       }
     }
 
-    const writeOps = [...toWrite.entries()].map(([id, data]) => ({
-      cost: 1,
-      apply: batch => {
-        batch.set(runtime.userDoc(uid, 'expense_records', id), data);
-      }
-    }));
-    await commitChunkedOperations(writeOps, {
-      createBatch: () => runtime.writeBatch(runtime.db),
-      isCurrent
-    });
+    const writes = [...toWrite.entries()].map(([id, data]) => ({ ...data, id, schemaVersion: '1.0' }));
+    for (let start = 0; start < writes.length; start += 450) {
+      if (!isCurrent()) return;
+      await recordRepository.createMany(uid, 'expense_records', writes.slice(start, start + 450));
+    }
 
-    const markOps = legacyDocs.map(doc => ({
-      cost: 1,
-      apply: batch => {
-        batch.update(runtime.userDoc(uid, 'settings', doc.id), {
-          migratedAt: new Date(),
-          migratedCount: toWrite.size
-        });
-      }
-    }));
-    await commitChunkedOperations(markOps, {
-      createBatch: () => runtime.writeBatch(runtime.db),
-      isCurrent
-    });
+    for (const doc of legacyDocs) {
+      if (!isCurrent()) return;
+      await recordRepository.upsert(uid, 'settings', doc.id, {
+        migratedAt: new Date(), migratedCount: toWrite.size
+      });
+    }
   } catch (err) {
-    if (isSessionTransitionError(err)) return;
+    if (isSessionTransitionError(err) || !isCurrent()) return;
     // ถ้าการย้ายหรือทำเครื่องหมายไม่สำเร็จ ให้รอบถัดไปทำซ้ำด้วย ID เดิม
     reportRuntimeError(err, { category: 'firebase', source: 'sync' });
     console.warn('Legacy expense migration deferred:', err?.code || err?.message);
@@ -748,7 +856,7 @@ async function migrateLegacyExpensesIfNeeded(uid) {
 }
 
 function hydratePreviewState() {
-  state.loaded = { period: true, body: true, todayFood: true };
+  state.loaded = { period: true, body: true, todayFood: true, expenses: true };
   state.period = getPreviewCollection('period_records');
   state.body = getPreviewCollection('body_records');
   state.customFoods = getPreviewCollection('custom_foods');
@@ -767,7 +875,7 @@ function hydratePreviewState() {
   state.expenseRecords = getPreviewCollection('expense_records');
   expenseRecordsLoaded = true;
   state.expenseSettings = getPreviewCollection('settings');
-  state.profile = state.expenseSettings.find(x => x.id === 'profile') || null;
+  state.profile = unwrapProfileSetting(state.expenseSettings.find(x => x.id === 'profile'));
   state.planner = state.expenseSettings.find(x => x.id === 'planner') || null;
   state.pushSettings = null;
   state.assistantNotes = state.expenseSettings
@@ -817,7 +925,7 @@ async function startData() {
 
   expenseRecordsLoaded = false;
   legacyMigrationBlocked = false;
-  state.loaded = { period: false, body: false, todayFood: false };
+  state.loaded = { period: false, body: false, todayFood: false, expenses: false };
   let runtime;
   try {
     runtime = await loadFirestoreRuntime();
@@ -891,6 +999,7 @@ async function startData() {
   watch('expense_records', userCol(uid, 'expense_records'), list => {
     if (!isCurrent()) return;
     state.expenseRecords = list;
+    state.loaded.expenses = true;
     expenseRecordsLoaded = true;
     mergeExpenses();
     expenseLoader.get()?.renderExpense?.();
@@ -903,7 +1012,7 @@ async function startData() {
   watch('settings', userCol(uid, 'settings'), list => {
     if (!isCurrent()) return;
     state.expenseSettings = list;
-    state.profile = list.find(x => x.id === 'profile') || null;
+    state.profile = unwrapProfileSetting(list.find(x => x.id === 'profile'));
     state.planner = list.find(x => x.id === 'planner') || null;
     state.pushSettings = list.find(x => x.id === 'push') || null;
     state.assistantNotes = list
@@ -961,7 +1070,24 @@ function watchToday() {
     overviewLoader.get()?.renderDashboard?.();
   });
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.uid && todayKey !== localDateStr()) { watchToday(); renderHome(); renderSummary(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !state.uid) return;
+  if (todayKey !== localDateStr()) {
+    watchToday();
+    renderHome();
+    renderSummary();
+  }
+  void remindersLoader.get()?.runForegroundReminderCheck?.();
+});
+window.setInterval(() => {
+  if (document.hidden || !state.uid) return;
+  if (todayKey && todayKey !== localDateStr()) {
+    watchToday();
+    renderHome();
+    renderSummary();
+  }
+  void remindersLoader.get()?.runForegroundReminderCheck?.();
+}, 60_000);
 
 on('auth', user => {
   stopAll();
@@ -1014,6 +1140,10 @@ on('auth', user => {
 });
 
 const onNavClick = e => {
+  const quickBtn = e.target.closest('#btn-quick-add');
+  if (quickBtn) { openQuick(e, quickBtn); return; }
+  const moreBtn = e.target.closest('[data-more-open]');
+  if (moreBtn) { openMoreMenu(e, moreBtn); return; }
   const b = e.target.closest('[data-nav]');
   if (!b) return;
   if (b.dataset.tab) void goTo(b.dataset.tab);
@@ -1046,8 +1176,13 @@ $('#fab-scroll')?.addEventListener('mouseleave', () => {
 });
 window.addEventListener('scroll', () => updateScrollFab({ reveal: true }), { passive: true });
 window.addEventListener('resize', () => updateScrollFab({ reveal: false }), { passive: true });
-$('#btn-quick-add')?.addEventListener('click', openQuick);
 $('#quick-close').addEventListener('click', closeQuick);
+$('#more-sheet-close')?.addEventListener('click', closeMoreMenu);
+$('#more-sheet')?.addEventListener('click', e => {
+  if (e.target.id === 'more-sheet') return closeMoreMenu();
+  const b = e.target.closest('[data-more-tab]');
+  if (b) { closeMoreMenu(); void goTo(b.dataset.moreTab); }
+});
 $('#quick-sheet').addEventListener('click', async e => {
   if (e.target.id === 'quick-sheet') return closeQuick();
   const quickExpenseBtn = e.target.closest('[data-quick-expense]');
@@ -1070,13 +1205,18 @@ $('#quick-sheet').addEventListener('click', async e => {
   if (b) { closeQuick(); goTo(b.dataset.quick, b.dataset.focus || null); }
 });
 document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (document.querySelector('.modal-backdrop, .tm-modal-backdrop')) return;
+  const moreSheet = $('#more-sheet');
+  if (moreSheet && !moreSheet.classList.contains('hidden')) {
+    e.preventDefault();
+    closeMoreMenu();
+    return;
+  }
   const sheet = $('#quick-sheet');
   if (!sheet || sheet.classList.contains('hidden')) return;
-  if (document.querySelector('.modal-backdrop, .tm-modal-backdrop')) return;
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    closeQuick();
-  }
+  e.preventDefault();
+  closeQuick();
 });
 window.addEventListener('trackme:show-symptoms', async e => {
   await showTab('symptoms', { preserveDate: true });
@@ -1084,14 +1224,19 @@ window.addEventListener('trackme:show-symptoms', async e => {
 });
 window.addEventListener('trackme:data-change', () => { remindLoader.get()?.renderRemind?.(); remindersLoader.get()?.renderReminders?.(); scheduleBellSync(); renderHome(); renderHomeShortcuts(); renderSummary(); });
 window.addEventListener('trackme:auth-change', () => {
-  renderDesktopNav(document.documentElement.dataset.page || 'home');
+  const page = document.documentElement.dataset.page || 'home';
+  renderDesktopNav(page);
+  renderBottomNav(page);
+  syncChatFabVisibility();
 });
 window.addEventListener('trackme:navigation-change', () => {
   const page = document.documentElement.dataset.page || 'home';
   renderHomeShortcuts();
   renderHome();
   renderDesktopNav(page);
+  renderBottomNav(page);
   renderSubnav(groupOf(page), lastSub[groupOf(page)] || page);
+  syncChatFabVisibility();
 });
 window.addEventListener('trackme:reminders', updateBell);
 window.addEventListener('trackme:push-change', () => renderHome());
@@ -1108,5 +1253,8 @@ function hydrateStaticIcons() {
 }
 
 hydrateStaticIcons();
+bindGlobalTablistKeyboard(document);
 renderDesktopNav();
+renderBottomNav();
+syncChatFabVisibility();
 initAuth();

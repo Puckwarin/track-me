@@ -23,6 +23,15 @@ const sanitizeReminderRule = r => ({
   ...(str(r.summary, 160) && { summary: str(r.summary, 160) })
 });
 
+function stableRoutineId(title, index) {
+  let hash = 2166136261;
+  for (const char of title) {
+    hash ^= char.codePointAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `r${index.toString(36)}_${(hash >>> 0).toString(36)}`;
+}
+
 export const SANITIZERS = {
   food_records: o => validCalendarDate(o.date) && str(o.name) ? {
     date: o.date, meal: str(o.meal || o.meal_type, 40),
@@ -41,10 +50,12 @@ export const SANITIZERS = {
     ...(o.edibleFractionSource && { edibleFractionSource: str(o.edibleFractionSource, 300) }),
     ...(str(o.customFoodId, 80) && { customFoodId: str(o.customFoodId, 80) }),
     ...(validCalendarDate(o.copiedFrom) && { copiedFrom: o.copiedFrom }),
-    createdAt: ts(o.createdAt || o.timestamp)
+    createdAt: ts(o.createdAt || o.timestamp),
+    ...(o.updatedAt && { updatedAt: ts(o.updatedAt) })
   } : null,
-  period_records: o => validCalendarDate(o.start) && (o.end == null || validCalendarDate(o.end)) && (!o.end || o.end >= o.start) ? {
-    start: o.start, end: o.end || null, flow: str(o.flow, 20), note: str(o.note), createdAt: ts(o.createdAt || o.timestamp)
+  period_records: o => validCalendarDate(o.start) && (o.end == null || o.end === '' || validCalendarDate(o.end)) && (!o.end || o.end >= o.start) ? {
+    start: o.start, end: o.end || null, flow: str(o.flow, 20), note: str(o.note), createdAt: ts(o.createdAt || o.timestamp),
+    ...(o.updatedAt && { updatedAt: ts(o.updatedAt) })
   } : null,
   body_records: o => validCalendarDate(o.date) && ['weight', 'bust', 'waist', 'hip', 'arm', 'thigh', 'sleepHours', 'sleepMinutes', 'steps'].some(k => num(o[k]) !== null || (k === 'steps' && int(o[k], 0, 500000) !== null)) ? {
     date: o.date,
@@ -83,7 +94,8 @@ export const SANITIZERS = {
         kcalWarn: str(o.hiwpinto.kcalWarn, 300)
       }
     }),
-    favorite: o.favorite === true, createdAt: ts(o.createdAt)
+    favorite: o.favorite === true, createdAt: ts(o.createdAt),
+    ...(o.updatedAt && { updatedAt: ts(o.updatedAt) })
   } : null,
   skincare_products: o => str(o.name) ? {
     name: str(o.name), openedDate: validCalendarDate(o.openedDate) ? o.openedDate : null, paoMonths: int(o.paoMonths, 1, 120), expiryDate: validCalendarDate(o.expiryDate) ? o.expiryDate : null,
@@ -110,8 +122,8 @@ export const SANITIZERS = {
     note:str(o.note,2000), createdAt:ts(o.createdAt), ...(o.updatedAt&&{updatedAt:ts(o.updatedAt)})
   } : null,
   pet_food_records: o => str(o.name) && posNum(o.grams, 99999)!==null && validCalendarDate(o.date) ? { petId:str(o.petId,80), date:o.date, name:str(o.name), grams:posNum(o.grams, 99999), kcalPer100:num(o.kcalPer100), allergy:['yes','no','unknown'].includes(o.allergy)?o.allergy:'unknown', note:str(o.note,2000), createdAt:ts(o.createdAt) } : null,
-  tracked_products: o => str(o.name) && str(o.unit,80) ? {
-    name:str(o.name), category:str(o.category,100), quantity:num(o.quantity), unit:str(o.unit,80), lowAt:num(o.lowAt),
+  tracked_products: o => str(o.name) ? {
+    name:str(o.name), category:str(o.category,100), quantity:num(o.quantity), unit:str(o.unit,80) || 'หน่วย', lowAt:num(o.lowAt),
     expiryDate:validCalendarDate(o.expiryDate)?o.expiryDate:null, openedDate:validCalendarDate(o.openedDate)?o.openedDate:null, paoMonths:int(o.paoMonths,1,120), paoExpiry:validCalendarDate(o.paoExpiry)?o.paoExpiry:null,
     remindDays:int(o.remindDays,-1,365), ...(validCalendarDate(o.dismissedFor)&&{dismissedFor:o.dismissedFor}), ...(o.lowDismissed===true&&{lowDismissed:true}),
     ingredients:str(o.ingredients,3000), pros:str(o.pros,2000), cons:str(o.cons,2000), createdAt:ts(o.createdAt), updatedAt:ts(o.updatedAt)
@@ -133,11 +145,11 @@ export const SANITIZERS = {
   lab_records: o => validCalendarDate(o.date) && str(o.name,80) && labNum(o.value) !== null ? {
     date:o.date, name:str(o.name,80), value:labNum(o.value), unit:str(o.unit,20), refLow:labNum(o.refLow), refHigh:labNum(o.refHigh), note:str(o.note,200), createdAt:ts(o.createdAt)
   } : null,
-  workout_records: o => validCalendarDate(o.date) && ['walk','upper','lower','full','pilates','stretch','other'].includes(o.type) ? {
+  workout_records: o => validCalendarDate(o.date) && ['walk','cardio','upper','lower','full','pilates','stretch','other'].includes(o.type) ? {
     date:o.date, ...(str(o.title,100)&&{title:str(o.title,100)}), ...(str(o.muscleGroup,100)&&{muscleGroup:str(o.muscleGroup,100)}),
     type:o.type, typeLabel:str(o.typeLabel,40), status:o.status==='planned'?'planned':'done', durationMin:numInRange(o.durationMin, 0, 1440), intensity:['light','moderate','vigorous'].includes(o.intensity)?o.intensity:null, estKcal:num(o.estKcal),
-    sections:Object.fromEntries(['warmup','main','cooldown'].map(k=>[k,(Array.isArray(o.sections?.[k])?o.sections[k]:[]).slice(0,40).filter(r=>r&&str(r.name,80)).map(r=>({name:str(r.name,80),imageUrl:str(r.imageUrl,1000),...(str(r.refTitle,200)&&{refTitle:str(r.refTitle,200)}),...(str(r.refUrl,1000)&&{refUrl:str(r.refUrl,1000)}),weightKg:num(r.weightKg),perSide:r.perSide===true,sets:int(r.sets,1,99),reps:num(r.reps),repUnit:['sec','min'].includes(r.repUnit)?r.repUnit:'reps',note:str(r.note,400)}))])),
-    performedSets:Array.isArray(o.performedSets)?o.performedSets.slice(0,300).filter(x=>x&&str(x.name,80)).map(x=>({name:str(x.name,80),section:['warmup','main','cooldown'].includes(x.section)?x.section:'main',set:int(x.set,1,99),weightKg:num(x.weightKg),reps:num(x.reps),completed:x.completed===true})):[], completedSetCount:int(o.completedSetCount,0,300), volumeKg:num(o.volumeKg),
+    sections:Object.fromEntries(['warmup','main','cooldown'].map(k=>[k,(Array.isArray(o.sections?.[k])?o.sections[k]:[]).slice(0,40).filter(r=>r&&str(r.name,80)).map(r=>({name:str(r.name,80),imageUrl:str(r.imageUrl,1000),...(Array.isArray(r.images)&&r.images.length&&{images:[...new Set(r.images.map(u=>str(u,1000)).filter(Boolean))].slice(0,10)}),...(str(r.refTitle,200)&&{refTitle:str(r.refTitle,200)}),...(str(r.refUrl,1000)&&{refUrl:str(r.refUrl,1000)}),weightKg:num(r.weightKg),perSide:r.perSide===true,sets:int(r.sets,1,99),reps:num(r.reps),repUnit:['sec','min'].includes(r.repUnit)?r.repUnit:'reps',note:str(r.note,400)}))])),
+    performedSets:Array.isArray(o.performedSets)?o.performedSets.slice(0,300).filter(x=>x&&str(x.name,80)).map(x=>({name:str(x.name,80),section:['warmup','main','cooldown'].includes(x.section)?x.section:'main',set:int(x.set,1,99),weightKg:num(x.weightKg),reps:num(x.reps),repUnit:['sec','min'].includes(x.repUnit)?x.repUnit:'reps',completed:x.completed===true})):[], completedSetCount:int(o.completedSetCount,0,300), volumeKg:num(o.volumeKg),
     ...(['energized','good','tired','exhausted'].includes(o.feeling)&&{feeling:o.feeling}),
     ...(int(o.sessionRpe,1,10)!==null&&{sessionRpe:int(o.sessionRpe,1,10)}),
     ...(['complete','partial'].includes(o.completionStatus)&&{completionStatus:o.completionStatus}),
@@ -145,14 +157,20 @@ export const SANITIZERS = {
     ...(['normal','neck_shoulder_tight','limb_fatigue','pain_abnormal'].includes(o.postSymptom)&&{postSymptom:o.postSymptom}),
     ...(['good','sore_mild','sore_multi'].includes(o.nextDayRecovery)&&{nextDayRecovery:o.nextDayRecovery}),
     ...(validCalendarDate(o.nextDayRecoveryDate)&&{nextDayRecoveryDate:o.nextDayRecoveryDate}),
+    ...(int(o.nextDayRecoveryScore,1,10)!==null&&{nextDayRecoveryScore:int(o.nextDayRecoveryScore,1,10)}),
+    ...(['none','mild','moderate','severe'].includes(o.sorenessLevel)&&{sorenessLevel:o.sorenessLevel}),
+    ...(Array.isArray(o.sorenessAreas)&&{sorenessAreas:[...new Set(o.sorenessAreas.filter(a=>['neck','shoulder','chest','back','arms','core','glutes','quads','hamstrings','calves','other'].includes(a)))].slice(0,11)}),
+    ...(str(o.recoveryNote,500)&&{recoveryNote:str(o.recoveryNote,500)}),
+    ...(o.recoveryUnrelated===true&&{recoveryUnrelated:true}),
+    ...(str(o.recoveryCauseNote,200)&&{recoveryCauseNote:str(o.recoveryCauseNote,200)}),
     ...(str(o.reflectionNote,500)&&{reflectionNote:str(o.reflectionNote,500)}),
     ...(Array.isArray(o.exerciseFeedback)&&{exerciseFeedback:o.exerciseFeedback.slice(0,40).filter(x=>x&&str(x.name,80)).map(x=>({name:str(x.name,80),section:['warmup','main','cooldown'].includes(x.section)?x.section:'main',...(int(x.rpe,1,10)!==null&&{rpe:int(x.rpe,1,10)}),...(int(x.rir,0,10)!==null&&{rir:int(x.rir,0,10)}),...(['increase','maintain','deload'].includes(x.nextAction)&&{nextAction:x.nextAction}),...(str(x.nextLabel,120)&&{nextLabel:str(x.nextLabel,120)})}))}),
     note:str(o.note,500), createdAt:ts(o.createdAt), ...(o.updatedAt&&{updatedAt:ts(o.updatedAt)})
   } : null,
-  workout_templates: o => str(o.name,60) && ['walk','upper','lower','full','pilates','stretch','other'].includes(o.type) ? {
+  workout_templates: o => str(o.name,60) && ['walk','cardio','upper','lower','full','pilates','stretch','other'].includes(o.type) ? {
     name:str(o.name,60), ...(str(o.muscleGroup,100)&&{muscleGroup:str(o.muscleGroup,100)}), ...(numInRange(o.durationMin, 0, 1440)!==null&&{durationMin:numInRange(o.durationMin, 0, 1440)}), type:o.type,
-    sections:Object.fromEntries(['warmup','main','cooldown'].map(k=>[k,(Array.isArray(o.sections?.[k])?o.sections[k]:[]).slice(0,40).filter(r=>r&&str(r.name,80)).map(r=>({name:str(r.name,80),imageUrl:str(r.imageUrl,1000),...(str(r.refTitle,200)&&{refTitle:str(r.refTitle,200)}),...(str(r.refUrl,1000)&&{refUrl:str(r.refUrl,1000)}),weightKg:num(r.weightKg),perSide:r.perSide===true,sets:int(r.sets,1,99),reps:num(r.reps),repUnit:['sec','min'].includes(r.repUnit)?r.repUnit:'reps',note:str(r.note,400)}))])),
-    createdAt:ts(o.createdAt)
+    sections:Object.fromEntries(['warmup','main','cooldown'].map(k=>[k,(Array.isArray(o.sections?.[k])?o.sections[k]:[]).slice(0,40).filter(r=>r&&str(r.name,80)).map(r=>({name:str(r.name,80),imageUrl:str(r.imageUrl,1000),...(Array.isArray(r.images)&&r.images.length&&{images:[...new Set(r.images.map(u=>str(u,1000)).filter(Boolean))].slice(0,10)}),...(str(r.refTitle,200)&&{refTitle:str(r.refTitle,200)}),...(str(r.refUrl,1000)&&{refUrl:str(r.refUrl,1000)}),weightKg:num(r.weightKg),perSide:r.perSide===true,sets:int(r.sets,1,99),reps:num(r.reps),repUnit:['sec','min'].includes(r.repUnit)?r.repUnit:'reps',note:str(r.note,400)}))])),
+    createdAt:ts(o.createdAt), ...(o.updatedAt && { updatedAt: ts(o.updatedAt) })
   } : null,
   expense_records: o => validCalendarDate(o?.date) && moneyNum(Number(o?.amount)) !== null ? {
     type: ['income', 'transfer'].includes(o.type) ? o.type : 'expense',
@@ -172,19 +190,19 @@ export const SANITIZERS = {
     }
     if (Array.isArray(o?.routines) || (o?.doneMap && typeof o.doneMap === 'object') || (o?.extras && typeof o.extras === 'object') || Array.isArray(o?.moves) || Array.isArray(o?.skips)) {
       return {
-        routines: (Array.isArray(o.routines) ? o.routines : []).slice(0, 80).filter(r => r && str(r.title, 80)).map(r => ({
-          id: /^[\w-]{1,40}$/.test(r.id || '') ? r.id : 'r' + Math.random().toString(36).slice(2, 9),
+        routines: (Array.isArray(o.routines) ? o.routines : []).slice(0, 80).map((r, index) => ({ r, index })).filter(({ r }) => r && str(r.title, 80)).map(({ r, index }) => ({
+          id: /^[\w-]{1,40}$/.test(r.id || '') ? r.id : stableRoutineId(str(r.title, 80), index),
           title: str(r.title, 80),
           days: (Array.isArray(r.days) ? r.days : []).filter(d => Number.isInteger(d) && d >= 0 && d <= 6),
           ...(validCalendarDate(r.weekStart) && { weekStart: r.weekStart }),
           ...(['every', 'A', 'B', 'once'].includes(r.weekPattern) && r.weekPattern !== 'every' && { weekPattern: r.weekPattern }),
           ...(r.weekPattern === 'once' && validCalendarDate(r.date) && { date: r.date }),
           ...(str(r.time, 10) && { time: str(r.time, 10) }),
-          ...(str(r.icon, 8) && { icon: str(r.icon, 8) })
+          ...(str(r.icon, 16) && { icon: str(r.icon, 16) })
         })),
         ...(validCalendarDate(o.altAnchor) && { altAnchor: o.altAnchor }),
-        doneMap: o.doneMap && typeof o.doneMap === 'object' ? Object.fromEntries(Object.entries(o.doneMap).filter(([d, v]) => validCalendarDate(d) && Array.isArray(v)).slice(-60).map(([d, v]) => [d, v.filter(x => typeof x === 'string').slice(0, 60)])) : {},
-        extras: o.extras && typeof o.extras === 'object' ? Object.fromEntries(Object.entries(o.extras).filter(([d, v]) => validCalendarDate(d) && Array.isArray(v)).slice(-60).map(([d, v]) => [d, v.filter(x => x && str(x.title, 80)).slice(0, 30).map(x => ({ id: str(x.id, 40), title: str(x.title, 80), done: x.done === true }))])) : {},
+        doneMap: o.doneMap && typeof o.doneMap === 'object' ? Object.fromEntries(Object.entries(o.doneMap).filter(([d, v]) => validCalendarDate(d) && Array.isArray(v)).sort(([a], [b]) => a.localeCompare(b)).slice(-160).map(([d, v]) => [d, v.filter(x => typeof x === 'string').slice(0, 60)])) : {},
+        extras: o.extras && typeof o.extras === 'object' ? Object.fromEntries(Object.entries(o.extras).filter(([d, v]) => validCalendarDate(d) && Array.isArray(v)).sort(([a], [b]) => a.localeCompare(b)).slice(-160).map(([d, v]) => [d, v.filter(x => x && str(x.title, 80)).slice(0, 30).map(x => ({ id: str(x.id, 40), title: str(x.title, 80), done: x.done === true }))])) : {},
         ...(Array.isArray(o.moves) && {
           moves: o.moves.slice(0, 160).filter(m => m && /^[\w-]{1,40}$/.test(m.routineId || '') && validCalendarDate(m.from) && validCalendarDate(m.to) && m.from !== m.to).map(m => ({
             routineId: m.routineId,
@@ -202,7 +220,7 @@ export const SANITIZERS = {
           recentDone: o.recentDone.slice(0, 40).filter(x => x && str(x.title, 80) && validCalendarDate(x.date)).map(x => ({
             ...(str(x.id, 40) && { id: str(x.id, 40) }),
             title: str(x.title, 80),
-            ...(str(x.icon, 8) && { icon: str(x.icon, 8) }),
+            ...(str(x.icon, 16) && { icon: str(x.icon, 16) }),
             date: x.date
           }))
         }),
@@ -216,6 +234,44 @@ export const SANITIZERS = {
     if (o?.kind === 'expense_budget') {
       const category = str(o.category, 60), amount = moneyNum(o.amount);
       return category && amount !== null ? { kind: 'expense_budget', category, amount, updatedAt: ts(o.updatedAt) } : null;
+    }
+    if (o?.kind === 'expense_budget_month') {
+      const month = str(o.month, 7);
+      const category = str(o.category, 60);
+      const amount = moneyNum(o.amount);
+      return /^\d{4}-\d{2}$/.test(month) && category && amount !== null
+        ? { kind: 'expense_budget_month', month, category, amount, updatedAt: ts(o.updatedAt) }
+        : null;
+    }
+    if (o?.kind === 'savings_goal') {
+      const planId = str(o.planId, 80);
+      const name = str(o.name, 80).trim();
+      const amount = moneyNum(o.amount);
+      if (!/^[\w-]{1,80}$/.test(planId) || !name || amount === null) return null;
+      const validTypes = ['initial', 'contribution', 'withdrawal', 'correction_in', 'correction_out'];
+      const items = (Array.isArray(o.items) ? o.items : [])
+        .slice(-500)
+        .filter(e => e && validTypes.includes(e.type) && moneyNum(Number(e.amount)) !== null && validCalendarDate(e.date))
+        .map(e => ({
+          id: /^[\w-]{1,60}$/.test(e.id || '') ? e.id : `ge_${Math.random().toString(36).slice(2, 10)}`,
+          type: e.type,
+          amount: moneyNum(Number(e.amount)),
+          date: e.date,
+          note: str(e.note, 200),
+          createdAt: typeof e.createdAt === 'string' && e.createdAt ? str(e.createdAt, 40) : new Date(ts(e.createdAt)).toISOString()
+        }));
+      return {
+        kind: 'savings_goal',
+        planId,
+        name,
+        amount,
+        ...(validCalendarDate(o.nextDate) && { nextDate: o.nextDate }),
+        status: o.status === 'archived' ? 'archived' : 'active',
+        note: str(o.note, 200),
+        items,
+        createdAt: typeof o.createdAt === 'string' && o.createdAt ? str(o.createdAt, 40) : new Date(ts(o.createdAt)).toISOString(),
+        updatedAt: typeof o.updatedAt === 'string' && o.updatedAt ? str(o.updatedAt, 40) : new Date(ts(o.updatedAt)).toISOString()
+      };
     }
     if (o?.kind === 'expense_rule') {
       const keyword = str(o.keyword, 80).trim(), category = str(o.category, 60);
@@ -235,7 +291,7 @@ export const SANITIZERS = {
         }
         : null;
     }
-    if (o?.id === 'expense_rules' && Array.isArray(o.rules)) {
+    if ((!o?.id || o.id === 'expense_rules') && !o?.kind && Array.isArray(o?.rules)) {
       const rules = o.rules.slice(0, 200).filter(rule => rule && str(rule.keyword, 80).trim() && str(rule.category, 60))
         .map(rule => ({ keyword: str(rule.keyword, 80).trim(), category: str(rule.category, 60) }));
       return { rules, updatedAt: ts(o.updatedAt) };
@@ -265,43 +321,72 @@ export const SANITIZERS = {
         ...(str(o.type, 80) && { type: str(o.type, 80) }),
         date: validCalendarDate(o.date) ? o.date : localDateStr(),
         status: o.status === 'noted' ? 'noted' : 'new',
-        source: o.source === 'assistant' ? 'assistant' : 'ui',
+        source: ['manual', 'assistant', 'ui'].includes(o.source) ? o.source : 'manual',
         createdAt: ts(o.createdAt),
         updatedAt: ts(o.updatedAt)
       };
     }
     const PROFILE_KEYS = ['sex', 'birthYear', 'heightCm', 'weightKg', 'activity', 'adjust', 'kcalOverride', 'proteinPerKg', 'fatPct', 'meals'];
+    const nestedProfile = o && typeof o.profile === 'object' && o.profile !== null && !Array.isArray(o.profile) ? o.profile : null;
+    const hasNestedProfileData = Boolean(
+      nestedProfile && (
+        PROFILE_KEYS.some(k => nestedProfile[k] !== undefined) ||
+        (nestedProfile.quickDefaults && typeof nestedProfile.quickDefaults === 'object' && !Array.isArray(nestedProfile.quickDefaults))
+      )
+    );
     const isProfileDoc = o && typeof o === 'object'
       && (!o.kind || o.kind === 'profile')
       && (!o.id || o.id === 'profile')
-      && (o.id === 'profile' || o.kind === 'profile' || PROFILE_KEYS.some(k => o[k] !== undefined));
+      && (o.id === 'profile' || o.kind === 'profile' || hasNestedProfileData || PROFILE_KEYS.some(k => o[k] !== undefined));
     if (!isProfileDoc) return null;
+    const p = unwrapProfileSetting(o) || {};
     return {
-      sex: o.sex === 'male' ? 'male' : 'female',
-      birthYear: int(o.birthYear, 1900, 2100),
-      heightCm: posNum(o.heightCm, 300),
-      weightKg: posNum(o.weightKg, 500),
-      activity: ['sedentary', 'light', 'moderate', 'active', 'very'].includes(o.activity) ? o.activity : 'light',
-      adjust: typeof o.adjust === 'number' && Number.isFinite(o.adjust) && Math.abs(o.adjust) <= 1500 ? Math.round(o.adjust) : 0,
-      kcalOverride: posNum(o.kcalOverride, 20000),
-      proteinPerKg: numInRange(o.proteinPerKg, 0.8, 3.0) !== null ? Math.round(o.proteinPerKg * 10) / 10 : null,
-      fatPct: numInRange(o.fatPct, 20, 40) !== null ? Math.round(o.fatPct) : null,
-      meals: (Array.isArray(o.meals) ? o.meals : []).slice(0, 12).filter(m => m && /^[\w-]{1,40}$/.test(m.id || '') && str(m.name, 30)).map(m => ({ id: m.id, name: str(m.name, 30) })),
-      ...(o.quickDefaults && typeof o.quickDefaults === 'object' && {
+      sex: p.sex === 'male' ? 'male' : 'female',
+      birthYear: int(p.birthYear, 1900, 2100),
+      heightCm: posNum(p.heightCm, 300),
+      weightKg: posNum(p.weightKg, 500),
+      activity: ['sedentary', 'light', 'moderate', 'active', 'very'].includes(p.activity) ? p.activity : 'light',
+      adjust: typeof p.adjust === 'number' && Number.isFinite(p.adjust) && Math.abs(p.adjust) <= 1500 ? Math.round(p.adjust) : 0,
+      kcalOverride: posNum(p.kcalOverride, 20000),
+      proteinPerKg: numInRange(p.proteinPerKg, 0.8, 3.0) !== null ? Math.round(p.proteinPerKg * 10) / 10 : null,
+      fatPct: numInRange(p.fatPct, 20, 40) !== null ? Math.round(p.fatPct) : null,
+      meals: (Array.isArray(p.meals) ? p.meals : []).slice(0, 12).filter(m => m && /^[\w-]{1,40}$/.test(m.id || '') && str(m.name, 30)).map(m => ({ id: m.id, name: str(m.name, 30) })),
+      ...(p.quickDefaults && typeof p.quickDefaults === 'object' && !Array.isArray(p.quickDefaults) && {
         quickDefaults: {
-          ...(['expense', 'income'].includes(o.quickDefaults.expenseType) && { expenseType: o.quickDefaults.expenseType }),
-          ...(str(o.quickDefaults.expenseCategory, 60) && { expenseCategory: str(o.quickDefaults.expenseCategory, 60) }),
-          ...(str(o.quickDefaults.incomeCategory, 60) && { incomeCategory: str(o.quickDefaults.incomeCategory, 60) }),
-          ...(typeof o.quickDefaults.foodMealId === 'string' && /^[\w-]{1,40}$/.test(o.quickDefaults.foodMealId) && { foodMealId: o.quickDefaults.foodMealId }),
-          ...(['walk', 'upper', 'lower', 'full', 'pilates', 'stretch', 'other'].includes(o.quickDefaults.workoutType) && { workoutType: o.quickDefaults.workoutType }),
-          ...(str(o.quickDefaults.remindKind, 60) && { remindKind: str(o.quickDefaults.remindKind, 60) }),
-          ...(int(o.quickDefaults.remindDays, -1, 365) !== null && { remindDays: o.quickDefaults.remindDays })
+          ...(['expense', 'income'].includes(p.quickDefaults.expenseType) && { expenseType: p.quickDefaults.expenseType }),
+          ...(str(p.quickDefaults.expenseCategory, 60) && { expenseCategory: str(p.quickDefaults.expenseCategory, 60) }),
+          ...(str(p.quickDefaults.incomeCategory, 60) && { incomeCategory: str(p.quickDefaults.incomeCategory, 60) }),
+          ...(typeof p.quickDefaults.foodMealId === 'string' && /^[\w-]{1,40}$/.test(p.quickDefaults.foodMealId) && { foodMealId: p.quickDefaults.foodMealId }),
+          ...(['walk', 'upper', 'lower', 'full', 'pilates', 'stretch', 'other'].includes(p.quickDefaults.workoutType) && { workoutType: p.quickDefaults.workoutType }),
+          ...(str(p.quickDefaults.remindKind, 60) && { remindKind: str(p.quickDefaults.remindKind, 60) }),
+          ...(int(p.quickDefaults.remindDays, -1, 365) !== null && { remindDays: p.quickDefaults.remindDays })
         }
       }),
-      updatedAt: ts(o.updatedAt)
+      updatedAt: ts(o.updatedAt ?? nestedProfile?.updatedAt)
     };
   },
 };
+
+export function unwrapProfileSetting(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
+  const nestedProfile = record.profile && typeof record.profile === 'object' && !Array.isArray(record.profile)
+    ? record.profile
+    : null;
+  if (!nestedProfile) return record;
+  const flatOverrides = {};
+  for (const [k, v] of Object.entries(record)) {
+    if (k === 'profile' || k === 'id' || k === 'schemaVersion' || k === 'updatedAt') continue;
+    if (v !== undefined) flatOverrides[k] = v;
+  }
+  const hasUpdatedAt = record.updatedAt !== undefined || nestedProfile.updatedAt !== undefined;
+  return {
+    ...nestedProfile,
+    ...flatOverrides,
+    ...(record.id !== undefined && { id: record.id }),
+    ...(record.schemaVersion !== undefined && { schemaVersion: record.schemaVersion }),
+    ...(hasUpdatedAt && { updatedAt: record.updatedAt ?? nestedProfile.updatedAt })
+  };
+}
 export const COLLECTION_LABELS = {
   food_records: 'อาหารที่บันทึก', period_records: 'ประจำเดือน', body_records: 'น้ำหนัก/สัดส่วน',
   symptom_records: 'อาการรายวัน', custom_foods: 'คลังอาหารของฉัน', workout_records:'บันทึกการออกกำลังกาย', lab_records:'ผลตรวจ', workout_templates:'เทมเพลตออกกำลังกาย', expense_records:'รายรับ-รายจ่าย',   settings:'เป้าหมาย, Planner และการตั้งค่ารายจ่าย', skincare_products:'ผลิตภัณฑ์สกินแคร์เดิม', skin_records:'ผลและอาการผิว', ingredient_blacklist:'ส่วนผสมที่หลีกเลี่ยง', pet_profiles:'โปรไฟล์สัตว์เลี้ยง', pet_care_records:'นัดและการดูแลสัตว์เลี้ยง', pet_food_records:'อาหารสัตว์เลี้ยง', tracked_products:'ของใช้และสต๊อก', replacement_records:'ประวัติเปลี่ยนของ'
@@ -317,14 +402,16 @@ export const docIdFor = (col, o, fallback) => {
   if (col === 'expense_records') return /^[\w-]{1,80}$/.test(o?.id || '') ? o.id : fallback;
   if (col !== 'settings') return fallback;
   if (o?.id === 'planner' || Array.isArray(o?.routines) || o?.doneMap || Array.isArray(o?.moves) || Array.isArray(o?.skips)) return 'planner';
-  const prefix = o?.kind === 'expense_budget' ? /^expense_budget_/
-    : o?.kind === 'expense_rule' ? /^expense_rule_/
-      : o?.kind === 'expense_recurring' ? /^expense_recurring_/
-        : o?.kind === 'assistant_note' ? /^note_/
-          : o?.kind === 'user_feedback' ? /^feedback_/
-            : null;
+  const prefix = o?.kind === 'expense_budget_month' ? /^expense_budget_month_/
+    : o?.kind === 'expense_budget' ? /^expense_budget_/
+      : o?.kind === 'savings_goal' ? /^goal_/
+        : o?.kind === 'expense_rule' ? /^expense_rule_/
+          : o?.kind === 'expense_recurring' ? /^expense_recurring_/
+            : o?.kind === 'assistant_note' ? /^note_/
+              : o?.kind === 'user_feedback' ? /^feedback_/
+                : null;
   if (prefix) return /^[\w-]{1,80}$/.test(o.id || '') && prefix.test(o.id) ? o.id : fallback;
-  if (o?.id === 'expense_rules') return 'expense_rules';
+  if (o?.id === 'expense_rules' || (!o?.id && !o?.kind && Array.isArray(o?.rules))) return 'expense_rules';
   if (o?.id === 'profile' || (!o?.id && (!o?.kind || o?.kind === 'profile'))) return 'profile';
   return fallback;
 };

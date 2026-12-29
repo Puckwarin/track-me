@@ -87,7 +87,7 @@
           <span class="text-lg font-bold text-slate-800 truncate">Track Me</span>
         </button>
         <div class="flex items-center gap-1.5">
-          <span class="sync-pill" title="สถานะการซิงค์"><span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse" id="sync-dot"></span><span id="sync-text">กำลังเชื่อมต่อ...</span></span>
+          <span class="sync-pill hidden" title="สถานะการซิงค์"><span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse" id="sync-dot"></span><span id="sync-text">กำลังเชื่อมต่อ...</span></span>
           <button id="ai-chat-fab" type="button" class="icon-btn ai-chat-header-btn" data-lazy-managed="1" data-ph-icon="chat" data-ph-size="18" aria-label="เปิดผู้ช่วย AI Track Me" aria-expanded="false" aria-controls="ai-chat-drawer" title="ผู้ช่วย AI"></button>
           <button id="btn-bell" class="icon-btn relative" aria-label="แจ้งเตือน">
             <span class="inline-flex" data-ph-icon="notifications" data-ph-size="18" aria-hidden="true"></span>
@@ -267,6 +267,18 @@
           </span>
           <span class="text-slate-400 shrink-0" aria-hidden="true" data-ph-icon="chevron-right" data-ph-size="16"></span>
         </button>
+      </div>
+    </div>
+
+    <!-- แผ่นเมนูเพิ่มเติม (ลำดับคงที่ ไม่เปลี่ยนตามหน้าปัจจุบัน) -->
+    <div id="more-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="more-sheet-title">
+      <div class="sheet-panel">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="flex items-center justify-between mb-3">
+          <h2 id="more-sheet-title" class="text-lg font-bold text-slate-800">เมนูทั้งหมด</h2>
+          <button id="more-sheet-close" type="button" class="icon-btn" data-ph-icon="close" data-ph-size="18" aria-label="ปิด"></button>
+        </div>
+        <div id="more-sheet-grid" class="grid grid-cols-3 gap-2.5"></div>
       </div>
     </div>
 

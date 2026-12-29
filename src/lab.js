@@ -1,5 +1,7 @@
-import { addDoc, deleteDoc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { doc } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, localDateStr, isValidCalendarDate, toNum, toast, openModal, confirmDialog } from './util.js';
 import { readLabReportFromPhoto, explainGeminiError, runImageBatch, formatImageProgress } from './nutrition.js';
@@ -8,9 +10,18 @@ import { iconSvg } from './icons.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { bindChartInspector, bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
 import { getChartPalette, sparklineSvg } from './chartPrimitives.js';
-import { commitChunkedOperations, createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
+import { createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
 
 const labSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
+
+async function persistLabImport(uid, epoch, entries) {
+  for (let index = 0; index < entries.length; index += 450) {
+    if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('session_transition');
+    await recordRepository.createMany(uid, 'lab_records', entries.slice(index, index + 450)
+      .map(entry => ({ ...entry.record, schemaVersion: '1.0' })));
+  }
+}
 registerAccountResetHook(() => {
   labSubmitLock.clear();
   if (root?.isConnected) {
@@ -167,7 +178,17 @@ export function mountLab(el) {
       danger: true
     });
     if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
-    deleteDoc(userDoc(uid, 'lab_records', delId)).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast(err.message, 'err'); });
+    await labSubmitLock.run(`del-lab:${delId}`, async () => {
+      d.disabled = true;
+      try {
+        await recordRepository.delete(uid, 'lab_records', delId);
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบผลตรวจแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (d?.isConnected) d.disabled = false;
+      }
+    });
   });
   render();
 }
@@ -322,18 +343,10 @@ async function onScanLabPhoto(e) {
 
         const uid = state.uid;
         const epoch = getAuthEpoch();
-        const ops = plan.toWrite.map(entry => ({
-          cost: 1,
-          apply: batch => batch.set(userDoc(uid, 'lab_records', entry.id), entry.record)
-        }));
-
         const btn = $('#lbs-save', m.el);
         btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
         try {
-          await commitChunkedOperations(ops, {
-            dbInstance: db,
-            isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-          });
+          await persistLabImport(uid, epoch, plan.toWrite);
           if (!isAuthEpochCurrent(epoch, uid)) return;
           renderScanProgressStatus(st, { status: 'idle' });
           m.close();
@@ -439,19 +452,11 @@ function openLabBatchModal(initialRows, titleText = 'กรอกผลตรว
 
       const uid = state.uid;
       const epoch = getAuthEpoch();
-      const ops = plan.toWrite.map(entry => ({
-        cost: 1,
-        apply: batch => batch.set(userDoc(uid, 'lab_records', entry.id), entry.record)
-      }));
-
       const btn = $('#lbb-save', m.el);
       btn.disabled = true;
       btn.textContent = 'กำลังบันทึก...';
       try {
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-        });
+        await persistLabImport(uid, epoch, plan.toWrite);
         if (!isAuthEpochCurrent(epoch, uid)) return;
         m.close();
         toast(`บันทึกผลตรวจ ${plan.toWrite.length} รายการแล้ว`);
@@ -527,7 +532,20 @@ export function resetLabToToday() {
   if (d) d.value = localDateStr();
 }
 
-function save() {
+export function buildLabRecordPayload({ date, name, value, unit = '', refLow = null, refHigh = null, note = '', now = new Date() }) {
+  return {
+    date,
+    name: String(name || '').trim().slice(0, 80),
+    value,
+    unit: String(unit || '').trim().slice(0, 20),
+    refLow,
+    refHigh,
+    note: String(note || '').trim().slice(0, 200),
+    createdAt: now
+  };
+}
+
+async function save() {
   if (guardPreviewWrite('การบันทึกผลตรวจ')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
@@ -541,11 +559,25 @@ function save() {
     return toast('ค่าอ้างอิงต้องอยู่ระหว่าง 0 – 10,000,000', 'err');
   }
   if (low !== null && high !== null && low > high) return toast('ค่าอ้างอิงต่ำสุดต้องไม่มากกว่าสูงสุด', 'err');
-  addDoc(userCol(uid, 'lab_records'), { date, name: name.slice(0, 80), value, unit: $('#lb-unit', root).value.trim().slice(0, 20), refLow: low, refHigh: high, note: $('#lb-note', root).value.trim().slice(0, 200), createdAt: new Date() })
-    .catch(e => { if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); });
-  ['lb-name', 'lb-value', 'lb-unit', 'lb-low', 'lb-high', 'lb-note'].forEach(id => { $('#' + id, root).value = ''; });
-  $('#lb-date', root).value = localDateStr();
-  toast('บันทึกผลตรวจแล้ว');
+  const payload = buildLabRecordPayload({
+    date, name, value, unit: $('#lb-unit', root).value, refLow: low, refHigh: high, note: $('#lb-note', root).value
+  });
+  const saveBtn = $('#lb-save', root);
+  await labSubmitLock.run('lb-save', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const id = doc(userCol(uid, 'lab_records')).id;
+      await recordRepository.create(uid, 'lab_records', { ...payload, id, schemaVersion: '1.0' });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      ['lb-name', 'lb-value', 'lb-unit', 'lb-low', 'lb-high', 'lb-note'].forEach(id => { $('#' + id, root).value = ''; });
+      $('#lb-date', root).value = localDateStr();
+      toast('บันทึกผลตรวจแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
 }
 
 function spark(rows) {

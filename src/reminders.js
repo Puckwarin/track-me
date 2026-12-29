@@ -1,9 +1,9 @@
-import { updateDoc } from 'firebase/firestore';
-import { db, userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, localDateStr, addDays, daysBetween, toast, addMonthsLocal } from './util.js';
 import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
-import { syncPeriodRemindToPush } from './push.js';
+import { syncPeriodRemindToPush, checkAndDispatchForegroundReminders } from './push.js';
 import {
   addMonthsSafe,
   classifyScheduleStatus,
@@ -14,13 +14,14 @@ import {
 import { advanceRecurringDate, estimateMonthlyRecurringTotal, expenseSettingDocId } from './expenseLogic.js';
 import { iconBubble, iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
-import { commitChunkedOperations, createSubmitLock, isSessionTransitionError } from './batch.js';
+import { createSubmitLock } from './batch.js';
 import { getScopedPeriodDismissed, setScopedPeriodDismissed } from './storageIsolation.js';
 
 let root;
 let statusFilter = 'all';
 const selectedKeys = new Set();
 const remindersSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
 
 export function resetRemindersState() {
   statusFilter = 'all';
@@ -208,6 +209,11 @@ export function collectReminders() {
   return rows;
 }
 
+export async function runForegroundReminderCheck(now = new Date()) {
+  if (!state.uid) return { dispatched: 0, dueCount: 0, missedCount: 0, collapsed: false };
+  return checkAndDispatchForegroundReminders({ items: collectReminders(), now });
+}
+
 // รายการนัดหมาย/แจ้งเตือนเฉพาะของ "วันนั้นๆ" สำหรับป้ายแจ้งเตือนด้านบนในหน้า Planner
 export function remindersForDate(dateStr) {
   const rows = trackedSources().filter(x => !x.paused && x.date === dateStr);
@@ -226,6 +232,80 @@ export function remindersForDate(dateStr) {
     });
   }
   return rows.sort((a, b) => (a.dueTime || '99:99').localeCompare(b.dueTime || '99:99'));
+}
+
+// รายการนัดหมาย/แจ้งเตือนทั้งหมดของวันที่เลือก (รวมรายการที่เสร็จแล้ว เพื่อให้หน้า Home แยก รอดำเนินการ / เสร็จแล้ว และติ๊กสลับสถานะได้)
+export function dailyItemsForDate(dateStr) {
+  const petName = id => (state.petProfiles || []).find(p => p.id === id)?.name || 'สัตว์เลี้ยง';
+  const rows = [];
+  const allRaw = resolveAllRawReminderItems(dateStr);
+
+  for (const x of allRaw) {
+    if (x.paused) continue;
+    const dueDate = x.nextDate || (x.done && x.dismissedFor === dateStr ? dateStr : null);
+    if (dueDate !== dateStr) continue;
+    const isPet = x.col === 'pet_care_records';
+    const cat = x.category || (isPet ? 'สัตว์เลี้ยง' : 'เปลี่ยนของ');
+    const iconKey = isPet ? 'care' : (cat === 'เอกสาร/ประกัน/ภาษี' ? 'report' : cat === 'นัดหมาย/อื่น ๆ' ? 'pin' : 'cycle');
+    const label = isPet ? `${x.type || 'นัดสัตว์เลี้ยง'} · ${petName(x.petId)}` : `${x.name || 'รายการเตือน'} · ${cat}`;
+    const isRecurring = Boolean(
+      (x.rule && x.rule.kind && x.rule.kind !== 'once')
+      || (Number(x.intervalDays) > 0)
+      || (Number(x.repeatMonths) > 0)
+    );
+    rows.push({
+      uidKey: x.uidKey,
+      col: x.col,
+      id: x.id,
+      date: dateStr,
+      dueTime: x.dueTime || '',
+      done: Boolean(x.done),
+      isRecurring,
+      iconKey,
+      label,
+      detail: x.rule?.summary && x.rule.kind !== 'once' ? x.rule.summary : (x.note || (isPet ? 'ตารางนัดและดูแล' : 'บันทึกแจ้งเตือน')),
+      canToggle: true
+    });
+  }
+
+  for (const p of state.trackedProducts || []) {
+    const exp = p.expiryDate || (p.openedDate && p.paoMonths ? addMonthsLocal(p.openedDate, Number(p.paoMonths)) : p.paoExpiry);
+    if (exp === dateStr) {
+      rows.push({
+        uidKey: `tracked_products:${p.id}`,
+        col: 'tracked_products',
+        id: p.id,
+        date: exp,
+        dueTime: '',
+        done: false,
+        isRecurring: false,
+        iconKey: 'weekly',
+        label: `${p.name} · ใกล้หมดอายุ`,
+        detail: exp < localDateStr() ? 'เลยกำหนดแล้ว' : 'ควรใช้ก่อน',
+        canToggle: false
+      });
+    }
+  }
+
+  const pLead = getPeriodRemindDays();
+  const cycle = periodStats(state.period || []);
+  if (pLead >= 0 && cycle?.next === dateStr) {
+    rows.push({
+      uidKey: 'period:next',
+      col: 'period',
+      id: 'next',
+      date: cycle.next,
+      dueTime: '',
+      done: false,
+      isRecurring: false,
+      iconKey: 'period',
+      label: 'คาดการณ์รอบเดือน',
+      detail: 'ค่าประมาณ',
+      canToggle: false
+    });
+  }
+
+  return rows.sort((a, b) => (a.dueTime || '99:99').localeCompare(b.dueTime || '99:99') || a.label.localeCompare(b.label, 'th'));
 }
 
 function activeRecurringPlans() {
@@ -434,21 +514,15 @@ async function confirmRecurringBill(plan, triggerBtn = null) {
   await remindersSubmitLock.run(`recurring:${plan.planId}`, async () => {
     if (triggerBtn) triggerBtn.disabled = true;
     try {
-      await commitChunkedOperations(
-        [
-          { type: 'set', ref: userDoc(uid, 'expense_records', recordId), data: recordData },
-          { type: 'set', ref: userDoc(uid, 'settings', settingId), data: updatedPlanData }
-        ],
-        {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid)
-        }
-      );
+      await recordRepository.mutateMany(uid, [
+        { type: 'create', collection: 'expense_records', record: { ...recordData, id: recordId, schemaVersion: '1.0' } },
+        { type: 'replace', collection: 'settings', record: { ...updatedPlanData, id: settingId, schemaVersion: '1.0' } }
+      ]);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       toast(`ยืนยันรายจ่าย ${plan.merchant} และเลื่อนรอบถัดไปเป็น ${fmtDate(nextDate)} แล้ว`);
       renderReminders();
     } catch (err) {
-      if (isSessionTransitionError(err) || !isAuthEpochCurrent(epoch, uid)) return;
+      if (!isAuthEpochCurrent(epoch, uid)) return;
       toast('บันทึกรายจ่ายประจำไม่สำเร็จ: ' + err.message, 'err');
     } finally {
       if (triggerBtn?.isConnected) triggerBtn.disabled = false;
@@ -497,14 +571,139 @@ async function onChange(e) {
     if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
     const [col, id] = single.dataset.ntRemind.split(':');
     const remindDays = Number(single.value);
-    try {
-      updateDoc(userDoc(uid, col, id), { remindDays, dismissedFor: null, updatedAt: new Date() })
-        .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-      toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
-    } catch (err) {
-      toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
-    }
+    const prevRemind = trackedSources().find(x => x.col === col && x.id === id)?.remindDays;
+    await remindersSubmitLock.run(`nt-remind:${col}:${id}`, async () => {
+      single.disabled = true;
+      try {
+        await recordRepository.update(uid, col, id, { remindDays, dismissedFor: null, updatedAt: new Date() });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        toast(`ตั้งเตือนเป็น “${remindLabel(remindDays)}”`);
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) {
+          if (single?.isConnected && prevRemind !== undefined) single.value = String(prevRemind);
+          toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+        }
+      } finally {
+        if (single?.isConnected) single.disabled = false;
+      }
+    });
   }
+}
+
+export async function completeReminderItemByKey(key, triggerBtn = null, referenceDate = localDateStr()) {
+  const item = collectUnifiedSchedules(referenceDate).find(x => x.uidKey === key);
+  if (!item) return false;
+  if (item.col === 'expense_recurring' && item.plan) {
+    await confirmRecurringBill(item.plan, triggerBtn);
+    return true;
+  }
+  if (guardPreviewWrite('การบันทึกสถานะกำหนดการ')) return false;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return false;
+  const today = localDateStr();
+  const baseDate = item.nextDate && item.nextDate > today ? item.nextDate : today;
+  const next = computeNextScheduleDate(item, baseDate);
+  const nowIso = new Date().toISOString();
+  const nextCount = (Number(item.completedCount) || 0) + 1;
+  let updated = false;
+  await remindersSubmitLock.run(`nt-complete:${key}`, async () => {
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      if (next) {
+        await recordRepository.update(uid, item.col, item.id, {
+          date: today,
+          nextDate: next,
+          done: false,
+          dismissedFor: null,
+          lastDoneAt: nowIso,
+          completedCount: nextCount,
+          updatedAt: new Date()
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        updated = true;
+        toast(`บันทึกเรียบร้อย · รอบถัดไป ${fmtDate(next)}`);
+      } else {
+        const nextDone = !item.done;
+        await recordRepository.update(uid, item.col, item.id, {
+          done: nextDone,
+          dismissedFor: item.nextDate || today,
+          ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
+          updatedAt: new Date()
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        updated = true;
+        toast(nextDone ? 'ทำเครื่องหมายเสร็จสิ้นแล้ว' : 'เปิดรายการกลับมาอีกครั้งแล้ว');
+      }
+      if (root?.isConnected) renderReminders();
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+    } finally {
+      if (triggerBtn?.isConnected) triggerBtn.disabled = false;
+    }
+  });
+  return updated;
+}
+
+export async function toggleReminderCompletionForHome(uidKey, col, id, dateStr, nextDone) {
+  if (!uidKey || !col || !id || col === 'period' || col === 'tracked_products') return false;
+  if (col === 'expense_recurring') {
+    return completeReminderItemByKey(uidKey, null, dateStr);
+  }
+  if (guardPreviewWrite('การบันทึกสถานะกำหนดการ')) return false;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return false;
+  const targetArr = col === 'pet_care_records' ? (state.petCare || []) : (state.replacements || []);
+  const raw = targetArr.find(x => x.id === id);
+  if (!raw) return false;
+  const key = `home-rem:${uidKey}`;
+  const today = localDateStr();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const isRecurring = Boolean(
+    (raw.rule && raw.rule.kind && raw.rule.kind !== 'once')
+    || (Number(raw.intervalDays) > 0)
+    || (Number(raw.repeatMonths) > 0)
+  );
+  let ok = false;
+  await remindersSubmitLock.run(key, async () => {
+    try {
+      if (nextDone && isRecurring) {
+        const baseDate = raw.nextDate && raw.nextDate > today ? raw.nextDate : today;
+        const next = computeNextScheduleDate({ ...raw, uidKey }, baseDate);
+        const nextCount = (Number(raw.completedCount) || 0) + 1;
+        if (next) {
+          await recordRepository.update(uid, col, id, {
+            date: today,
+            nextDate: next,
+            done: false,
+            dismissedFor: null,
+            lastDoneAt: nowIso,
+            completedCount: nextCount,
+            updatedAt: now
+          });
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          ok = true;
+          toast(`บันทึกเรียบร้อย · รอบถัดไป ${fmtDate(next)}`);
+          return;
+        }
+      }
+      const nextCount = (Number(raw.completedCount) || 0) + (nextDone ? 1 : 0);
+      await recordRepository.update(uid, col, id, {
+        done: Boolean(nextDone),
+        dismissedFor: nextDone ? (dateStr || raw.nextDate || today) : null,
+        ...(nextDone ? { lastDoneAt: nowIso, completedCount: nextCount } : {}),
+        updatedAt: now
+      });
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      ok = true;
+      toast(nextDone ? 'ทำเครื่องหมายเสร็จสิ้นแล้ว' : 'เปิดรายการกลับมาอีกครั้งแล้ว');
+    } catch (err) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+    }
+  });
+  return ok;
 }
 
 async function onClick(e) {
@@ -523,8 +722,7 @@ async function onClick(e) {
       toast('การแจ้งเตือนถูกบล็อกอยู่ — กรุณาเปิดอนุญาตในการตั้งค่าเบราว์เซอร์สำหรับเว็บไซต์นี้', 'warn');
       return;
     }
-    await Notification.requestPermission();
-    renderReminders();
+    window.dispatchEvent(new CustomEvent('trackme:goto', { detail: { tab: 'settings', focus: 'st-push-card' } }));
     return;
   }
   if (e.target.closest('#nt-period-dismiss')) {
@@ -551,21 +749,19 @@ async function onClick(e) {
       bulkApplyBtn.disabled = true;
       try {
         const now = new Date();
-        const ops = targets.map(x => ({
-          type: 'update',
-          ref: userDoc(uid, x.col, x.id),
-          data: { remindDays, dismissedFor: null, updatedAt: now }
-        }));
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid)
-        });
+        for (let start = 0; start < targets.length; start += 450) {
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          await recordRepository.mutateMany(uid, targets.slice(start, start + 450).map(item => ({
+            type: 'update', collection: item.col, id: item.id,
+            patch: { remindDays, dismissedFor: null, updatedAt: now }
+          })));
+        }
         if (!isAuthEpochCurrent(epoch, uid)) return;
         selectedKeys.clear();
         toast(`ตั้งเตือน ${targets.length} รายการเป็น “${remindLabel(remindDays)}” แล้ว`);
         renderReminders();
       } catch (err) {
-        if (isSessionTransitionError(err) || !isAuthEpochCurrent(epoch, uid)) return;
+        if (!isAuthEpochCurrent(epoch, uid)) return;
         toast('ตั้งเตือนไม่สำเร็จ: ' + err.message, 'err');
       } finally {
         if (bulkApplyBtn?.isConnected) bulkApplyBtn.disabled = false;
@@ -576,48 +772,7 @@ async function onClick(e) {
 
   const completeBtn = e.target.closest('[data-nt-complete]');
   if (completeBtn) {
-    const key = completeBtn.dataset.ntComplete;
-    const item = collectUnifiedSchedules().find(x => x.uidKey === key);
-    if (!item) return;
-    if (item.col === 'expense_recurring' && item.plan) {
-      await confirmRecurringBill(item.plan, completeBtn);
-      return;
-    }
-    if (guardPreviewWrite('การบันทึกสถานะกำหนดการ')) return;
-    const uid = state.uid;
-    const epoch = getAuthEpoch();
-    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
-    const today = localDateStr();
-    const baseDate = item.nextDate && item.nextDate > today ? item.nextDate : today;
-    const next = computeNextScheduleDate(item, baseDate);
-    const nowIso = new Date().toISOString();
-    const nextCount = (Number(item.completedCount) || 0) + 1;
-    try {
-      if (next) {
-        updateDoc(userDoc(uid, item.col, item.id), {
-          date: today,
-          nextDate: next,
-          done: false,
-          dismissedFor: null,
-          lastDoneAt: nowIso,
-          completedCount: nextCount,
-          updatedAt: new Date()
-        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-        toast(`บันทึกเรียบร้อย · รอบถัดไป ${fmtDate(next)}`);
-      } else {
-        const nextDone = !item.done;
-        updateDoc(userDoc(uid, item.col, item.id), {
-          done: nextDone,
-          dismissedFor: item.nextDate || today,
-          ...(nextDone && { lastDoneAt: nowIso, completedCount: nextCount }),
-          updatedAt: new Date()
-        }).catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-        toast(nextDone ? 'ทำเครื่องหมายเสร็จสิ้นแล้ว' : 'เปิดรายการกลับมาอีกครั้งแล้ว');
-      }
-      renderReminders();
-    } catch (err) {
-      toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
-    }
+    await completeReminderItemByKey(completeBtn.dataset.ntComplete, completeBtn);
     return;
   }
 
@@ -639,18 +794,22 @@ async function onClick(e) {
     const uid = state.uid;
     const epoch = getAuthEpoch();
     if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
-    try {
-      if (r.kind === 'low') {
-        updateDoc(userDoc(uid, r.col, r.id), { lowDismissed: true, updatedAt: new Date() })
-          .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
-      } else {
-        updateDoc(userDoc(uid, r.col, r.id), { dismissedFor: r.date, updatedAt: new Date() })
-          .catch(err => { if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err'); });
+    await remindersSubmitLock.run(`nt-dismiss:${key}`, async () => {
+      dismiss.disabled = true;
+      try {
+        if (r.kind === 'low') {
+          await recordRepository.update(uid, r.col, r.id, { lowDismissed: true, updatedAt: new Date() });
+        } else {
+          await recordRepository.update(uid, r.col, r.id, { dismissedFor: r.date, updatedAt: new Date() });
+        }
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        toast('ปิดแจ้งเตือนรายการนี้สำหรับรอบนี้แล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (dismiss?.isConnected) dismiss.disabled = false;
       }
-      toast('ปิดแจ้งเตือนรายการนี้สำหรับรอบนี้แล้ว');
-    } catch (err) {
-      toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
-    }
+    });
   }
 }
 
@@ -830,6 +989,12 @@ export function renderReminders() {
           <button type="button" data-page-go="expense" class="text-xs font-semibold text-brand-dark hover:underline min-h-[44px] inline-flex items-center">ดูงบ &amp; บิลประจำ</button>
         </div>` : ''}
 
+      ${stats.overdue > 0 && statusFilter !== 'overdue' ? `
+        <div class="rounded-xl bg-rose-50/80 border border-rose-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-800">
+          <span class="font-semibold inline-flex items-center gap-1.5">${iconSvg('alert', { size: 15, className: 'text-rose-600 shrink-0' })}<span>มีรายการเลยกำหนด ${stats.overdue} รายการที่รอตรวจสอบ (ระบบรวมเป็นสรุปเดียวเพื่อไม่แจ้งซ้ำถี่)</span></span>
+          <button type="button" data-nt-status="overdue" class="text-xs font-semibold text-rose-700 underline min-h-[44px] inline-flex items-center">ดูรายการเลยกำหนด</button>
+        </div>` : ''}
+
       <div class="space-y-2.5">${visibleItems.length ? visibleItems.map(renderScheduleCard).join('') : `<p class="rounded-2xl bg-ok-soft p-4 text-sm text-green-800 inline-flex items-center gap-2 w-full">${iconSvg('check-circle', { size: 17, className: 'text-emerald-700 shrink-0' })}<span>${listEmptyMsg}</span></p>`}</div>
     </section>
 
@@ -876,8 +1041,8 @@ export function renderReminders() {
         </div>`;
       }).join('') || '<p class="text-xs text-slate-500 py-2">ยังไม่มีรายการที่มีวันครบกำหนดในบันทึกเตือนหรือสต๊อก</p>'}</div>
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-[11px] text-slate-500">
-        <span>รับแจ้งเตือนอัตโนมัติเวลา 12:15 น. แม้ไม่ได้เปิดแอปได้ในหน้าตั้งค่า</span>
-        <button type="button" data-page-go="settings" data-focus="st-push-card" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ตั้งค่า Push 12:15 น.</span></button>
+        <span>แจ้งเตือนแบบกำหนดเวลารายวัน 12:15 น. ต้องตั้งค่า Web Push + GitHub Actions ในหน้าตั้งค่า (ไม่รองรับ Push แบบเรียลไทม์รายนาทีเมื่อปิดเบราว์เซอร์)</span>
+        <button type="button" data-page-go="settings" data-focus="st-push-card" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ตั้งค่าการแจ้งเตือน</span></button>
       </div>
     </section>
   </div>`;

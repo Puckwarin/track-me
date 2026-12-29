@@ -56,3 +56,39 @@ export function periodStats(items) {
     count: asc.length
   };
 }
+
+/**
+ * Predicts an end date for an ongoing (open) period record using recent completed history
+ * (up to last 6 valid cycles with duration 1–20 days), falling back to defaultDays (5).
+ * Never mutates past records and clearly marks whether the value is actual, history, or default.
+ */
+export function predictPeriodEndDate(record, items = [], { defaultDays = 5 } = {}) {
+  if (!record?.start) {
+    return { actualEnd: null, predictedEnd: null, predictedDurationDays: null, source: 'none' };
+  }
+  if (record.end && record.end >= record.start) {
+    return {
+      actualEnd: record.end,
+      predictedEnd: null,
+      predictedDurationDays: daysBetween(record.start, record.end) + 1,
+      source: 'actual'
+    };
+  }
+  const completedDurs = (items || [])
+    .filter(p => p && p.id !== record.id && p.start && p.end && p.end >= p.start)
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .map(p => daysBetween(p.start, p.end) + 1)
+    .filter(d => Number.isFinite(d) && d >= 1 && d <= 20)
+    .slice(-6);
+  const safeDefault = Number.isInteger(defaultDays) && defaultDays >= 1 && defaultDays <= 20 ? defaultDays : 5;
+  const usedHistory = completedDurs.length > 0;
+  const durationDays = usedHistory
+    ? Math.round(completedDurs.reduce((a, b) => a + b, 0) / completedDurs.length)
+    : safeDefault;
+  return {
+    actualEnd: null,
+    predictedEnd: addDays(record.start, durationDays - 1),
+    predictedDurationDays: durationDays,
+    source: usedHistory ? 'history' : 'default'
+  };
+}

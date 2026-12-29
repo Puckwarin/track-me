@@ -3,6 +3,99 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v8.0.0] - 2026-12-29 (Beta)
+
+เตรียมปล่อยรุ่น **V8.0.0 Beta** บน branch `feature/product-enhancement-v1-1` (สำหรับ PR #41) รวมงาน **V1.1 Batches 1–6** พร้อมซิงค์หมายเลขเวอร์ชันใน `package.json`, `package-lock.json`, `src/version.js` และ fallback ใน `vite.config.js` จาก `7.0.0` เป็น `8.0.0` (คง dependency `tesseract.js` `^7.0.0` และ `@fontsource/prompt` `^5.3.0` ไว้ตามเดิม)
+
+### Batch 1 — Core Reliability, Data Editing & Mobile UX
+- คง pinch-zoom ใน `index.html` และกำหนดขนาดตัวอักษรช่องกรอก `16px` บนมือถือ/coarse-pointer เพื่อลดการซูมอัตโนมัติ (desktop คง `0.875rem`)
+- เพิ่มการแก้ไขบันทึกน้ำหนัก/สัดส่วนย้อนหลังด้วย ID เดิมโดยไม่ทับ `createdAt` หรือข้อมูลนอน/ก้าว
+- เพิ่มการแก้ไขรอบเดือนย้อนหลังพร้อมตรวจช่วงวันที่ทับซ้อนและวันที่เริ่มต้นซ้ำ (ยกเว้น ID ของตัวเอง)
+- แสดงประวัติอาการและผิวทันทีเมื่อ mount และเมื่อกด `resetSymptomsToToday` รวมถึงข้อมูล legacy ที่ไม่ได้ใช้ ID เป็นวันที่
+
+### Batch 2 — Home Dashboard, Navigation & Menu Customization
+- ปรับหน้า Home เป็นแถบปฏิทินรายวัน แยกงานค้างกับงานที่เสร็จแล้ว (รวมงานมีเวลา/ไม่ระบุเวลา, Workout และ Routine) และซ่อนป้าย Synced ปกติบน header รวมถึงถอดปุ่ม Push ออกจากท้ายหน้า Home
+- เพิ่มการปรับแต่งแท็บนำทางล่าง (เช่น `food` และ `workout`), จำกัดจำนวน/ตัดซ้ำ และรักษาการเข้าถึง **ตั้งค่า** เสมอ
+- คงลำดับเมนู **เพิ่มเติม (More Menu)** แยกอิสระจากแท็บนำทางล่างและหน้าที่กำลังเปิดอยู่
+- รองรับการซ่อน/แสดงโมดูลที่ไม่จำเป็นโดยไม่ลบข้อมูล (ป้องกันโมดูลจำเป็น), นำ **Pet Daily Care checklist UI** ออกจากหน้าสัตว์เลี้ยง (คง helper และข้อมูลเดิมไว้) และเพิ่มสวิตช์ซ่อน/แสดงทางเข้าแชท AI โดยไม่ลบโค้ดแชท
+
+### Batch 3 — Food Experience & Global Button Design
+- รวม design tokens สำหรับปุ่มทั่วแอป (`src/design-tokens.css`, `src/style.css`): Primary A3 (`#287DBF`), Secondary, Outline, Soft Red Destructive D1 (`#FCEBEC` / `#A9434B` / `#E9B8BC`) และสถานะ loading/disabled *(หมายเหตุ: คอนทราสต์ Primary A3 `#287DBF` กับตัวอักษรขาวอยู่ที่ `4.40:1` และบันทึกอย่างตรงไปตรงมา; hover/active/secondary/outline/D1 `>= 4.5:1`)*
+- เพิ่มปฏิทินประวัติอาหารรายสัปดาห์ (ก่อนหน้า/ถัดไป/วันนี้, จุดตัวชี้, dedupe ตาม `id`)
+- จัดอันดับเมนูใช้บ่อยตามจำนวนครั้งและเวลาล่าสุด (ไม่รวมรายการโปรด และแยกสูตรชื่อเดียวกันเมื่อ `foodId` ต่างกัน)
+- ตรวจจับอาหารซ้ำทั้งตรงตัวและคล้ายกันพร้อม 3 ตัวเลือกโดยไม่รวมอัตโนมัติและไม่แก้ประวัติเก่าเงียบๆ
+- รองรับการบันทึก **น้ำตาล** และ **โซเดียม** ในการเพิ่มอาหารหลายรายการพร้อมกัน (inline และตาราง 9 คอลัมน์)
+- เพิ่มการเลือกหลายรายการเพื่อลบใน `food_records` พร้อมยืนยัน ปุ่มล้าง และล็อกกันกดซ้ำ
+- ประสาน fallback ระหว่าง OCR และ Barcode โดยไม่ล้างร่างการสแกนเดิม พร้อมแคชผลบาร์โค้ด
+
+### Batch 4 — Workout Experience & Training Intelligence
+- เพิ่มประเภท `cardio` ใน `TYPES`/sanitizer/parser (คง `walk` และแสดงข้อมูลเก่าที่ไม่มีประเภทว่า `ยังไม่ระบุประเภท`) พร้อมตัวกรองประเภท
+- รองรับข้อมูล recovery/soreness แบบ optional และความสัมพันธ์แบบไม่วินิจฉัยโรค (non-diagnostic) พร้อมธงสาเหตุไม่เกี่ยวข้อง และคง backward compatibility
+- เพิ่มการซ่อน/แสดงปุ่มวอร์มสั้น/คูลดาวน์สั้นใน `localStorage` โดยไม่ลบข้อมูล
+- เพิ่มสรุปการออกกำลังกายรายสัปดาห์ที่แยกค่าที่ยังไม่บันทึกออกจาก `0` และส่งออก CSV โดยคงคอลัมน์ `0..26` เดิมแล้วต่อท้าย recovery/soreness ที่คอลัมน์ `27..31`
+- เพิ่มการแก้ไขแบบ inline ในหน้าฝึกจริงและประวัติ, จัดการแกลเลอรีหลายรูปต่อท่า (dedupe, ตั้งรูปหลัก, กันลบรูปสุดท้าย), จับคู่ชื่อท่าในคลังแบบไม่สนตัวพิมพ์เล็ก/ใหญ่, แนะนำประเภท/กล้ามเนื้อแบบ conservative และแก้ไข `exerciseFeedback` RPE/RIR แบบ in-place
+
+### Batch 5 — Finance, Pet, Period, Body & Inventory Experience
+- ปรับ `slipOcr.js`: รองรับวันที่ไทย พ.ศ./ISO/จุด, ยอดติดสกุลเงิน/เว้นช่องทศนิยม, ข้ามบรรทัดค่าธรรมเนียม/เลขอ้างอิง/เลขภาษี, ให้ความมั่นใจต่ำกับยอดที่คลุมเครือ และกันกดบันทึกซ้ำด้วย `expenseSubmitLock`
+- ปรับการแนะนำหมวดหมู่รายรับ-รายจ่ายไทย/อังกฤษ และลด false-match จากคำนำหน้าร้านทั่วไป
+- แยกการ์ดประวัติน้ำหนักสัตว์เลี้ยง (`#pet-weight-card`) และกราฟ (`#pet-weight-chart`) ออกจากหน้าแก้โปรไฟล์, ตรวจช่วงน้ำหนัก (`> 0` และ `< 1000` กก.), รองรับเพิ่มย้อนหลังเรียงตามวันที่และไม่สร้างประวัติเทียมให้โปรไฟล์เก่า
+- ปรับการคาดการณ์วันจบประจำเดือนแบบยืดหยุ่น (ใช้วันจบจริง → ค่าเฉลี่ยประวัติ → ค่าเริ่มต้น 5 วัน) พร้อมปุ่มลัด `5/7/10` วัน
+- เพิ่มการแสดงส่วนต่าง (delta) เทียบข้อมูลตัวเลขจริงก่อนหน้าในหน้า **ร่างกาย** (แยก `null` ออกจาก `0`)
+- เพิ่มการปรับจำนวนสต๊อกโดยตรง (รองรับค่า `0`), CTA หน้าว่าง และรองรับการซ่อน/แสดงเมนูสต๊อกผ่านตั้งค่าการนำทาง
+
+### Batch 6 — Notification Reliability & Final Integration
+- แยกความเข้าใจการแจ้งเตือนเป็น **3 ชั้น**: (1) In-app Reminder, (2) Browser Notification (เมื่อเปิดแท็บไว้), และ (3) Scheduled Daily Push `12:15 น. ICT` ผ่าน GitHub Actions (ต้องตั้ง VAPID และ `FIREBASE_SERVICE_ACCOUNT` secrets; **ไม่รองรับ real-time custom-time background push ขณะปิดเบราว์เซอร์บน GitHub Pages**)
+- เก็บ `preferences` เป็น nested map ใน `users/{uid}/settings/push` (`inAppEnabled`, `browserEnabled`, `preferredTime`, `categories`) โดย **ไม่ต้องเปลี่ยน `firestore.rules`**
+- เพิ่ม foreground evaluator (`evaluateDueReminders`, `checkAndDispatchForegroundReminders`), UID-scoped dedupe ledger (`trackme_notif_ledger_v1:${uid}`), ยุบรายการเลยกำหนดหลายรายการเป็นสรุปเดียว, ป้องกันการเด้งขอสิทธิ์อัตโนมัติ (route จาก `reminders.js` ไป `#st-push-card`), รีเฟรชสิทธิ์ตอน `visibilitychange`/`focus`, และกล่องวินิจฉัย `#st-notif-diag`
+- ปรับ `sendTestLocalNotification()` ให้ไม่เด้งขอสิทธิ์พร้อม loading lock และ `await savePushSettings` ใน `setPushHideDetails()`
+- แก้ weekday off-by-1 ใน `home.js` (`(getDay() + 6) % 7` ให้จันทร์=`0`..อาทิตย์=`6`) และติดป้าย `ทั้งวัน` ให้งานที่ไม่ระบุเวลา
+- แก้สถานะซิงค์ใน `sync.js` ให้แสดง `กำลังเชื่อมต่อ...` ก่อนได้รับการยืนยันจากเซิร์ฟเวอร์ครั้งแรก (แทนการขึ้น `ซิงค์แล้ว` เร็วเกินไป)
+- ปรับ `period.js` ให้เคารพ `inAppEnabled`, `browserEnabled` และ `categories.period`
+
+### ความเข้ากันได้และการเปลี่ยนแปลงด้านเอกสาร
+- **Firestore Rules / Production / Migration:** ไม่มีการเปลี่ยนแปลง Rules, IAM, indexes หรือข้อมูล Production และไม่ต้องทำ data migration
+- **เอกสารที่เพิ่ม/ปรับปรุง:** เพิ่ม [USER_GUIDE.md](USER_GUIDE.md) และ [RELEASE_NOTES_V8.md](RELEASE_NOTES_V8.md), ปรับปรุง `README.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/PROJECT_STRUCTURE.md`, `docs/FIRESTORE_SCHEMA.md`, `docs/SETUP.md`, `docs/DEPLOYMENT.md`, `docs/TESTING.md` และ `docs/PERFORMANCE.md`
+
+---
+## [Unreleased] - 2026-12-22
+
+### D+E+F V1 continuation (ยังไม่ใช่การรับรอง Functional V1)
+- Preview food watcher รองรับหลาย subscription และ disposer แยกต่อผู้ฟัง; reset/init จะยกเลิก watcher เก่าเพื่อป้องกัน callback ค้างจากหน้าจอก่อนหน้า
+- CSV export เติม apostrophe ให้ข้อความที่ spreadsheet อาจตีความเป็นสูตรหลัง whitespace/control characters; ค่า numeric ติดลบยังส่งออกตามเดิม
+- Food range/live reads, food/custom-food CRUD, daily symptom/skin CRUD และ Reports range reads (อาหาร/อาการ/ออกกำลังกาย) ใช้ V1 Repository พร้อม legacy record decode; UI batch/import paths และ feature modules อื่นยังไม่ได้ย้าย
+- Repository บังคับ atomic create/update/delete, เพิ่ม transactional delete และ migration reads; planner routine fallback IDs เป็น deterministic
+- Repository แปลง `Date`/Firestore Timestamp เป็น UTC ISO strings ก่อนตรวจและ persist V1 records
+- daily symptom/skin create/update/delete ก็ใช้ V1 Repository; เพิ่ม repository replace และ Emulator coverage สำหรับ replace
+- Body measurement create และ sleep/steps atomic upsert/delete ย้ายเข้าระบบเดียวกัน; เพิ่ม Emulator coverage สำหรับ merge upsert
+- Laboratory create/delete และ scan/paste bulk imports ใช้ Repository; เพิ่ม transactional createMany ที่ตรวจ schema และ duplicate IDs ก่อนเขียนทั้งชุด
+- Inventory stock CRUD, scan import และ ingredient blacklist replace ใช้ Repository; direct writes ใน `inventory.js` ถูกถอดออก
+- Expense record CRUD และ statement/import bulk creates ใช้ Repository; direct writes ที่เหลือในโมดูลนี้จำกัดอยู่ที่ settings documents
+- Workout record/template create/update/delete และ import creates ใช้ Repository; direct persistence calls ใน `workout.js` ถูกถอดออก
+- Pet profile, pet food/care CRUD และ pet food scan import ใช้ Repository; Emulator CRUD fixtures เพิ่มครบสาม collection
+- Planner settings replace และ workout status/date updates ใช้ Repository; schema/migration settings เพิ่มการรองรับ `altAnchor`
+- Push settings ใช้ Repository atomic upsert; เพิ่ม schema/migration coverage ของ subscriptions และ preference fields
+- เพิ่ม transaction `mutateMany` สำหรับ combined writes ข้าม V1 collections; Reminder log category moves และ bulk reminder updates ใช้ Repository contract แล้ว
+- เพิ่ม unit coverage สำหรับ food service → repository → store; emulator test command ทำ sequential พร้อม 30s timeout เพื่อแยก shared-project tests และรองรับ 405-record fixture; Rules + Persistence Emulator ผ่าน `14/14` หลังตั้งค่า OpenJDK 21 และเปิด localhost port ให้ emulator
+- Quality checks ล่าสุด: Unit `478 PASS / 14 SKIPPED / 0 FAIL` (14 skipped คือ Rules/Persistence Emulator tests ที่ต้องเปิด emulator แยก), Emulator `14 PASS / 0 SKIPPED / 0 FAIL`, Lint/Lockfile/Build ผ่าน
+
+## [Unreleased] - 2026-12-09
+
+### Phase 2 Audit Remediation, Write Reliability & Hiwpinto Multi-Week Sync (ยังคงรุ่น `v7.0.0` · รอ Owner Authorization/Acceptance)
+- **ซิงค์เมนู Hiwpinto รองรับหลายสัปดาห์ (`src/hiwpinto.js`, `src/hiwpinto.test.js`)**:
+  - เพิ่ม `getHiwpintoWeekRange()` และตัวเลือกช่วงสัปดาห์ (`auto` ค่าเริ่มต้นครอบคลุม **สัปดาห์ก่อนหน้า / ปัจจุบัน / ถัดไป**, `prev`, `current`, `next`) ใน `parseHiwpintoExport()` พร้อมส่งกลับ `matchedStart`, `matchedEnd`, `matchedWeeks` และป้ายสัปดาห์ต่อรายการ โดยยังคง backward compatibility เดิมทั้งหมด
+  - เพิ่มตัวเลือก `#hp-week-mode` ในหน้าต่าง **Sync Data Hiwpinto** ให้คำนวณพรีวิวใหม่อัตโนมัติเมื่อสลับสัปดาห์ พร้อมแสดงวันที่ของแต่ละเมนูและข้อความแนะนำใน empty state
+- **ปรับสัญญาข้อมูล (`SANITIZERS`), Writer Parity & ตรวจขอบเขตประจำเดือน (`src/schema.js`, `src/period.js`, `src/profile.js`, `src/planner.js`, `src/chatWidget.js`, `src/body.js`, `src/inventory.js`, `src/workout.js`, `docs/FIRESTORE_SCHEMA.md`)**:
+  - อุดช่องว่าง Parity ของ `SANITIZERS` ครบทั้ง 18 collections: คง `updatedAt` ใน `food_records`/`period_records`/`custom_foods`/`workout_templates`, รองรับ `period_records.end: ''` เป็น `null`, คง `repUnit` ใน `workout_records.performedSets`, ขยายหน้าต่าง `settings/planner` (`doneMap`/`extras` `160` วัน + จัดเรียงวันที่, `icon` `16` ตัวอักษร), แก้ idempotency ของ `settings/expense_rules`, และคง `user_feedback.source` (`manual` / `assistant` / `ui`)
+  - ส่งออก payload builders จริงข้ามโมดูล, ลบ `volumeKg` ที่ไม่ได้ใช้ใน `workout.js`, จัดแนว `buildTrackedProductPayload` (`includeNullDismissed = isEdit`) ใน `inventory.js`, และส่งออก `VALID_PERIOD_FLOWS`, `validatePeriodInput()`, `validatePeriodEndUpdate()`, `buildPeriodCreatePayload()` ใน `src/period.js` ผูกกับการบันทึกและอัปเดตวันสิ้นสุดรอบเดือน
+- **เสถียรภาพการเขียนข้อมูล, Lock กันกดซ้ำ, Rollback & Epoch Guards (`F-08`: `src/expense.js`, `src/care.js`, `src/inventory.js`, `src/lab.js`, `src/reminders.js`, `src/remindLog.js`, `src/symptoms.js`, `src/workout.js`, `src/food.js`, `src/foodEditor.js`, `src/body.js`, `src/period.js`)**:
+  - เพิ่ม submit locks, ปิดปุ่มระหว่างรอเขียน (`disabled`), `await` Firestore writes ก่อนล้างฟอร์ม/ปิด Modal/แสดง toast สำเร็จ, rollback UI state เมื่อเกิด error และตรวจ `isAuthEpochCurrent` ใน 11 modules; เพิ่ม Body measurement และ sleep/steps delete flows ที่เดิมยังใช้ `deleteDoc(...).catch()` โดยไม่ await หรือ lock; คง optimistic/rollback เดิมของ `savePetDailyCare`.
+- **ความปลอดภัย Migration Rules & CI Workflow (`F-06`: `firestore.rules.migration`, `.github/workflows/build.yml`)**:
+  - เพิ่มคำเตือน `DEPRECATED / DO NOT USE IN PRODUCTION`, คง `runtime_error_logs` create-only parity และ harden legacy top-level matcher เป็น `allow read, write: if false;` ทั้งหมด; ปิดการเข้าถึง legacy Room Code ผ่าน client โดยไม่เปิดช่อง read/delete ข้ามผู้ใช้.
+  - ขยาย `.github/workflows/build.yml` ให้รัน checks (`lint`, `test:coverage`, `test:rules`, `test:persistence`, `build`) เมื่อ push ทุก branch (`branches: ["**"]`) โดยยังคง gate การ upload/deploy GitHub Pages ไว้เฉพาะ `refs/heads/main` เท่านั้น
+- **ชุดทดสอบ & ผลตรวจ (`CI run #238`)**:
+  - Owner-reported pre-follow-up Local Workspace run: `391 passed | 13 skipped (404)`; latest CI run `#238` at tested source commit `20e202058de2fbb571e73e26c10385802634e264`: Coverage `392 passed | 13 skipped (405)`, Rules Emulator `7/7`, Persistence Emulator `6/6`, Lint and Build PASS. Pages artifact upload and deploy were skipped; Local Workspace skips 13 Emulator tests because Java 21 is unavailable. Production Rules were not changed or deployed (`DEC-05`); Owner Acceptance remains pending.
+
+---
 ## [v7.0.0] - 2026-12-08
 
 ### ยกระดับความสมบูรณ์ของข้อมูล การเขียนแบบแบ่งชุด การแยกบัญชี/เซสชัน และอัปเดตเวอร์ชันเป็น `v7.0.0`

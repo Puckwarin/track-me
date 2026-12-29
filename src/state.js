@@ -29,11 +29,21 @@ export const state = {
   petFoods: [],
   assistantNotes: [],
   userFeedback: [],
-  loaded: { period: false, body: false }
+  loaded: { period: false, body: false, expenses: false }
 };
 const bus = new EventTarget();
 export const emit = (name, detail) => bus.dispatchEvent(new CustomEvent(name, { detail }));
-export const on = (name, fn) => bus.addEventListener(name, e => fn(e.detail));
+export function on(name, fn, options) {
+  if (typeof name !== 'string' || !name.trim() || typeof fn !== 'function') return () => {};
+  const listener = event => fn(event.detail);
+  bus.addEventListener(name, listener, options);
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    bus.removeEventListener(name, listener, options);
+  };
+}
 
 let authEpoch = 0;
 const accountResetHooks = new Set();
@@ -58,7 +68,7 @@ export function registerAccountResetHook(fn) {
 }
 
 export function resetCoreState() {
-  state.loaded = { period: false, body: false, todayFood: false };
+  state.loaded = { period: false, body: false, todayFood: false, expenses: false };
   state.period = [];
   state.body = [];
   state.customFoods = [];

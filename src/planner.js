@@ -1,7 +1,9 @@
-import { setDoc, updateDoc } from 'firebase/firestore';
-import { userDoc } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state } from './state.js';
 import { isPreviewMode } from './preview.js';
+
+const recordRepository = createRecordRepository(firestoreRecordStore);
 import {
   TYPES,
   computeWorkoutTotalMinutes,
@@ -418,17 +420,14 @@ export function skipRoutineOccurrence(rawPlanner, { routineId, dateStr }) {
   };
 }
 
-async function savePlanner(next) {
-  if (!state.uid) return false;
-  const today = localDateStr();
+export function buildPlannerPayload(next = {}, curInput = null, today = localDateStr(), now = new Date()) {
   const minKeep = addDays(today, -60);
   const maxKeep = addDays(today, 90);
   const pruneObj = obj => Object.fromEntries(
     Object.entries(obj || {}).filter(([d]) => d >= minKeep && d <= maxKeep)
   );
-  const prevRaw = state.planner;
-  const cur = getPlanner();
-  const payload = {
+  const cur = curInput ? normalizePlannerState(curInput) : normalizePlannerState(next);
+  return {
     routines: (next.routines || []).slice(0, 80),
     doneMap: pruneObj(next.doneMap),
     recentDone: (Array.isArray(next.recentDone) ? next.recentDone : cur.recentDone).slice(0, 40),
@@ -440,8 +439,15 @@ async function savePlanner(next) {
       .slice(-160),
     altAnchor: isDateStr(next.altAnchor) ? next.altAnchor : cur.altAnchor,
     ...(cur.extras || next.extras ? { extras: pruneObj(next.extras || cur.extras) } : {}),
-    updatedAt: new Date()
+    updatedAt: now
   };
+}
+
+async function savePlanner(next) {
+  if (!state.uid) return false;
+  const prevRaw = state.planner;
+  const cur = getPlanner();
+  const payload = buildPlannerPayload(next, cur);
   state.planner = { id: 'planner', ...payload };
   renderPlanner();
   if (isPreviewMode()) {
@@ -449,7 +455,7 @@ async function savePlanner(next) {
     return true;
   }
   try {
-    await setDoc(userDoc(state.uid, 'settings', 'planner'), payload);
+    await recordRepository.replace(state.uid, 'settings', { ...payload, id: 'planner', schemaVersion: '1.0' });
     return true;
   } catch (e) {
     state.planner = prevRaw;
@@ -571,7 +577,7 @@ async function toggleTaskStatus(kind, d, id, checked) {
       return true;
     }
     try {
-      await updateDoc(userDoc(state.uid, 'workout_records', id), {
+      await recordRepository.update(state.uid, 'workout_records', id, {
         status: checked ? 'done' : 'planned',
         updatedAt: new Date()
       });
@@ -643,7 +649,7 @@ async function rescheduleTask(kind, fromDate, id, toDate) {
       return true;
     }
     try {
-      await updateDoc(userDoc(state.uid, 'workout_records', id), {
+      await recordRepository.update(state.uid, 'workout_records', id, {
         date: toDate,
         updatedAt: new Date()
       });
@@ -1022,7 +1028,7 @@ export function renderPlanner() {
             nextAttrs: 'data-pl-week-shift="1"',
             showArrows: true
           })}
-          <button type="button" data-pl-quick-add="${esc(selectedDate)}" class="chip min-h-[44px] bg-brand text-white font-semibold">${iconSvg('plus', { size: 14 })} เพิ่มงาน</button>
+          <button type="button" data-pl-quick-add="${esc(selectedDate)}" class="chip min-h-[44px] bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })} เพิ่มงาน</button>
         </div>
       </div>
       <button type="button" data-pl-collapse class="pl-collapse-btn" aria-expanded="true" aria-label="หุบ Weekly Planner" title="หุบ">${iconSvg('chevron-up', { size: 16 })}</button>
@@ -1036,7 +1042,7 @@ export function renderPlanner() {
       </div>` : ''}
       <div class="pl-day-panel ${shouldFlash ? 'pl-feedback-flash' : ''} rounded-2xl border border-slate-200/80 bg-slate-50/45 p-2.5 sm:p-3 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2 tabular-nums">
-          <span class="text-xs sm:text-sm font-bold text-slate-800">วัน${WEEKDAYS[weekdayIdx(selectedDate)]} · ${esc(fmtDate(selectedDate))}${selectedDate === today ? ' <span class="text-[10px] px-1.5 py-0.5 rounded bg-brand text-white ml-1">วันนี้</span>' : ''}</span>
+          <span class="text-xs sm:text-sm font-bold text-slate-800">วัน${WEEKDAYS[weekdayIdx(selectedDate)]} · ${esc(fmtDate(selectedDate))}${selectedDate === today ? ' <span class="text-[10px] px-1.5 py-0.5 rounded bg-brand-fill text-white ml-1">วันนี้</span>' : ''}</span>
           <span class="text-[11px] sm:text-xs text-slate-500">${selectedDone}/${selectedItems.length} เสร็จ</span>
         </div>
         <div class="pl-task-list">${renderTaskListHtml(selectedDate)}</div>
@@ -1077,7 +1083,7 @@ function openRescheduleModal(kind, fromDate, id) {
     const isCurrent = d === fromDate;
     return `<button type="button" data-mv-to="${d}" ${isCurrent ? 'disabled' : ''} class="min-h-[44px] py-1.5 px-1 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center transition ${
       isCurrent
-        ? 'bg-brand text-white border-brand opacity-75 cursor-default'
+        ? 'bg-brand-fill text-white border-brand-fill opacity-75 cursor-default'
         : 'bg-white border-slate-200 text-slate-700 hover:bg-sky-soft'
     }">
       <span>${WEEKDAYS[i]}</span>
@@ -1249,14 +1255,14 @@ function openRoutinesModal(opts = {}) {
       const active = btn.dataset.rtDays === activePreset;
       btn.className = `px-2.5 py-1.5 min-h-[44px] rounded-lg border text-[11px] font-semibold transition ${
         active
-          ? 'bg-brand text-white border-brand'
+          ? 'bg-brand-fill text-white border-brand-fill hover:bg-brand-fill-hover'
           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
       }`;
     });
     const daysEl = $('#rt-days', m.el);
     if (!daysEl) return;
     daysEl.innerHTML = WEEKDAYS.map((wd, idx) => `
-      <button type="button" data-rt-d="${idx}" class="min-h-[44px] py-1.5 rounded-xl border text-xs font-semibold ${pickedDays.has(idx) ? 'bg-brand text-white border-brand' : 'bg-white border-slate-200 text-slate-600'}">${wd}</button>
+      <button type="button" data-rt-d="${idx}" class="min-h-[44px] py-1.5 rounded-xl border text-xs font-semibold ${pickedDays.has(idx) ? 'bg-brand-fill text-white border-brand-fill hover:bg-brand-fill-hover' : 'bg-white border-slate-200 text-slate-600 hover:bg-sky-soft'}">${wd}</button>
     `).join('');
   };
 

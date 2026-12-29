@@ -1,5 +1,7 @@
-import { addDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { db, userCol, userDoc } from './firestore.js';
+import { doc } from 'firebase/firestore';
+import { userCol } from './firestore.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, localDateStr, round1, toast, openModal, isValidCalendarDate, addMonthsLocal, daysBetween, confirmDialog } from './util.js';
 import { watch } from './sync.js';
@@ -8,14 +10,25 @@ import { REMIND_OPTIONS, remindLabel } from './periodStats.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { bindSwipeRows, detailsToggleHtml, renderScanProgressStatus } from './ui.js';
-import { commitChunkedOperations, createSubmitLock, isSessionTransitionError, planSafeImportWrites } from './batch.js';
+import { createSubmitLock, planSafeImportWrites } from './batch.js';
 
 const categories = ['คน · อาหาร/ขนม','สัตว์เลี้ยง · อาหาร/ขนม','สกินแคร์/ของใช้คน','ของใช้สัตว์เลี้ยง','ของใช้ในบ้าน','อื่น ๆ'];
 const $r = s => $(s, root);
 let root, editingId = null, activeInvTab = 'stock';
 const pendingQuantityById = new Map();
 const invSubmitLock = createSubmitLock();
+const recordRepository = createRecordRepository(firestoreRecordStore);
 const leftDays = s => (s ? daysBetween(localDateStr(), s) : 0);
+
+export function validateStockQuantity(raw) {
+  const s = String(raw ?? '').trim();
+  if (s === '') return { valid: false, error: 'กรุณากรอกจำนวนคงเหลือ' };
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0 || n >= 100000) {
+    return { valid: false, error: 'จำนวนคงเหลือต้องอยู่ระหว่าง 0 ถึง 99,999.9' };
+  }
+  return { valid: true, quantity: round1(n) };
+}
 
 export function resetInventoryState() {
   editingId = null;
@@ -119,6 +132,10 @@ export function mountInventory(el) {
   root.addEventListener('click', e => {
     const tabBtn = e.target.closest('[data-inv-tab]');
     if (tabBtn) setInvTab(tabBtn.dataset.invTab);
+    if (e.target.closest('[data-inv-go-form]')) {
+      setInvTab('form');
+      requestAnimationFrame(() => $r('#inv-name')?.focus?.());
+    }
   });
   window.addEventListener('trackme:focus', e => {
     if (!root?.isConnected || e.detail?.tab !== 'inventory') return;
@@ -154,7 +171,7 @@ function render(){if(!root?.isConnected)return;const q=($r('#inv-search')?.value
   $r('#inv-swipe-hint')?.classList.toggle('hidden', !rows.some(p => !p.legacy));
   const listEl = $r('#inv-list');
   listEl.innerHTML=rows.map(p=>{const checkBlacklist=p.category==='สกินแคร์/ของใช้คน'||p.legacy;const matches=checkBlacklist?blacklist.filter(i=>String(p.ingredients||'').toLowerCase().includes(i)):[];const low=p.quantity!=null&&p.lowAt!=null&&p.quantity<=p.lowAt;const exp=p.expiryDate||null;const pao=p.openedDate&&p.paoMonths?addMonthsLocal(p.openedDate,Number(p.paoMonths)):p.paoExpiry;const remDays=p.remindDays!==undefined&&p.remindDays!==null?Number(p.remindDays):30;const expiryDays=[exp,pao].filter(Boolean).map(leftDays);const expiryStatus=expiryDays.length?(Math.min(...expiryDays)<0?'หมดอายุแล้ว':Math.min(...expiryDays)===0?'หมดอายุวันนี้':Math.min(...expiryDays)<=30?`อีก ${Math.min(...expiryDays)} วัน`:''):'';
-    const cardBody = `<div class="flex flex-wrap justify-between items-start gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5"><b class="text-sm sm:text-base text-slate-800">${esc(p.name)}</b><span class="text-xs text-slate-500">· ${esc(p.category||'อื่น ๆ')}</span>${low?'<span class="rounded-md bg-rose-100 text-rose-700 px-2 py-0.5 text-[11px] font-bold">ใกล้หมด</span>':''}${expiryStatus?`<span class="rounded-md ${Math.min(...expiryDays)<0?'bg-rose-100 text-rose-700':'bg-amber-100 text-amber-800'} px-2 py-0.5 text-[11px] font-semibold">${expiryStatus}</span>`:''}</div><details class="tm-details mt-1 text-xs text-slate-600"><summary class="tm-details-summary cursor-pointer text-slate-500 select-none"><span class="underline decoration-dotted underline-offset-2">วันเปิดใช้และอายุสินค้า</span>${detailsToggleHtml({ compact: true })}</summary><p class="mt-1">${p.openedDate?`เปิดใช้ ${esc(p.openedDate)} · `:''}${p.paoMonths?`PAO ${esc(p.paoMonths)} เดือน · หมดอายุหลังเปิด ${pao?`${esc(pao)} (${leftDays(pao)<0?'เลยกำหนด':`อีก ${leftDays(pao)} วัน`})`:'-'} · `:''}${exp?`ควรใช้ก่อน ${esc(exp)} (${leftDays(exp)<0?'เลยกำหนด':`อีก ${leftDays(exp)} วัน`}) · `:''}${(exp||pao)?`เตือนหมดอายุ: ${esc(remindLabel(remDays))}`:''}</p></details></div>${!p.legacy?`<div class="flex items-center gap-2 shrink-0 bg-slate-50 border border-slate-200 rounded-2xl p-1"><button type="button" data-step-product="${esc(p.id)}" data-delta="-1" class="w-11 h-11 rounded-xl bg-white border border-slate-200 text-rose-600 font-bold text-lg flex items-center justify-center active:scale-95 shadow-xs" aria-label="ลดจำนวน ${esc(p.name)}">−</button><div class="min-w-[3.75rem] text-center px-1"><b class="text-base text-slate-800 block leading-tight">${p.quantity==null?'-':esc(p.quantity)}</b><span class="text-[11px] text-slate-500 block truncate max-w-[4.5rem]">${esc(p.unit||'หน่วย')}</span></div><button type="button" data-step-product="${esc(p.id)}" data-delta="1" class="w-11 h-11 rounded-xl bg-brand text-white font-bold text-lg flex items-center justify-center active:scale-95 shadow-xs" aria-label="เพิ่มจำนวน ${esc(p.name)}">+</button></div>`:''}</div>${p.lowAt!=null?`<p class="text-[11px] text-slate-500">เตือนซื้อเพิ่มเมื่อเหลือ ≤ ${esc(p.lowAt)} ${esc(p.unit||'หน่วย')}</p>`:''}${matches.length?`<p class="text-xs font-semibold text-rose-700">⚠️ ส่วนผสมใน blacklist: ${esc(matches.join(', '))}</p>`:''}${p.ingredients?`<p class="text-xs">ส่วนผสม: ${esc(p.ingredients)}</p>`:''}${p.pros?`<p class="text-xs text-green-700">ข้อดี: ${esc(p.pros)}</p>`:''}${p.cons?`<p class="text-xs text-rose-700">ข้อเสีย: ${esc(p.cons)}</p>`:''}`;
+    const cardBody = `<div class="flex flex-wrap justify-between items-start gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5"><b class="text-sm sm:text-base text-slate-800">${esc(p.name)}</b><span class="text-xs text-slate-500">· ${esc(p.category||'อื่น ๆ')}</span>${low?'<span class="rounded-md bg-rose-100 text-rose-700 px-2 py-0.5 text-[11px] font-bold">ใกล้หมด</span>':''}${expiryStatus?`<span class="rounded-md ${Math.min(...expiryDays)<0?'bg-rose-100 text-rose-700':'bg-amber-100 text-amber-800'} px-2 py-0.5 text-[11px] font-semibold">${expiryStatus}</span>`:''}</div><details class="tm-details mt-1 text-xs text-slate-600"><summary class="tm-details-summary cursor-pointer text-slate-500 select-none"><span class="underline decoration-dotted underline-offset-2">วันเปิดใช้และอายุสินค้า</span>${detailsToggleHtml({ compact: true })}</summary><p class="mt-1">${p.openedDate?`เปิดใช้ ${esc(p.openedDate)} · `:''}${p.paoMonths?`PAO ${esc(p.paoMonths)} เดือน · หมดอายุหลังเปิด ${pao?`${esc(pao)} (${leftDays(pao)<0?'เลยกำหนด':`อีก ${leftDays(pao)} วัน`})`:'-'} · `:''}${exp?`ควรใช้ก่อน ${esc(exp)} (${leftDays(exp)<0?'เลยกำหนด':`อีก ${leftDays(exp)} วัน`}) · `:''}${(exp||pao)?`เตือนหมดอายุ: ${esc(remindLabel(remDays))}`:''}</p></details></div>${!p.legacy?`<div class="flex items-center gap-2 shrink-0 bg-slate-50 border border-slate-200 rounded-2xl p-1"><button type="button" data-step-product="${esc(p.id)}" data-delta="-1" class="w-11 h-11 rounded-xl bg-white border border-slate-200 text-rose-600 font-bold text-lg flex items-center justify-center active:scale-95 shadow-xs" aria-label="ลดจำนวน ${esc(p.name)}">−</button><button type="button" data-set-qty="${esc(p.id)}" class="min-w-[3.75rem] min-h-[44px] rounded-xl text-center px-1.5 hover:bg-sky-soft/70 transition" aria-label="กำหนดจำนวนคงเหลือ ${esc(p.name)} โดยตรง" title="แตะเพื่อแก้จำนวนโดยตรง"><b class="text-base text-slate-800 block leading-tight underline decoration-dotted decoration-slate-300 underline-offset-2">${p.quantity==null?'-':esc(p.quantity)}</b><span class="text-[11px] text-slate-500 block truncate max-w-[4.5rem]">${esc(p.unit||'หน่วย')}</span></button><button type="button" data-step-product="${esc(p.id)}" data-delta="1" class="w-11 h-11 rounded-xl bg-brand-fill text-white font-bold text-lg flex items-center justify-center hover:bg-brand-fill-hover active:scale-95 shadow-xs" aria-label="เพิ่มจำนวน ${esc(p.name)}">+</button></div>`:''}</div>${p.lowAt!=null?`<p class="text-[11px] text-slate-500">เตือนซื้อเพิ่มเมื่อเหลือ ≤ ${esc(p.lowAt)} ${esc(p.unit||'หน่วย')}</p>`:''}${matches.length?`<p class="text-xs font-semibold text-rose-700">⚠️ ส่วนผสมใน blacklist: ${esc(matches.join(', '))}</p>`:''}${p.ingredients?`<p class="text-xs">ส่วนผสม: ${esc(p.ingredients)}</p>`:''}${p.pros?`<p class="text-xs text-green-700">ข้อดี: ${esc(p.pros)}</p>`:''}${p.cons?`<p class="text-xs text-rose-700">ข้อเสีย: ${esc(p.cons)}</p>`:''}`;
     if (p.legacy) {
       return `<article class="rounded-2xl border ${low||matches.length?'border-rose-300 bg-rose-50':'border-slate-200 bg-white/70'} p-3.5 space-y-2 tabular-nums">${cardBody}<div class="pt-1"><span class="text-xs text-slate-500">รายการเดิมจากสกินแคร์</span></div></article>`;
     }
@@ -171,7 +188,16 @@ function render(){if(!root?.isConnected)return;const q=($r('#inv-search')?.value
         </div>
       </div>
     </article>`;
-  }).join('')||`<p class="text-sm text-slate-500 sm:col-span-2 py-4 text-center">${allRows.length?'ไม่พบรายการที่ตรงกับคำค้นหาหรือหมวดหมู่':'ยังไม่มีของในสต๊อก'}</p>`;
+  }).join('')||(allRows.length
+    ? `<p class="text-sm text-slate-500 sm:col-span-2 py-4 text-center">ไม่พบรายการที่ตรงกับคำค้นหาหรือหมวดหมู่</p>`
+    : `<div class="sm:col-span-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center space-y-2.5">
+        <p class="text-sm font-semibold text-slate-700">ยังไม่มีของใช้ในสต๊อก</p>
+        <p class="text-xs text-slate-500">เพิ่มของใช้ประจำบ้านหรืออาหารสัตว์เลี้ยงเพื่อติดตามจำนวนคงเหลือ และแตะตัวเลขจำนวนเพื่อแก้ตรง ๆ ได้ทันที</p>
+        <div class="flex flex-wrap justify-center gap-2 pt-1">
+          <button type="button" data-inv-go-form class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('plus', { size: 14 })} เพิ่มของใช้ชิ้นแรก</button>
+          <button type="button" data-page-go="settings" class="btn btn-ghost btn-sm min-h-[44px]">ซ่อนเมนูนี้ในตั้งค่า</button>
+        </div>
+      </div>`);
   bindSwipeRows(listEl);
   renderInventorySummary();
   renderShoppingList();
@@ -190,41 +216,223 @@ function renderInventorySummary() {
 function renderShoppingList(){const box=$r('#shopping-list');if(!box)return;const low=listProducts().filter(p=>p.quantity!=null&&p.lowAt!=null&&p.quantity<=p.lowAt);box.classList.toggle('hidden',low.length===0);if(!low.length){box.innerHTML='';return;}box.innerHTML=`<div class="flex flex-wrap justify-between items-center gap-2"><div><h3 class="font-semibold">🛒 รายการซื้อของ · ${low.length} รายการ</h3><p class="text-xs">สร้างให้อัตโนมัติจากของที่ถึงเกณฑ์เตือน</p></div><button data-copy-shopping class="btn btn-soft btn-sm min-h-[44px]">คัดลอกรายการ</button></div><ul class="space-y-1">${low.map(p=>`<li class="flex justify-between items-center gap-2 rounded-lg bg-white/70 px-2 py-1 text-sm tabular-nums"><span>□ <b>${esc(p.name)}</b> · เหลือ ${esc(p.quantity)} ${esc(p.unit||'หน่วย')}</span><button data-shopping-edit="${esc(p.id)}" class="chip min-h-[44px] bg-sky-soft text-blue-700">เติมสต๊อก</button></li>`).join('')}</ul>`;}
 function resetForm(){editingId=null;['name','qty','unit','low','expiry','open','pao','ingredients','pros','cons'].forEach(k=>$r('#inv-'+k).value='');$r('#inv-category').value=categories[0];$r('#inv-remind').value='30';const more=$r('#inv-more-fields');if(more)more.open=false;$r('#inv-save').innerHTML=`${iconSvg('check',{size:15})} บันทึก`;$r('#inv-cancel').classList.add('hidden');renderScanProgressStatus($r('#inv-photo-status'),{status:'idle'});}
 function editProduct(p){setInvTab('form');editingId=p.id;for(const [key,value] of Object.entries({name:p.name,category:p.category,qty:p.quantity,unit:p.unit,low:p.lowAt,expiry:p.expiryDate,open:p.openedDate,pao:p.paoMonths,ingredients:p.ingredients,pros:p.pros,cons:p.cons}))$r('#inv-'+key).value=value??'';$r('#inv-remind').value=String(p.remindDays!==undefined&&p.remindDays!==null?p.remindDays:30);const more=$r('#inv-more-fields');if(more)more.open=Boolean(p.expiryDate||p.openedDate||p.paoMonths||p.ingredients||p.pros||p.cons||(p.remindDays!=null&&Number(p.remindDays)!==30));$r('#inv-save').innerHTML=`${iconSvg('save',{size:15})} บันทึกการแก้ไข`;$r('#inv-cancel').classList.remove('hidden');root.scrollIntoView({behavior:'smooth',block:'start'});}
-function saveProduct(){if(guardPreviewWrite('การบันทึกสต๊อก'))return;const uid=state.uid;const epoch=getAuthEpoch();if(!uid||!isAuthEpochCurrent(epoch,uid))return;const name=$r('#inv-name').value.trim(),qtyRaw=$r('#inv-qty').value,qty=Number(qtyRaw),category=$r('#inv-category').value;if(!name)return toast('กรอกชื่อของก่อนค่ะ','err');if(qtyRaw===''||!Number.isFinite(qty)||qty<0||qty>=100000)return toast('กรอกจำนวนคงเหลือให้ถูกต้องก่อนบันทึก','err');const lowRaw=$r('#inv-low').value,lowAt=lowRaw===''?null:Number(lowRaw);if(lowAt!==null&&(!Number.isFinite(lowAt)||lowAt<0||lowAt>=100000))return toast('กรอกเกณฑ์เตือนสต๊อกต่ำให้ถูกต้อง (ตั้งแต่ 0 ขึ้นไป)','err');const paoRaw=$r('#inv-pao').value,paoMonths=paoRaw===''?null:Number(paoRaw);if(paoMonths!==null&&(!Number.isInteger(paoMonths)||paoMonths<1||paoMonths>120))return toast('อายุหลังเปิดใช้ (PAO) ต้องเป็นจำนวนเต็ม 1–120 เดือน','err');const openedDate=$r('#inv-open').value||null;if(openedDate&&!isValidCalendarDate(openedDate))return toast('กรุณาระบุวันที่เปิดใช้ให้ถูกต้อง','err');const expiryDate=$r('#inv-expiry').value||null;if(expiryDate&&!isValidCalendarDate(expiryDate))return toast('กรุณาระบุวันหมดอายุให้ถูกต้อง','err');const duplicate=(state.trackedProducts||[]).find(x=>x.id!==editingId&&x.name.trim().toLocaleLowerCase('th')===name.toLocaleLowerCase('th')&&x.category===category);if(duplicate)return toast(`มี “${duplicate.name}” ในหมวดนี้แล้ว ใช้แก้ไข/เติมสต๊อกที่รายการเดิมได้ค่ะ`,'err');const remindDays=Number($r('#inv-remind').value);const p={name,category,quantity:qty,unit:$r('#inv-unit').value.trim(),lowAt,expiryDate,openedDate,paoMonths,...(openedDate&&paoMonths?{paoExpiry:addMonthsLocal(openedDate,paoMonths)}:{}),remindDays,dismissedFor:null,lowDismissed:false,ingredients:$r('#inv-ingredients').value.trim(),pros:$r('#inv-pros').value.trim(),cons:$r('#inv-cons').value.trim(),updatedAt:new Date()};try{const wasEditing=Boolean(editingId);const write=wasEditing?updateDoc(userDoc(uid,'tracked_products',editingId),p):addDoc(userCol(uid,'tracked_products'),{...p,createdAt:new Date()});write.catch(e=>toast('บันทึกไม่สำเร็จ: '+e.message,'err'));toast(wasEditing?'อัปเดตสต๊อกแล้ว':'บันทึกสต๊อกแล้ว');resetForm();if(wasEditing)setInvTab('stock');}catch(e){toast('บันทึกไม่สำเร็จ: '+e.message,'err');}}
-async function onInventoryClick(e){
-  const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.stepProduct){
-    if(guardPreviewWrite('การปรับจำนวนสต๊อก'))return;
-    const p=(state.trackedProducts||[]).find(x=>x.id===b.dataset.stepProduct);if(!p)return;
-    const delta=Number(b.dataset.delta)||0;
+export function buildTrackedProductPayload({
+  name,
+  category,
+  quantity,
+  unit = '',
+  lowAt = null,
+  expiryDate = null,
+  openedDate = null,
+  paoMonths = null,
+  remindDays = 30,
+  ingredients = '',
+  pros = '',
+  cons = '',
+  isEdit = false,
+  includeNullDismissed = isEdit,
+  now = new Date()
+}) {
+  return {
+    name,
+    category,
+    quantity,
+    unit: String(unit || '').trim() || 'หน่วย',
+    lowAt,
+    expiryDate,
+    openedDate,
+    paoMonths,
+    ...(openedDate && paoMonths ? { paoExpiry: addMonthsLocal(openedDate, paoMonths) } : {}),
+    remindDays,
+    ...(includeNullDismissed ? { dismissedFor: null, lowDismissed: false } : {}),
+    ingredients,
+    pros,
+    cons,
+    ...(isEdit ? {} : { createdAt: now }),
+    updatedAt: now
+  };
+}
+
+async function saveProduct() {
+  if (guardPreviewWrite('การบันทึกสต๊อก')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+  const name = $r('#inv-name').value.trim();
+  const qtyRaw = $r('#inv-qty').value;
+  const qty = Number(qtyRaw);
+  const category = $r('#inv-category').value;
+  if (!name) return toast('กรอกชื่อของก่อนค่ะ', 'err');
+  if (qtyRaw === '' || !Number.isFinite(qty) || qty < 0 || qty >= 100000) return toast('กรอกจำนวนคงเหลือให้ถูกต้องก่อนบันทึก', 'err');
+  const lowRaw = $r('#inv-low').value;
+  const lowAt = lowRaw === '' ? null : Number(lowRaw);
+  if (lowAt !== null && (!Number.isFinite(lowAt) || lowAt < 0 || lowAt >= 100000)) return toast('กรอกเกณฑ์เตือนสต๊อกต่ำให้ถูกต้อง (ตั้งแต่ 0 ขึ้นไป)', 'err');
+  const paoRaw = $r('#inv-pao').value;
+  const paoMonths = paoRaw === '' ? null : Number(paoRaw);
+  if (paoMonths !== null && (!Number.isInteger(paoMonths) || paoMonths < 1 || paoMonths > 120)) return toast('อายุหลังเปิดใช้ (PAO) ต้องเป็นจำนวนเต็ม 1–120 เดือน', 'err');
+  const openedDate = $r('#inv-open').value || null;
+  if (openedDate && !isValidCalendarDate(openedDate)) return toast('กรุณาระบุวันที่เปิดใช้ให้ถูกต้อง', 'err');
+  const expiryDate = $r('#inv-expiry').value || null;
+  if (expiryDate && !isValidCalendarDate(expiryDate)) return toast('กรุณาระบุวันหมดอายุให้ถูกต้อง', 'err');
+  const duplicate = (state.trackedProducts || []).find(x => x.id !== editingId && x.name.trim().toLocaleLowerCase('th') === name.toLocaleLowerCase('th') && x.category === category);
+  if (duplicate) return toast(`มี “${duplicate.name}” ในหมวดนี้แล้ว ใช้แก้ไข/เติมสต๊อกที่รายการเดิมได้ค่ะ`, 'err');
+  const remindDays = Number($r('#inv-remind').value);
+  const editTargetId = editingId;
+  const wasEditing = Boolean(editTargetId);
+  const p = buildTrackedProductPayload({
+    name,
+    category,
+    quantity: qty,
+    unit: $r('#inv-unit').value,
+    lowAt,
+    expiryDate,
+    openedDate,
+    paoMonths,
+    remindDays,
+    ingredients: $r('#inv-ingredients').value.trim(),
+    pros: $r('#inv-pros').value.trim(),
+    cons: $r('#inv-cons').value.trim(),
+    isEdit: wasEditing
+  });
+  const saveBtn = $r('#inv-save');
+  await invSubmitLock.run('save-product', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      if (wasEditing) {
+        await recordRepository.update(uid, 'tracked_products', editTargetId, p);
+      } else {
+        const id = doc(userCol(uid, 'tracked_products')).id;
+        await recordRepository.create(uid, 'tracked_products', { ...p, id, schemaVersion: '1.0' });
+      }
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      toast(wasEditing ? 'อัปเดตสต๊อกแล้ว' : 'บันทึกสต๊อกแล้ว');
+      resetForm();
+      if (wasEditing) setInvTab('stock');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
+}
+
+async function onInventoryClick(e) {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.stepProduct) {
+    if (guardPreviewWrite('การปรับจำนวนสต๊อก')) return;
+    const p = (state.trackedProducts || []).find(x => x.id === b.dataset.stepProduct);
+    if (!p) return;
+    const delta = Number(b.dataset.delta) || 0;
     const uid = state.uid;
     const epoch = getAuthEpoch();
-    const pendingKey=`${uid}:${p.id}`;
-    const cur=pendingQuantityById.get(pendingKey)?.quantity??(Number(p.quantity)||0);
-    const nextQty=Math.max(0,round1(cur+delta));
-    if(nextQty===cur)return;
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+    const pendingKey = `${uid}:${p.id}`;
+    const cur = pendingQuantityById.get(pendingKey)?.quantity ?? (Number(p.quantity) || 0);
+    const nextQty = Math.max(0, round1(cur + delta));
+    if (nextQty === cur) return;
     const pendingToken = {};
-    pendingQuantityById.set(pendingKey,{quantity:nextQty,token:pendingToken});
-    try{
-      const lowDismissed=(p.lowAt!=null&&nextQty>p.lowAt)?false:(p.lowDismissed??false);
-      updateDoc(userDoc(uid,'tracked_products',p.id),{quantity:nextQty,lowDismissed,updatedAt:new Date()})
-        .then(()=>{
-          if(pendingQuantityById.get(pendingKey)?.token===pendingToken)pendingQuantityById.delete(pendingKey);
-        })
-        .catch(err=>{
-          if(pendingQuantityById.get(pendingKey)?.token===pendingToken)pendingQuantityById.delete(pendingKey);
-          if(isAuthEpochCurrent(epoch, uid))toast('อัปเดตไม่สำเร็จ: '+err.message,'err');
-        });
-      toast(`${p.name}: ${nextQty} ${p.unit||'หน่วย'}`);
-    }catch(err){
-      if(pendingQuantityById.get(pendingKey)===nextQty)pendingQuantityById.delete(pendingKey);
-      toast('อัปเดตไม่สำเร็จ: '+err.message,'err');
+    pendingQuantityById.set(pendingKey, { quantity: nextQty, token: pendingToken });
+    try {
+      const lowDismissed = (p.lowAt != null && nextQty > p.lowAt) ? false : (p.lowDismissed ?? false);
+      await recordRepository.update(uid, 'tracked_products', p.id, { quantity: nextQty, lowDismissed, updatedAt: new Date() });
+      if (pendingQuantityById.get(pendingKey)?.token === pendingToken) pendingQuantityById.delete(pendingKey);
+      if (isAuthEpochCurrent(epoch, uid)) toast(`${p.name}: ${nextQty} ${p.unit || 'หน่วย'}`);
+    } catch (err) {
+      if (pendingQuantityById.get(pendingKey)?.token === pendingToken) pendingQuantityById.delete(pendingKey);
+      if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
     }
     return;
   }
-  const id=b.dataset.editProduct||b.dataset.deleteProduct;
-  if(b.dataset.editProduct){const p=(state.trackedProducts||[]).find(x=>x.id===id);if(p)editProduct(p);}
-  else if(b.dataset.deleteProduct){if(guardPreviewWrite('การลบสินค้าในสต๊อก'))return;const uid=state.uid;const epoch=getAuthEpoch();if(!uid||!isAuthEpochCurrent(epoch,uid))return;const ok=await confirmDialog({title:'ลบสินค้าออกจากสต๊อก?',message:'ลบรายการนี้ออกจากสต๊อก?',confirmText:'ลบรายการ',cancelText:'ยกเลิก',danger:true});if(!ok||!isAuthEpochCurrent(epoch,uid))return;try{deleteDoc(userDoc(uid,'tracked_products',id)).catch(err=>{if(isAuthEpochCurrent(epoch,uid))toast(err.message,'err')});toast('ลบรายการแล้ว');}catch(err){toast(err.message,'err');}}
+  if (b.dataset.setQty) {
+    if (guardPreviewWrite('การกำหนดจำนวนสต๊อก')) return;
+    const p = (state.trackedProducts || []).find(x => x.id === b.dataset.setQty);
+    if (!p) return;
+    openDirectQtyModal(p);
+    return;
+  }
+  const id = b.dataset.editProduct || b.dataset.deleteProduct;
+  if (b.dataset.editProduct) {
+    const p = (state.trackedProducts || []).find(x => x.id === id);
+    if (p) editProduct(p);
+  } else if (b.dataset.deleteProduct) {
+    if (guardPreviewWrite('การลบสินค้าในสต๊อก')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+    const ok = await confirmDialog({
+      title: 'ลบสินค้าออกจากสต๊อก?',
+      message: 'ลบรายการนี้ออกจากสต๊อก?',
+      confirmText: 'ลบรายการ',
+      cancelText: 'ยกเลิก',
+      danger: true
+    });
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+    await invSubmitLock.run(`del-product:${id}`, async () => {
+      b.disabled = true;
+      try {
+        await recordRepository.delete(uid, 'tracked_products', id);
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        if (editingId === id) resetForm();
+        toast('ลบรายการแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (b?.isConnected) b.disabled = false;
+      }
+    });
+  }
+}
+
+function openDirectQtyModal(product) {
+  const m = openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="font-bold text-slate-800 text-base">กำหนดจำนวนคงเหลือ</h3>
+        <button type="button" data-close class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+      </div>
+      <p class="text-xs text-slate-600">รายการ: <b>${esc(product.name)}</b> (เดิม ${product.quantity == null ? '-' : esc(product.quantity)} ${esc(product.unit || 'หน่วย')})</p>
+      <div>
+        <label class="lbl" for="dq-input">จำนวนใหม่ (${esc(product.unit || 'หน่วย')})</label>
+        <input id="dq-input" type="number" min="0" step="0.1" inputmode="decimal" class="input text-base font-bold" value="${product.quantity ?? ''}" placeholder="เช่น 0 หรือ 5">
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close class="btn btn-ghost">ยกเลิก</button>
+        <button type="button" id="dq-save" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึกจำนวน</button>
+      </div>
+    </div>`);
+  const input = $('#dq-input', m.el);
+  input?.focus?.();
+  input?.select?.();
+  $('#dq-save', m.el)?.addEventListener('click', () => {
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !m.isSessionCurrent() || !isAuthEpochCurrent(epoch, uid)) {
+      m.close();
+      return;
+    }
+    const checked = validateStockQuantity(input?.value);
+    if (!checked.valid) return toast(checked.error, 'err');
+    const saveBtn = $('#dq-save', m.el);
+    void invSubmitLock.run(`set-qty:${product.id}`, async () => {
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        const lowDismissed = (product.lowAt != null && checked.quantity > product.lowAt) ? false : (product.lowDismissed ?? false);
+        await recordRepository.update(uid, 'tracked_products', product.id, {
+          quantity: checked.quantity,
+          lowDismissed,
+          updatedAt: new Date()
+        });
+        if (!isAuthEpochCurrent(epoch, uid) || !m.isSessionCurrent()) return;
+        toast(`${product.name}: ${checked.quantity} ${product.unit || 'หน่วย'}`);
+        m.close();
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (saveBtn?.isConnected) saveBtn.disabled = false;
+      }
+    });
+  });
 }
 
 function openBatchInventoryModal(results, errors) {
@@ -299,22 +507,20 @@ function openBatchInventoryModal(results, errors) {
       const uid = state.uid;
       const epoch = getAuthEpoch();
       const now = new Date();
-      const ops = [];
+      const updates = [];
+      const records = [];
       const newItems = [];
       let updated = 0;
 
       for (const item of items) {
         const dup = (state.trackedProducts || []).find(x => x.name.trim().toLocaleLowerCase('th') === item.name.toLocaleLowerCase('th') && x.category === item.category);
         if (dup) {
-          ops.push({
-            cost: 1,
-            apply: batch => batch.update(userDoc(uid, 'tracked_products', dup.id), {
+          updates.push([dup.id, {
               quantity: item.quantity, unit: item.unit,
               ...(item.expiryDate && { expiryDate: item.expiryDate }),
               ...(item.lowAt != null && { lowAt: item.lowAt }),
               lowDismissed: false, dismissedFor: null, updatedAt: now
-            })
-          });
+            }]);
           updated++;
         } else {
           newItems.push(item);
@@ -338,37 +544,55 @@ function openBatchInventoryModal(results, errors) {
       }
       for (const entry of plan.toWrite) {
         const item = entry.record;
-        ops.push({
-          cost: 1,
-          apply: batch => batch.set(userDoc(uid, 'tracked_products', entry.id), {
+        records.push({
+            id: entry.id, schemaVersion: '1.0',
             ...item, openedDate: null, paoMonths: null, remindDays: 30,
             dismissedFor: null, lowDismissed: false, ingredients: '', cons: '',
             createdAt: now, updatedAt: now
-          })
         });
       }
       const added = plan.toWrite.length;
-      if (!ops.length) {
+      if (!updates.length && !records.length) {
         toast(`รายการใหม่ทั้งหมดมีอยู่ในระบบแล้ว (${plan.summary.skippedExistingCount} รายการ)`, 'info');
         return;
       }
 
       const btn = $('#bi-save', m.el);
+      if (!btn) return;
       btn.disabled = true;
       btn.textContent = 'กำลังบันทึก…';
       try {
-        await commitChunkedOperations(ops, {
-          dbInstance: db,
-          isCurrent: () => isAuthEpochCurrent(epoch, uid) && !isPreviewMode()
-        });
-        if (!isAuthEpochCurrent(epoch, uid)) return;
+        for (const [id, patch] of updates) {
+          if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode() || !m.isSessionCurrent()) {
+            m.close();
+            return;
+          }
+          await recordRepository.update(uid, 'tracked_products', id, patch);
+        }
+        for (let index = 0; index < records.length; index += 450) {
+          if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode() || !m.isSessionCurrent()) {
+            m.close();
+            return;
+          }
+          await recordRepository.createMany(uid, 'tracked_products', records.slice(index, index + 450));
+        }
+        if (!isAuthEpochCurrent(epoch, uid) || !m.isSessionCurrent()) {
+          m.close();
+          return;
+        }
         renderScanProgressStatus($r('#inv-photo-status'), { status: 'idle' });
         m.close();
         toast(`บันทึกสต๊อกแล้ว (เพิ่มใหม่ ${added}${updated ? `, อัปเดตเดิม ${updated}` : ''})`);
       } catch (err) {
-        btn.disabled = false;
-        btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึกที่เลือก`;
-        if (!isSessionTransitionError(err)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+        if (btn?.isConnected && m.el?.isConnected && m.isSessionCurrent()) {
+          btn.disabled = false;
+          btn.innerHTML = `${iconSvg('check', { size: 15 })} บันทึกที่เลือก`;
+        } else {
+          m.close();
+        }
+        if (isAuthEpochCurrent(epoch, uid) && m.isSessionCurrent()) {
+          toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+        }
       }
     });
   });
@@ -422,16 +646,20 @@ async function scanPhoto(e) {
     toast(msg, 'err');
   }
 }
+export function buildBlacklistPayload(ingredients, now = new Date()) {
+  return { ingredients: String(ingredients || '').trim(), updatedAt: now };
+}
+
 async function saveBlacklist() {
   if (guardPreviewWrite('การบันทึก Ingredient Blacklist')) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  if (!uid) return;
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   await invSubmitLock.run('save-blacklist', async () => {
+    if (!isAuthEpochCurrent(epoch, uid)) return;
     try {
-      await setDoc(userDoc(uid, 'ingredient_blacklist', 'list'), {
-        ingredients: $r('#inv-blacklist').value.trim(),
-        updatedAt: new Date()
+      await recordRepository.replace(uid, 'ingredient_blacklist', {
+        ...buildBlacklistPayload($r('#inv-blacklist').value), id: 'list', schemaVersion: '1.0'
       });
       if (!isAuthEpochCurrent(epoch, uid)) return;
       toast('บันทึกส่วนผสมที่ต้องการเลี่ยงแล้ว');

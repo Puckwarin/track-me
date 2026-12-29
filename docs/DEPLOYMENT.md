@@ -26,7 +26,7 @@ npm run preview
 
 ## Environment variables และ secrets
 
-ไฟล์ `.env*` ถูก ignore โดย Git; ไม่พบ `.env.example` ใน repository ปัจจุบัน
+ไฟล์ `.env*` (ยกเว้น `.env.example`) ถูก ignore โดย Git; ใช้ `.env.example` เป็นแม่แบบค่าสาธารณะสำหรับ Staging โดยต้องไม่ใส่ private secrets และดูขั้นตอนยืนยันบน Staging ได้ที่ [STAGING_AUTH_VERIFICATION.md](STAGING_AUTH_VERIFICATION.md)
 
 | ชื่อ | ใช้ที่ใด | หมายเหตุ |
 |---|---|---|
@@ -52,7 +52,7 @@ npm run preview
 ไฟล์ `.github/workflows/build.yml` รัน `npm ci`, lint, coverage tests, Firestore Emulator Rules tests และ production build สำหรับ:
 
 - Pull request ที่ target `main`
-- Push ไป `main` หรือ `integration/**`
+- Push ไปทุก branch (รวม feature branches; Pages deploy ยังคงจำกัดเฉพาะ `main`)
 - `workflow_dispatch`
 
 Workflow deploys Pages เฉพาะเมื่อเป็น push/manual run บน `main` และ checks ผ่านครบ; workflow อัปโหลด `dist/` แล้ว deploy ผ่าน GitHub Pages action. เพื่อเผยแพร่ release ให้เปิด PR ของ branch ที่ตรวจแล้วเข้า `main`, ตรวจ CI และการอนุมัติ repository จากนั้น merge ตามขั้นตอนของเจ้าของ repo. **ห้ามใช้ขั้นตอนนี้เป็นการอนุมัติให้ merge หรือ deploy โดยอัตโนมัติ**
@@ -66,13 +66,15 @@ Workflow deploys Pages เฉพาะเมื่อเป็น push/manual ru
 3. ผู้ดูแลที่ได้รับอนุญาตเผยแพร่ Rules ผ่าน Firebase Console → Firestore Database → Rules โดยตรวจ Firebase project ให้ถูกต้องก่อนกด **Publish**
 4. ตรวจ sign-in, read/write ของเจ้าของ, cross-user denial และการสร้าง write-only runtime error log หลังเผยแพร่
 
-CI ใช้ Emulator เท่านั้นและไม่ deploy Production Rules. `firestore.rules.migration` มีสิทธิ์ legacy ที่กว้างและไม่ควรเผยแพร่ค้างไว้; ใช้ได้เฉพาะขั้นตอน migration ที่ควบคุมและต้องสำรองข้อมูลก่อน อ่านข้อควรระวังใน [FIRESTORE_SCHEMA.md](FIRESTORE_SCHEMA.md). ไม่มีการตั้งค่า composite index ใน `firebase.json` ปัจจุบัน; ถ้าเพิ่ม query ใหม่ให้จัดการ index แยกตาม Firestore error/requirements.
+CI ใช้ Emulator เท่านั้นและไม่ deploy Production Rules. `firestore.rules.migration` เป็น archival/test fixture ที่ปฏิเสธ legacy top-level read/write ทั้งหมด; **ห้าม Publish**. UI Room Code migration ถูกนำออกตั้งแต่ v5.9.0; การกู้คืน legacy data ต้องออกแบบ administrative/server-side process แยก พร้อมตรวจ ownership. Production Rules ต้องมี read-only parity evidence และคำสั่งอนุมัติจาก Owner แยกก่อน Publish. ไม่มีการตั้งค่า composite index ใน `firebase.json` ปัจจุบัน; ถ้าเพิ่ม query ใหม่ให้จัดการ index แยกตาม Firestore error/requirements.
 
 ## PWA และการอัปเดต cache
 
 Vite PWA สร้าง manifest และ Service Worker ใน build; Workbox precache assets ที่ตรง `globPatterns`, ใช้ content-hashed filenames และ `registerType: 'autoUpdate'`. ปกติไม่ต้อง bump cache name ด้วยมือเมื่อปล่อย build ใหม่ ผู้ใช้ควรเปิด/รีโหลดแอปเมื่อได้รับ update; stale dynamic chunk มีการ refresh อัตโนมัติแบบจำกัดเพื่อเลี่ยง reload loop. ไม่ควรลบ browser data เพื่อแก้ทุกกรณี เพราะอาจลบข้อมูลใน local cache ที่ยังไม่ซิงค์
 
-หลังเปิดใช้ Web Push ต้องให้ผู้ใช้กดอนุญาตจากหน้าแอป; iOS/iPadOS ต้องเพิ่มแอปลง Home Screen ก่อนตามข้อจำกัด platform. Daily Push ทำงานเวลา 12:15 น. ไทยผ่าน workflow schedule หาก secrets ถูกต้องและ GitHub Actions ทำงานสำเร็จ
+หลังเปิดใช้ Web Push ต้องให้ผู้ใช้กดอนุญาตจากหน้าแอป (ระบบจะไม่เด้งขอสิทธิ์อัตโนมัติ; ปุ่มหลักอยู่ที่ **ตั้งค่า → การแจ้งเตือน**); iOS/iPadOS ต้องเพิ่มแอปลง Home Screen ก่อนตามข้อจำกัด platform. **ขอบเขตจริงบน GitHub Pages:** ระบบ Daily Push ทำงานเฉพาะวันละครั้งเวลา **12:15 น. (ICT)** ผ่าน GitHub Actions schedule หากตั้งค่า secrets ครบและ workflow ทำงานสำเร็จ — **ไม่รองรับ real-time custom-time background push ขณะปิดเบราว์เซอร์** การแจ้งเตือนตามเวลาที่ตั้งเอง (`dueTime` / `preferredTime`) ทำงานผ่าน Browser Notification เมื่อเปิดแท็บแอปไว้เท่านั้น
+
+สำหรับ **v8.0.0 Beta** ไม่มีการเปลี่ยนแปลง `firestore.rules`, composite indexes หรือ data migration จาก v7.0.0; Rollback ยังคงใช้การ revert PR/commit บน `main` ตามขั้นตอนด้านล่าง
 
 ## Rollback และขอบเขต
 

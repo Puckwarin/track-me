@@ -4,7 +4,21 @@ import { bodyLatest } from './bodyStats.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { resolveRecordMealName } from './foodCalculations.js';
-import { createSubmitLock, commitChunkedOperations } from './batch.js';
+import { createSubmitLock } from './batch.js';
+import { createRecordRepository } from './repositories/recordRepository.js';
+
+let recordRepositoryPromise = null;
+function loadRecordRepository() {
+  if (!recordRepositoryPromise) {
+    recordRepositoryPromise = import('./repositories/firestoreRecordStore.js')
+      .then(({ firestoreRecordStore }) => createRecordRepository(firestoreRecordStore))
+      .catch(error => {
+        recordRepositoryPromise = null;
+        throw error;
+      });
+  }
+  return recordRepositoryPromise;
+}
 
 export const ACTIVITY = [
   ['sedentary', 'นั่งทำงานเป็นหลัก แทบไม่ออกกำลังกาย', 1.2],
@@ -37,22 +51,6 @@ const LEGACY_MEAL_ALIASES = new Map([
 ]);
 
 const ORPHAN_LUNCH_HINTS = new Set(['มื้อกลางวัน', 'มื้ออื่น ๆ', 'มื้ออื่นๆ', 'other', 'lunch']);
-
-let firestoreRuntimePromise = null;
-function loadFirestoreRuntime() {
-  if (!firestoreRuntimePromise) {
-    firestoreRuntimePromise = Promise.all([
-      import('firebase/firestore'),
-      import('./firestore.js')
-    ])
-      .then(([firestore, store]) => ({ ...firestore, ...store }))
-      .catch(error => {
-        firestoreRuntimePromise = null;
-        throw error;
-      });
-  }
-  return firestoreRuntimePromise;
-}
 
 const normMealName = name => String(name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('th');
 const rawMealOf = r => String(r?.meal ?? r?.meal_type ?? '').trim();
@@ -434,12 +432,13 @@ async function fetchUserFoodRecords(uid, { force = false } = {}) {
   }
   const epoch = getAuthEpoch();
   cachedFoodUid = uid;
-  foodRecordsPromise = loadFirestoreRuntime()
-    .then(async runtime => {
+  foodRecordsPromise = Promise.resolve()
+    .then(async () => {
       if (!isAuthEpochCurrent(epoch, uid)) return [];
-      const snap = await runtime.getDocs(runtime.userCol(uid, 'food_records'));
+      const recordRepository = await loadRecordRepository();
       if (!isAuthEpochCurrent(epoch, uid)) return [];
-      const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const list = await recordRepository.list(uid, 'food_records');
+      if (!isAuthEpochCurrent(epoch, uid)) return [];
       cachedFoodRecords = list;
       return list;
     })
@@ -453,25 +452,25 @@ async function fetchUserFoodRecords(uid, { force = false } = {}) {
 async function commitFoodRecordUpdates(uid, updates) {
   if (!uid || !updates?.length || isPreviewMode()) return 0;
   const epoch = getAuthEpoch();
-  const runtime = await loadFirestoreRuntime();
-  if (!isAuthEpochCurrent(epoch, uid)) return 0;
   const now = new Date();
   const ops = updates.map(item => ({
-    type: 'update',
-    ref: runtime.doc(runtime.userCol(uid, 'food_records'), item.id),
-    data: {
+    type: 'update', collection: 'food_records', id: item.id,
+    patch: {
       meal: item.meal,
       mealId: item.mealId,
       meal_type: item.meal_type ?? item.meal,
       updatedAt: now
     }
   }));
-  const res = await commitChunkedOperations(ops, {
-    createBatch: () => runtime.writeBatch(runtime.db),
-    isCurrent: () => isAuthEpochCurrent(epoch, uid)
-  });
+  const recordRepository = await loadRecordRepository();
   if (!isAuthEpochCurrent(epoch, uid)) return 0;
-  const committed = res.committedOps;
+  let committed = 0;
+  for (let start = 0; start < ops.length; start += 450) {
+    if (!isAuthEpochCurrent(epoch, uid)) return committed;
+    const result = await recordRepository.mutateMany(uid, ops.slice(start, start + 450));
+    committed += result.length;
+  }
+  if (!isAuthEpochCurrent(epoch, uid)) return 0;
   const updateById = new Map(updates.map(u => [u.id, u]));
   if (Array.isArray(cachedFoodRecords)) {
     cachedFoodRecords = cachedFoodRecords.map(r => {
@@ -969,15 +968,19 @@ async function save({ skipRenameConfirm = false } = {}) {
     if (saveBtn) saveBtn.disabled = true;
     try {
       const renamedPairs = impact.renamed.map(r => ({ id: r.id, prevName: r.prevName, nextName: r.nextName }));
-      const rec = { ...p, meals: nextMeals, updatedAt: new Date() };
-      for (const k of Object.keys(rec)) if (rec[k] === null || rec[k] === undefined) delete rec[k];
+      const existingQuickDefaults =
+        state.profile?.quickDefaults && typeof state.profile.quickDefaults === 'object' && !Array.isArray(state.profile.quickDefaults)
+          ? { ...state.profile.quickDefaults }
+          : undefined;
+      const rec = buildProfilePayload(existingQuickDefaults ? { ...p, quickDefaults: existingQuickDefaults } : p, nextMeals);
 
-      const runtime = await loadFirestoreRuntime();
       if (!isAuthEpochCurrent(epoch, uid)) return;
-      await runtime.setDoc(runtime.userDoc(uid, 'settings', 'profile'), rec);
+      const recordRepository = await loadRecordRepository();
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      await recordRepository.upsert(uid, 'settings', 'profile', { profile: rec, updatedAt: rec.updatedAt });
       if (!isAuthEpochCurrent(epoch, uid)) return;
 
-      state.profile = { ...(state.profile || {}), ...rec };
+      state.profile = mergeSavedProfileState(state.profile, rec, p);
       if (renamedPairs.length && Array.isArray(state.todayFood)) {
         state.todayFood = state.todayFood.map(r => {
           const match = renamedPairs.find(pair => (r.mealId && r.mealId === pair.id) || normMealName(rawMealOf(r)) === normMealName(pair.prevName));
@@ -1012,4 +1015,20 @@ async function save({ skipRenameConfirm = false } = {}) {
       if (saveBtn?.isConnected) saveBtn.disabled = false;
     }
   });
+}
+
+export function buildProfilePayload(p = {}, meals = DEFAULT_MEALS, now = new Date()) {
+  const rec = { ...p, meals, updatedAt: now };
+  for (const k of Object.keys(rec)) {
+    if (rec[k] === null || rec[k] === undefined) delete rec[k];
+  }
+  return rec;
+}
+
+export function mergeSavedProfileState(prevProfile, savedPayload, draftProfile = {}) {
+  const next = { ...(prevProfile && typeof prevProfile === 'object' ? prevProfile : {}), ...savedPayload };
+  if (draftProfile?.kcalOverride === null || draftProfile?.kcalOverride === undefined) {
+    delete next.kcalOverride;
+  }
+  return next;
 }

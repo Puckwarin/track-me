@@ -308,7 +308,8 @@ export function inferWorkoutType(headerText, sections) {
   const text = `${headerText || ''} ${allNames}`.toLowerCase();
   if (/pilates|พิลาทิส/.test(text)) return 'pilates';
   if (/stretch|ยืดเหยียด|yoga|โยคะ|mobility/.test(text)) return 'stretch';
-  if (/walk|เดิน|cardio|วิ่ง/.test(text)) return 'walk';
+  if (/cardio|คาร์ดิโอ|วิ่ง|jog|run|hiit|ปั่น|กระโดดเชือก/.test(text)) return 'cardio';
+  if (/walk|เดิน/.test(text)) return 'walk';
   if (/lower\s*body|ช่วงล่าง|ขา|สะโพก|ก้น|glute|squat|lunge|rdl|deadlift/.test(text)) return 'lower';
   if (/upper\s*body|ช่วงบน|แขน|อก|หลัง|ไหล่|bicep|tricep|shoulder|row|push-up/.test(text)) return 'upper';
   if (/full\s*body|ทั้งตัว/.test(text)) return 'full';

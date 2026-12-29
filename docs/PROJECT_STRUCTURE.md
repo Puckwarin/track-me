@@ -5,7 +5,7 @@
 ```text
 .
 ├── .github/workflows/       # CI/Pages และงานส่ง Push ตามเวลา
-├── docs/                    # คู่มือผู้พัฒนา, schema, setup และ changelog
+├── docs/                    # คู่มือผู้ใช้, Release Notes, สถาปัตยกรรม, schema, setup และ changelog
 ├── public/                  # ไอคอนและ Service Worker สำหรับ Push/Share Target
 ├── scripts/                 # โค้ดงาน server-side ที่รันจาก GitHub Actions
 ├── src/                     # แอป Vanilla JavaScript และ tests
@@ -13,7 +13,7 @@
 ├── vite.config.js           # Vite, Tailwind, PWA manifest และ Workbox
 ├── firebase.json            # Rules path และ Firestore Emulator port
 ├── firestore.rules          # Production rules ใน repository (ต้อง deploy แยก)
-├── firestore.rules.migration # Rules ชั่วคราวสำหรับ Room Code migration
+├── firestore.rules.migration # Archived test fixture; denies legacy top-level client access
 ├── package.json             # scripts และ dependencies ของเว็บแอป
 └── package-lock.json        # lockfile ที่ CI ใช้กับ npm ci
 ```
@@ -26,20 +26,20 @@
 | `auth.js`, `firebase.js`, `preview.js` | Google Authentication, PIN lock, Firebase helpers และโหมดดูตัวอย่างโดยไม่เข้าสู่ระบบ (`PREVIEW_UID = 'preview-guest'`, `guardPreviewWrite()`) |
 | `state.js`, `sync.js` | in-memory app state, event bus, Firestore listeners, สถานะ offline/sync และ unit tests ใน `sync.test.js` |
 | `schema.js` | sanitizers, collection labels และ document ID สำหรับ backup/restore |
-| `util.js`, `style.css`, `home.css`, `design-tokens.css`, `ui.js`, `inputToolbar.js`, `icons.js`, `version.js` | utilities (รวม `trapFocus`), local calendar date helpers (`localDateStr`, `localMonthStr`, `addDays`), shared styles, Home Calm Wellness styles, Pastel Blue-Primary semantic design tokens (สีประจำแอปชุดเดียว), shared UI components/ticker/floating tooltips, แถบเครื่องมือช่วยพิมพ์เหนือคีย์บอร์ด (`#tm-input-toolbar` + `visualViewport` anti-jump), Phosphor Regular inline SVGs ทั้งแอป และเลขเวอร์ชันเว็บแอป |
-| `navigation.js`, `navigationSettings.js`, `homeWidgetSettings.js` | จัดการเมนูย่อย (รวมการ์ดไอคอนสุขภาพ/ดูแล), ปุ่มลัดหน้า Home และการตั้งค่าแสดง/เรียงลำดับวิดเจ็ต |
-| `food.js`, `food*.js`, `foodsearch.js`, `barcodeScanner.js`, `nutrition.js` | บันทึก/ค้นหาอาหาร (รวมตัวสลับมุมมองบันทึก/สรุป และซิงค์การแก้ไขคลังอาหารไปยังฟอร์มและรายการที่เลือกไว้), อ่านบาร์โค้ดผ่าน `BarcodeDetector` + ตัวถอดรหัส Canvas JavaScript ล้วน (`barcodeScanner.js` รองรับ Safari/Firefox), สแกนฉลาก OCR ในเครื่อง/AI, โภชนาการ, AI consumers และตัวช่วยประมวลผลหลายภาพ (`runImageBatch`) |
-| `period.js`, `periodStats.js`, `body.js`, `bodyStats.js`, `zeppParser.js`, `symptoms.js`, `profile.js`, `lab.js`, `labTemplates.js` | สุขภาพ, คำนวณสถิติรอบเดือน/สัดส่วนแบบ pure, สัดส่วนร่างกาย + การนอน/ก้าวเดิน (กรอกเอง / นำเข้า Zepp CSV ฟรี), เป้าหมายและผลตรวจ (ชุดเทมเพลตแล็บ & วางหลายบรรทัดในเครื่อง + สแกนหลายภาพ) |
-| `expense.js`, `expenseLogic.js`, `statementParser.js`, `slipOcr.js` | รายรับ-รายจ่าย, งบ/รายการประจำ, วิเคราะห์จ่ายซ้ำรายเดือน, กฎหมวดหมู่, Statement และ OCR สลิป (แยก lazy chunk) |
-| `care.js`, `inventory.js`, `reminders.js`, `remindLog.js`, `planner.js` | สัตว์เลี้ยง (อาการน้องหมา, เทมเพลตอาหารเดิม & สแกนซองหลายภาพ, teaser โหลด `lab.js` แบบ lazy), สต๊อก, Weekly Planner (แถบวันเลื่อนซ้าย-ขวา, feedback/toast ทันที, กิจกรรมวันเดียว/รายสัปดาห์ โหลดและแสดงบนสุดของหน้า Home) และการเตือนแบบพิมพ์เองพร้อมตัวช่วยแพตเทิร์น (0 โทเค็น) |
-| `workout.js`, `workoutActive.js`, `workoutParser.js`, `workoutPresets.js`, `workoutConstants.js` | แผน/บันทึก workout, เทมเพลตสำเร็จรูป 5 ชุด (0 โทเค็น), ตัวแปลงข้อความและตาราง, กรอบภาพ และโหมดจับเวลาพัก |
-| `dashboard.js`, `overviewLogic.js`, `overviewCharts.js`, `reports.js`, `weekly.js`, `summary.js`, `home.js` | หน้า **`ประวัติ & รายงาน`** (`overview` ที่รวมฮับเทียบข้อมูลหลายหมวดหมู่ `overviewCharts.js`, ภาพรวมรายเดือน + สรุปรายสัปดาห์/เดือน และสลับไป `reports.js` PDF/CSV ได้ในหน้าเดียว), การคำนวณสรุป และหน้า Home ที่จัดแสดง Planner ด้านบนสุด |
-| `settings.js`, `backup.js`, `migrate.js`, `onboarding.js` | ตั้งค่า, คีย์ AI, ทางลัดโน้ต/Feedback (lazy load `chatWidget.js`), backup/restore แบบทดสอบได้ (`backup.test.js`), migration และ first-run UX |
+| `util.js`, `style.css`, `home.css`, `design-tokens.css`, `ui.js`, `inputToolbar.js`, `icons.js`, `version.js` | utilities (รวม `trapFocus`), local calendar date helpers (`localDateStr`, `localMonthStr`, `addDays`), shared styles, Home daily calendar styles, Pastel Blue-Primary & global button tokens (Primary A3 `#287DBF`, Secondary, Outline, Soft Red D1), shared UI components/ticker/floating tooltips, แถบเครื่องมือช่วยพิมพ์เหนือคีย์บอร์ด (`#tm-input-toolbar` + `visualViewport` anti-jump), Phosphor Regular inline SVGs ทั้งแอป และเลขเวอร์ชันเว็บแอป (`8.0.0`) |
+| `navigation.js`, `navigationSettings.js`, `homeWidgetSettings.js` | จัดการแท็บนำทางล่างที่ปรับแต่งได้, ลำดับเมนู "เพิ่มเติม" แบบตายตัว, ซ่อน/แสดงโมดูลและทางเข้าแชท AI, ปุ่มลัดหน้า Home และการตั้งค่าแสดง/เรียงลำดับวิดเจ็ต |
+| `food.js`, `food*.js`, `foodsearch.js`, `barcodeScanner.js`, `nutrition.js` | บันทึก/ค้นหาอาหาร (ปฏิทินรายสัปดาห์, เมนูใช้บ่อยตาม count+recency แยกตาม `foodId`, ตรวจซ้ำไม่รวมอัตโนมัติ, multi-add น้ำตาล/โซเดียม, ลบหลายรายการพร้อมล็อกกันกดซ้ำ), อ่านบาร์โค้ด (`barcodeScanner.js` พร้อมแคช), สแกนฉลาก OCR ในเครื่อง/AI แบบไม่ล้างร่างเดิม, โภชนาการ และ `runImageBatch` |
+| `period.js`, `periodStats.js`, `body.js`, `bodyStats.js`, `zeppParser.js`, `symptoms.js`, `profile.js`, `lab.js`, `labTemplates.js` | สุขภาพ, คำนวณสถิติรอบเดือน (วันจบยืดหยุ่น/ตรวจทับซ้อน) และสัดส่วนแบบ pure (delta เทียบค่าจริงก่อนหน้า, แก้ไขย้อนหลัง), การนอน/ก้าวเดิน (กรอกเอง / นำเข้า Zepp CSV), อาการและผิว (แสดงประวัติรวมข้อมูล legacy), เป้าหมายและผลตรวจ |
+| `expense.js`, `expenseLogic.js`, `statementParser.js`, `slipOcr.js` | รายรับ-รายจ่าย, งบ/รายการประจำ, วิเคราะห์จ่ายซ้ำรายเดือน, กฎหมวดหมู่ไทย/อังกฤษ, Statement และ OCR สลิป (รองรับวันที่ไทย พ.ศ./ISO/จุด, flag ยอดคลุมเครือ, `expenseSubmitLock`) |
+| `care.js`, `inventory.js`, `reminders.js`, `remindLog.js`, `planner.js`, `push.js` | สัตว์เลี้ยง (กราฟน้ำหนักแยกส่วน รองรับย้อนหลัง, อาการน้องหมา, เทมเพลตอาหารเดิม & สแกนซอง; ถอด Daily Care checklist UI ออกแล้ว), สต๊อก (ปรับจำนวนตรงรองรับ `0` และซ่อน/แสดงโมดูล), Weekly Planner, การแจ้งเตือนภาษาธรรมชาติ และระบบแจ้งเตือน 3 ชั้น (`push.js`: preferences, foreground evaluator, UID dedupe ledger, digest และกล่องวินิจฉัย) |
+| `workout.js`, `workoutActive.js`, `workoutParser.js`, `workoutPresets.js`, `workoutConstants.js`, `exerciseMedia.js` | แผน/บันทึก workout (เพิ่ม `cardio`, recovery/soreness แบบ backward compatible, สรุปรายสัปดาห์, แก้ไข inline, CSV `0..31`), เทมเพลตสำเร็จรูป, ซ่อน/แสดงวอร์ม/คูลดาวน์สั้น, แกลเลอรีหลายรูปต่อท่า (`exerciseMedia.js`) และโหมดจับเวลาพัก |
+| `dashboard.js`, `overviewLogic.js`, `overviewCharts.js`, `reports.js`, `weekly.js`, `summary.js`, `home.js` | หน้า **`ประวัติ & รายงาน`** (`overview` รวมฮับเทียบ 6 หมวดหมู่, รายงาน PDF/CSV), การคำนวณสรุป และหน้า Home (แถบปฏิทินรายวัน แยกงานค้าง/เสร็จ, weekday จันทร์=`0`..อาทิตย์=`6`, ป้าย `ทั้งวัน` และ Weekly Planner) |
+| `settings.js`, `backup.js`, `migrate.js`, `onboarding.js` | ตั้งค่า, คีย์ AI, การตั้งค่า/วินิจฉัยการแจ้งเตือน (`#st-push-card`, `#st-notif-diag`), ทางลัดโน้ต/Feedback (`#st-open-feedback`), backup/restore, legacy migration planning helper และ first-run UX |
 | `services/aiService.js` | AI provider transport/model selection/retry/cooldown (แยกตามรายโมเดลและ provider)/fallback |
 | `services/chatRoles.js` | นิยามโหมดแพตเทิร์น (`LOCAL_ROLE`) + 5 บทบาท AI และการจับคู่ model preset แบบ lightweight สำหรับ UI |
 | `services/localAssistant.js`, `services/aiAssistant.js`, `chatWidget.js` | ตัวประมวลผลคำสั่งแพตเทิร์น 0 โทเค็นในเครื่อง, AI Read/Write tools (พร้อม `shouldAttachToolsForTurn`), system prompt, Markdown renderer, หน้าต่างแชทและหน้าต่างโน้ต/Feedback (lazy load เมื่อคลิก Header AI Chat หรือทางลัดในตั้งค่า) |
 | `runtimeErrorMonitor.js` | error report ที่จำกัด metadata และปริมาณ |
-| `*.test.js` | Vitest tests วางข้างโมดูลที่ทดสอบ (รวม `preview.test.js` และ `icons.test.js`) |
+| `*.test.js` | Vitest tests วางข้างโมดูลที่ทดสอบ (รวม `preview.test.js`, `icons.test.js` และ `v11Batch1.test.js`–`v11Batch6.test.js`) |
 
 `public/` มี `favicon.ico`, `favicon-16x16.png`, `favicon-32x32.png`, `apple-touch-icon.png`, `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` และ `push-sw.js`; `scripts/daily-push.mjs` ใช้ Firebase Admin SDK และ `web-push` จาก dependencies ที่แยกใน `scripts/package.json` และ `scripts/check-lockfile.mjs` ใช้ตรวจสอบความครบถ้วนของ `package-lock.json` (`npm run lock:check`)
 

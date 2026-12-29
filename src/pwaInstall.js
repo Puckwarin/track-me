@@ -227,7 +227,7 @@ export function openPwaInstallGuideModal() {
     ? `<ol class="space-y-2 text-xs sm:text-sm text-slate-700">
         ${guide.steps.map((step, idx) => `
           <li class="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
-            <span class="w-6 h-6 rounded-full bg-brand text-white text-xs font-bold inline-flex items-center justify-center shrink-0">${idx + 1}</span>
+            <span class="w-6 h-6 rounded-full bg-brand-fill text-white text-xs font-bold inline-flex items-center justify-center shrink-0">${idx + 1}</span>
             <span class="leading-relaxed">${esc(step)}</span>
           </li>`).join('')}
       </ol>`
