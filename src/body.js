@@ -8,13 +8,13 @@ import { parseZeppCsv, mergeZeppDayRecords } from './zeppParser.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindChartInspector, bindSwipeRows } from './ui.js';
-import { BODY_MEASUREMENT_KEYS, bodyLatest, resolvedSleepHours, sortBodyDesc } from './bodyStats.js';
+import { BODY_MEASUREMENT_KEYS, bodyLatest, computeBodyRowDeltas, resolvedSleepHours, sortBodyDesc } from './bodyStats.js';
 import { getChartPalette, lineChartSvg } from './chartPrimitives.js';
 import { createSubmitLock, isSessionTransitionError } from './batch.js';
 
 const recordRepository = createRecordRepository(firestoreRecordStore);
 
-export { bodyLatest, sortBodyDesc };
+export { bodyLatest, computeBodyRowDeltas, sortBodyDesc };
 
 const bodySubmitLock = createSubmitLock();
 registerAccountResetHook(() => {
@@ -634,37 +634,32 @@ export function render() {
   const desc = sortBodyDesc(state.body);
   const weightRows = desc.filter(hasBodyMeasurement);
   const cell = v => (typeof v === 'number' ? v : '—');
-  const rowsWithMeta = weightRows.map((r, idx) => {
-    const prev = weightRows.slice(idx + 1).find(x => typeof x.weight === 'number');
-    let deltaVal = null;
-    if (typeof r.weight === 'number' && prev) {
-      const d = +(r.weight - prev.weight).toFixed(1);
-      if (d) deltaVal = d;
-    }
-    return { r, deltaVal };
-  });
+  const rowsWithMeta = computeBodyRowDeltas(weightRows);
+  const deltaTag = val => (val !== null && val !== 0
+    ? ` <span class="text-[10px] font-semibold ${val > 0 ? 'text-rose-600' : 'text-emerald-700'}">${val > 0 ? '+' : ''}${val}</span>`
+    : '');
 
-  $('#b-body', root).innerHTML = rowsWithMeta.length ? rowsWithMeta.map(({ r, deltaVal }) => {
+  $('#b-body', root).innerHTML = rowsWithMeta.length ? rowsWithMeta.map(({ r, deltas, deltaVal }) => {
     const delta = deltaVal !== null
       ? ` <span class="text-xs ${deltaVal > 0 ? 'text-rose-600' : 'text-green-700'}">${deltaVal > 0 ? '+' : ''}${deltaVal}</span>`
       : '';
     return `<tr class="hover:bg-sky-soft/30"><td class="p-3 font-medium whitespace-nowrap">${esc(fmtDate(r.date))}${r.note ? `<div class="text-xs text-slate-500 font-normal">${esc(r.note)}</div>` : ''}</td>
-      <td class="p-3 text-right">${cell(r.weight)}${delta}</td><td class="p-3 text-right text-slate-600">${cell(r.bust)}</td><td class="p-3 text-right text-slate-600">${cell(r.waist)}</td><td class="p-3 text-right text-slate-600">${cell(r.hip)}</td><td class="p-3 text-right text-slate-600">${cell(r.arm)}</td><td class="p-3 text-right text-slate-600">${cell(r.thigh)}</td>
+      <td class="p-3 text-right">${cell(r.weight)}${delta}</td><td class="p-3 text-right text-slate-600">${cell(r.bust)}${deltaTag(deltas.bust)}</td><td class="p-3 text-right text-slate-600">${cell(r.waist)}${deltaTag(deltas.waist)}</td><td class="p-3 text-right text-slate-600">${cell(r.hip)}${deltaTag(deltas.hip)}</td><td class="p-3 text-right text-slate-600">${cell(r.arm)}${deltaTag(deltas.arm)}</td><td class="p-3 text-right text-slate-600">${cell(r.thigh)}${deltaTag(deltas.thigh)}</td>
       <td class="p-3 text-center whitespace-nowrap"><div class="inline-flex items-center justify-center gap-1"><button type="button" data-b-edit="${esc(r.id)}" class="tm-row-action-btn" aria-label="แก้ไขบันทึก ${esc(fmtDate(r.date))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button><button type="button" data-del="${esc(r.id)}" class="tm-row-action-btn is-del" aria-label="ลบบันทึก ${esc(fmtDate(r.date))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button></div></td></tr>`;
   }).join('') : '<tr><td colspan="8" class="p-5 text-center text-slate-500 text-xs">ยังไม่มีข้อมูลน้ำหนักหรือสัดส่วน</td></tr>';
 
   const mobileList = $('#b-mobile-list', root);
   $('#b-swipe-hint', root)?.classList.toggle('hidden', !rowsWithMeta.length);
   if (mobileList) {
-    const partBadges = r => [
-      ['อก', r.bust],
-      ['เอว', r.waist],
-      ['สะโพก', r.hip],
-      ['แขน', r.arm],
-      ['ขา', r.thigh]
+    const partBadges = (r, deltas) => [
+      ['อก', r.bust, deltas.bust],
+      ['เอว', r.waist, deltas.waist],
+      ['สะโพก', r.hip, deltas.hip],
+      ['แขน', r.arm, deltas.arm],
+      ['ขา', r.thigh, deltas.thigh]
     ].filter(([, v]) => typeof v === 'number');
-    mobileList.innerHTML = rowsWithMeta.length ? rowsWithMeta.map(({ r, deltaVal }) => {
-      const parts = partBadges(r);
+    mobileList.innerHTML = rowsWithMeta.length ? rowsWithMeta.map(({ r, deltas, deltaVal }) => {
+      const parts = partBadges(r, deltas);
       const deltaBadge = deltaVal !== null
         ? `<span class="text-[11px] font-semibold ${deltaVal > 0 ? 'text-rose-600' : 'text-emerald-700'}">${deltaVal > 0 ? '+' : ''}${deltaVal}</span>`
         : '';
@@ -675,11 +670,14 @@ export function render() {
             <button type="button" data-del="${esc(r.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบบันทึก ${esc(fmtDate(r.date))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
           </div>
           <div class="tm-swipe-card tm-swipe-card--stack !p-2.5 space-y-1.5">
-            <div class="flex flex-wrap items-center gap-2 min-w-0">
-              <span class="font-bold text-slate-800">${esc(fmtDate(r.date))}</span>
-              ${typeof r.weight === 'number' ? `<span class="inline-flex items-center gap-1 rounded-md bg-sky-soft/70 px-2 py-0.5 font-bold text-blue-700">${r.weight} กก.${deltaBadge ? ` ${deltaBadge}` : ''}</span>` : ''}
+            <div class="flex flex-wrap items-center justify-between gap-2 min-w-0">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="font-bold text-slate-800">${esc(fmtDate(r.date))}</span>
+                ${typeof r.weight === 'number' ? `<span class="inline-flex items-center gap-1 rounded-md bg-sky-soft/70 px-2 py-0.5 font-bold text-blue-700">${r.weight} กก.${deltaBadge ? ` ${deltaBadge}` : ''}</span>` : ''}
+              </div>
+              <button type="button" data-b-edit="${esc(r.id)}" class="chip bg-slate-100 hover:bg-sky-soft text-slate-700 text-[11px] min-h-[36px] px-2.5 shrink-0" aria-label="แก้ไขบันทึก ${esc(fmtDate(r.date))}">${iconSvg('edit-square', { size: 13 })} แก้ไข</button>
             </div>
-            ${parts.length ? `<div class="grid grid-cols-3 gap-1.5 text-[11px] text-slate-600">${parts.map(([lbl, val]) => `<div class="rounded-lg bg-white/80 px-2 py-1 flex items-center justify-between gap-1 border border-slate-100"><span class="text-slate-500">${lbl}</span><b class="text-slate-800">${val}</b></div>`).join('')}</div>` : ''}
+            ${parts.length ? `<div class="grid grid-cols-3 gap-1.5 text-[11px] text-slate-600">${parts.map(([lbl, val, d]) => `<div class="rounded-lg bg-white/80 px-2 py-1 flex items-center justify-between gap-1 border border-slate-100"><span class="text-slate-500">${lbl}</span><b class="text-slate-800">${val}${deltaTag(d)}</b></div>`).join('')}</div>` : ''}
             ${r.note ? `<p class="text-[11px] text-slate-500">${esc(r.note)}</p>` : ''}
           </div>
         </div>`;

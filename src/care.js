@@ -32,6 +32,7 @@ const DAILY_PET_CARE = [
 const pendingPetCare = new Set();
 
 let root, petFormDirty = false, editingSxId = null, activeCareTab = 'care';
+let editingWeightDate = null, confirmDeleteWeightDate = null;
 let labFeature = null, labMountPromise = null;
 let petFoodScanModal = null;
 let petSxDraft = Object.fromEntries(PET_SYMPTOMS.map(([k]) => [k, 0]));
@@ -53,12 +54,15 @@ export function resetCareState() {
   modal?.close();
   petFormDirty = false;
   editingSxId = null;
+  editingWeightDate = null;
+  confirmDeleteWeightDate = null;
   activeCareTab = 'care';
   pendingPetCare.clear();
   careSubmitLock.clear();
   petSxDraft = Object.fromEntries(PET_SYMPTOMS.map(([k]) => [k, 0]));
   if (root?.isConnected) {
     petFormDirty = false;
+    resetPetWeightForm();
     resetPetSymptomForm();
     renderAll();
     ['#pet-food-name', '#pet-food-grams', '#pet-food-kcal', '#pet-food-notes']
@@ -106,19 +110,35 @@ export function mountCare(el) {
   <div id="care-panel-care" class="lg:col-span-2 grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
     <section class="card space-y-4">
       <details id="pet-profile-edit" class="tm-details rounded-2xl border border-slate-200 bg-slate-50/70 p-3" open>
-        <summary class="tm-details-summary cursor-pointer text-xs font-semibold text-slate-700 select-none"><span>ข้อมูลน้องและบันทึกน้ำหนัก</span>${detailsToggleHtml({ compact: true })}</summary>
+        <summary class="tm-details-summary cursor-pointer text-xs font-semibold text-slate-700 select-none"><span>ข้อมูลพื้นฐานน้อง</span>${detailsToggleHtml({ compact: true })}</summary>
         <div class="mt-3 space-y-3">
           <div class="grid sm:grid-cols-2 gap-3">
             <div><label class="lbl" for="pet-name">ชื่อน้อง *</label><input id="pet-name" class="input" placeholder="ชื่อน้อง"></div>
             <div><label class="lbl" for="pet-kind">พันธุ์ / ชนิด</label><input id="pet-kind" class="input" placeholder="เช่น ชิวาวา, แมวส้ม"></div>
             <div><label class="lbl" for="pet-birth">วันเกิด</label><input id="pet-birth" type="date" class="input"></div>
-            <div><label class="lbl" for="pet-weight">น้ำหนัก (kg) *</label><input id="pet-weight" type="number" min="0.1" step="0.1" class="input" placeholder="เช่น 4.5"></div>
-            <div class="sm:col-span-2"><label class="lbl" for="pet-life">ช่วงวัยและกิจกรรม</label><select id="pet-life" class="input"><option value="neutered">โตเต็มวัย ทำหมัน</option><option value="intact">โตเต็มวัย ยังไม่ทำหมัน</option><option value="inactive">กิจกรรมน้อย/น้ำหนักขึ้นง่าย</option><option value="puppy-young">ลูกสุนัขอายุต่ำกว่า 4 เดือน</option><option value="puppy-old">ลูกสุนัข 4 เดือนขึ้นไป</option></select></div>
+            <div><label class="lbl" for="pet-life">ช่วงวัยและกิจกรรม</label><select id="pet-life" class="input"><option value="neutered">โตเต็มวัย ทำหมัน</option><option value="intact">โตเต็มวัย ยังไม่ทำหมัน</option><option value="inactive">กิจกรรมน้อย/น้ำหนักขึ้นง่าย</option><option value="puppy-young">ลูกสุนัขอายุต่ำกว่า 4 เดือน</option><option value="puppy-old">ลูกสุนัข 4 เดือนขึ้นไป</option></select></div>
           </div>
-          <button id="pet-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึก</button>
+          <p id="pet-profile-weight-hint" class="text-[11px] text-slate-500">การแก้ไขข้อมูลพื้นฐานจะไม่กระทบประวัติน้ำหนักที่บันทึกไว้</p>
+          <button id="pet-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกข้อมูลพื้นฐาน</button>
         </div>
       </details>
-      <div class="rounded-xl border border-slate-200 p-3"><h3 class="font-semibold text-slate-800">แนวโน้มน้ำหนัก</h3><p class="text-xs text-slate-500">บันทึกน้ำหนักได้วันละครั้ง กราฟจะเก็บประวัติไว้กับโปรไฟล์น้อง</p><div id="pet-weight-chart" class="mt-2 overflow-x-auto tabular-nums"></div></div>
+
+      <div id="pet-weight-card" class="rounded-xl border border-slate-200 p-3 space-y-3">
+        <div>
+          <h3 class="font-semibold text-slate-800">น้ำหนักและประวัติย้อนหลัง</h3>
+          <p class="text-xs text-slate-500">เพิ่มหรือแก้ไขน้ำหนักย้อนหลังได้ตามวันที่ โดยแสดงผลเปรียบเทียบจากครั้งก่อนหน้าอัตโนมัติ</p>
+        </div>
+        <div class="grid sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
+          <div><label class="lbl" for="pet-weight-date">วันที่ชั่ง</label><input id="pet-weight-date" type="date" class="input"></div>
+          <div><label class="lbl" for="pet-weight">น้ำหนัก (kg) *</label><input id="pet-weight" type="number" min="0.1" step="0.1" inputmode="decimal" class="input" placeholder="เช่น 4.5"></div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" id="pet-weight-cancel" class="btn btn-ghost btn-sm hidden">ยกเลิก</button>
+            <button type="button" id="pet-weight-save" class="btn btn-primary btn-sm">${iconSvg('check', { size: 14 })} บันทึกน้ำหนัก</button>
+          </div>
+        </div>
+        <div id="pet-weight-chart" class="overflow-x-auto tabular-nums"></div>
+        <div id="pet-weight-list" class="space-y-1.5 text-sm"></div>
+      </div>
     </section>
 
     <section class="card space-y-3">
@@ -198,6 +218,10 @@ export function mountCare(el) {
     else setCareTab('care');
   });
   $r('#pet-save').onclick = savePet;
+  $r('#pet-weight-date').value = localDateStr();
+  $r('#pet-weight-save').addEventListener('click', savePetWeightEntry);
+  $r('#pet-weight-cancel').addEventListener('click', resetPetWeightForm);
+  $r('#pet-weight-list').addEventListener('click', onPetWeightListClick);
   $r('#pet-food-save').onclick = savePetFood;
   $r('#pet-food-scan').addEventListener('change', onScanPetFood);
   $r('#pet-food-presets').addEventListener('click', e => {
@@ -217,7 +241,8 @@ export function mountCare(el) {
     renderPetEstimate();
     $r('#pet-food-grams').focus();
   });
-  ['#pet-name', '#pet-kind', '#pet-birth', '#pet-weight', '#pet-life'].forEach(sel => $r(sel).addEventListener('input', () => { petFormDirty = true; renderPetEstimate(); }));
+  ['#pet-name', '#pet-kind', '#pet-birth', '#pet-life'].forEach(sel => $r(sel).addEventListener('input', () => { petFormDirty = true; renderPetEstimate(); }));
+  $r('#pet-weight').addEventListener('input', renderPetEstimate);
   $r('#pet-food-kcal').addEventListener('input', renderPetEstimate);
   $r('#pet-sx-date').value = localDateStr();
   $r('#pet-sx-save').addEventListener('click', savePetSymptom);
@@ -267,6 +292,9 @@ export function ensureLabMounted() {
 export function resetCareToToday() {
   if (root && $r('#pet-sx-date') && !editingSxId) {
     $r('#pet-sx-date').value = localDateStr();
+  }
+  if (root && $r('#pet-weight-date') && !editingWeightDate) {
+    $r('#pet-weight-date').value = localDateStr();
   }
   labFeature?.resetLabToToday?.();
 }
@@ -527,6 +555,66 @@ async function onScanPetFood(e) {
   }
 }
 
+export function validatePetWeight(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0 || n >= 1000) return null;
+  return Math.round(n * 100) / 100;
+}
+
+export function getNormalizedPetWeightHistory(profile) {
+  const real = (Array.isArray(profile?.weightHistory) ? profile.weightHistory : [])
+    .filter(x => x && typeof x.date === 'string' && isValidCalendarDate(x.date) && validatePetWeight(x.weightKg) !== null)
+    .map(x => ({ date: x.date, weightKg: validatePetWeight(x.weightKg) }));
+  if (real.length) {
+    const byDate = new Map();
+    for (const item of real) byDate.set(item.date, item);
+    return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+  const legacyWeight = validatePetWeight(profile?.weightKg);
+  if (legacyWeight !== null) {
+    const stamp = profile?.updatedAt?.toDate?.() || profile?.updatedAt;
+    const date = stamp instanceof Date && !Number.isNaN(stamp.getTime()) ? localDateStr(stamp) : localDateStr();
+    return [{ date, weightKg: legacyWeight, synthetic: true }];
+  }
+  return [];
+}
+
+export function upsertPetWeightEntry(history, date, weightKg) {
+  const cleanWeight = validatePetWeight(weightKg);
+  if (!isValidCalendarDate(date) || cleanWeight === null) return Array.isArray(history) ? [...history] : [];
+  const byDate = new Map();
+  for (const x of (Array.isArray(history) ? history : [])) {
+    if (x && !x.synthetic && typeof x.date === 'string' && isValidCalendarDate(x.date)) {
+      const w = validatePetWeight(x.weightKg);
+      if (w !== null) byDate.set(x.date, { date: x.date, weightKg: w });
+    }
+  }
+  byDate.set(date, { date, weightKg: cleanWeight });
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-365);
+}
+
+export function removePetWeightEntry(history, date) {
+  return (Array.isArray(history) ? history : [])
+    .filter(x => x && !x.synthetic && typeof x.date === 'string' && isValidCalendarDate(x.date) && x.date !== date && validatePetWeight(x.weightKg) !== null)
+    .map(x => ({ date: x.date, weightKg: validatePetWeight(x.weightKg) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function resetPetWeightForm() {
+  editingWeightDate = null;
+  confirmDeleteWeightDate = null;
+  const dateEl = $r('#pet-weight-date');
+  const weightEl = $r('#pet-weight');
+  const saveEl = $r('#pet-weight-save');
+  const cancelEl = $r('#pet-weight-cancel');
+  if (dateEl) dateEl.value = localDateStr();
+  if (weightEl) weightEl.value = '';
+  if (saveEl) saveEl.innerHTML = `${iconSvg('check', { size: 14 })} บันทึกน้ำหนัก`;
+  if (cancelEl) cancelEl.classList.add('hidden');
+  renderPetEstimate();
+}
+
 export function buildPetProfilePayload({ name, kind = '', birthDate = null, weightKg, weightHistory = [], lifeStage = 'neutered', isCreate = false, now = new Date() }) {
   const data = {
     name,
@@ -546,26 +634,36 @@ async function savePet() {
   const epoch = getAuthEpoch();
   if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
   const name = $r('#pet-name').value.trim();
-  const weight = num('pet-weight');
   const birthDate = $r('#pet-birth').value || null;
-  if (!name || weight === null || !Number.isFinite(weight) || weight <= 0 || weight >= 1000) {
-    return toast('กรอกชื่อน้องและน้ำหนัก (มากกว่า 0 กก.) ให้ถูกต้องก่อนค่ะ', 'err');
-  }
+  if (!name) return toast('กรอกชื่อน้องก่อนค่ะ', 'err');
   if (birthDate && !isValidCalendarDate(birthDate)) return toast('กรุณาระบุวันเกิดให้ถูกต้อง', 'err');
   const old = (state.petProfiles || [])[0];
-  const today = localDateStr();
-  const history = (old?.weightHistory || [])
-    .filter(x => x && typeof x.date === 'string' && Number.isFinite(Number(x.weightKg)))
-    .map(x => ({ date: x.date, weightKg: Number(x.weightKg) }));
-  const sameDay = history.findIndex(x => x.date === today);
-  if (sameDay >= 0) history[sameDay] = { date: today, weightKg: weight };
-  else history.push({ date: today, weightKg: weight });
-  history.sort((a, b) => a.date.localeCompare(b.date));
+  let weightKg = validatePetWeight(old?.weightKg);
+  let history = getNormalizedPetWeightHistory(old).filter(x => !x.synthetic);
+  if (!old) {
+    const initialWeight = validatePetWeight($r('#pet-weight').value);
+    if (initialWeight === null) {
+      $r('#pet-weight')?.focus();
+      return toast('กรอกน้ำหนักเริ่มต้นของน้อง (มากกว่า 0 กก.) ก่อนสร้างโปรไฟล์ค่ะ', 'err');
+    }
+    const rawDate = $r('#pet-weight-date').value || localDateStr();
+    if (!isValidCalendarDate(rawDate)) return toast('กรุณาระบุวันที่ชั่งให้ถูกต้อง', 'err');
+    if (rawDate > localDateStr()) return toast('ไม่สามารถบันทึกน้ำหนักในอนาคตได้', 'err');
+    weightKg = initialWeight;
+    history = upsertPetWeightEntry([], rawDate, initialWeight);
+  } else if (weightKg === null) {
+    const latest = history[history.length - 1];
+    weightKg = latest ? latest.weightKg : validatePetWeight($r('#pet-weight').value);
+    if (weightKg === null) {
+      $r('#pet-weight')?.focus();
+      return toast('กรอกน้ำหนัก (มากกว่า 0 กก.) ให้ถูกต้องก่อนค่ะ', 'err');
+    }
+  }
   const payload = buildPetProfilePayload({
     name,
     kind: $r('#pet-kind').value,
     birthDate,
-    weightKg: weight,
+    weightKg,
     weightHistory: history,
     lifeStage: $r('#pet-life').value,
     isCreate: !old
@@ -578,7 +676,7 @@ async function savePet() {
       else await createPetRecord(uid, 'pet_profiles', payload);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       petFormDirty = false;
-      toast('บันทึกข้อมูลและน้ำหนักแล้ว');
+      toast(old ? 'บันทึกข้อมูลพื้นฐานน้องแล้ว' : 'สร้างโปรไฟล์และบันทึกน้ำหนักเริ่มต้นแล้ว');
     } catch (e) {
       if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
     } finally {
@@ -586,26 +684,160 @@ async function savePet() {
     }
   });
 }
+
+async function savePetWeightEntry() {
+  if (guardPreviewWrite('การบันทึกน้ำหนักสัตว์เลี้ยง')) return;
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+  const old = (state.petProfiles || [])[0];
+  if (!old) {
+    $r('#pet-name')?.focus();
+    return toast('กรุณาบันทึกข้อมูลพื้นฐานน้องก่อนเพิ่มประวัติน้ำหนักค่ะ', 'err');
+  }
+  const date = $r('#pet-weight-date').value;
+  if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ชั่งให้ถูกต้อง', 'err');
+  if (date > localDateStr()) return toast('ไม่สามารถบันทึกน้ำหนักในอนาคตได้', 'err');
+  const weight = validatePetWeight($r('#pet-weight').value);
+  if (weight === null) return toast('กรอกน้ำหนัก (มากกว่า 0 กก.) ให้ถูกต้องก่อนค่ะ', 'err');
+
+  const existingReal = getNormalizedPetWeightHistory(old).filter(x => !x.synthetic);
+  if (editingWeightDate && editingWeightDate !== date && existingReal.some(x => x.date === date)) {
+    return toast(`มีประวัติน้ำหนักวันที่ ${fmtDate(date)} อยู่แล้ว กรุณาแก้ไขรายการนั้นแทน`, 'err');
+  }
+  const baseHistory = editingWeightDate && editingWeightDate !== date
+    ? removePetWeightEntry(existingReal, editingWeightDate)
+    : existingReal;
+  const nextHistory = upsertPetWeightEntry(baseHistory, date, weight);
+  const latestWeight = nextHistory[nextHistory.length - 1]?.weightKg ?? weight;
+  const payload = {
+    weightKg: latestWeight,
+    weightHistory: nextHistory,
+    updatedAt: new Date()
+  };
+  const saveBtn = $r('#pet-weight-save');
+  await careSubmitLock.run('save-pet-weight', async () => {
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await recordRepository.update(uid, 'pet_profiles', old.id, payload);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      const wasEdit = Boolean(editingWeightDate);
+      resetPetWeightForm();
+      toast(wasEdit ? 'แก้ไขประวัติน้ำหนักแล้ว' : 'บันทึกน้ำหนักแล้ว');
+    } catch (e) {
+      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
+}
+
+async function onPetWeightListClick(e) {
+  const editBtn = e.target.closest('[data-pw-edit]');
+  if (editBtn) {
+    const targetDate = editBtn.dataset.pwEdit;
+    const p = (state.petProfiles || [])[0];
+    const row = getNormalizedPetWeightHistory(p).find(x => x.date === targetDate && !x.synthetic);
+    if (!row) return;
+    editingWeightDate = row.date;
+    confirmDeleteWeightDate = null;
+    $r('#pet-weight-date').value = row.date;
+    $r('#pet-weight').value = String(row.weightKg);
+    $r('#pet-weight-save').innerHTML = `${iconSvg('save', { size: 14 })} บันทึกการแก้ไข`;
+    $r('#pet-weight-cancel').classList.remove('hidden');
+    $r('#pet-weight').focus();
+    renderPetWeight();
+    return;
+  }
+  const delBtn = e.target.closest('[data-pw-del]');
+  if (delBtn) {
+    confirmDeleteWeightDate = delBtn.dataset.pwDel;
+    renderPetWeight();
+    return;
+  }
+  const cancelBtn = e.target.closest('[data-pw-del-cancel]');
+  if (cancelBtn) {
+    confirmDeleteWeightDate = null;
+    renderPetWeight();
+    return;
+  }
+  const confirmBtn = e.target.closest('[data-pw-del-confirm]');
+  if (confirmBtn) {
+    if (guardPreviewWrite('การลบประวัติน้ำหนักสัตว์เลี้ยง')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+    const old = (state.petProfiles || [])[0];
+    if (!old) return;
+    const targetDate = confirmBtn.dataset.pwDelConfirm;
+    const existingReal = getNormalizedPetWeightHistory(old).filter(x => !x.synthetic);
+    if (existingReal.length <= 1) {
+      confirmDeleteWeightDate = null;
+      renderPetWeight();
+      return toast('ต้องเหลือประวัติน้ำหนักอย่างน้อย 1 รายการ (สามารถกดแก้ไขเพื่อปรับค่าแทนได้)', 'err');
+    }
+    const nextHistory = removePetWeightEntry(existingReal, targetDate);
+    if (!nextHistory.length) return;
+    const latestWeight = nextHistory[nextHistory.length - 1].weightKg;
+    await careSubmitLock.run(`del-pet-weight:${targetDate}`, async () => {
+      confirmBtn.disabled = true;
+      try {
+        await recordRepository.update(uid, 'pet_profiles', old.id, {
+          weightKg: latestWeight,
+          weightHistory: nextHistory,
+          updatedAt: new Date()
+        });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        if (editingWeightDate === targetDate) resetPetWeightForm();
+        confirmDeleteWeightDate = null;
+        toast('ลบประวัติน้ำหนักแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (confirmBtn?.isConnected) confirmBtn.disabled = false;
+      }
+    });
+  }
+}
+
 const ageText=birthDate=>{if(!birthDate)return 'ไม่ระบุวันเกิด';const b=d(birthDate),now=d(localDateStr());if(b>now)return 'วันเกิดอยู่ในอนาคต';let years=now.getFullYear()-b.getFullYear(),months=now.getMonth()-b.getMonth();if(now.getDate()<b.getDate())months--;if(months<0){years--;months+=12;}return years?`${years} ปี ${months} เดือน`:`${Math.max(0,months)} เดือน`;};
-function renderPet(){const p=(state.petProfiles||[])[0];const editBox=$r('#pet-profile-edit');if(p&&!petFormDirty){$r('#pet-name').value=p.name||'';$r('#pet-kind').value=p.kind||'';$r('#pet-birth').value=p.birthDate||'';$r('#pet-weight').value=p.weightKg||'';$r('#pet-life').value=p.lifeStage||'neutered';}if(editBox&&!petFormDirty)editBox.open=!p;renderPetEstimate();}
+function renderPet() {
+  const p = (state.petProfiles || [])[0];
+  const editBox = $r('#pet-profile-edit');
+  if (p && !petFormDirty) {
+    $r('#pet-name').value = p.name || '';
+    $r('#pet-kind').value = p.kind || '';
+    $r('#pet-birth').value = p.birthDate || '';
+    $r('#pet-life').value = p.lifeStage || 'neutered';
+  }
+  const hint = $r('#pet-profile-weight-hint');
+  if (hint) {
+    hint.textContent = p
+      ? 'การแก้ไขข้อมูลพื้นฐานจะไม่กระทบประวัติน้ำหนักที่บันทึกไว้'
+      : 'กรอกน้ำหนักเริ่มต้นในกล่อง “น้ำหนักและประวัติย้อนหลัง” ด้านล่างก่อนกดบันทึก';
+  }
+  const saveBtn = $r('#pet-save');
+  if (saveBtn) {
+    saveBtn.innerHTML = p
+      ? `${iconSvg('save', { size: 15 })} บันทึกข้อมูลพื้นฐาน`
+      : `${iconSvg('save', { size: 15 })} สร้างโปรไฟล์น้อง`;
+  }
+  if (editBox && !petFormDirty) editBox.open = !p;
+  renderPetEstimate();
+}
 function renderPetWeight() {
   const p = (state.petProfiles || [])[0];
   const chart = $r('#pet-weight-chart');
+  const list = $r('#pet-weight-list');
   if (!p) {
     chart.innerHTML = '<p class="text-xs text-slate-500">เพิ่มข้อมูลน้องก่อนเพื่อเริ่มบันทึกน้ำหนัก</p>';
+    if (list) list.innerHTML = '';
     return;
   }
-  let rows = (p.weightHistory || [])
-    .filter(x => x && typeof x.date === 'string' && Number.isFinite(Number(x.weightKg)))
-    .map(x => ({ date: x.date, weightKg: Number(x.weightKg) }));
-  if (!rows.length && Number(p.weightKg) > 0) {
-    const stamp = p.updatedAt?.toDate?.() || p.updatedAt;
-    const date = stamp instanceof Date && !Number.isNaN(stamp.getTime()) ? localDateStr(stamp) : localDateStr();
-    rows = [{ date, weightKg: Number(p.weightKg) }];
-  }
-  rows.sort((a, b) => a.date.localeCompare(b.date));
+  const rows = getNormalizedPetWeightHistory(p);
   if (!rows.length) {
     chart.innerHTML = '<p class="text-xs text-slate-500">ยังไม่มีข้อมูลน้ำหนัก</p>';
+    if (list) list.innerHTML = '';
     return;
   }
   const palette = getChartPalette();
@@ -630,6 +862,44 @@ function renderPetWeight() {
   });
   chart.innerHTML = `<div class="overflow-x-auto"><div class="max-w-3xl">${svg}</div></div>`;
   bindChartInspector(chart, { hint: 'แตะจุดบนกราฟเพื่อดูวันที่และน้ำหนัก' });
+
+  if (!list) return;
+  const isLegacyOnly = rows.length === 1 && rows[0].synthetic;
+  if (isLegacyOnly) {
+    list.innerHTML = `<div class="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+      น้ำหนักปัจจุบันจากโปรไฟล์เดิม: <b class="tabular-nums">${esc(rows[0].weightKg)} กก.</b> (บันทึกน้ำหนักด้านบนเพื่อเริ่มเก็บประวัติรายวัน)
+    </div>`;
+    return;
+  }
+  const desc = rows.slice().reverse();
+  list.innerHTML = desc.map((r, i) => {
+    const prev = desc[i + 1];
+    const delta = prev ? Math.round((r.weightKg - prev.weightKg) * 100) / 100 : null;
+    const deltaHtml = delta === null
+      ? ''
+      : delta === 0
+        ? '<span class="text-[11px] text-slate-500 tabular-nums">คงที่</span>'
+        : `<span class="text-[11px] tabular-nums ${delta > 0 ? 'text-amber-700' : 'text-emerald-700'}">${delta > 0 ? '+' : ''}${delta} กก.</span>`;
+    const isEditing = editingWeightDate === r.date;
+    const isConfirmDel = confirmDeleteWeightDate === r.date;
+    return `<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border ${isEditing ? 'border-brand bg-sky-soft/40' : 'border-slate-200 bg-slate-50/60'} px-2.5 py-2">
+      <div class="flex items-center gap-2 min-w-0 tabular-nums">
+        <span class="font-medium text-slate-700 text-xs">${esc(fmtDate(r.date))}</span>
+        <b class="text-slate-900 text-sm">${esc(r.weightKg)} กก.</b>
+        ${deltaHtml}
+      </div>
+      <div class="flex items-center gap-1.5">
+        ${isConfirmDel ? `
+          <span class="text-[11px] text-rose-700">ยืนยันลบ?</span>
+          <button type="button" data-pw-del-confirm="${esc(r.date)}" class="btn btn-danger btn-sm !py-1 !px-2 text-[11px]">ลบ</button>
+          <button type="button" data-pw-del-cancel class="btn btn-ghost btn-sm !py-1 !px-2 text-[11px]">ยกเลิก</button>
+        ` : `
+          <button type="button" data-pw-edit="${esc(r.date)}" class="tm-row-action-btn" aria-label="แก้ไขน้ำหนัก ${esc(fmtDate(r.date))}">${iconSvg('edit-square', { size: 14 })}<span>แก้ไข</span></button>
+          <button type="button" data-pw-del="${esc(r.date)}" class="tm-row-action-btn is-del" aria-label="ลบน้ำหนัก ${esc(fmtDate(r.date))}">${iconSvg('trash', { size: 14 })}<span>ลบ</span></button>
+        `}
+      </div>
+    </div>`;
+  }).join('');
 }
 function renderPetEstimate(){const p=(state.petProfiles||[])[0],weight=num('pet-weight')??p?.weightKg;if(!weight){$r('#pet-profile').textContent='เพิ่มข้อมูลน้องและน้ำหนักเพื่อประเมินพลังงานต่อวัน';$r('#pet-calorie-estimate').textContent='';return;}const name=$r('#pet-name').value.trim()||p?.name||'น้อง',kind=$r('#pet-kind').value.trim()||p?.kind||'ไม่ระบุพันธุ์',birth=$r('#pet-birth').value||p?.birthDate||null;const factors={neutered:1.5,intact:1.7,inactive:1.1,'puppy-young':3,'puppy-old':2};const factor=factors[$r('#pet-life').value]||1.5,rer=70*Math.pow(weight,.75),min=Math.round(rer*factor*.9),max=Math.round(rer*factor*1.1),kcal100=num('pet-food-kcal');const grams=kcal100>0?` · เมื่ออาหารนี้ให้ ${kcal100} kcal/100g: ประมาณ ${Math.round(min*100/kcal100)}–${Math.round(max*100/kcal100)} g/วัน`:'';$r('#pet-profile').textContent=`${name} · ${kind} · วันเกิด ${birth||'ไม่ระบุ'} (${ageText(birth)}) · ${weight} kg`;$r('#pet-calorie-estimate').textContent=`พลังงานเริ่มต้นประเมิน ${min}–${max} kcal/วัน (RER ${Math.round(rer)} × ปัจัย ${factor}; ปรับตามคำแนะนำสัตวแพทย์)${grams}`;}
 export function buildPetFoodPayload({ petId, date = localDateStr(), name, grams, kcalPer100 = null, allergy = 'unknown', note = '', now = new Date() }) {

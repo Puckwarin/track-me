@@ -7,7 +7,7 @@ import { $, esc, fmtDate, isValidCalendarDate, localDateStr, daysBetween, addDay
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
 import { bindSwipeRows } from './ui.js';
-import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
+import { periodStats, predictPeriodEndDate, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
 import { createSubmitLock } from './batch.js';
 import {
   getScopedPeriodDismissed,
@@ -16,7 +16,7 @@ import {
   setScopedPeriodNotified
 } from './storageIsolation.js';
 
-export { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays };
+export { periodStats, predictPeriodEndDate, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays };
 
 const recordRepository = createRecordRepository(firestoreRecordStore);
 const periodSubmitLock = createSubmitLock();
@@ -343,13 +343,32 @@ function periodDays() {
   const set = new Set(), today = localDateStr();
   state.period.forEach(p => {
     if (!p.start) return;
-    const end = p.end || (daysBetween(p.start, today) > 9 ? addDays(p.start, 9) : today);   // ยังไม่ระบุวันสิ้นสุด: ไฮไลต์ถึงวันนี้ (สูงสุด 10 วัน)
-    for (let d = p.start; d <= end && set.size < 5000; d = addDays(d, 1)) set.add(d);
+    if (p.end && p.end >= p.start) {
+      for (let d = p.start; d <= p.end && set.size < 5000; d = addDays(d, 1)) set.add(d);
+    } else {
+      const pred = predictPeriodEndDate(p, state.period);
+      const maxOpenEnd = pred.predictedEnd && pred.predictedEnd < today ? pred.predictedEnd : today;
+      const cappedEnd = daysBetween(p.start, maxOpenEnd) > 9 ? addDays(p.start, 9) : maxOpenEnd;
+      const actualUntil = cappedEnd < p.start ? p.start : cappedEnd;
+      for (let d = p.start; d <= actualUntil && set.size < 5000; d = addDays(d, 1)) set.add(d);
+    }
   });
   return set;
 }
 function predictedDays() {
   const s = periodStats(state.period), set = new Set();
+  const actual = periodDays();
+  // 1) คาดการณ์วันสิ้นสุดของรอบปัจจุบันที่ยังไม่ระบุวันสิ้นสุด (แยกจากวันจริงบนปฏิทิน)
+  for (const p of state.period || []) {
+    if (!p?.start || p.end) continue;
+    const pred = predictPeriodEndDate(p, state.period);
+    if (pred.predictedEnd && pred.predictedEnd >= p.start) {
+      for (let d = p.start; d <= pred.predictedEnd && set.size < 5000; d = addDays(d, 1)) {
+        if (!actual.has(d)) set.add(d);
+      }
+    }
+  }
+  // 2) คาดการณ์รอบเดือนถัดไป
   if (s?.next) for (let i = 0; i < (s.avgDur || 5); i++) set.add(addDays(s.next, i));
   return set;
 }
@@ -422,9 +441,12 @@ export function render() {
   const desc = state.period.slice().sort((a, b) => b.start.localeCompare(a.start));
   $('#p-body', root).innerHTML = desc.length ? desc.map((p, i) => {
     const older = desc[i + 1];
-    const endCell = p.end ? esc(fmtDate(p.end)) : `<button type="button" data-end="${esc(p.id)}" class="chip period-end-chip min-h-[44px]">หมดวันนี้</button>`;
+    const pred = !p.end ? predictPeriodEndDate(p, state.period) : null;
+    const endCell = p.end
+      ? `<span class="text-slate-800">${esc(fmtDate(p.end))}</span>`
+      : `<div class="space-y-1"><div class="flex flex-wrap items-center gap-1.5"><button type="button" data-end="${esc(p.id)}" class="chip period-end-chip min-h-[44px]">หมดวันนี้</button>${pred?.predictedEnd ? `<span class="text-[11px] text-pink-700 font-medium">คาดการณ์ ~${esc(fmtDate(pred.predictedEnd))}</span>` : ''}</div></div>`;
     return `<tr class="period-table-row"><td class="p-3 font-medium whitespace-nowrap">${esc(fmtDate(p.start))}</td><td class="p-3 text-slate-600 whitespace-nowrap">${endCell}</td>
-      <td class="p-3 text-right text-slate-600">${p.end ? daysBetween(p.start, p.end) + 1 : '—'}</td><td class="p-3 text-right text-slate-600">${older ? daysBetween(older.start, p.start) : '—'}</td>
+      <td class="p-3 text-right text-slate-600">${p.end ? daysBetween(p.start, p.end) + 1 : (pred?.predictedDurationDays ? `<span class="text-pink-700 text-xs">~${pred.predictedDurationDays}</span>` : '—')}</td><td class="p-3 text-right text-slate-600">${older ? daysBetween(older.start, p.start) : '—'}</td>
       <td class="p-3 text-xs text-slate-500">${esc([p.flow, p.note].filter(Boolean).join(' · '))}</td>
       <td class="p-3 text-center whitespace-nowrap"><div class="inline-flex items-center justify-center gap-1"><button type="button" data-edit="${esc(p.id)}" class="tm-row-action-btn" aria-label="แก้ไขบันทึกประจำเดือน ${esc(fmtDate(p.start))}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button><button type="button" data-del="${esc(p.id)}" class="tm-row-action-btn is-del" aria-label="ลบบันทึกประจำเดือน ${esc(fmtDate(p.start))}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button></div></td></tr>`;
   }).join('') : '<tr><td colspan="6" class="p-5 text-center text-slate-500 text-xs">ยังไม่มีข้อมูลประจำเดือน — เพิ่มวันแรกที่มาด้านบนได้เลย</td></tr>';
@@ -434,7 +456,10 @@ export function render() {
   if (mobileList) {
     mobileList.innerHTML = desc.length ? desc.map((p, i) => {
       const older = desc[i + 1];
-      const dur = p.end ? `${daysBetween(p.start, p.end) + 1} วัน` : 'ยังไม่สิ้นสุด';
+      const pred = !p.end ? predictPeriodEndDate(p, state.period) : null;
+      const dur = p.end
+        ? `${daysBetween(p.start, p.end) + 1} วัน`
+        : (pred?.predictedEnd ? `ยังไม่สิ้นสุด (คาดการณ์หมด ~${fmtDate(pred.predictedEnd)} · ${pred.predictedDurationDays} วัน)` : 'ยังไม่สิ้นสุด');
       const cycle = older ? `รอบ ${daysBetween(older.start, p.start)} วัน` : '';
       const meta = [p.flow ? `ปริมาณ ${p.flow}` : '', p.note].filter(Boolean).join(' · ');
       return `
@@ -447,7 +472,7 @@ export function render() {
             <div class="min-w-0 flex-1 space-y-0.5">
               <div class="flex flex-wrap items-center gap-1.5">
                 <b class="text-sm text-slate-800">${esc(fmtDate(p.start))}</b>
-                <span class="text-slate-500">– ${p.end ? esc(fmtDate(p.end)) : 'ปัจจุบัน'}</span>
+                <span class="text-slate-500">– ${p.end ? esc(fmtDate(p.end)) : (pred?.predictedEnd ? `<span class="text-pink-700">คาดการณ์ ~${esc(fmtDate(pred.predictedEnd))}</span>` : 'ปัจจุบัน')}</span>
               </div>
               <p class="text-[11px] text-slate-500">${esc([dur, cycle, meta].filter(Boolean).join(' · '))}</p>
             </div>
@@ -461,8 +486,12 @@ export function render() {
   const s = periodStats(state.period), box = $('#p-stats', root);
   if (!s) box.innerHTML = '<p class="text-xs text-slate-500">บันทึกอย่างน้อย 2 รอบเพื่อดูสถิติ</p>';
   else {
+    const latestRec = desc[0];
+    const openPred = latestRec && !latestRec.end ? predictPeriodEndDate(latestRec, state.period) : null;
     const row = (a, b) => `<div class="flex justify-between gap-2"><span>${a}</span><b>${b}</b></div>`;
-    box.innerHTML = row('ครั้งล่าสุด', esc(fmtDate(s.lastStart))) + row('ผ่านมาแล้ว', daysBetween(s.lastStart, localDateStr()) + ' วัน') +
+    box.innerHTML = row('ครั้งล่าสุด', esc(fmtDate(s.lastStart))) +
+      (openPred?.predictedEnd ? row(`คาดว่าสิ้นสุด (${openPred.source === 'history' ? 'จากประวัติ' : 'ค่าเริ่มต้น'})`, `<span class="text-pink-700">~ ${esc(fmtDate(openPred.predictedEnd))} (${openPred.predictedDurationDays} วัน)</span>`) : '') +
+      row('ผ่านมาแล้ว', daysBetween(s.lastStart, localDateStr()) + ' วัน') +
       row('รอบเฉลี่ย', s.avgCycle ? s.avgCycle + ' วัน' : '—') + row('มาเฉลี่ย', s.avgDur ? s.avgDur + ' วัน' : '—') +
       row('คาดว่ารอบหน้า', s.next ? '~ ' + esc(fmtDate(s.next)) : '—') + row('จำนวนรอบที่บันทึก', s.count);
   }
@@ -506,7 +535,13 @@ function openPeriodEditModal(record) {
         </div>
         <div><label class="lbl" for="pm-note">หมายเหตุ</label><input id="pm-note" class="input" placeholder="เช่น มาช้ากว่าปกติ" value="${esc(record.note || '')}"></div>
       </div>
-      <p id="pm-duration-preview" class="text-xs text-slate-600 tabular-nums">${esc(initDurText)}</p>
+      <div class="space-y-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11px] text-slate-500">เลือกระยะเวลาเร็ว:</span>
+          ${[5, 7, 10].map(d => `<button type="button" data-pm-dur="${d}" class="chip bg-slate-100 hover:bg-pink-50 text-slate-700 text-[11px] min-h-[36px] px-2.5">${d} วัน</button>`).join('')}
+        </div>
+        <p id="pm-duration-preview" class="text-xs text-slate-600 tabular-nums">${esc(initDurText)}</p>
+      </div>
       <p id="pm-error" class="hidden text-xs text-rose-700 font-medium"></p>
       <div class="flex flex-wrap justify-between gap-2 pt-1">
         <button type="button" id="pm-clear-end" class="btn btn-ghost text-xs${initEnd ? '' : ' hidden'}">ล้างวันสิ้นสุด</button>
@@ -543,9 +578,12 @@ function openPeriodEditModal(record) {
     if (!previewEl) return;
     if (isValidCalendarDate(s) && isValidCalendarDate(e)) {
       if (e < s) previewEl.textContent = 'วันสุดท้ายต้องไม่ก่อนวันแรก';
-      else previewEl.textContent = `ระยะเวลารอบนี้: ${daysBetween(s, e) + 1} วัน`;
+      else previewEl.textContent = `ระยะเวลารอบนี้ (วันจริง): ${daysBetween(s, e) + 1} วัน`;
     } else if (isValidCalendarDate(s) && !e) {
-      previewEl.textContent = 'ยังไม่ระบุวันสิ้นสุด';
+      const pred = predictPeriodEndDate({ id: record.id, start: s, end: null }, state.period);
+      previewEl.textContent = pred.predictedEnd
+        ? `ยังไม่ระบุวันสิ้นสุดจริง · คาดการณ์ ~${fmtDate(pred.predictedEnd)} (${pred.predictedDurationDays} วัน${pred.source === 'history' ? ' จากประวัติ' : ' ค่าเริ่มต้น'})`
+        : 'ยังไม่ระบุวันสิ้นสุด';
     } else {
       previewEl.textContent = 'กรุณาเลือกวันแรกที่ประจำเดือนมาให้ถูกต้อง';
     }
@@ -553,6 +591,17 @@ function openPeriodEditModal(record) {
 
   startEl?.addEventListener('change', syncPreview);
   endEl?.addEventListener('change', syncPreview);
+  box.querySelectorAll('[data-pm-dur]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const s = startEl?.value || '';
+      const dur = Number(btn.dataset.pmDur);
+      if (!isValidCalendarDate(s) || !Number.isInteger(dur) || dur < 1) {
+        return showError('กรุณาเลือกวันแรกที่ประจำเดือนมาก่อน');
+      }
+      if (endEl) endEl.value = addDays(s, dur - 1);
+      syncPreview();
+    });
+  });
   clearEndBtn?.addEventListener('click', () => {
     if (endEl) endEl.value = '';
     syncPreview();

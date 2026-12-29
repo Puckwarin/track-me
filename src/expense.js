@@ -1853,26 +1853,35 @@ function openBatchSlipsConfirmModal(results) {
     </p>
     ${failedItems.length ? `<div class="rounded-xl bg-rose-50 border border-rose-200 p-2 text-xs text-rose-700 mb-3">${failedItems.map(x => `<p>• ${esc(x.fileName)}: ${esc(x.error || 'อ่านไม่สำเร็จ')}</p>`).join('')}</div>` : ''}
     <div class="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
-      ${okItems.map(({ fileName, parsed }, idx) => `
-        <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2" data-ms-row="${idx}">
+      ${okItems.map(({ fileName, parsed }, idx) => {
+        const amtConf = parsed.confidence?.amount || (parsed.amount ? 'high' : 'none');
+        const amtBadgeCls = amtConf === 'high' ? 'text-green-700' : 'text-amber-700 font-semibold';
+        const amtBadgeText = parsed.amount
+          ? `${fmtMoney(parsed.amount)} ฿${amtConf === 'high' ? '' : ' · ตรวจยอด'}`
+          : 'กรุณากรอกยอดเงิน';
+        const hasWarn = Array.isArray(parsed.warnings) && parsed.warnings.length > 0;
+        return `
+        <div class="rounded-2xl border ${hasWarn ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200 bg-slate-50/70'} p-3 space-y-2" data-ms-row="${idx}">
           <label class="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
             <span class="flex items-center gap-2"><input type="checkbox" class="ms-chk" checked> สลิป ${idx + 1} (${esc(fileName)})</span>
-            <span class="text-[11px] ${parsed.amount ? 'text-green-700' : 'text-amber-700'}">${parsed.amount ? `${fmtMoney(parsed.amount)} ฿` : 'กรุณากรอกยอดเงิน'}</span>
+            <span class="text-[11px] ${amtBadgeCls}">${amtBadgeText}</span>
           </label>
+          ${hasWarn ? `<p class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">${esc(parsed.warnings.join(' · '))}</p>` : ''}
           <div class="grid grid-cols-2 gap-2">
             <div><label class="lbl" for="ms-amt-${idx}">ยอดเงิน (บาท) *</label><input id="ms-amt-${idx}" type="number" step="0.01" min="0" inputmode="decimal" class="input ms-amt text-xs font-bold text-rose-700" value="${parsed.amount ?? ''}" placeholder="0.00"></div>
             <div><label class="lbl" for="ms-cat-${idx}">หมวดหมู่</label><select id="ms-cat-${idx}" class="input ms-cat text-xs">${EXPENSE_CATEGORIES.map(c => `<option value="${esc(c)}" ${c === parsed.category ? 'selected' : ''}>${CAT_ICONS[c] || '💸'} ${esc(c)}</option>`).join('')}</select></div>
           </div>
           <div class="grid grid-cols-2 gap-2">
-            <div><label class="lbl" for="ms-date-${idx}">วันที่โอน</label><input id="ms-date-${idx}" type="date" class="input ms-date text-xs" value="${esc(parsed.date || localDateStr())}"></div>
-            <div><label class="lbl" for="ms-time-${idx}">เวลา</label><input id="ms-time-${idx}" type="time" class="input ms-time text-xs" value="${esc(parsed.time || nowTimeStr())}"></div>
+            <div><label class="lbl" for="ms-date-${idx}">วันที่โอน${parsed.detectedDate === false ? ' (ยังไม่แน่ใจ)' : ''}</label><input id="ms-date-${idx}" type="date" class="input ms-date text-xs" value="${esc(parsed.date || localDateStr())}"></div>
+            <div><label class="lbl" for="ms-time-${idx}">เวลา${parsed.detectedTime === false ? ' (ยังไม่แน่ใจ)' : ''}</label><input id="ms-time-${idx}" type="time" class="input ms-time text-xs" value="${esc(parsed.time || nowTimeStr())}"></div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input class="input ms-merchant text-xs" aria-label="ผู้รับเงินหรือร้านค้า" value="${esc(parsed.merchant || '')}" placeholder="ผู้รับเงิน / ร้านค้า">
             <input class="input ms-note text-xs" aria-label="หมายเหตุ / บันทึกช่วยจำ" value="${esc(parsed.note || '')}" placeholder="หมายเหตุ / บันทึกช่วยจำ">
           </div>
           ${parsed.rawText ? `<details class="tm-details text-[11px] text-slate-500"><summary class="tm-details-summary cursor-pointer"><span>ดูข้อความ OCR</span>${detailsToggleHtml({ compact: true })}</summary><pre class="mt-1 whitespace-pre-wrap max-h-24 overflow-y-auto">${esc(parsed.rawText)}</pre></details>` : ''}
-        </div>`).join('')}
+        </div>`;
+      }).join('')}
     </div>
     <div class="flex justify-end gap-2 mt-4">
       <button type="button" data-close class="btn btn-ghost">ยกเลิก</button>
@@ -1987,23 +1996,33 @@ export function openSlipConfirmModal(rawParsed) {
     <p class="text-xs text-green-800 bg-ok-soft rounded-xl px-3 py-2 mb-3">
       ประมวลผล OCR บนเครื่องของคุณเท่านั้น และล้างรูปภาพออกจากหน่วยความจำแล้ว — บันทึกเฉพาะข้อความ/ตัวเลขเป็น <b>รายจ่าย (Expense)</b>
     </p>
+    ${Array.isArray(parsed.warnings) && parsed.warnings.length ? `<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 mb-3 text-xs text-amber-800 space-y-0.5">
+      <p class="font-semibold">จุดที่ควรตรวจสอบก่อนบันทึก:</p>
+      ${parsed.warnings.map(w => `<p>• ${esc(w)}</p>`).join('')}
+    </div>` : ''}
     <div class="space-y-3">
       <div class="grid grid-cols-2 gap-2.5">
         <div>
-          <label class="lbl" for="sl-amount">ยอดเงินที่อ่านได้ (บาท) *</label>
+          <div class="flex items-center justify-between gap-1">
+            <label class="lbl" for="sl-amount">ยอดเงินที่อ่านได้ (บาท) *</label>
+            <span class="text-[11px] font-semibold ${parsed.confidence?.amount === 'high' ? 'text-emerald-700' : 'text-amber-700'}">${parsed.confidence?.amount === 'high' ? 'มั่นใจสูง' : (parsed.amount != null ? 'ควรตรวจ' : 'ต้องกรอก')}</span>
+          </div>
           <input id="sl-amount" type="number" step="0.01" min="0" inputmode="decimal" class="input font-bold text-rose-700" value="${parsed.amount ?? ''}" placeholder="0.00">
         </div>
         <div>
-          <label class="lbl" for="sl-category">หมวดหมู่รายจ่าย</label>
+          <div class="flex items-center justify-between gap-1">
+            <label class="lbl" for="sl-category">หมวดหมู่รายจ่าย</label>
+            <span class="text-[11px] ${parsed.category && parsed.category !== 'อื่น ๆ' ? 'text-emerald-700' : 'text-slate-500'}">${parsed.category && parsed.category !== 'อื่น ๆ' ? 'แนะนำอัตโนมัติ' : 'ยังไม่แน่ใจ'}</span>
+          </div>
           <select id="sl-category" class="input">${EXPENSE_CATEGORIES.map(c => `<option value="${esc(c)}" ${c === parsed.category ? 'selected' : ''}>${CAT_ICONS[c] || '💸'} ${esc(c)}</option>`).join('')}</select>
         </div>
       </div>
       <div class="grid grid-cols-2 gap-2.5">
-        <div><label class="lbl" for="sl-date">วันที่โอน</label><input id="sl-date" type="date" class="input" value="${esc(parsed.date || localDateStr())}"></div>
-        <div><label class="lbl" for="sl-time">เวลา</label><input id="sl-time" type="time" class="input" value="${esc(parsed.time || nowTimeStr())}"></div>
+        <div><label class="lbl" for="sl-date">วันที่โอน${parsed.detectedDate === false ? ' (ยังไม่พบบนสลิป)' : ''}</label><input id="sl-date" type="date" class="input" value="${esc(parsed.date || localDateStr())}"></div>
+        <div><label class="lbl" for="sl-time">เวลา${parsed.detectedTime === false ? ' (ยังไม่พบบนสลิป)' : ''}</label><input id="sl-time" type="time" class="input" value="${esc(parsed.time || nowTimeStr())}"></div>
       </div>
       <div>
-        <label class="lbl" for="sl-merchant">ผู้รับเงิน / ร้านค้า</label>
+        <label class="lbl" for="sl-merchant">ผู้รับเงิน / ร้านค้า${parsed.merchant ? '' : ' (ไม่พบในสลิป)'}</label>
         <input id="sl-merchant" class="input" value="${esc(parsed.merchant || '')}" placeholder="ระบุชื่อร้านค้าหรือผู้รับเงิน">
       </div>
       <div>
@@ -2042,51 +2061,53 @@ export function openSlipConfirmModal(rawParsed) {
   merchantInp?.addEventListener('input', resuggestSingle);
   noteInp?.addEventListener('input', resuggestSingle);
 
-  $('#sl-confirm', m.el).addEventListener('click', async () => {
-    const uid = state.uid;
-    const epoch = getAuthEpoch();
-    if (!uid || !m.isSessionCurrent()) {
-      m.close();
-      return;
-    }
-    const amount = Number($('#sl-amount', m.el).value);
-    const date = $('#sl-date', m.el).value;
-    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('กรุณากรอกยอดเงินที่ถูกต้อง (ไม่เกิน 100,000,000 บาท)', 'err');
-    if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ให้ถูกต้อง', 'err');
-
-    const record = {
-      id: 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-      type: 'expense',
-      amount: Math.round(amount * 100) / 100,
-      category: $('#sl-category', m.el).value || 'อื่น ๆ',
-      date,
-      ...($('#sl-time', m.el).value && { time: $('#sl-time', m.el).value }),
-      merchant: $('#sl-merchant', m.el).value.trim().slice(0, 120),
-      note: $('#sl-note', m.el).value.trim().slice(0, 200),
-      source: 'slip_ocr',
-      createdAt: new Date().toISOString()
-    };
-
-    if (guardPreviewWrite('การบันทึกสลิป')) return;
-    const btn = $('#sl-confirm', m.el);
-    btn.disabled = true;
-    try {
-      const saved = await saveTransactionRecord(record, null, { uid, epoch });
-      if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
-      const learnedRules = collectLearnedRulesFromRecord(record);
-      if (learnedRules.length) {
-        await rememberExpenseRules(learnedRules, { uid, epoch });
+  $('#sl-confirm', m.el).addEventListener('click', () => {
+    void expenseSubmitLock.run('slip-single', async () => {
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !m.isSessionCurrent()) {
+        m.close();
+        return;
       }
-      if (!isAuthEpochCurrent(epoch, uid)) return;
-      if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
-      toast(`บันทึกรายจ่าย ${fmtMoney(record.amount)} บาท แล้ว 💸`);
-      clearOcrStatus();
-      m.close();
-    } catch (err) {
-      if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
-    } finally {
-      if (btn?.isConnected) btn.disabled = false;
-    }
+      const amount = Number($('#sl-amount', m.el).value);
+      const date = $('#sl-date', m.el).value;
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return toast('กรุณากรอกยอดเงินที่ถูกต้อง (ไม่เกิน 100,000,000 บาท)', 'err');
+      if (!isValidCalendarDate(date)) return toast('กรุณาเลือกวันที่ให้ถูกต้อง', 'err');
+
+      const record = {
+        id: 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+        type: 'expense',
+        amount: Math.round(amount * 100) / 100,
+        category: $('#sl-category', m.el).value || 'อื่น ๆ',
+        date,
+        ...($('#sl-time', m.el).value && { time: $('#sl-time', m.el).value }),
+        merchant: $('#sl-merchant', m.el).value.trim().slice(0, 120),
+        note: $('#sl-note', m.el).value.trim().slice(0, 200),
+        source: 'slip_ocr',
+        createdAt: new Date().toISOString()
+      };
+
+      if (guardPreviewWrite('การบันทึกสลิป')) return;
+      const btn = $('#sl-confirm', m.el);
+      if (btn) btn.disabled = true;
+      try {
+        const saved = await saveTransactionRecord(record, null, { uid, epoch });
+        if (!saved || !isAuthEpochCurrent(epoch, uid)) return;
+        const learnedRules = collectLearnedRulesFromRecord(record);
+        if (learnedRules.length) {
+          await rememberExpenseRules(learnedRules, { uid, epoch });
+        }
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        if ($r('#ex-month')) $r('#ex-month').value = selectedMonth;
+        toast(`บันทึกรายจ่าย ${fmtMoney(record.amount)} บาท แล้ว 💸`);
+        clearOcrStatus();
+        m.close();
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (btn?.isConnected) btn.disabled = false;
+      }
+    });
   });
 }
 

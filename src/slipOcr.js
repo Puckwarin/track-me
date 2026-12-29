@@ -196,15 +196,27 @@ function pad2(n) {
 
 function validYmd(y, m, d) {
   if (y < 2015 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) return null;
   return `${y}-${pad2(m)}-${pad2(d)}`;
 }
 
+function normalizeOcrDigits(raw) {
+  return String(raw || '')
+    .replace(/[Oo]/g, '0')
+    .replace(/[lI](?=\d)/g, '1')
+    .replace(/(?<=\d)[lI]/g, '1');
+}
+
 function extractAmount(lines) {
-  const ignoreLine = /ค่าธรรมเนียม|fee|ยอดคงเหลือ|balance|เลขที่|อ้างอิง|ref|รหัส|id|โทร|tel/i;
+  const ignoreLine = /ค่าธรรมเนียม|fee|ยอดคงเหลือ|balance|เลขที่|อ้างอิง|ref|รหัส|tax\s*id|ประจำตัวผู้เสียภาษี|สาขาที่|qty|จำนวนชิ้น|จำนวนรายการ|โทร|tel|phone|id\b/i;
   const preferLine = /จำนวนเงิน|จำนวน|ยอดเงิน|ยอดโอน|ยอดชำระ|ชำระเงิน|โอนเงิน|รวมทั้งสิ้น|amount|total|paid|บาท|thb|฿/i;
 
   const parseNum = raw => {
-    const cleaned = raw.replace(/[Oo]/g, '0').replace(/,/g, '').replace(/\s+/g, '');
+    const cleaned = normalizeOcrDigits(raw)
+      .replace(/,/g, '')
+      .replace(/\s*\.\s*/g, '.')
+      .replace(/\s+/g, '');
     const n = Number(cleaned);
     return Number.isFinite(n) && n > 0 && n < 10000000 ? Math.round(n * 100) / 100 : null;
   };
@@ -214,30 +226,46 @@ function extractAmount(lines) {
     const line = lines[i];
     if (ignoreLine.test(line)) continue;
     const hasPrefer = preferLine.test(line);
-    const matches = [...line.matchAll(/(?:^|[^\d])(\d{1,3}(?:,\d{3})*(?:\.\d{2})|\d+(?:\.\d{2}))(?!\d)/g)];
+    const hasCurrency = /บาท|thb|฿/i.test(line);
+    // รองรับรูปแบบ 1,250.50, ฿1,250.50, 120 . 50 และ THB450.00
+    const normalizedLine = line.replace(/(?:฿|THB)\s*(?=\d)/gi, '฿ ');
+    const matches = [...normalizedLine.matchAll(/(?:^|[^\d])(\d{1,3}(?:,\d{3})*(?:\s*\.\s*\d{2})|\d+(?:\s*\.\s*\d{2}))(?!\d)/g)];
     for (const m of matches) {
       const val = parseNum(m[1]);
       if (val !== null) {
         let score = 1;
         if (hasPrefer) score += 5;
-        if (/บาท|thb|฿/i.test(line)) score += 3;
-        if (/\.\d{2}$/.test(m[1])) score += 2;
-        if (i > 0 && preferLine.test(lines[i - 1]) && !ignoreLine.test(lines[i - 1])) score += 3;
-        candidates.push({ val, score });
+        if (hasCurrency) score += 3;
+        if (/\.\s*\d{2}$/.test(m[1])) score += 2;
+        if (!hasPrefer && i > 0 && preferLine.test(lines[i - 1]) && !ignoreLine.test(lines[i - 1])) score += 3;
+        candidates.push({ val, score, raw: m[1].trim() });
       }
     }
   }
 
   if (candidates.length) {
     candidates.sort((a, b) => b.score - a.score || b.val - a.val);
-    return candidates[0].val;
+    const best = candidates[0];
+    const distinctAlt = candidates.find(c => c.val !== best.val && best.score - c.score <= 2);
+    const amountConfidence = best.score >= 8 && !distinctAlt ? 'high' : 'low';
+    return {
+      amount: best.val,
+      amountConfidence,
+      ambiguous: Boolean(distinctAlt),
+      candidates: [...new Set(candidates.map(c => c.val))].slice(0, 4)
+    };
   }
 
   // Fallback: ตัวเลขแบบไม่มีทศนิยมหลังคำว่า บาท / จำนวน / THB
   const joined = lines.join('\n');
   const fb = joined.match(/(?:จำนวน(?:เงิน)?|ยอดเงิน|ยอดโอน|amount|total)[^\d\n]{0,20}(\d{1,7}(?:,\d{3})*(?:\.\d{1,2})?)/i);
-  if (fb) return parseNum(fb[1]);
-  return null;
+  if (fb) {
+    const val = parseNum(fb[1]);
+    if (val !== null) {
+      return { amount: val, amountConfidence: 'low', ambiguous: false, candidates: [val] };
+    }
+  }
+  return { amount: null, amountConfidence: 'none', ambiguous: false, candidates: [] };
 }
 
 function extractDateTime(text) {
@@ -269,9 +297,20 @@ function extractDateTime(text) {
     }
   }
 
-  // 3) รูปแบบตัวเลข DD/MM/YYYY หรือ YYYY-MM-DD
+  // 3) รูปแบบ ISO YYYY-MM-DD
   if (!date) {
-    const numMatch = text.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+    const isoMatch = text.match(/\b(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})\b/);
+    if (isoMatch) {
+      const y = toCeYear(isoMatch[1]);
+      const m = Number(isoMatch[2]);
+      const d = Number(isoMatch[3]);
+      date = validYmd(y, m, d);
+    }
+  }
+
+  // 4) รูปแบบตัวเลข DD/MM/YYYY, DD-MM-YYYY หรือ DD.MM.YYYY
+  if (!date) {
+    const numMatch = text.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/);
     if (numMatch) {
       const d = Number(numMatch[1]);
       const m = Number(numMatch[2]);
@@ -291,7 +330,9 @@ function extractDateTime(text) {
     date: date || localDateStr(),
     time: time || `${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
     detectedDate: Boolean(date),
-    detectedTime: Boolean(time)
+    detectedTime: Boolean(time),
+    dateConfidence: date ? 'high' : 'none',
+    timeConfidence: time ? 'high' : 'none'
   };
 }
 
@@ -417,8 +458,9 @@ export function parseSlipText(rawText) {
     .map(l => normalizeThaiText(l).trim())
     .filter(Boolean);
 
-  const amount = extractAmount(lines);
-  const { date, time, detectedDate, detectedTime } = extractDateTime(lines.join('\n'));
+  const amountInfo = extractAmount(lines);
+  const amount = amountInfo.amount;
+  const { date, time, detectedDate, detectedTime, dateConfidence, timeConfidence } = extractDateTime(lines.join('\n'));
   const { merchant, note } = extractMerchantAndNote(lines);
 
   const informativeLines = lines
@@ -428,12 +470,41 @@ export function parseSlipText(rawText) {
     .join(' ');
 
   let category = 'อื่น ๆ';
-  if (note) category = guessExpenseCategory(note);
-  if (category === 'อื่น ๆ' && merchant) category = guessExpenseCategory(merchant);
-  if (category === 'อื่น ๆ' && informativeLines) category = guessExpenseCategory(informativeLines);
+  let categorySource = 'none';
+  if (note) {
+    const g = guessExpenseCategory(note);
+    if (g !== 'อื่น ๆ') { category = g; categorySource = 'note'; }
+  }
+  if (category === 'อื่น ๆ' && merchant) {
+    const g = guessExpenseCategory(merchant);
+    if (g !== 'อื่น ๆ') { category = g; categorySource = 'merchant'; }
+  }
+  if (category === 'อื่น ๆ' && informativeLines) {
+    const g = guessExpenseCategory(informativeLines);
+    if (g !== 'อื่น ๆ') { category = g; categorySource = 'text'; }
+  }
+
+  const warnings = [];
+  if (amount === null) warnings.push('ไม่พบยอดเงินที่ชัดเจน กรุณากรอกด้วยตนเอง');
+  else if (amountInfo.ambiguous) warnings.push('พบตัวเลขหลายยอดใกล้เคียงกัน กรุณาตรวจสอบยอดเงิน');
+  else if (amountInfo.amountConfidence === 'low') warnings.push('ความมั่นใจของยอดเงินต่ำ กรุณาตรวจสอบอีกครั้ง');
+  if (!detectedDate) warnings.push('ไม่พบวันที่บนสลิป (แสดงวันที่วันนี้ให้ชั่วคราว)');
+  if (!detectedTime) warnings.push('ไม่พบเวลาบนสลิป (แสดงเวลาปัจจุบันให้ชั่วคราว)');
+  if (!merchant) warnings.push('ไม่พบชื่อร้านค้า/ผู้รับเงิน');
+
+  const confidence = {
+    amount: amountInfo.amountConfidence,
+    date: dateConfidence,
+    time: timeConfidence,
+    merchant: merchant ? 'high' : 'none',
+    note: note ? 'high' : 'none',
+    category: categorySource === 'note' || categorySource === 'merchant' ? 'high' : (categorySource === 'text' ? 'low' : 'none'),
+    overall: amountInfo.amountConfidence === 'high' && detectedDate && merchant ? 'high' : (amount !== null ? 'low' : 'none')
+  };
 
   return {
     amount,
+    amountCandidates: amountInfo.candidates,
     date,
     time,
     detectedDate,
@@ -441,6 +512,8 @@ export function parseSlipText(rawText) {
     merchant,
     note,
     category,
+    confidence,
+    warnings,
     rawText: lines.join('\n').slice(0, 1200)
   };
 }
