@@ -327,37 +327,66 @@ export const SANITIZERS = {
       };
     }
     const PROFILE_KEYS = ['sex', 'birthYear', 'heightCm', 'weightKg', 'activity', 'adjust', 'kcalOverride', 'proteinPerKg', 'fatPct', 'meals'];
+    const nestedProfile = o && typeof o.profile === 'object' && o.profile !== null && !Array.isArray(o.profile) ? o.profile : null;
+    const hasNestedProfileData = Boolean(
+      nestedProfile && (
+        PROFILE_KEYS.some(k => nestedProfile[k] !== undefined) ||
+        (nestedProfile.quickDefaults && typeof nestedProfile.quickDefaults === 'object' && !Array.isArray(nestedProfile.quickDefaults))
+      )
+    );
     const isProfileDoc = o && typeof o === 'object'
       && (!o.kind || o.kind === 'profile')
       && (!o.id || o.id === 'profile')
-      && (o.id === 'profile' || o.kind === 'profile' || PROFILE_KEYS.some(k => o[k] !== undefined));
+      && (o.id === 'profile' || o.kind === 'profile' || hasNestedProfileData || PROFILE_KEYS.some(k => o[k] !== undefined));
     if (!isProfileDoc) return null;
+    const p = unwrapProfileSetting(o) || {};
     return {
-      sex: o.sex === 'male' ? 'male' : 'female',
-      birthYear: int(o.birthYear, 1900, 2100),
-      heightCm: posNum(o.heightCm, 300),
-      weightKg: posNum(o.weightKg, 500),
-      activity: ['sedentary', 'light', 'moderate', 'active', 'very'].includes(o.activity) ? o.activity : 'light',
-      adjust: typeof o.adjust === 'number' && Number.isFinite(o.adjust) && Math.abs(o.adjust) <= 1500 ? Math.round(o.adjust) : 0,
-      kcalOverride: posNum(o.kcalOverride, 20000),
-      proteinPerKg: numInRange(o.proteinPerKg, 0.8, 3.0) !== null ? Math.round(o.proteinPerKg * 10) / 10 : null,
-      fatPct: numInRange(o.fatPct, 20, 40) !== null ? Math.round(o.fatPct) : null,
-      meals: (Array.isArray(o.meals) ? o.meals : []).slice(0, 12).filter(m => m && /^[\w-]{1,40}$/.test(m.id || '') && str(m.name, 30)).map(m => ({ id: m.id, name: str(m.name, 30) })),
-      ...(o.quickDefaults && typeof o.quickDefaults === 'object' && {
+      sex: p.sex === 'male' ? 'male' : 'female',
+      birthYear: int(p.birthYear, 1900, 2100),
+      heightCm: posNum(p.heightCm, 300),
+      weightKg: posNum(p.weightKg, 500),
+      activity: ['sedentary', 'light', 'moderate', 'active', 'very'].includes(p.activity) ? p.activity : 'light',
+      adjust: typeof p.adjust === 'number' && Number.isFinite(p.adjust) && Math.abs(p.adjust) <= 1500 ? Math.round(p.adjust) : 0,
+      kcalOverride: posNum(p.kcalOverride, 20000),
+      proteinPerKg: numInRange(p.proteinPerKg, 0.8, 3.0) !== null ? Math.round(p.proteinPerKg * 10) / 10 : null,
+      fatPct: numInRange(p.fatPct, 20, 40) !== null ? Math.round(p.fatPct) : null,
+      meals: (Array.isArray(p.meals) ? p.meals : []).slice(0, 12).filter(m => m && /^[\w-]{1,40}$/.test(m.id || '') && str(m.name, 30)).map(m => ({ id: m.id, name: str(m.name, 30) })),
+      ...(p.quickDefaults && typeof p.quickDefaults === 'object' && !Array.isArray(p.quickDefaults) && {
         quickDefaults: {
-          ...(['expense', 'income'].includes(o.quickDefaults.expenseType) && { expenseType: o.quickDefaults.expenseType }),
-          ...(str(o.quickDefaults.expenseCategory, 60) && { expenseCategory: str(o.quickDefaults.expenseCategory, 60) }),
-          ...(str(o.quickDefaults.incomeCategory, 60) && { incomeCategory: str(o.quickDefaults.incomeCategory, 60) }),
-          ...(typeof o.quickDefaults.foodMealId === 'string' && /^[\w-]{1,40}$/.test(o.quickDefaults.foodMealId) && { foodMealId: o.quickDefaults.foodMealId }),
-          ...(['walk', 'upper', 'lower', 'full', 'pilates', 'stretch', 'other'].includes(o.quickDefaults.workoutType) && { workoutType: o.quickDefaults.workoutType }),
-          ...(str(o.quickDefaults.remindKind, 60) && { remindKind: str(o.quickDefaults.remindKind, 60) }),
-          ...(int(o.quickDefaults.remindDays, -1, 365) !== null && { remindDays: o.quickDefaults.remindDays })
+          ...(['expense', 'income'].includes(p.quickDefaults.expenseType) && { expenseType: p.quickDefaults.expenseType }),
+          ...(str(p.quickDefaults.expenseCategory, 60) && { expenseCategory: str(p.quickDefaults.expenseCategory, 60) }),
+          ...(str(p.quickDefaults.incomeCategory, 60) && { incomeCategory: str(p.quickDefaults.incomeCategory, 60) }),
+          ...(typeof p.quickDefaults.foodMealId === 'string' && /^[\w-]{1,40}$/.test(p.quickDefaults.foodMealId) && { foodMealId: p.quickDefaults.foodMealId }),
+          ...(['walk', 'upper', 'lower', 'full', 'pilates', 'stretch', 'other'].includes(p.quickDefaults.workoutType) && { workoutType: p.quickDefaults.workoutType }),
+          ...(str(p.quickDefaults.remindKind, 60) && { remindKind: str(p.quickDefaults.remindKind, 60) }),
+          ...(int(p.quickDefaults.remindDays, -1, 365) !== null && { remindDays: p.quickDefaults.remindDays })
         }
       }),
-      updatedAt: ts(o.updatedAt)
+      updatedAt: ts(o.updatedAt ?? nestedProfile?.updatedAt)
     };
   },
 };
+
+export function unwrapProfileSetting(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
+  const nestedProfile = record.profile && typeof record.profile === 'object' && !Array.isArray(record.profile)
+    ? record.profile
+    : null;
+  if (!nestedProfile) return record;
+  const flatOverrides = {};
+  for (const [k, v] of Object.entries(record)) {
+    if (k === 'profile' || k === 'id' || k === 'schemaVersion' || k === 'updatedAt') continue;
+    if (v !== undefined) flatOverrides[k] = v;
+  }
+  const hasUpdatedAt = record.updatedAt !== undefined || nestedProfile.updatedAt !== undefined;
+  return {
+    ...nestedProfile,
+    ...flatOverrides,
+    ...(record.id !== undefined && { id: record.id }),
+    ...(record.schemaVersion !== undefined && { schemaVersion: record.schemaVersion }),
+    ...(hasUpdatedAt && { updatedAt: record.updatedAt ?? nestedProfile.updatedAt })
+  };
+}
 export const COLLECTION_LABELS = {
   food_records: 'อาหารที่บันทึก', period_records: 'ประจำเดือน', body_records: 'น้ำหนัก/สัดส่วน',
   symptom_records: 'อาการรายวัน', custom_foods: 'คลังอาหารของฉัน', workout_records:'บันทึกการออกกำลังกาย', lab_records:'ผลตรวจ', workout_templates:'เทมเพลตออกกำลังกาย', expense_records:'รายรับ-รายจ่าย',   settings:'เป้าหมาย, Planner และการตั้งค่ารายจ่าย', skincare_products:'ผลิตภัณฑ์สกินแคร์เดิม', skin_records:'ผลและอาการผิว', ingredient_blacklist:'ส่วนผสมที่หลีกเลี่ยง', pet_profiles:'โปรไฟล์สัตว์เลี้ยง', pet_care_records:'นัดและการดูแลสัตว์เลี้ยง', pet_food_records:'อาหารสัตว์เลี้ยง', tracked_products:'ของใช้และสต๊อก', replacement_records:'ประวัติเปลี่ยนของ'

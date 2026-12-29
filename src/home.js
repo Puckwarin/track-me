@@ -76,6 +76,46 @@ function loadHomeRepo() {
   }
   return homeRepoPromise;
 }
+
+export function buildHomePlannerFallbackPayload(nextPlannerRaw, now = new Date()) {
+  const payload = { ...nextPlannerRaw, updatedAt: now };
+  if (typeof payload.altAnchor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(payload.altAnchor)) {
+    delete payload.altAnchor;
+  }
+  return payload;
+}
+
+export async function persistHomePlannerState({
+  uid,
+  epoch,
+  prevPlanner,
+  nextPlannerRaw,
+  curPlanner,
+  plMod = null,
+  loadRepo = loadHomeRepo,
+  isCurrentEpoch = isAuthEpochCurrent,
+  onApplied = () => {},
+  onRollback = () => {}
+}) {
+  state.planner = nextPlannerRaw;
+  onApplied();
+  try {
+    const payload = plMod?.buildPlannerPayload
+      ? plMod.buildPlannerPayload(nextPlannerRaw, curPlanner)
+      : buildHomePlannerFallbackPayload(nextPlannerRaw);
+    const homeRepo = await loadRepo();
+    if (!isCurrentEpoch(epoch, uid)) return { ok: false, stale: true };
+    await homeRepo.upsert(uid, 'settings', 'planner', payload);
+    if (!isCurrentEpoch(epoch, uid)) return { ok: false, stale: true };
+    return { ok: true, payload };
+  } catch (err) {
+    if (isCurrentEpoch(epoch, uid)) {
+      state.planner = prevPlanner;
+      onRollback(err);
+    }
+    return { ok: false, error: err };
+  }
+}
 const HOME_CAL_DAYS = 14;
 const TH_SHORT_DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 
@@ -696,7 +736,9 @@ async function handleHomeTaskToggle(input) {
 
       if (source === 'routine') {
         const plMod = plannerFeature || await import('./planner.js').catch(() => null);
-        const curPlanner = state.planner || { routines: [], doneMap: {}, recentDone: [], altAnchor: '', moves: [], skips: [] };
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        const prevPlanner = state.planner;
+        const curPlanner = prevPlanner || { routines: [], doneMap: {}, recentDone: [], altAnchor: '', moves: [], skips: [] };
         const prevDoneMap = { ...(curPlanner.doneMap || {}) };
         const curSet = new Set(Array.isArray(prevDoneMap[dateStr]) ? prevDoneMap[dateStr] : []);
         if (nextDone) curSet.add(id);
@@ -705,24 +747,22 @@ async function handleHomeTaskToggle(input) {
         if (curSet.size) nextDoneMap[dateStr] = [...curSet];
         else delete nextDoneMap[dateStr];
         const nextPlannerRaw = { ...curPlanner, doneMap: nextDoneMap };
-        state.planner = nextPlannerRaw;
-        renderHomeDayOverview();
-        try {
-          const payload = plMod?.buildPlannerPayload
-            ? plMod.buildPlannerPayload(nextPlannerRaw, curPlanner)
-            : { ...nextPlannerRaw, updatedAt: new Date() };
-          const homeRepo = await loadHomeRepo();
-          if (!isAuthEpochCurrent(epoch, uid)) return;
-          await homeRepo.set(uid, 'settings', 'planner', payload);
-          if (!isAuthEpochCurrent(epoch, uid)) return;
-          plannerFeature?.renderPlanner?.();
-          toast(nextDone ? 'ทำกิจวัตรเสร็จแล้ว' : 'เปิดกิจวัตรกลับมาอีกครั้งแล้ว');
-        } catch (err) {
-          if (isAuthEpochCurrent(epoch, uid)) {
-            state.planner = curPlanner;
+        const result = await persistHomePlannerState({
+          uid,
+          epoch,
+          prevPlanner,
+          nextPlannerRaw,
+          curPlanner,
+          plMod,
+          onApplied: () => renderHomeDayOverview(),
+          onRollback: err => {
             renderHomeDayOverview();
             toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
           }
+        });
+        if (result.ok) {
+          plannerFeature?.renderPlanner?.();
+          toast(nextDone ? 'ทำกิจวัตรเสร็จแล้ว' : 'เปิดกิจวัตรกลับมาอีกครั้งแล้ว');
         }
       }
     } finally {

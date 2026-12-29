@@ -252,4 +252,100 @@ describe('schema sanitizers', () => {
     expect(plt).toMatchObject({ name: 'Platelets', value: 250000, refLow: 150000, refHigh: 450000 });
     expect(SANITIZERS.lab_records({ date: '2026-11-15', name: 'Platelets', value: -5 })).toBeNull();
   });
+
+  it('preserves nested V1, legacy flat, and hybrid settings/profile fields without wiping quickDefaults', async () => {
+    const { unwrapProfileSetting } = await import('./schema.js');
+    const updatedIso = '2026-12-28T09:30:00.000Z';
+
+    const nestedDoc = {
+      id: 'profile',
+      schemaVersion: '1.0',
+      profile: {
+        sex: 'male',
+        birthYear: 1992,
+        heightCm: 175,
+        weightKg: 72,
+        activity: 'moderate',
+        adjust: -250,
+        kcalOverride: 1950,
+        proteinPerKg: 1.8,
+        fatPct: 28,
+        meals: [{ id: 'breakfast', name: 'มื้อเช้า' }, { id: 'dinner', name: 'มื้อเย็น' }],
+        quickDefaults: { expenseType: 'expense', foodMealId: 'breakfast', workoutType: 'upper', remindDays: 7 },
+        updatedAt: updatedIso
+      }
+    };
+    const sanitizedNested = SANITIZERS.settings(nestedDoc);
+    expect(sanitizedNested).toMatchObject({
+      sex: 'male',
+      birthYear: 1992,
+      heightCm: 175,
+      weightKg: 72,
+      activity: 'moderate',
+      adjust: -250,
+      kcalOverride: 1950,
+      proteinPerKg: 1.8,
+      fatPct: 28,
+      meals: [{ id: 'breakfast', name: 'มื้อเช้า' }, { id: 'dinner', name: 'มื้อเย็น' }],
+      quickDefaults: { expenseType: 'expense', foodMealId: 'breakfast', workoutType: 'upper', remindDays: 7 }
+    });
+    expect(new Date(sanitizedNested.updatedAt).toISOString()).toBe(updatedIso);
+
+    // Flat legacy doc still works unchanged
+    const flatDoc = {
+      id: 'profile',
+      sex: 'female',
+      birthYear: 1996,
+      heightCm: 160,
+      weightKg: 52,
+      activity: 'active',
+      quickDefaults: { foodMealId: 'lunch' }
+    };
+    expect(SANITIZERS.settings(flatDoc)).toMatchObject({
+      sex: 'female',
+      birthYear: 1996,
+      heightCm: 160,
+      weightKg: 52,
+      activity: 'active',
+      quickDefaults: { foodMealId: 'lunch' }
+    });
+
+    // Hybrid doc gives defined flat fields precedence while preserving remaining nested fields
+    const hybridDoc = {
+      id: 'profile',
+      schemaVersion: '1.0',
+      weightKg: 70,
+      profile: {
+        sex: 'male',
+        heightCm: 175,
+        weightKg: 72,
+        quickDefaults: { workoutType: 'lower' }
+      }
+    };
+    expect(unwrapProfileSetting(hybridDoc)).toMatchObject({
+      id: 'profile',
+      schemaVersion: '1.0',
+      sex: 'male',
+      heightCm: 175,
+      weightKg: 70,
+      quickDefaults: { workoutType: 'lower' }
+    });
+    expect(SANITIZERS.settings(hybridDoc)).toMatchObject({
+      sex: 'male',
+      heightCm: 175,
+      weightKg: 70,
+      quickDefaults: { workoutType: 'lower' }
+    });
+
+    // Nested profile without id/kind with real profile fields is accepted
+    expect(SANITIZERS.settings({ profile: { sex: 'male', heightCm: 180 } })).toMatchObject({
+      sex: 'male',
+      heightCm: 180
+    });
+
+    // Unrecognized docs with nested profile objects must still be rejected
+    expect(SANITIZERS.settings({ kind: 'future_setting', profile: { sex: 'male' } })).toBeNull();
+    expect(SANITIZERS.settings({ id: 'other_cfg', profile: { sex: 'male' } })).toBeNull();
+    expect(SANITIZERS.settings({ profile: {} })).toBeNull();
+  });
 });

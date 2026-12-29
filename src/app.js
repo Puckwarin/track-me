@@ -14,7 +14,7 @@ import { initPwaInstall } from './pwaInstall.js';
 
 import { createRuntimeErrorSink, initRuntimeErrorMonitoring, reportRuntimeError, setRuntimeErrorSink } from './runtimeErrorMonitor.js';
 import { state, on, emit, getAuthEpoch, isAuthEpochCurrent, resetCoreState, runAccountResetHooks } from './state.js';
-import { SANITIZERS } from './schema.js';
+import { SANITIZERS, unwrapProfileSetting } from './schema.js';
 import { $, esc, localDateStr, addDays, toast, trapFocus } from './util.js';
 import { isSessionTransitionError } from './batch.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
@@ -59,12 +59,6 @@ function loadRecordRepository() {
       });
   }
   return recordRepositoryPromise;
-}
-function unwrapProfileSetting(record) {
-  if (!record) return null;
-  return record.profile && typeof record.profile === 'object'
-    ? { ...record.profile, id: record.id, schemaVersion: record.schemaVersion, updatedAt: record.updatedAt ?? record.profile.updatedAt }
-    : record;
 }
 
 function loadFirestoreRuntime() {

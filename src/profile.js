@@ -968,12 +968,16 @@ async function save({ skipRenameConfirm = false } = {}) {
     if (saveBtn) saveBtn.disabled = true;
     try {
       const renamedPairs = impact.renamed.map(r => ({ id: r.id, prevName: r.prevName, nextName: r.nextName }));
-      const rec = buildProfilePayload(p, nextMeals);
+      const existingQuickDefaults =
+        state.profile?.quickDefaults && typeof state.profile.quickDefaults === 'object' && !Array.isArray(state.profile.quickDefaults)
+          ? { ...state.profile.quickDefaults }
+          : undefined;
+      const rec = buildProfilePayload(existingQuickDefaults ? { ...p, quickDefaults: existingQuickDefaults } : p, nextMeals);
 
       if (!isAuthEpochCurrent(epoch, uid)) return;
       const recordRepository = await loadRecordRepository();
       if (!isAuthEpochCurrent(epoch, uid)) return;
-      await recordRepository.upsert(uid, 'settings', 'profile', { profile: rec, updatedAt: new Date() });
+      await recordRepository.upsert(uid, 'settings', 'profile', { profile: rec, updatedAt: rec.updatedAt });
       if (!isAuthEpochCurrent(epoch, uid)) return;
 
       state.profile = { ...(state.profile || {}), ...rec };

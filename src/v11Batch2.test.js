@@ -249,3 +249,140 @@ describe('V1.1 Batch 2 — WP2.4 Module Visibility, Pet Daily Care Removal & WP2
     expect(appSrc).toContain("candidate.matches('button, [tabindex], a[href]')");
   });
 });
+
+describe('V8.0.0 Beta Regression Fix — Home Planner Persistence', () => {
+  const createMemoryStore = () => {
+    const db = new Map();
+    const keyOf = (uid, col, id) => `${uid}/${col}/${id}`;
+    return {
+      db,
+      async list(uid, col) {
+        const prefix = `${uid}/${col}/`;
+        return [...db.entries()].filter(([k]) => k.startsWith(prefix)).map(([, v]) => structuredClone(v));
+      },
+      async get(uid, col, id) {
+        const v = db.get(keyOf(uid, col, id));
+        return v ? structuredClone(v) : null;
+      },
+      async create(uid, col, record) {
+        db.set(keyOf(uid, col, record.id), structuredClone(record));
+        return structuredClone(record);
+      },
+      async upsert(uid, col, id, transform) {
+        const current = db.get(keyOf(uid, col, id)) ?? null;
+        const next = transform(current ? structuredClone(current) : null);
+        db.set(keyOf(uid, col, id), structuredClone(next));
+        return structuredClone(next);
+      },
+      async update(uid, col, id, transform) {
+        const current = db.get(keyOf(uid, col, id));
+        if (!current) throw Object.assign(new Error('not found'), { code: 'record_not_found' });
+        const next = transform(structuredClone(current));
+        db.set(keyOf(uid, col, id), structuredClone(next));
+        return structuredClone(next);
+      },
+      async delete(uid, col, id) {
+        db.delete(keyOf(uid, col, id));
+      }
+    };
+  };
+
+  it('never calls unsupported homeRepo.set() in src/home.js and persists planner via createRecordRepository.upsert()', async () => {
+    const homeSrc = readSrc('src/home.js');
+    expect(homeSrc).not.toMatch(/homeRepo\.set\s*\(/);
+    expect(homeSrc).toContain('homeRepo.upsert(uid, \'settings\', \'planner\', payload)');
+
+    const { createRecordRepository } = await import('./repositories/recordRepository.js');
+    const { buildHomePlannerFallbackPayload, persistHomePlannerState } = await import('./home.js');
+
+    const memStore = createMemoryStore();
+    const repo = createRecordRepository(memStore);
+    expect(typeof repo.set).toBe('undefined');
+
+    const fallback = buildHomePlannerFallbackPayload({
+      routines: [{ id: 'rt1', title: 'ดื่มน้ำ' }],
+      doneMap: { '2026-12-28': ['rt1'] },
+      recentDone: [],
+      altAnchor: '',
+      moves: [],
+      skips: []
+    }, new Date('2026-12-28T10:00:00.000Z'));
+    expect('altAnchor' in fallback).toBe(false);
+
+    const prevPlanner = {
+      routines: [{ id: 'rt1', title: 'ดื่มน้ำ', days: [1], weekPattern: 'all' }],
+      doneMap: {},
+      recentDone: [],
+      altAnchor: '2026-12-01',
+      moves: [],
+      skips: []
+    };
+    const nextPlannerRaw = {
+      ...prevPlanner,
+      doneMap: { '2026-12-28': ['rt1'] }
+    };
+    state.planner = prevPlanner;
+
+    const result = await persistHomePlannerState({
+      uid: 'user-a',
+      epoch: 1,
+      prevPlanner,
+      nextPlannerRaw,
+      curPlanner: prevPlanner,
+      plMod: null,
+      loadRepo: async () => repo,
+      isCurrentEpoch: (e, u) => e === 1 && u === 'user-a'
+    });
+
+    expect(result.ok).toBe(true);
+    const saved = await repo.get('user-a', 'settings', 'planner');
+    expect(saved.id).toBe('planner');
+    expect(saved.schemaVersion).toBe('1.0');
+    expect(saved.doneMap).toEqual({ '2026-12-28': ['rt1'] });
+    expect(saved.altAnchor).toBe('2026-12-01');
+  });
+
+  it('rolls back state.planner to original null when upsert fails and aborts on stale Auth Epoch', async () => {
+    const { persistHomePlannerState } = await import('./home.js');
+
+    // Rollback to null on repository error
+    state.planner = null;
+    const onRollback = vi.fn();
+    const failed = await persistHomePlannerState({
+      uid: 'user-a',
+      epoch: 2,
+      prevPlanner: null,
+      nextPlannerRaw: { routines: [], doneMap: { '2026-12-28': ['rt1'] }, recentDone: [], altAnchor: '', moves: [], skips: [] },
+      curPlanner: { routines: [], doneMap: {}, recentDone: [], altAnchor: '', moves: [], skips: [] },
+      loadRepo: async () => ({
+        upsert: async () => { throw new Error('network failed'); }
+      }),
+      isCurrentEpoch: (e, u) => e === 2 && u === 'user-a',
+      onRollback
+    });
+
+    expect(failed.ok).toBe(false);
+    expect(state.planner).toBeNull();
+    expect(onRollback).toHaveBeenCalledTimes(1);
+
+    // Block write when Auth Epoch changes before upsert
+    const upsertSpy = vi.fn(async () => {});
+    let currentEpoch = 3;
+    const stale = await persistHomePlannerState({
+      uid: 'user-a',
+      epoch: 3,
+      prevPlanner: null,
+      nextPlannerRaw: { routines: [], doneMap: { '2026-12-28': ['rt2'] }, recentDone: [], altAnchor: '', moves: [], skips: [] },
+      curPlanner: { routines: [], doneMap: {}, recentDone: [], altAnchor: '', moves: [], skips: [] },
+      loadRepo: async () => {
+        currentEpoch = 4;
+        return { upsert: upsertSpy };
+      },
+      isCurrentEpoch: (e, u) => e === currentEpoch && u === 'user-a'
+    });
+
+    expect(stale).toEqual({ ok: false, stale: true });
+    expect(upsertSpy).not.toHaveBeenCalled();
+  });
+});
+

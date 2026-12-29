@@ -291,4 +291,84 @@ describe('meal migration & impact helpers', () => {
     expect(src).toContain('ยืนยันการเปลี่ยนชื่อมื้ออาหาร?');
     expect(src).toContain('พบชื่อมื้ออาหารซ้ำกัน');
   });
+
+  it('preserves quickDefaults and shared updatedAt when persisting nested V1 settings/profile', async () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/profile.js'), 'utf8');
+    expect(src).toContain('existingQuickDefaults');
+    expect(src).toContain("recordRepository.upsert(uid, 'settings', 'profile', { profile: rec, updatedAt: rec.updatedAt })");
+    expect(src).toContain('if (!isAuthEpochCurrent(epoch, uid)) return;');
+
+    const { buildProfilePayload } = await import('./profile.js');
+    const { createRecordRepository } = await import('./repositories/recordRepository.js');
+    const { SANITIZERS, unwrapProfileSetting } = await import('./schema.js');
+
+    const savedAt = new Date('2026-12-28T11:00:00.000Z');
+    const rec = buildProfilePayload({
+      sex: 'female',
+      birthYear: 1995,
+      heightCm: 162,
+      weightKg: 54,
+      activity: 'moderate',
+      adjust: -200,
+      proteinPerKg: 1.6,
+      fatPct: 25,
+      quickDefaults: { expenseType: 'expense', foodMealId: 'breakfast', workoutType: 'pilates' }
+    }, [{ id: 'breakfast', name: 'มื้อเช้า' }], savedAt);
+
+    const db = new Map();
+    const repo = createRecordRepository({
+      async list() { return []; },
+      async get(uid, col, id) { return db.get(`${uid}/${col}/${id}`) ?? null; },
+      async create(uid, col, record) { db.set(`${uid}/${col}/${record.id}`, record); return record; },
+      async upsert(uid, col, id, transform) {
+        const current = db.get(`${uid}/${col}/${id}`) ?? null;
+        const next = transform(current ? structuredClone(current) : null);
+        db.set(`${uid}/${col}/${id}`, structuredClone(next));
+        return structuredClone(next);
+      },
+      async update(uid, col, id, transform) {
+        const current = db.get(`${uid}/${col}/${id}`);
+        if (!current) throw Object.assign(new Error('not found'), { code: 'record_not_found' });
+        const next = transform(structuredClone(current));
+        db.set(`${uid}/${col}/${id}`, structuredClone(next));
+        return structuredClone(next);
+      },
+      async delete(uid, col, id) { db.delete(`${uid}/${col}/${id}`); }
+    });
+
+    await repo.upsert('user-1', 'settings', 'profile', { profile: rec, updatedAt: rec.updatedAt });
+    const stored = await repo.get('user-1', 'settings', 'profile');
+
+    expect(stored.id).toBe('profile');
+    expect(stored.schemaVersion).toBe('1.0');
+    expect(stored.updatedAt).toBe(savedAt.toISOString());
+    expect(stored.profile.updatedAt).toBe(savedAt.toISOString());
+    expect(stored.profile.quickDefaults).toEqual({
+      expenseType: 'expense',
+      foodMealId: 'breakfast',
+      workoutType: 'pilates'
+    });
+
+    // Both runtime unwrapProfileSetting and backup SANITIZERS.settings preserve all fields
+    expect(unwrapProfileSetting(stored)).toMatchObject({
+      sex: 'female',
+      birthYear: 1995,
+      heightCm: 162,
+      weightKg: 54,
+      activity: 'moderate',
+      quickDefaults: { expenseType: 'expense', foodMealId: 'breakfast', workoutType: 'pilates' }
+    });
+    expect(SANITIZERS.settings(stored)).toMatchObject({
+      sex: 'female',
+      birthYear: 1995,
+      heightCm: 162,
+      weightKg: 54,
+      activity: 'moderate',
+      adjust: -200,
+      proteinPerKg: 1.6,
+      fatPct: 25,
+      meals: [{ id: 'breakfast', name: 'มื้อเช้า' }],
+      quickDefaults: { expenseType: 'expense', foodMealId: 'breakfast', workoutType: 'pilates' }
+    });
+  });
 });
