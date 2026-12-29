@@ -1,9 +1,379 @@
-import { state, getAuthEpoch, isAuthEpochCurrent } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { isPreviewMode } from './preview.js';
 import { getPeriodRemindDays } from './periodStats.js';
-import { toast } from './util.js';
+import { localDateStr, toast } from './util.js';
 
 const VAPID_STORAGE_KEY = 'trackme-vapid-public';
+const NOTIF_LEDGER_PREFIX = 'trackme_notif_ledger_v1:';
+const MAX_LEDGER_ENTRIES = 120;
+const MISSED_DIGEST_THRESHOLD = 2;
+
+export const DEFAULT_NOTIFICATION_PREFS = Object.freeze({
+  inAppEnabled: true,
+  browserEnabled: false,
+  preferredTime: '09:00',
+  categories: Object.freeze({
+    reminders: true,
+    period: true,
+    inventory: true,
+    bills: true,
+    workouts: true
+  })
+});
+
+const previewPrefsByUid = new Map();
+let schedulerStatus = {
+  lastCheckedAt: null,
+  status: 'idle',
+  error: null,
+  missedCount: 0,
+  dueCount: 0,
+  lastDispatchCount: 0
+};
+
+export function localTimeStr(date = new Date()) {
+  const h = String(date.getHours()).padStart(2, '0');
+  const m = String(date.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+export function normalizeNotificationPreferences(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const cats = src.categories && typeof src.categories === 'object' ? src.categories : {};
+  const timeMatch = /^\d{2}:\d{2}$/.test(String(src.preferredTime || '').trim())
+    ? String(src.preferredTime).trim()
+    : DEFAULT_NOTIFICATION_PREFS.preferredTime;
+  const [hh, mm] = timeMatch.split(':').map(Number);
+  const safeTime = Number.isInteger(hh) && hh >= 0 && hh <= 23 && Number.isInteger(mm) && mm >= 0 && mm <= 59
+    ? timeMatch
+    : DEFAULT_NOTIFICATION_PREFS.preferredTime;
+  return {
+    inAppEnabled: src.inAppEnabled !== false,
+    browserEnabled: src.browserEnabled === true,
+    preferredTime: safeTime,
+    categories: {
+      reminders: cats.reminders !== false,
+      period: cats.period !== false,
+      inventory: cats.inventory !== false,
+      bills: cats.bills !== false,
+      workouts: cats.workouts !== false
+    }
+  };
+}
+
+export function getNotificationPermissionState(env = typeof window !== 'undefined' ? window : null) {
+  const hasNotification = Boolean(env && 'Notification' in env && env.Notification);
+  const permission = hasNotification ? (env.Notification.permission || 'default') : 'unsupported';
+  const supported = Boolean(
+    hasNotification
+    && (typeof navigator !== 'undefined' ? ('serviceWorker' in navigator && 'PushManager' in env) : true)
+  );
+  if (!hasNotification) {
+    return {
+      permission: 'unsupported',
+      supported: false,
+      label: 'เบราว์เซอร์ไม่รองรับ',
+      hint: 'เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนบนอุปกรณ์ แต่ยังใช้งานแจ้งเตือนในแอปได้ตามปกติ',
+      canRequest: false,
+      tone: 'muted'
+    };
+  }
+  if (permission === 'granted') {
+    return {
+      permission: 'granted',
+      supported,
+      label: 'อนุญาตแล้ว',
+      hint: 'พร้อมแสดงการแจ้งเตือนเมื่อเปิดแอปไว้ และรองรับ Push รายวันหากตั้งค่าระบบไว้',
+      canRequest: false,
+      tone: 'ok'
+    };
+  }
+  if (permission === 'denied') {
+    return {
+      permission: 'denied',
+      supported,
+      label: 'ถูกบล็อกในเบราว์เซอร์',
+      hint: 'ไปที่การตั้งค่าเว็บไซต์ของเบราว์เซอร์ (รูปกุญแจหรือเมนูตั้งค่าใกล้แถบ URL) → การแจ้งเตือน → เปลี่ยนเป็นอนุญาต แล้วกลับมาที่หน้านี้',
+      canRequest: false,
+      tone: 'err'
+    };
+  }
+  return {
+    permission: 'default',
+    supported,
+    label: 'ยังไม่ได้ขออนุญาต',
+    hint: 'กดปุ่มเปิดรับการแจ้งเตือนเมื่อคุณพร้อม ระบบจะไม่เด้งขอสิทธิ์อัตโนมัติ',
+    canRequest: true,
+    tone: 'warn'
+  };
+}
+
+export async function requestBrowserNotificationPermission() {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return 'unsupported';
+  }
+  if (Notification.permission === 'granted') return 'granted';
+  if (Notification.permission === 'denied') return 'denied';
+  try {
+    return await Notification.requestPermission();
+  } catch {
+    return Notification.permission || 'default';
+  }
+}
+
+export function getNotificationPreferences() {
+  const uid = state.uid || '';
+  if (isPreviewMode() && uid && previewPrefsByUid.has(uid)) {
+    return normalizeNotificationPreferences(previewPrefsByUid.get(uid));
+  }
+  return normalizeNotificationPreferences(state.pushSettings?.preferences);
+}
+
+export function getNotificationSchedulerStatus() {
+  return { ...schedulerStatus };
+}
+
+function sanitizeLedgerKey(uid = state.uid) {
+  const clean = String(uid || '').trim();
+  return clean ? `${NOTIF_LEDGER_PREFIX}${clean}` : '';
+}
+
+function readNotificationLedger(uid = state.uid) {
+  const key = sanitizeLedgerKey(uid);
+  if (!key || typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(v => typeof v === 'string' && v.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeNotificationLedger(uid, entries) {
+  const key = sanitizeLedgerKey(uid);
+  if (!key || typeof localStorage === 'undefined') return;
+  try {
+    const trimmed = [...new Set(entries)].slice(-MAX_LEDGER_ENTRIES);
+    localStorage.setItem(key, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function clearNotificationRuntimeState({ clearPreviewStorage = false, previewUid = '' } = {}) {
+  schedulerStatus = {
+    lastCheckedAt: null,
+    status: 'idle',
+    error: null,
+    missedCount: 0,
+    dueCount: 0,
+    lastDispatchCount: 0
+  };
+  if (isPreviewMode() || clearPreviewStorage) {
+    previewPrefsByUid.clear();
+    if (previewUid && typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(`${NOTIF_LEDGER_PREFIX}${previewUid}`);
+      } catch {}
+    }
+  }
+}
+
+registerAccountResetHook(({ isPreview }) => {
+  clearNotificationRuntimeState({ clearPreviewStorage: Boolean(isPreview) });
+});
+
+export function isNotificationCategoryEnabled(item, prefs = getNotificationPreferences()) {
+  const p = normalizeNotificationPreferences(prefs);
+  const col = String(item?.col || '');
+  const kind = String(item?.kind || '');
+  if (col === 'period' || kind === 'period') return p.categories.period;
+  if (col === 'tracked_products' || kind === 'exp' || kind === 'low') return p.categories.inventory;
+  if (col === 'expense_recurring' || kind === 'bill') return p.categories.bills;
+  if (col === 'workout_records' || kind === 'workout') return p.categories.workouts;
+  return p.categories.reminders;
+}
+
+export function evaluateDueReminders({
+  items = [],
+  now = new Date(),
+  prefs = getNotificationPreferences(),
+  deliveredKeys = new Set()
+} = {}) {
+  const p = normalizeNotificationPreferences(prefs);
+  const today = localDateStr(now);
+  const nowTime = localTimeStr(now);
+  const seen = deliveredKeys instanceof Set ? deliveredKeys : new Set(Array.isArray(deliveredKeys) ? deliveredKeys : []);
+  const dueNow = [];
+  const missed = [];
+
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || item.done || item.paused) continue;
+    const itemDate = String(item.date || item.nextDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(itemDate)) continue;
+    if (item.dismissedFor && item.dismissedFor === itemDate) continue;
+    if (!isNotificationCategoryEnabled(item, p)) continue;
+
+    const rawTime = String(item.dueTime || '').trim();
+    const hasDueTime = /^\d{2}:\d{2}$/.test(rawTime);
+    const effectiveTime = hasDueTime ? rawTime : p.preferredTime;
+    const uidKey = String(item.uidKey || `${item.col || 'rem'}:${item.id || item.label || 'item'}`);
+    const ledgerKey = `${uidKey}:${itemDate}:${hasDueTime ? rawTime : 'allday'}`;
+    if (seen.has(ledgerKey)) continue;
+
+    if (itemDate < today) {
+      missed.push({ ...item, ledgerKey, isMissed: true, isUntimed: !hasDueTime });
+      continue;
+    }
+    if (itemDate === today && nowTime >= effectiveTime) {
+      dueNow.push({ ...item, ledgerKey, isMissed: false, isUntimed: !hasDueTime });
+    }
+  }
+
+  const allDue = [...missed, ...dueNow];
+  let collapsedSummary = null;
+  let toNotify = allDue;
+
+  if (missed.length > 0 && allDue.length > 1) {
+    collapsedSummary = {
+      tag: `trackme-missed-digest-${today}`,
+      title: 'Track Me · สรุปแจ้งเตือนที่ถึงกำหนด',
+      body: `มี ${missed.length} รายการเลยกำหนด${dueNow.length ? ` และ ${dueNow.length} รายการวันนี้` : ''} แตะเพื่อตรวจสอบทั้งหมด`,
+      count: allDue.length,
+      missedCount: missed.length,
+      dueTodayCount: dueNow.length,
+      ledgerKeys: allDue.map(x => x.ledgerKey)
+    };
+    toNotify = [];
+  } else if (allDue.length > MISSED_DIGEST_THRESHOLD) {
+    collapsedSummary = {
+      tag: `trackme-due-digest-${today}-${nowTime.replace(':', '')}`,
+      title: 'Track Me · รายการที่ถึงกำหนดตอนนี้',
+      body: `มี ${allDue.length} รายการรอจัดการ แตะเพื่อเปิดหน้าการแจ้งเตือน`,
+      count: allDue.length,
+      missedCount: missed.length,
+      dueTodayCount: dueNow.length,
+      ledgerKeys: allDue.map(x => x.ledgerKey)
+    };
+    toNotify = [];
+  }
+
+  return { dueNow, missed, toNotify, collapsedSummary };
+}
+
+async function dispatchBrowserAlert(title, opts) {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (Notification.permission !== 'granted') return false;
+  if ('serviceWorker' in navigator) {
+    const reg = await navigator.serviceWorker.getRegistration?.();
+    if (reg?.showNotification) {
+      await reg.showNotification(title, opts);
+      return true;
+    }
+  }
+  new Notification(title, opts);
+  return true;
+}
+
+export async function checkAndDispatchForegroundReminders({ items = [], now = new Date() } = {}) {
+  const uid = state.uid || '';
+  const checkedAt = now.toISOString();
+  if (!uid) {
+    schedulerStatus = { lastCheckedAt: checkedAt, status: 'idle', error: null, missedCount: 0, dueCount: 0, lastDispatchCount: 0 };
+    return { dispatched: 0, dueCount: 0, missedCount: 0, collapsed: false };
+  }
+
+  const prefs = getNotificationPreferences();
+  const ledgerArr = readNotificationLedger(uid);
+  const deliveredKeys = new Set(ledgerArr);
+  const evaluated = evaluateDueReminders({ items, now, prefs, deliveredKeys });
+  const dueCount = evaluated.dueNow.length + evaluated.missed.length;
+  const missedCount = evaluated.missed.length;
+
+  const canSendBrowser = Boolean(
+    prefs.browserEnabled
+    && typeof window !== 'undefined'
+    && 'Notification' in window
+    && Notification.permission === 'granted'
+  );
+
+  let dispatched = 0;
+  let errorMsg = null;
+  const hideDetails = getPushHideDetails();
+  const nextLedger = [...ledgerArr];
+
+  if (canSendBrowser && (evaluated.collapsedSummary || evaluated.toNotify.length > 0)) {
+    try {
+      if (evaluated.collapsedSummary) {
+        const s = evaluated.collapsedSummary;
+        const ok = await dispatchBrowserAlert(s.title, {
+          body: s.body,
+          icon: './icon-192.png',
+          badge: './icon-192.png',
+          tag: s.tag,
+          data: { tab: 'notifications' }
+        });
+        if (ok) {
+          dispatched = 1;
+          nextLedger.push(...s.ledgerKeys);
+          writeNotificationLedger(uid, nextLedger);
+        }
+      } else {
+        for (const item of evaluated.toNotify) {
+          const title = item.isMissed ? 'Track Me · รายการเลยกำหนด' : 'Track Me · ถึงกำหนดแล้ว';
+          const body = hideDetails
+            ? 'มี 1 รายการแจ้งเตือนรอตรวจสอบในแอป Track Me'
+            : String(item.label || item.title || 'รายการแจ้งเตือน');
+          const ok = await dispatchBrowserAlert(title, {
+            body,
+            icon: './icon-192.png',
+            badge: './icon-192.png',
+            tag: `trackme-rem-${item.ledgerKey}`,
+            data: { tab: 'notifications' }
+          });
+          if (ok) {
+            dispatched += 1;
+            nextLedger.push(item.ledgerKey);
+          }
+        }
+        if (dispatched > 0) writeNotificationLedger(uid, nextLedger);
+      }
+    } catch (err) {
+      errorMsg = 'ไม่สามารถแสดงการแจ้งเตือนบนเบราว์เซอร์ได้ชั่วคราว';
+      if (err?.message && !/stack/i.test(err.message)) {
+        errorMsg = `แสดงแจ้งเตือนไม่สำเร็จ: ${String(err.message).slice(0, 120)}`;
+      }
+    }
+  }
+
+  const perm = typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported';
+  const status = errorMsg
+    ? 'error'
+    : !prefs.inAppEnabled && !prefs.browserEnabled
+      ? 'paused'
+      : prefs.browserEnabled && perm === 'denied'
+        ? 'blocked'
+        : 'active';
+
+  schedulerStatus = {
+    lastCheckedAt: checkedAt,
+    status,
+    error: errorMsg,
+    missedCount,
+    dueCount,
+    lastDispatchCount: dispatched
+  };
+
+  return {
+    dispatched,
+    dueCount,
+    missedCount,
+    collapsed: Boolean(evaluated.collapsedSummary),
+    error: errorMsg
+  };
+}
 
 let pushSettingsRuntimePromise;
 function savePushSettings(settings, uid = state.uid, epoch = getAuthEpoch()) {
@@ -28,6 +398,38 @@ function savePushSettings(settings, uid = state.uid, epoch = getAuthEpoch()) {
     }
     return repository.upsert(uid, 'settings', 'push', { ...settings, id: 'push', schemaVersion: '1.0' });
   });
+}
+
+export async function saveNotificationPreferences(patch = {}) {
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!uid) throw new Error('กรุณาเข้าสู่ระบบก่อนบันทึกการตั้งค่าแจ้งเตือน');
+  const current = getNotificationPreferences();
+  const merged = normalizeNotificationPreferences({
+    ...current,
+    ...patch,
+    categories: {
+      ...current.categories,
+      ...(patch?.categories && typeof patch.categories === 'object' ? patch.categories : {})
+    }
+  });
+
+  if (isPreviewMode()) {
+    previewPrefsByUid.set(uid, merged);
+    window.dispatchEvent(new Event('trackme:push-change'));
+    return merged;
+  }
+
+  await savePushSettings({
+    preferences: merged,
+    updatedAt: new Date()
+  }, uid, epoch);
+  if (!isAuthEpochCurrent(epoch, uid)) {
+    throw new Error('บัญชีเปลี่ยนระหว่างบันทึกการตั้งค่า กรุณาลองอีกครั้ง');
+  }
+  state.pushSettings = { ...(state.pushSettings || {}), id: 'push', preferences: merged };
+  window.dispatchEvent(new Event('trackme:push-change'));
+  return merged;
 }
 
 export function hasEnvVapidKey() {
@@ -75,7 +477,7 @@ export async function getCurrentBrowserSubscription() {
     const reg = await navigator.serviceWorker.getRegistration();
     if (!reg) return null;
     return await reg.pushManager.getSubscription();
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -89,32 +491,38 @@ export async function setPushHideDetails(hide) {
   const uid = state.uid;
   const epoch = getAuthEpoch();
   const next = Boolean(hide);
-  void savePushSettings({
+  const currentPrefs = getNotificationPreferences();
+  await savePushSettings({
     hideDetails: next,
+    preferences: currentPrefs,
     updatedAt: new Date()
-  }, uid, epoch).then(() => {
-    if (isAuthEpochCurrent(epoch, uid)) window.dispatchEvent(new Event('trackme:push-change'));
-  }).catch(err => {
-    if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกการตั้งค่า Push ไม่สำเร็จ: ' + err.message, 'err');
-  });
+  }, uid, epoch);
+  if (isAuthEpochCurrent(epoch, uid)) {
+    state.pushSettings = { ...(state.pushSettings || {}), id: 'push', hideDetails: next, preferences: currentPrefs };
+    window.dispatchEvent(new Event('trackme:push-change'));
+  }
   return next;
 }
 
 export async function getPushStatus() {
   const supported = isPushSupported();
-  const permission = 'Notification' in window ? Notification.permission : 'unsupported';
+  const permissionMeta = getNotificationPermissionState();
+  const permission = permissionMeta.permission;
   const sub = await getCurrentBrowserSubscription();
   const savedSubs = Array.isArray(state.pushSettings?.subscriptions) ? state.pushSettings.subscriptions : [];
   const subscribedHere = Boolean(sub && savedSubs.some(s => s.endpoint === sub.endpoint) && state.pushSettings?.enabled !== false);
   return {
     supported,
     permission,
+    permissionMeta,
     needsIosInstall: isIosDevice() && !isStandalonePwa(),
     hasVapidKey: Boolean(getVapidPublicKey()),
     subscribedHere,
     totalDevices: savedSubs.length,
     hideDetails: getPushHideDetails(),
-    enabled: state.pushSettings?.enabled !== false && savedSubs.length > 0
+    enabled: state.pushSettings?.enabled !== false && savedSubs.length > 0,
+    preferences: getNotificationPreferences(),
+    schedulerStatus: getNotificationSchedulerStatus()
   };
 }
 
@@ -134,7 +542,7 @@ export async function enablePushNotifications(customVapidKey) {
   }
   if (customVapidKey) setVapidPublicKey(key);
 
-  const perm = await Notification.requestPermission();
+  const perm = await requestBrowserNotificationPermission();
   if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
   if (perm !== 'granted') {
     throw new Error(perm === 'denied' ? 'การแจ้งเตือนถูกบล็อกอยู่ กรุณาไปเปิดอนุญาตในการตั้งค่าเว็บไซต์ของเบราว์เซอร์' : 'ยังไม่ได้อนุญาตการแจ้งเตือน');
@@ -154,7 +562,7 @@ export async function enablePushNotifications(customVapidKey) {
   }
   if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) {
     if (createdSubscription) {
-      try { await sub.unsubscribe(); } catch (e) {}
+      try { await sub.unsubscribe(); } catch {}
     }
     throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
   }
@@ -172,17 +580,26 @@ export async function enablePushNotifications(customVapidKey) {
 
   const existing = Array.isArray(state.pushSettings?.subscriptions) ? state.pushSettings.subscriptions : [];
   const merged = [...existing.filter(s => s.endpoint !== deviceRecord.endpoint).slice(-8), deviceRecord];
+  const nextPrefs = normalizeNotificationPreferences({ ...getNotificationPreferences(), browserEnabled: true });
 
   if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
   await savePushSettings({
     enabled: true,
     hideDetails: state.pushSettings?.hideDetails !== false,
     periodRemindDays: getPeriodRemindDays(),
+    preferences: nextPrefs,
     subscriptions: merged,
     updatedAt: new Date()
   }, uid, epoch);
   if (!isAuthEpochCurrent(epoch, uid)) throw new Error('บัญชีเปลี่ยนระหว่างตั้งค่าการแจ้งเตือน กรุณาลองอีกครั้ง');
 
+  state.pushSettings = {
+    ...(state.pushSettings || {}),
+    id: 'push',
+    enabled: true,
+    preferences: nextPrefs,
+    subscriptions: merged
+  };
   window.dispatchEvent(new Event('trackme:push-change'));
   return deviceRecord;
 }
@@ -195,7 +612,7 @@ export async function disablePushForThisDevice() {
   if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) return;
   const endpoint = sub?.endpoint || null;
   if (sub) {
-    try { await sub.unsubscribe(); } catch (e) {}
+    try { await sub.unsubscribe(); } catch {}
   }
   if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) return;
   const existing = Array.isArray(state.pushSettings?.subscriptions) ? state.pushSettings.subscriptions : [];
@@ -225,24 +642,26 @@ export async function syncPeriodRemindToPush() {
 }
 
 export async function sendTestLocalNotification() {
-  if (!('Notification' in window)) throw new Error('เบราว์เซอร์ไม่รองรับการแจ้งเตือน');
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    throw new Error('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนบนอุปกรณ์');
+  }
+  if (Notification.permission === 'denied') {
+    throw new Error('การแจ้งเตือนถูกบล็อกอยู่ — กรุณาเปิดอนุญาตในการตั้งค่าเว็บไซต์ของเบราว์เซอร์ก่อนทดสอบ');
+  }
   if (Notification.permission !== 'granted') {
-    const p = await Notification.requestPermission();
-    if (p !== 'granted') throw new Error('ยังไม่ได้รับอนุญาตให้แสดงแจ้งเตือน');
+    throw new Error('ยังไม่ได้อนุญาตการแจ้งเตือน — กรุณากด “เปิดรับการแจ้งเตือน” ก่อนทดสอบ');
   }
   const title = 'Track Me · ทดสอบแจ้งเตือน';
   const opts = {
-    body: 'พร้อมส่งแจ้งเตือน Planner และรายการครบกำหนดเวลา 12:15 น. แล้ว ✨',
+    body: 'การแจ้งเตือนบนเบราว์เซอร์ทำงานปกติ (ไม่สร้างรายการแจ้งเตือนจริง) ✨',
     icon: './icon-192.png',
     badge: './icon-192.png',
     tag: 'trackme-test'
   };
-  if ('serviceWorker' in navigator) {
-    const reg = await navigator.serviceWorker.getRegistration();
-    if (reg) {
-      await reg.showNotification(title, opts);
-      return;
-    }
+  try {
+    const ok = await dispatchBrowserAlert(title, opts);
+    if (!ok) throw new Error('ไม่สามารถแสดงการแจ้งเตือนบนเบราว์เซอร์นี้ได้');
+  } catch (err) {
+    throw new Error(err?.message || 'ส่งการแจ้งเตือนทดสอบไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ของเบราว์เซอร์');
   }
-  new Notification(title, opts);
 }

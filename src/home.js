@@ -162,7 +162,7 @@ function fallbackPlannerItemsForDate(dateStr) {
   const planner = state.planner || {};
   const doneSet = new Set(Array.isArray(planner.doneMap?.[dateStr]) ? planner.doneMap[dateStr] : []);
   const routines = Array.isArray(planner.routines) ? planner.routines : [];
-  const dow = parseIsoDay(dateStr).getDay();
+  const dow = (parseIsoDay(dateStr).getDay() + 6) % 7;
   const matched = routines
     .filter(r => r && r.id && Array.isArray(r.days) && r.days.includes(dow))
     .map(r => ({
@@ -505,7 +505,7 @@ function renderHomeDayTaskRow(item) {
   const checked = item.done;
   const timeBadge = item.dueTime
     ? `<span class="hx-task-time tabular-nums">${esc(item.dueTime)}</span>`
-    : '';
+    : (item.source === 'reminder' ? `<span class="hx-task-tag">ทั้งวัน</span>` : '');
   const recurBadge = item.isRecurring
     ? `<span class="hx-task-tag">ทำซ้ำ</span>`
     : '';

@@ -59,7 +59,12 @@ vi.mock('./push.js', () => ({
   getVapidPublicKey: vi.fn(() => ''),
   setVapidPublicKey: vi.fn(),
   isIosDevice: vi.fn(() => false),
-  isStandalonePwa: vi.fn(() => false)
+  isStandalonePwa: vi.fn(() => false),
+  getNotificationPermissionState: vi.fn(() => ({ permission: 'default', supported: false, label: 'ยังไม่ได้ขออนุญาต', hint: '', canRequest: true, tone: 'warn' })),
+  getNotificationPreferences: vi.fn(() => ({ inAppEnabled: true, browserEnabled: false, preferredTime: '09:00', categories: { reminders: true, period: true, inventory: true, bills: true, workouts: true } })),
+  saveNotificationPreferences: vi.fn(async patch => patch),
+  getNotificationSchedulerStatus: vi.fn(() => ({ lastCheckedAt: null, status: 'idle', error: null, missedCount: 0, dueCount: 0, lastDispatchCount: 0 })),
+  checkAndDispatchForegroundReminders: vi.fn(async () => ({ dispatched: 0, dueCount: 0, missedCount: 0, collapsed: false }))
 }));
 
 import {

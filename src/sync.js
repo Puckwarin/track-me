@@ -328,6 +328,10 @@ export function renderSyncStatus() {
     dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
     text.textContent = 'กำลังซิงค์...';
     showHeaderPill = false;
+  } else if (!syncState.lastSync) {
+    dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+    text.textContent = 'กำลังเชื่อมต่อ...';
+    showHeaderPill = false;
   } else {
     dot.className = 'w-2 h-2 rounded-full bg-green-400';
     text.textContent = 'ซิงค์แล้ว';

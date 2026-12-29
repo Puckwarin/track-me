@@ -323,6 +323,7 @@ let bellRefreshTimer = 0;
 function scheduleBellSync() {
   if (remindersLoader.get()) {
     updateBell();
+    void remindersLoader.get().runForegroundReminderCheck?.();
     return;
   }
   const hasPotentialReminders = Boolean(
@@ -336,7 +337,10 @@ function scheduleBellSync() {
   bellRefreshTimer = window.setTimeout(() => {
     bellRefreshTimer = 0;
     void remindersLoader.ensure().then(() => {
-      if (isAuthEpochCurrent(epoch, uid)) updateBell();
+      if (isAuthEpochCurrent(epoch, uid)) {
+        updateBell();
+        void remindersLoader.get()?.runForegroundReminderCheck?.();
+      }
     });
   }, 600);
 }
@@ -1049,7 +1053,24 @@ function watchToday() {
     overviewLoader.get()?.renderDashboard?.();
   });
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.uid && todayKey !== localDateStr()) { watchToday(); renderHome(); renderSummary(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !state.uid) return;
+  if (todayKey !== localDateStr()) {
+    watchToday();
+    renderHome();
+    renderSummary();
+  }
+  void remindersLoader.get()?.runForegroundReminderCheck?.();
+});
+window.setInterval(() => {
+  if (document.hidden || !state.uid) return;
+  if (todayKey && todayKey !== localDateStr()) {
+    watchToday();
+    renderHome();
+    renderSummary();
+  }
+  void remindersLoader.get()?.runForegroundReminderCheck?.();
+}, 60_000);
 
 on('auth', user => {
   stopAll();

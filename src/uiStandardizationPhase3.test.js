@@ -82,7 +82,8 @@ vi.mock('./period.js', () => ({
 }));
 
 vi.mock('./push.js', () => ({
-  syncPeriodRemindToPush: vi.fn()
+  syncPeriodRemindToPush: vi.fn(),
+  checkAndDispatchForegroundReminders: vi.fn(async () => ({ dispatched: 0, dueCount: 0, missedCount: 0, collapsed: false }))
 }));
 
 import { state, bumpAuthEpoch } from './state.js';

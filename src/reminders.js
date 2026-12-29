@@ -3,7 +3,7 @@ import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, esc, fmtDate, localDateStr, addDays, daysBetween, toast, addMonthsLocal } from './util.js';
 import { periodStats, REMIND_OPTIONS, remindLabel, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
-import { syncPeriodRemindToPush } from './push.js';
+import { syncPeriodRemindToPush, checkAndDispatchForegroundReminders } from './push.js';
 import {
   addMonthsSafe,
   classifyScheduleStatus,
@@ -207,6 +207,11 @@ export function collectReminders() {
 
   rows.sort((a, b) => a.date.localeCompare(b.date) || (a.dueTime || '99:99').localeCompare(b.dueTime || '99:99'));
   return rows;
+}
+
+export async function runForegroundReminderCheck(now = new Date()) {
+  if (!state.uid) return { dispatched: 0, dueCount: 0, missedCount: 0, collapsed: false };
+  return checkAndDispatchForegroundReminders({ items: collectReminders(), now });
 }
 
 // รายการนัดหมาย/แจ้งเตือนเฉพาะของ "วันนั้นๆ" สำหรับป้ายแจ้งเตือนด้านบนในหน้า Planner
@@ -717,8 +722,7 @@ async function onClick(e) {
       toast('การแจ้งเตือนถูกบล็อกอยู่ — กรุณาเปิดอนุญาตในการตั้งค่าเบราว์เซอร์สำหรับเว็บไซต์นี้', 'warn');
       return;
     }
-    await Notification.requestPermission();
-    renderReminders();
+    window.dispatchEvent(new CustomEvent('trackme:goto', { detail: { tab: 'settings', focus: 'st-push-card' } }));
     return;
   }
   if (e.target.closest('#nt-period-dismiss')) {
@@ -985,6 +989,12 @@ export function renderReminders() {
           <button type="button" data-page-go="expense" class="text-xs font-semibold text-brand-dark hover:underline min-h-[44px] inline-flex items-center">ดูงบ &amp; บิลประจำ</button>
         </div>` : ''}
 
+      ${stats.overdue > 0 && statusFilter !== 'overdue' ? `
+        <div class="rounded-xl bg-rose-50/80 border border-rose-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-800">
+          <span class="font-semibold inline-flex items-center gap-1.5">${iconSvg('alert', { size: 15, className: 'text-rose-600 shrink-0' })}<span>มีรายการเลยกำหนด ${stats.overdue} รายการที่รอตรวจสอบ (ระบบรวมเป็นสรุปเดียวเพื่อไม่แจ้งซ้ำถี่)</span></span>
+          <button type="button" data-nt-status="overdue" class="text-xs font-semibold text-rose-700 underline min-h-[44px] inline-flex items-center">ดูรายการเลยกำหนด</button>
+        </div>` : ''}
+
       <div class="space-y-2.5">${visibleItems.length ? visibleItems.map(renderScheduleCard).join('') : `<p class="rounded-2xl bg-ok-soft p-4 text-sm text-green-800 inline-flex items-center gap-2 w-full">${iconSvg('check-circle', { size: 17, className: 'text-emerald-700 shrink-0' })}<span>${listEmptyMsg}</span></p>`}</div>
     </section>
 
@@ -1031,8 +1041,8 @@ export function renderReminders() {
         </div>`;
       }).join('') || '<p class="text-xs text-slate-500 py-2">ยังไม่มีรายการที่มีวันครบกำหนดในบันทึกเตือนหรือสต๊อก</p>'}</div>
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-[11px] text-slate-500">
-        <span>รับแจ้งเตือนอัตโนมัติเวลา 12:15 น. แม้ไม่ได้เปิดแอปได้ในหน้าตั้งค่า</span>
-        <button type="button" data-page-go="settings" data-focus="st-push-card" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ตั้งค่า Push 12:15 น.</span></button>
+        <span>แจ้งเตือนแบบกำหนดเวลารายวัน 12:15 น. ต้องตั้งค่า Web Push + GitHub Actions ในหน้าตั้งค่า (ไม่รองรับ Push แบบเรียลไทม์รายนาทีเมื่อปิดเบราว์เซอร์)</span>
+        <button type="button" data-page-go="settings" data-focus="st-push-card" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ตั้งค่าการแจ้งเตือน</span></button>
       </div>
     </section>
   </div>`;
