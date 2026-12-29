@@ -1,4 +1,4 @@
-# Project Setup — ตั้งค่า Track Me v7.0.0
+# Project Setup — ตั้งค่า Track Me v8.0.0
 
 เอกสารนี้ใช้สำหรับติดตั้งครั้งแรกหรือย้ายไปยัง Firebase/GitHub project ใหม่ หากใช้งาน Track Me production อยู่แล้ว ให้อ่านหัวข้ออัปเดตและคีย์เสริมด้านล่างก่อนทำซ้ำ การใช้บริการฟรีมีโควตาและข้อจำกัดตามผู้ให้บริการ; ไม่ต้องใส่บัตรเพื่อใช้ GitHub Pages และ Firebase Spark แต่ API ภายนอกอาจจำกัดคำขอหรือขัดข้องชั่วคราว
 
@@ -417,3 +417,15 @@ v1.3 เพิ่ม collections สำหรับฟีเจอร์ให�
 - **Daily Push (`12:15 ICT`)**: ใช้ GitHub Secrets ชุดเดิม (`FIREBASE_SERVICE_ACCOUNT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) โดย workflow ชื่อ **`Daily Push Notifications (12:15 ICT)`** และรันอัตโนมัติตาม cron `15 5 * * *` (12:15 น. เวลาประเทศไทย)
 - **Zepp (การนอน & ก้าวเดิน)**: เนื่องจาก Track Me เป็นเว็บแอป (PWA) ฝั่งเบราว์เซอร์ จึงนำเข้าข้อมูลผ่านการกรอกเอง, นำเข้าไฟล์ Zepp CSV (`ACTIVITY*.csv` + `SLEEP*.csv`), หรือสแกนภาพหน้าจอแอป Zepp ด้วย AI Vision (ใช้คีย์ AI ที่ตั้งไว้ในอุปกรณ์)
 - **AI Key & Lockfile**: แยก cooldown รายโมเดลใน `localStorage` เพื่อยังสลับใช้โมเดลสำรองใน provider เดียวกันได้เมื่อโมเดลหนึ่งเต็มโควตา; สำหรับนักพัฒนาที่ติดตั้งบนเครื่อง ควรใช้ `npm ci` และรัน `npm run lock:check` ก่อน commit เสมอ
+
+---
+
+## อัปเดต v8.0.0 Beta (V1.1 Batches 1–6)
+
+- **ไม่ต้องอัปเดต Firestore Rules หรือทำ data migration เพิ่มเติม**: การตั้งค่าการแจ้งเตือนใหม่เก็บเป็น nested map `preferences` ภายใน `users/{uid}/settings/push` และสถานะกันแจ้งเตือนซ้ำเก็บเฉพาะใน `localStorage` แยกตาม UID (`trackme_notif_ledger_v1:${uid}`)
+- **ระบบแจ้งเตือน 3 ชั้น (ขอบเขตจริง):**
+  1. **แจ้งเตือนในแอป (In-app):** ทำงานเมื่อเปิดแอปและโหลดข้อมูลแล้ว
+  2. **Browser Notification:** ทำงานเมื่อเปิดแท็บแอปไว้และอนุญาตสิทธิ์ในเบราว์เซอร์ (ระบบจะไม่เด้งขอสิทธิ์อัตโนมัติ — กดเปิดได้ที่ **ตั้งค่า → การแจ้งเตือน** หรือตามลิงก์จากหน้าแจ้งเตือน)
+  3. **Scheduled Daily Push (`12:15 น. ICT`):** ต้องตั้งค่า GitHub Actions Secrets (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `FIREBASE_SERVICE_ACCOUNT`) ตามหัวข้อ v2.6 ด้านบน; บน GitHub Pages **ไม่รองรับ real-time custom-time background push ขณะปิดเบราว์เซอร์**
+- **การตั้งค่าใหม่ที่ผู้ใช้ควบคุมได้:** ปรับแท็บนำทางล่าง, ซ่อน/แสดงโมดูลที่ไม่ใช้ (ข้อมูลไม่หาย), ซ่อน/แสดงทางเข้าแชท AI, ซ่อน/แสดงปุ่มวอร์มสั้น/คูลดาวน์สั้น, ตั้งเวลาเตือนงานไม่ระบุเวลา (`preferredTime`) และเลือกหมวดแจ้งเตือน (`reminders`, `period`, `inventory`, `bills`, `workouts`)
+- **ส่ง Feedback แอป:** ผู้ทดลองใช้งาน v8.0.0 Beta สามารถส่งรายงานหรือข้อเสนอแนะได้ที่ **ตั้งค่า → ส่ง Feedback แอป** (`#st-open-feedback`) ซึ่งบันทึกไว้ใต้บัญชีตนเอง (`settings/feedback_*`)

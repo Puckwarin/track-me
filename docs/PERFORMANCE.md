@@ -108,3 +108,20 @@
 - ลงทะเบียน Service Worker หลังโหลดหน้าเสร็จ เพื่อลดการแย่งเครือข่ายกับการโหลดหน้าแรก แต่ยังคงดาวน์โหลด asset ที่ precache ทั้งหมดเพื่อรองรับออฟไลน์ครบทุกหน้าหลังติดตั้ง/cache เสร็จ ดังนั้นยอดดาวน์โหลดรวมช่วงติดตั้ง PWA ไม่ได้ลดลงตามขนาด Entry
 - ขนาดเป็นผลจาก production build ไม่ใช่การวัดเครือข่ายหรือเวลาแสดงผลจริงบนอุปกรณ์; ยังไม่ได้ทดสอบ FCP/LCP, การติดตั้ง PWA และการใช้งานออฟไลน์ end-to-end บนอุปกรณ์จริง
 
+---
+
+## ผลวัด Production Build รุ่น v8.0.0 Beta (2026-12-29)
+
+ผลจากคำสั่ง `npm run build` จริงบน branch `feature/product-enhancement-v1-1` (หลังรวม V1.1 Batches 1–6 และอัปเดตเวอร์ชันเป็น `8.0.0`):
+
+| รายการ (`vite v6.4.6`) | v7.0.0 | v8.0.0 Beta | หมายเหตุ |
+|---|---:|---:|---|
+| Modules transformed | 262 | **286** | เพิ่มฟีเจอร์ Batches 1–6 |
+| JavaScript Entry (`index`) | 561.09 kB / 154.19 kB gzip | **1,331.25 kB / 355.72 kB gzip** | รวม Firestore SDK กลับเข้า entry เนื่องจาก static + dynamic import |
+| Firestore SDK dynamic chunk | 698.58 kB / 182.43 kB gzip | ถูกรวมเข้า `index-*.js` | Vite แจ้ง reporter warning (ควรติดตามแยกหลัง Beta) |
+| CSS (`index.css`) | 175.77 kB / 32.98 kB gzip | **213.29 kB / 38.79 kB gzip** | เพิ่ม token ปุ่มชุดใหม่, หน้า Home ปฏิทิน, Workout/Food UX |
+| PWA precache | 68 รายการ / 3,079.45 KiB | **67 รายการ / 3,580.67 KiB** | `PWA v1.3.0` (`generateSW`) |
+
+- **Lazy Chunks ใหญ่สุดใน `v8.0.0 Beta`:** `expense` (`308.75 kB` / `74.50 kB` gzip), `workout` (`195.62 kB` / `49.34 kB` gzip), `food` (`153.29 kB` / `41.75 kB` gzip), `settings` (`92.41 kB` / `23.02 kB` gzip), `aiAssistant` (`66.90 kB` / `18.89 kB` gzip), `body` (`64.11 kB` / `17.16 kB` gzip), `care` (`56.82 kB` / `15.07 kB` gzip), `chatWidget` (`55.08 kB` / `14.89 kB` gzip)
+- **ข้อสังเกตที่ควรติดตาม (ไม่แก้ logic ในรอบเอกสาร):** Vite แจ้ง warning ว่า `firebase/firestore` และ `src/firestore.js` ถูกทั้ง dynamic import (`app.js`, `batch.js`, `sync.js`) และ static import (`backup.js`, `body.js`, `care.js`, `foodService.js`, `inventory.js`, `lab.js`, `period.js`, `remindLog.js`, `firestoreRecordStore.js`, `workout.js`) ทำให้เกิน `chunkSizeWarningLimit` (`750 kB`) — ควรพิจารณาแยก chunk ในรอบปรับประสิทธิภาพถัดไป
+- ค่าทั้งหมดเป็นผลจาก build output ในเครื่องพัฒนา ไม่ใช่การวัด FCP/LCP จริงบนอุปกรณ์มือถือ

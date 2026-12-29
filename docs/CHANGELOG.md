@@ -3,6 +3,60 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v8.0.0] - 2026-12-29 (Beta)
+
+เตรียมปล่อยรุ่น **V8.0.0 Beta** บน branch `feature/product-enhancement-v1-1` (สำหรับ PR #41) รวมงาน **V1.1 Batches 1–6** พร้อมซิงค์หมายเลขเวอร์ชันใน `package.json`, `package-lock.json`, `src/version.js` และ fallback ใน `vite.config.js` จาก `7.0.0` เป็น `8.0.0` (คง dependency `tesseract.js` `^7.0.0` และ `@fontsource/prompt` `^5.3.0` ไว้ตามเดิม)
+
+### Batch 1 — Core Reliability, Data Editing & Mobile UX
+- คง pinch-zoom ใน `index.html` และกำหนดขนาดตัวอักษรช่องกรอก `16px` บนมือถือ/coarse-pointer เพื่อลดการซูมอัตโนมัติ (desktop คง `0.875rem`)
+- เพิ่มการแก้ไขบันทึกน้ำหนัก/สัดส่วนย้อนหลังด้วย ID เดิมโดยไม่ทับ `createdAt` หรือข้อมูลนอน/ก้าว
+- เพิ่มการแก้ไขรอบเดือนย้อนหลังพร้อมตรวจช่วงวันที่ทับซ้อนและวันที่เริ่มต้นซ้ำ (ยกเว้น ID ของตัวเอง)
+- แสดงประวัติอาการและผิวทันทีเมื่อ mount และเมื่อกด `resetSymptomsToToday` รวมถึงข้อมูล legacy ที่ไม่ได้ใช้ ID เป็นวันที่
+
+### Batch 2 — Home Dashboard, Navigation & Menu Customization
+- ปรับหน้า Home เป็นแถบปฏิทินรายวัน แยกงานค้างกับงานที่เสร็จแล้ว (รวมงานมีเวลา/ไม่ระบุเวลา, Workout และ Routine) และซ่อนป้าย Synced ปกติบน header รวมถึงถอดปุ่ม Push ออกจากท้ายหน้า Home
+- เพิ่มการปรับแต่งแท็บนำทางล่าง (เช่น `food` และ `workout`), จำกัดจำนวน/ตัดซ้ำ และรักษาการเข้าถึง **ตั้งค่า** เสมอ
+- คงลำดับเมนู **เพิ่มเติม (More Menu)** แยกอิสระจากแท็บนำทางล่างและหน้าที่กำลังเปิดอยู่
+- รองรับการซ่อน/แสดงโมดูลที่ไม่จำเป็นโดยไม่ลบข้อมูล (ป้องกันโมดูลจำเป็น), นำ **Pet Daily Care checklist UI** ออกจากหน้าสัตว์เลี้ยง (คง helper และข้อมูลเดิมไว้) และเพิ่มสวิตช์ซ่อน/แสดงทางเข้าแชท AI โดยไม่ลบโค้ดแชท
+
+### Batch 3 — Food Experience & Global Button Design
+- รวม design tokens สำหรับปุ่มทั่วแอป (`src/design-tokens.css`, `src/style.css`): Primary A3 (`#287DBF`), Secondary, Outline, Soft Red Destructive D1 (`#FCEBEC` / `#A9434B` / `#E9B8BC`) และสถานะ loading/disabled *(หมายเหตุ: คอนทราสต์ Primary A3 `#287DBF` กับตัวอักษรขาวอยู่ที่ `4.40:1` และบันทึกอย่างตรงไปตรงมา; hover/active/secondary/outline/D1 `>= 4.5:1`)*
+- เพิ่มปฏิทินประวัติอาหารรายสัปดาห์ (ก่อนหน้า/ถัดไป/วันนี้, จุดตัวชี้, dedupe ตาม `id`)
+- จัดอันดับเมนูใช้บ่อยตามจำนวนครั้งและเวลาล่าสุด (ไม่รวมรายการโปรด และแยกสูตรชื่อเดียวกันเมื่อ `foodId` ต่างกัน)
+- ตรวจจับอาหารซ้ำทั้งตรงตัวและคล้ายกันพร้อม 3 ตัวเลือกโดยไม่รวมอัตโนมัติและไม่แก้ประวัติเก่าเงียบๆ
+- รองรับการบันทึก **น้ำตาล** และ **โซเดียม** ในการเพิ่มอาหารหลายรายการพร้อมกัน (inline และตาราง 9 คอลัมน์)
+- เพิ่มการเลือกหลายรายการเพื่อลบใน `food_records` พร้อมยืนยัน ปุ่มล้าง และล็อกกันกดซ้ำ
+- ประสาน fallback ระหว่าง OCR และ Barcode โดยไม่ล้างร่างการสแกนเดิม พร้อมแคชผลบาร์โค้ด
+
+### Batch 4 — Workout Experience & Training Intelligence
+- เพิ่มประเภท `cardio` ใน `TYPES`/sanitizer/parser (คง `walk` และแสดงข้อมูลเก่าที่ไม่มีประเภทว่า `ยังไม่ระบุประเภท`) พร้อมตัวกรองประเภท
+- รองรับข้อมูล recovery/soreness แบบ optional และความสัมพันธ์แบบไม่วินิจฉัยโรค (non-diagnostic) พร้อมธงสาเหตุไม่เกี่ยวข้อง และคง backward compatibility
+- เพิ่มการซ่อน/แสดงปุ่มวอร์มสั้น/คูลดาวน์สั้นใน `localStorage` โดยไม่ลบข้อมูล
+- เพิ่มสรุปการออกกำลังกายรายสัปดาห์ที่แยกค่าที่ยังไม่บันทึกออกจาก `0` และส่งออก CSV โดยคงคอลัมน์ `0..26` เดิมแล้วต่อท้าย recovery/soreness ที่คอลัมน์ `27..31`
+- เพิ่มการแก้ไขแบบ inline ในหน้าฝึกจริงและประวัติ, จัดการแกลเลอรีหลายรูปต่อท่า (dedupe, ตั้งรูปหลัก, กันลบรูปสุดท้าย), จับคู่ชื่อท่าในคลังแบบไม่สนตัวพิมพ์เล็ก/ใหญ่, แนะนำประเภท/กล้ามเนื้อแบบ conservative และแก้ไข `exerciseFeedback` RPE/RIR แบบ in-place
+
+### Batch 5 — Finance, Pet, Period, Body & Inventory Experience
+- ปรับ `slipOcr.js`: รองรับวันที่ไทย พ.ศ./ISO/จุด, ยอดติดสกุลเงิน/เว้นช่องทศนิยม, ข้ามบรรทัดค่าธรรมเนียม/เลขอ้างอิง/เลขภาษี, ให้ความมั่นใจต่ำกับยอดที่คลุมเครือ และกันกดบันทึกซ้ำด้วย `expenseSubmitLock`
+- ปรับการแนะนำหมวดหมู่รายรับ-รายจ่ายไทย/อังกฤษ และลด false-match จากคำนำหน้าร้านทั่วไป
+- แยกการ์ดประวัติน้ำหนักสัตว์เลี้ยง (`#pet-weight-card`) และกราฟ (`#pet-weight-chart`) ออกจากหน้าแก้โปรไฟล์, ตรวจช่วงน้ำหนัก (`> 0` และ `< 1000` กก.), รองรับเพิ่มย้อนหลังเรียงตามวันที่และไม่สร้างประวัติเทียมให้โปรไฟล์เก่า
+- ปรับการคาดการณ์วันจบประจำเดือนแบบยืดหยุ่น (ใช้วันจบจริง → ค่าเฉลี่ยประวัติ → ค่าเริ่มต้น 5 วัน) พร้อมปุ่มลัด `5/7/10` วัน
+- เพิ่มการแสดงส่วนต่าง (delta) เทียบข้อมูลตัวเลขจริงก่อนหน้าในหน้า **ร่างกาย** (แยก `null` ออกจาก `0`)
+- เพิ่มการปรับจำนวนสต๊อกโดยตรง (รองรับค่า `0`), CTA หน้าว่าง และรองรับการซ่อน/แสดงเมนูสต๊อกผ่านตั้งค่าการนำทาง
+
+### Batch 6 — Notification Reliability & Final Integration
+- แยกความเข้าใจการแจ้งเตือนเป็น **3 ชั้น**: (1) In-app Reminder, (2) Browser Notification (เมื่อเปิดแท็บไว้), และ (3) Scheduled Daily Push `12:15 น. ICT` ผ่าน GitHub Actions (ต้องตั้ง VAPID และ `FIREBASE_SERVICE_ACCOUNT` secrets; **ไม่รองรับ real-time custom-time background push ขณะปิดเบราว์เซอร์บน GitHub Pages**)
+- เก็บ `preferences` เป็น nested map ใน `users/{uid}/settings/push` (`inAppEnabled`, `browserEnabled`, `preferredTime`, `categories`) โดย **ไม่ต้องเปลี่ยน `firestore.rules`**
+- เพิ่ม foreground evaluator (`evaluateDueReminders`, `checkAndDispatchForegroundReminders`), UID-scoped dedupe ledger (`trackme_notif_ledger_v1:${uid}`), ยุบรายการเลยกำหนดหลายรายการเป็นสรุปเดียว, ป้องกันการเด้งขอสิทธิ์อัตโนมัติ (route จาก `reminders.js` ไป `#st-push-card`), รีเฟรชสิทธิ์ตอน `visibilitychange`/`focus`, และกล่องวินิจฉัย `#st-notif-diag`
+- ปรับ `sendTestLocalNotification()` ให้ไม่เด้งขอสิทธิ์พร้อม loading lock และ `await savePushSettings` ใน `setPushHideDetails()`
+- แก้ weekday off-by-1 ใน `home.js` (`(getDay() + 6) % 7` ให้จันทร์=`0`..อาทิตย์=`6`) และติดป้าย `ทั้งวัน` ให้งานที่ไม่ระบุเวลา
+- แก้สถานะซิงค์ใน `sync.js` ให้แสดง `กำลังเชื่อมต่อ...` ก่อนได้รับการยืนยันจากเซิร์ฟเวอร์ครั้งแรก (แทนการขึ้น `ซิงค์แล้ว` เร็วเกินไป)
+- ปรับ `period.js` ให้เคารพ `inAppEnabled`, `browserEnabled` และ `categories.period`
+
+### ความเข้ากันได้และการเปลี่ยนแปลงด้านเอกสาร
+- **Firestore Rules / Production / Migration:** ไม่มีการเปลี่ยนแปลง Rules, IAM, indexes หรือข้อมูล Production และไม่ต้องทำ data migration
+- **เอกสารที่เพิ่ม/ปรับปรุง:** เพิ่ม [USER_GUIDE.md](USER_GUIDE.md) และ [RELEASE_NOTES_V8.md](RELEASE_NOTES_V8.md), ปรับปรุง `README.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/PROJECT_STRUCTURE.md`, `docs/FIRESTORE_SCHEMA.md`, `docs/SETUP.md`, `docs/DEPLOYMENT.md`, `docs/TESTING.md` และ `docs/PERFORMANCE.md`
+
+---
 ## [Unreleased] - 2026-12-22
 
 ### D+E+F V1 continuation (ยังไม่ใช่การรับรอง Functional V1)
