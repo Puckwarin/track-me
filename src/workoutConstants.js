@@ -1,7 +1,15 @@
 export const TYPES = {
-  walk: 'เดิน (Walk)', upper: 'Upper body', lower: 'Lower body', full: 'Full body',
-  pilates: 'พิลาทิส (Pilates)', stretch: 'ยืดเหยียด (Stretching)', other: 'อื่น ๆ'
+  walk: 'เดิน (Walk)', cardio: 'คาร์ดิโอ (Cardio)', upper: 'Upper Body', lower: 'Lower Body', full: 'Full Body',
+  pilates: 'พิลาทิส (Pilates)', stretch: 'Stretching / Mobility', other: 'อื่น ๆ'
 };
+
+export function formatWorkoutTypeLabel(type, typeLabel = '') {
+  const key = String(type || '').trim();
+  if (key && Object.hasOwn(TYPES, key)) return TYPES[key];
+  const fallback = String(typeLabel || '').trim();
+  if (fallback) return fallback;
+  return 'ยังไม่ระบุประเภท';
+}
 
 export const INTENSITY = [['light', 'เบา'], ['moderate', 'ปานกลาง'], ['vigorous', 'หนัก']];
 
@@ -52,6 +60,27 @@ export const NEXT_DAY_RECOVERIES = [
   { id: 'sore_multi', label: 'ล้าหรือปวดหลายวัน' }
 ];
 
+export const SORENESS_LEVELS = [
+  { id: 'none', label: 'ไม่ปวดตึง' },
+  { id: 'mild', label: 'ตึงเล็กน้อย' },
+  { id: 'moderate', label: 'ปานกลาง' },
+  { id: 'severe', label: 'ตึงมาก' }
+];
+
+export const SORENESS_AREAS = [
+  { id: 'neck', label: 'คอ' },
+  { id: 'shoulder', label: 'ไหล่/บ่า' },
+  { id: 'chest', label: 'อก' },
+  { id: 'back', label: 'หลัง' },
+  { id: 'arms', label: 'แขน' },
+  { id: 'core', label: 'แกนกลาง/ท้อง' },
+  { id: 'glutes', label: 'สะโพก/ก้น' },
+  { id: 'quads', label: 'หน้าขา' },
+  { id: 'hamstrings', label: 'หลังขา' },
+  { id: 'calves', label: 'น่อง' },
+  { id: 'other', label: 'อื่น ๆ' }
+];
+
 export function formatFeelingLabel(id) {
   const key = String(id || '').trim();
   if (!key) return '';
@@ -85,11 +114,172 @@ export function formatRecoveryLabel(id) {
   return NEXT_DAY_RECOVERIES.find(item => item.id === key)?.label || '';
 }
 
+export function formatSorenessLevelLabel(id) {
+  const key = String(id || '').trim();
+  return SORENESS_LEVELS.find(item => item.id === key)?.label || '';
+}
+
+export function formatSorenessAreaLabel(id) {
+  const key = String(id || '').trim();
+  return SORENESS_AREAS.find(item => item.id === key)?.label || '';
+}
+
+const AREA_KEYWORDS = {
+  neck: /คอ|บ่า|neck|shrug|trap/i,
+  shoulder: /ไหล่|บ่า|shoulder|delt|overhead|press|lateral\s*raise/i,
+  chest: /อก|chest|pec|push[\s-]*up|bench|fly/i,
+  back: /หลัง|สะบัก|back|lat|row|pull[\s-]*up|pulldown|cat[\s-]*cow/i,
+  arms: /แขน|ไบเซป|ไตรเซป|arm|bicep|tricep|curl|dip|kickback/i,
+  core: /ท้อง|แกนกลาง|เอว|core|ab|plank|dead\s*bug|bird[\s-]*dog|pilates|crunch/i,
+  glutes: /ก้น|สะโพก|glute|hip|bridge|thrust|lunge|squat/i,
+  quads: /หน้าขา|ต้นขา|เข่า|quad|squat|lunge|step[\s-]*up|wall\s*sit|leg\s*extension/i,
+  hamstrings: /หลังขา|แฮมสตริง|hamstring|rdl|deadlift|hinge|leg\s*curl/i,
+  calves: /น่อง|ข้อเท้า|calf|calves|ankle|walk|เดิน|run|วิ่ง|jump/i
+};
+
+const TYPE_AREAS = {
+  upper: ['shoulder', 'chest', 'back', 'arms'],
+  lower: ['glutes', 'quads', 'hamstrings', 'calves'],
+  full: ['shoulder', 'chest', 'back', 'arms', 'core', 'glutes', 'quads', 'hamstrings', 'calves'],
+  pilates: ['core', 'glutes', 'back'],
+  walk: ['calves', 'hamstrings', 'glutes'],
+  cardio: ['calves', 'quads', 'hamstrings'],
+  stretch: ['back', 'hamstrings', 'shoulder', 'glutes']
+};
+
+export function inferTrainedMuscleAreas(workout = {}) {
+  const found = new Set();
+  const textParts = [
+    workout.title || '',
+    workout.muscleGroup || '',
+    ...Object.values(workout.sections || {}).flat().map(r => r?.name || '')
+  ];
+  const combined = textParts.join(' ');
+  for (const [areaId, re] of Object.entries(AREA_KEYWORDS)) {
+    if (re.test(combined)) found.add(areaId);
+  }
+  if (!found.size && workout.type && TYPE_AREAS[workout.type]) {
+    TYPE_AREAS[workout.type].forEach(a => found.add(a));
+  }
+  return [...found];
+}
+
+export function analyzeSorenessCorrelation(workout = {}, sorenessAreas = [], { unrelated = false } = {}) {
+  const areas = Array.isArray(sorenessAreas)
+    ? sorenessAreas.filter(id => SORENESS_AREAS.some(a => a.id === id))
+    : [];
+  if (!areas.length) {
+    return { matchedAreas: [], unmatchedAreas: [], isPossibleMatch: false, message: '' };
+  }
+  if (unrelated) {
+    return {
+      matchedAreas: [],
+      unmatchedAreas: areas,
+      isPossibleMatch: false,
+      message: 'บันทึกไว้ว่าไม่เกี่ยวข้องกับการฝึก หรือมีสาเหตุอื่น'
+    };
+  }
+  const trained = new Set(inferTrainedMuscleAreas(workout));
+  const matchedAreas = areas.filter(a => trained.has(a));
+  const unmatchedAreas = areas.filter(a => !trained.has(a));
+  if (matchedAreas.length) {
+    const matchedNames = matchedAreas.map(formatSorenessAreaLabel).join(', ');
+    return {
+      matchedAreas,
+      unmatchedAreas,
+      isPossibleMatch: true,
+      message: `บริเวณที่ตึง (${matchedNames}) อาจเกี่ยวข้องกับกลุ่มกล้ามเนื้อที่ฝึกในเซสชันนี้ (เป็นการเชื่อมโยงเบื้องต้น ไม่ใช่การวินิจฉัยการบาดเจ็บ)`
+    };
+  }
+  return {
+    matchedAreas,
+    unmatchedAreas,
+    isPossibleMatch: false,
+    message: 'บริเวณที่ตึงยังไม่ตรงกับกลุ่มกล้ามเนื้อหลักที่บันทึกไว้ อาจมาจากกิจกรรมอื่นในชีวิตประจำวัน'
+  };
+}
+
+export function suggestWorkoutMetadata(exercises = [], { dayContext = '', libraryItems = [] } = {}) {
+  const names = (exercises || [])
+    .map(r => (typeof r === 'string' ? r : r?.name || '').trim())
+    .filter(Boolean);
+  const libGroups = [];
+  if (Array.isArray(libraryItems) && names.length) {
+    const normSet = new Set(names.map(n => n.toLowerCase()));
+    for (const item of libraryItems) {
+      if (!item) continue;
+      const itemNames = Object.values(item.sections || {}).flat().map(r => String(r?.name || '').trim().toLowerCase());
+      if (itemNames.some(n => normSet.has(n)) && item.muscleGroup) {
+        libGroups.push(String(item.muscleGroup).trim());
+      }
+    }
+  }
+  if (!names.length && !dayContext.trim()) {
+    return { suggestedType: '', suggestedMuscleGroup: '', confidence: 'low', reason: 'ข้อมูลยังไม่พอ — กรุณาเพิ่มท่าหรือเลือกประเภทเอง' };
+  }
+
+  const hits = {
+    upper: 0,
+    lower: 0,
+    stretch: 0,
+    cardio: 0,
+    walk: 0,
+    pilates: 0
+  };
+  for (const n of names) {
+    const s = n.toLowerCase();
+    if (/squat|lunge|rdl|deadlift|glute|bridge|calf|leg\s|ขา|สะโพก|ก้น|น่อง/.test(s)) hits.lower++;
+    if (/push[\s-]*up|row|press|curl|raise|fly|pull|chest|back|shoulder|bicep|tricep|อก|หลัง|ไหล่|แขน/.test(s)) hits.upper++;
+    if (/stretch|yoga|mobility|pose|ยืด|โยคะ/.test(s)) hits.stretch++;
+    if (/run|jog|hiit|bike|cycle|jump|burpee|cardio|วิ่ง|ปั่น|กระโดด/.test(s)) hits.cardio++;
+    if (/walk|march|เดิน/.test(s)) hits.walk++;
+    if (/pilates|dead\s*bug|bird[\s-]*dog|plank|pelvic|พิลาทิส|แกนกลาง/.test(s)) hits.pilates++;
+  }
+  if (/upper\s*body|ช่วงบน/.test(dayContext.toLowerCase())) hits.upper += 2;
+  if (/lower\s*body|ช่วงล่าง/.test(dayContext.toLowerCase())) hits.lower += 2;
+  if (/full\s*body|ทั้งตัว/.test(dayContext.toLowerCase())) { hits.upper += 1; hits.lower += 1; }
+  if (/cardio|คาร์ดิโอ|วิ่ง/.test(dayContext.toLowerCase())) hits.cardio += 2;
+  if (/stretch|mobility|ยืด/.test(dayContext.toLowerCase())) hits.stretch += 2;
+  if (/walk|เดิน/.test(dayContext.toLowerCase())) hits.walk += 2;
+  if (/pilates|พิลาทิส/.test(dayContext.toLowerCase())) hits.pilates += 2;
+
+  const totalHits = Object.values(hits).reduce((a, b) => a + b, 0);
+  if (totalHits === 0) {
+    return {
+      suggestedType: '',
+      suggestedMuscleGroup: libGroups[0] || '',
+      confidence: 'low',
+      reason: 'ยังไม่พบคำสำคัญที่ชัดเจน — แนะนำเลือกประเภทด้วยตัวเอง'
+    };
+  }
+
+  let suggestedType = 'other';
+  if (hits.upper > 0 && hits.lower > 0 && Math.min(hits.upper, hits.lower) >= Math.max(hits.upper, hits.lower) * 0.5) {
+    suggestedType = 'full';
+  } else {
+    suggestedType = Object.entries(hits).sort((a, b) => b[1] - a[1])[0][0];
+  }
+
+  const areaCounts = {};
+  for (const areaId of inferTrainedMuscleAreas({ title: dayContext, muscleGroup: libGroups[0] || '', type: suggestedType, sections: { main: names.map(name => ({ name })) } })) {
+    areaCounts[areaId] = (areaCounts[areaId] || 0) + 1;
+  }
+  const topAreas = Object.keys(areaCounts).slice(0, 3).map(formatSorenessAreaLabel);
+  const suggestedMuscleGroup = libGroups[0] || topAreas.join(', ');
+  const confidence = names.length >= 3 && totalHits >= 3 ? 'high' : totalHits >= 2 ? 'medium' : 'low';
+  const reason = confidence === 'low'
+    ? 'ข้อมูลยังน้อย แนะนำตรวจสอบก่อนใช้'
+    : `ประเมินจาก ${names.length} ท่า${libGroups[0] ? ' และคลังท่าเดิม' : ''}`;
+
+  return { suggestedType, suggestedMuscleGroup, confidence, reason };
+}
+
 export function formatWorkoutEvaluationParts(workout = {}) {
   const completion = formatCompletionStatusLabel(workout.completionStatus);
   const effort = formatEffortLabel(workout.effortLevel);
   const symptom = formatWorkoutSymptomLabel(workout.postSymptom);
   const recovery = formatRecoveryLabel(workout.nextDayRecovery);
+  const soreness = formatSorenessLevelLabel(workout.sorenessLevel);
   const legacyFeeling = formatFeelingLabel(workout.feeling);
   const parts = [];
   if (completion) parts.push(completion);
@@ -98,6 +288,8 @@ export function formatWorkoutEvaluationParts(workout = {}) {
   if (legacyFeeling) parts.push(legacyFeeling);
   if (symptom) parts.push(`อาการ: ${symptom}`);
   if (recovery) parts.push(`ฟื้นตัววันถัดไป: ${recovery}`);
+  if (workout.nextDayRecoveryScore != null) parts.push(`คะแนนฟื้นตัว ${workout.nextDayRecoveryScore}/10`);
+  if (soreness && workout.sorenessLevel !== 'none') parts.push(`ความตึง: ${soreness}`);
   return parts;
 }
 
@@ -239,13 +431,152 @@ export function formatIntensityBreakdown(byIntensity = {}) {
     .join(' · ');
 }
 
+function addIsoDays(isoDate, delta) {
+  const [y, m, d] = String(isoDate || '').split('-').map(Number);
+  if (!y || !m || !d) return '';
+  const dt = new Date(y, m - 1, d + delta);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+export function buildWeeklyWorkoutSummary(workouts = [], weekStartDate = '') {
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(weekStartDate) ? weekStartDate : '';
+  const end = start ? addIsoDays(start, 6) : '';
+  const inRange = (workouts || []).filter(w => {
+    if (!w || w.status === 'planned') return false;
+    if (!start) return true;
+    return w.date >= start && w.date <= end;
+  });
+
+  const trainingDaySet = new Set();
+  const byType = {};
+  const muscleGroupSet = new Set();
+  let exerciseCount = 0;
+  let setCount = 0;
+  let repCount = 0;
+  let hasAnyRecordedReps = false;
+  let totalMinutesSum = 0;
+  let recordedDurationCount = 0;
+  const recoveryEntries = [];
+
+  for (const w of inRange) {
+    if (w.date) trainingDaySet.add(w.date);
+    const typeKey = (w.type && Object.hasOwn(TYPES, w.type)) ? w.type : 'uncategorized';
+    byType[typeKey] = (byType[typeKey] || 0) + 1;
+    if (String(w.muscleGroup || '').trim()) {
+      String(w.muscleGroup).split(/[,/·]+/).map(s => s.trim()).filter(Boolean).forEach(g => muscleGroupSet.add(g));
+    } else {
+      inferTrainedMuscleAreas(w).slice(0, 2).forEach(a => muscleGroupSet.add(formatSorenessAreaLabel(a)));
+    }
+
+    const durRaw = w.durationMin != null && w.durationMin !== '' ? Number(w.durationMin) : null;
+    if (durRaw !== null && Number.isFinite(durRaw) && durRaw >= 0) {
+      totalMinutesSum += durRaw;
+      recordedDurationCount += 1;
+    }
+
+    const secRows = Object.values(w.sections || {}).flat().filter(r => r && String(r.name || '').trim());
+    exerciseCount += secRows.length;
+
+    if (Array.isArray(w.performedSets) && w.performedSets.length > 0) {
+      const doneSets = w.performedSets.filter(s => s && s.completed !== false);
+      setCount += doneSets.length;
+      for (const s of doneSets) {
+        if ((!s.repUnit || s.repUnit === 'reps') && Number.isFinite(Number(s.reps)) && Number(s.reps) >= 0) {
+          repCount += Math.round(Number(s.reps));
+          hasAnyRecordedReps = true;
+        }
+      }
+    } else if (secRows.length > 0) {
+      for (const r of secRows) {
+        const s = Math.max(1, Number(r.sets) || 1);
+        setCount += s;
+        if ((!r.repUnit || r.repUnit === 'reps') && r.reps != null && Number.isFinite(Number(r.reps))) {
+          repCount += Math.round(s * Number(r.reps));
+          hasAnyRecordedReps = true;
+        }
+      }
+    } else if (Number.isFinite(Number(w.completedSetCount)) && Number(w.completedSetCount) > 0) {
+      setCount += Math.round(Number(w.completedSetCount));
+    }
+
+    if (w.nextDayRecovery || w.nextDayRecoveryScore != null || w.sorenessLevel || (Array.isArray(w.sorenessAreas) && w.sorenessAreas.length) || w.recoveryNote) {
+      recoveryEntries.push({
+        workoutId: w.id || '',
+        date: w.nextDayRecoveryDate || (w.date ? addIsoDays(w.date, 1) : ''),
+        workoutDate: w.date || '',
+        title: w.title || formatWorkoutTypeLabel(w.type, w.typeLabel),
+        nextDayRecovery: w.nextDayRecovery || '',
+        nextDayRecoveryScore: w.nextDayRecoveryScore ?? null,
+        sorenessLevel: w.sorenessLevel || '',
+        sorenessAreas: Array.isArray(w.sorenessAreas) ? w.sorenessAreas : [],
+        recoveryNote: String(w.recoveryNote || '').trim(),
+        recoveryUnrelated: Boolean(w.recoveryUnrelated),
+        recoveryCauseNote: String(w.recoveryCauseNote || '').trim()
+      });
+    }
+  }
+
+  return {
+    weekStart: start,
+    weekEnd: end,
+    trainingDays: trainingDaySet.size,
+    sessionCount: inRange.length,
+    byType,
+    muscleGroups: [...muscleGroupSet],
+    exerciseCount,
+    setCount,
+    repCount: hasAnyRecordedReps ? repCount : null,
+    totalMinutes: recordedDurationCount > 0 ? Math.round(totalMinutesSum) : null,
+    recordedDurationCount,
+    recoveryEntries: recoveryEntries.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+  };
+}
+
+export function formatWeeklyWorkoutSummaryText(summary = {}) {
+  const header = summary.weekStart && summary.weekEnd
+    ? `สรุปการออกกำลังกาย (${summary.weekStart} ถึง ${summary.weekEnd})`
+    : 'สรุปการออกกำลังกายรายสัปดาห์';
+  if (!summary.sessionCount) {
+    return `${header}\n- ยังไม่มีบันทึกการออกกำลังกายที่ทำแล้วในสัปดาห์นี้`;
+  }
+  const typeText = Object.entries(summary.byType || {})
+    .map(([k, n]) => `${k === 'uncategorized' ? 'ยังไม่ระบุประเภท' : formatWorkoutTypeLabel(k)} ${n}`)
+    .join(', ');
+  const lines = [
+    header,
+    `- วันที่ฝึก: ${summary.trainingDays} วัน (${summary.sessionCount} ครั้ง)`,
+    `- ประเภท: ${typeText || 'ยังไม่ระบุ'}`,
+    `- กลุ่มกล้ามเนื้อ: ${summary.muscleGroups?.length ? summary.muscleGroups.join(', ') : 'ยังไม่ระบุ'}`,
+    `- ท่า / เซต / ครั้ง: ${summary.exerciseCount} ท่า · ${summary.setCount} เซต · ${summary.repCount != null ? `${summary.repCount} ครั้ง` : 'ยังไม่ระบุครั้ง'}`,
+    `- เวลารวม: ${summary.totalMinutes != null ? `${summary.totalMinutes} นาที (บันทึก ${summary.recordedDurationCount}/${summary.sessionCount} ครั้ง)` : 'ยังไม่ระบุเวลา'}`
+  ];
+  if (summary.recoveryEntries?.length) {
+    lines.push('- การฟื้นตัว / ความตึง:');
+    for (const r of summary.recoveryEntries) {
+      const parts = [
+        r.date ? `[${r.date}]` : '',
+        r.title,
+        formatRecoveryLabel(r.nextDayRecovery),
+        r.nextDayRecoveryScore != null ? `${r.nextDayRecoveryScore}/10` : '',
+        r.sorenessLevel ? `ความตึง: ${formatSorenessLevelLabel(r.sorenessLevel)}` : '',
+        r.sorenessAreas?.length ? `(${r.sorenessAreas.map(formatSorenessAreaLabel).join(', ')})` : '',
+        r.recoveryUnrelated ? `ไม่เกี่ยวกับการฝึก${r.recoveryCauseNote ? `: ${r.recoveryCauseNote}` : ''}` : '',
+        r.recoveryNote ? `- ${r.recoveryNote}` : ''
+      ].filter(Boolean);
+      lines.push(`  • ${parts.join(' ')}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 export function buildWorkoutCsvRows(workouts = []) {
   const header = [
     'วันที่', 'ชื่อโปรแกรม', 'ประเภท', 'กลุ่มกล้ามเนื้อ', 'นาทีรวม', 'ระดับความหนัก',
     'เผาผลาญ(kcal)', 'ทำจริงท่าหลัก(เซต)', 'ความรู้สึกหลังฝึก', 'ความเหนื่อยรวม(Session RPE)',
     'โน้ตเซสชัน', 'ช่วง', 'ท่า', 'น้ำหนัก(kg)', 'ต่อข้าง', 'เซต', 'จำนวน', 'หน่วย',
     'โน้ตท่า', 'RPE ท่า', 'เหลืออีก(RIR)', 'คำแนะนำรอบถัดไป',
-    'สถานะการฝึก', 'ความเหนื่อย', 'อาการระหว่าง/หลังฝึก', 'การฟื้นตัววันถัดไป', 'วันที่บันทึกฟื้นตัว'
+    'สถานะการฝึก', 'ความเหนื่อย', 'อาการระหว่าง/หลังฝึก', 'การฟื้นตัววันถัดไป', 'วันที่บันทึกฟื้นตัว',
+    'คะแนนฟื้นตัว(1-10)', 'ระดับความตึงกล้ามเนื้อ', 'บริเวณที่ตึง', 'หมายเหตุการฟื้นตัว', 'ไม่เกี่ยวกับการฝึก'
   ];
 
   const sorted = (workouts || [])
@@ -268,7 +599,12 @@ export function buildWorkoutCsvRows(workouts = []) {
       formatEffortLabel(w.effortLevel),
       formatWorkoutSymptomLabel(w.postSymptom),
       formatRecoveryLabel(w.nextDayRecovery),
-      w.nextDayRecoveryDate || ''
+      w.nextDayRecoveryDate || '',
+      w.nextDayRecoveryScore ?? '',
+      formatSorenessLevelLabel(w.sorenessLevel),
+      Array.isArray(w.sorenessAreas) ? w.sorenessAreas.map(formatSorenessAreaLabel).filter(Boolean).join(', ') : '',
+      w.recoveryNote || '',
+      w.recoveryUnrelated ? (w.recoveryCauseNote || 'ใช่') : ''
     ];
 
     const sessionCols = [

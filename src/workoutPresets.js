@@ -209,6 +209,7 @@ export const SHORT_WARMUP_ROUTINES = {
     { name: 'Cat-Cow', sets: 1, reps: 45, repUnit: 'sec', note: 'โก่งและแอ่นหลังช้า ๆ ตามลมหายใจ' }
   ]
 };
+SHORT_WARMUP_ROUTINES.cardio = SHORT_WARMUP_ROUTINES.walk;
 SHORT_WARMUP_ROUTINES.other = SHORT_WARMUP_ROUTINES.full;
 
 export const SHORT_COOLDOWN_ROUTINES = {
@@ -238,4 +239,5 @@ export const SHORT_COOLDOWN_ROUTINES = {
     { name: 'Child’s Pose', sets: 1, reps: 60, repUnit: 'sec', note: 'ยืดหลัง ไหล่ และปรับลมหายใจให้ผ่อนคลาย' }
   ]
 };
+SHORT_COOLDOWN_ROUTINES.cardio = SHORT_COOLDOWN_ROUTINES.walk;
 SHORT_COOLDOWN_ROUTINES.other = SHORT_COOLDOWN_ROUTINES.full;

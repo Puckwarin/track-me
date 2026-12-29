@@ -5,7 +5,14 @@ import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { createSubmitLock } from './batch.js';
 import { bodyLatest } from './bodyStats.js';
-import { findExerciseImage, getCachedExerciseImage } from './exerciseMedia.js';
+import {
+  findExerciseImage,
+  getCachedExerciseImage,
+  getExerciseImages,
+  addExerciseImage,
+  setPrimaryExerciseImage,
+  removeExerciseImage
+} from './exerciseMedia.js';
 import {
   TYPES,
   SECTIONS,
@@ -15,17 +22,27 @@ import {
   EFFORT_LEVELS,
   WORKOUT_SYMPTOMS,
   NEXT_DAY_RECOVERIES,
+  SORENESS_LEVELS,
+  SORENESS_AREAS,
   effortLevelToSessionRpe,
   formatIntensityLabel,
   formatRecoveryLabel,
+  formatSorenessLevelLabel,
+  formatSorenessAreaLabel,
+  formatWorkoutTypeLabel,
   formatWorkoutEvaluationParts,
+  analyzeSorenessCorrelation,
+  suggestWorkoutMetadata,
   summarizeSessionNextStep,
   isMainWorkoutSection,
   countMainCompletedSets,
   computeWorkoutTotalMinutes,
   buildWorkoutNotesText,
   summarizeWorkoutCollection,
-  formatIntensityBreakdown
+  formatIntensityBreakdown,
+  buildWeeklyWorkoutSummary,
+  formatWeeklyWorkoutSummaryText,
+  buildWorkoutCsvRows
 } from './workoutConstants.js';
 import { formatWorkoutTemplate, inferWorkoutType, parseWorkoutText, safeHttpUrl } from './workoutParser.js';
 import {
@@ -126,9 +143,118 @@ export function appendUniqueRoutineRows(existingRows = [], templateRows = []) {
     addedCount: additions.length
   };
 }
+const HIDE_SHORT_ROUTINES_KEY = 'trackme_hide_short_routines_v1';
+
+export function getHideShortRoutinesPref() {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HIDE_SHORT_ROUTINES_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setHideShortRoutinesPref(hide) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (hide) localStorage.setItem(HIDE_SHORT_ROUTINES_KEY, '1');
+    else localStorage.removeItem(HIDE_SHORT_ROUTINES_KEY);
+  } catch {}
+}
+
+export function findLibraryExerciseMatch(name, {
+  workouts = state.workouts || [],
+  templates = state.templates || []
+} = {}) {
+  const target = String(name || '').trim().toLowerCase();
+  if (!target || target.length < 2) return null;
+  const sortedWorkouts = (workouts || []).slice().sort((a, b) => String(b?.date || '').localeCompare(String(a?.date || '')));
+  for (const w of sortedWorkouts) {
+    for (const sec of ['main', 'warmup', 'cooldown']) {
+      const hit = (w?.sections?.[sec] || []).find(r => String(r?.name || '').trim().toLowerCase() === target);
+      if (hit) {
+        return {
+          ...hit,
+          imageUrl: safeHttpUrl(hit.imageUrl),
+          sourceLabel: w.title || formatWorkoutTypeLabel(w.type, w.typeLabel),
+          sourceDate: w.date || ''
+        };
+      }
+    }
+  }
+  for (const t of (templates || [])) {
+    for (const sec of ['main', 'warmup', 'cooldown']) {
+      const hit = (t?.sections?.[sec] || []).find(r => String(r?.name || '').trim().toLowerCase() === target);
+      if (hit) {
+        return {
+          ...hit,
+          imageUrl: safeHttpUrl(hit.imageUrl),
+          sourceLabel: t.name || 'เทมเพลต',
+          sourceDate: ''
+        };
+      }
+    }
+  }
+  return null;
+}
+
+export function collectExerciseImageUrls(name, row = null, {
+  workouts = state.workouts || [],
+  templates = state.templates || []
+} = {}) {
+  const target = String(name || row?.name || '').trim().toLowerCase();
+  const extra = [];
+  if (row?.imageUrl) extra.push(row.imageUrl);
+  if (Array.isArray(row?.images)) extra.push(...row.images);
+  if (target) {
+    for (const src of [...(workouts || []), ...(templates || [])]) {
+      for (const sec of ['main', 'warmup', 'cooldown']) {
+        for (const r of (src?.sections?.[sec] || [])) {
+          if (String(r?.name || '').trim().toLowerCase() === target) {
+            if (r?.imageUrl) extra.push(r.imageUrl);
+            if (Array.isArray(r?.images)) extra.push(...r.images);
+          }
+        }
+      }
+    }
+  }
+  return getExerciseImages(name || row?.name || '', extra);
+}
+
+export function buildExerciseFeedbackPatch(existingFeedback = [], exerciseName = '', { rpe = null, rir = null, completedSets = 0, plannedSets = 1 } = {}) {
+  const targetName = String(exerciseName || '').trim();
+  const normName = targetName.toLowerCase();
+  const prev = Array.isArray(existingFeedback) ? existingFeedback.slice() : [];
+  const nextList = prev.filter(item => !(String(item?.name || '').trim().toLowerCase() === normName && (!item.section || item.section === 'main')));
+  const cleanRpe = Number.isInteger(rpe) && rpe >= 1 && rpe <= 10 ? rpe : null;
+  const cleanRir = Number.isInteger(rir) && rir >= 0 && rir <= 10 ? rir : null;
+  if (cleanRpe !== null || cleanRir !== null) {
+    let nextAction = 'maintain';
+    let nextLabel = 'คงน้ำหนักและเซตเดิม โฟกัสฟอร์มให้แน่น';
+    if ((cleanRpe !== null && cleanRpe >= 10) || (cleanRpe !== null && cleanRpe >= 9 && cleanRir === 0)) {
+      nextAction = 'deload';
+      nextLabel = 'รอบหน้าลดน้ำหนักเล็กน้อยหรือเพิ่มเวลาพัก';
+    } else if (completedSets < Math.max(1, plannedSets) && ((cleanRpe !== null && cleanRpe >= 8) || (cleanRir !== null && cleanRir <= 1))) {
+      nextAction = 'deload';
+      nextLabel = 'พักให้ฟื้นแล้วเก็บเซตให้ครบก่อนเพิ่มโหลด';
+    } else if (completedSets >= Math.max(1, plannedSets) && ((cleanRir !== null && cleanRir >= 3) || (cleanRpe !== null && cleanRpe <= 6 && (cleanRir === null || cleanRir >= 2)))) {
+      nextAction = 'increase';
+      nextLabel = 'รอบหน้าเพิ่มน้ำหนัก (+1–2 kg) หรือเพิ่ม 1–2 ครั้ง';
+    }
+    nextList.push({
+      name: targetName.slice(0, 80),
+      section: 'main',
+      ...(cleanRpe !== null && { rpe: cleanRpe }),
+      ...(cleanRir !== null && { rir: cleanRir }),
+      nextAction,
+      nextLabel
+    });
+  }
+  return nextList;
+}
+
 const STARTER = ['Goblet Squat', 'Standing RDL', 'Bent-Over Row', 'Shoulder Press', 'Bicep Curl', 'Lateral Raise', 'Push-up', 'Glute Bridge', 'Lunge', 'Plank', 'Cat-Cow', 'Child’s Pose', 'Hamstring Stretch', 'เดินเร็ว'];
 // ค่า MET (Compendium of Physical Activities, ปัดเป็นช่วงโดยประมาณ) ตามประเภทและความหนัก
-const MET = { walk: [2.8, 3.5, 5.0], upper: [3.0, 3.5, 6.0], lower: [3.0, 3.5, 6.0], full: [3.5, 4.3, 6.0], pilates: [2.5, 3.0, 4.0], stretch: [2.0, 2.3, 3.0], other: [3.0, 4.0, 6.0] };
+const MET = { walk: [2.8, 3.5, 5.0], cardio: [5.0, 7.0, 9.5], upper: [3.0, 3.5, 6.0], lower: [3.0, 3.5, 6.0], full: [3.5, 4.3, 6.0], pilates: [2.5, 3.0, 4.0], stretch: [2.0, 2.3, 3.0], other: [3.0, 4.0, 6.0] };
 export const currentWeightKg = () => bodyLatest(state.body).weight?.v ?? state.profile?.weightKg ?? null;
 // พลังงานที่เผาผลาญ "เพิ่มจากตอนพัก" = (MET − 1) × น้ำหนัก(กก.) × ชั่วโมง (ไม่นับ BMR ซ้ำกับ TDEE) — ค่าจริงคลาดเคลื่อนได้ ±25%
 export function estimateBurn(type, intensity, minutes, weightKg) {
@@ -139,6 +265,7 @@ export function estimateBurn(type, intensity, minutes, weightKg) {
 let root, draft = emptyDraft();
 let activeWorkoutTab = 'plan';
 let weekStart = '';
+let summaryWeekStart = '';
 let stripScrollMode = 'center';
 let editingId = null;
 let editingTemplateId = null;
@@ -146,6 +273,9 @@ let lastParsedImport = null;
 let importTargetDate = '';
 let importTargetStatus = 'planned';
 let historyStatusFilter = 'all';
+let historyTypeFilter = 'all';
+let inlineEditWorkoutId = '';
+let inlineEditFbKey = '';
 let selectedHistCalDate = '';
 let histCal = (() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })();
 
@@ -266,6 +396,26 @@ export function buildWorkoutEvaluationPayload(evalState = {}, {
       : nextDayDate)
     : null;
 
+  const hasExtRecovery = Boolean(
+    evalState.nextDayRecoveryScore !== undefined ||
+    evalState.sorenessLevel !== undefined ||
+    evalState.sorenessAreas !== undefined ||
+    evalState.recoveryNote !== undefined ||
+    evalState.recoveryUnrelated !== undefined ||
+    evalState.recoveryCauseNote !== undefined
+  );
+  const rawScore = evalState.nextDayRecoveryScore != null && evalState.nextDayRecoveryScore !== ''
+    ? Math.round(Number(evalState.nextDayRecoveryScore))
+    : null;
+  const nextDayRecoveryScore = canRecover && Number.isInteger(rawScore) && rawScore >= 1 && rawScore <= 10 ? rawScore : null;
+  const sorenessLevel = canRecover && SORENESS_LEVELS.some(x => x.id === evalState.sorenessLevel) ? evalState.sorenessLevel : null;
+  const sorenessAreas = canRecover && Array.isArray(evalState.sorenessAreas)
+    ? [...new Set(evalState.sorenessAreas.filter(id => SORENESS_AREAS.some(a => a.id === id)))]
+    : [];
+  const recoveryNote = canRecover ? String(evalState.recoveryNote || '').trim().slice(0, 500) : '';
+  const recoveryUnrelated = canRecover && evalState.recoveryUnrelated === true;
+  const recoveryCauseNote = canRecover ? String(evalState.recoveryCauseNote || '').trim().slice(0, 200) : '';
+
   if (isEdit) {
     return {
       completionStatus,
@@ -273,7 +423,15 @@ export function buildWorkoutEvaluationPayload(evalState = {}, {
       ...(effortTouched || effortLevel ? { sessionRpe: effortLevel ? effortLevelToSessionRpe(effortLevel) : null } : {}),
       postSymptom,
       nextDayRecovery,
-      nextDayRecoveryDate
+      nextDayRecoveryDate,
+      ...(hasExtRecovery && {
+        nextDayRecoveryScore,
+        sorenessLevel,
+        sorenessAreas,
+        recoveryNote: recoveryNote || null,
+        recoveryUnrelated: recoveryUnrelated || null,
+        recoveryCauseNote: recoveryCauseNote || null
+      })
     };
   }
 
@@ -281,7 +439,13 @@ export function buildWorkoutEvaluationPayload(evalState = {}, {
     ...(completionStatus && { completionStatus }),
     ...(effortLevel && { effortLevel, sessionRpe: effortLevelToSessionRpe(effortLevel) }),
     ...(postSymptom && { postSymptom }),
-    ...(nextDayRecovery && { nextDayRecovery, nextDayRecoveryDate })
+    ...(nextDayRecovery && { nextDayRecovery, nextDayRecoveryDate }),
+    ...(nextDayRecoveryScore != null && { nextDayRecoveryScore }),
+    ...(sorenessLevel && { sorenessLevel }),
+    ...(sorenessAreas.length > 0 && { sorenessAreas }),
+    ...(recoveryNote && { recoveryNote }),
+    ...(recoveryUnrelated && { recoveryUnrelated: true }),
+    ...(recoveryCauseNote && { recoveryCauseNote })
   };
 }
 
@@ -307,6 +471,7 @@ const expandedRowMore = new WeakSet();
 registerAccountResetHook(() => {
   activeWorkoutTab = 'plan';
   weekStart = mondayOf(localDateStr());
+  summaryWeekStart = mondayOf(localDateStr());
   stripScrollMode = 'center';
   editingId = null;
   editingTemplateId = null;
@@ -314,6 +479,9 @@ registerAccountResetHook(() => {
   importTargetDate = '';
   importTargetStatus = 'planned';
   historyStatusFilter = 'all';
+  historyTypeFilter = 'all';
+  inlineEditWorkoutId = '';
+  inlineEditFbKey = '';
   selectedHistCalDate = '';
   histCal = { y: new Date().getFullYear(), m: new Date().getMonth() };
   draft = emptyDraft();
@@ -482,7 +650,7 @@ https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Goblet
 เดินอยู่กับที่ช้า ๆ ให้ลมหายใจกลับสู่ปกติ`;
 
 function emptyDraft() { return { warmup: [], main: [], cooldown: [] }; }
-const blankRow = () => ({ name: '', imageUrl: '', imageHint: '', refTitle: '', refUrl: '', weightKg: null, perSide: false, sets: 1, reps: null, repUnit: 'reps', note: '' });
+const blankRow = () => ({ name: '', imageUrl: '', images: [], imageHint: '', refTitle: '', refUrl: '', weightKg: null, perSide: false, sets: 1, reps: null, repUnit: 'reps', note: '' });
 
 function renderImageFrame(r, sizeClass = 'w-16 h-16') {
   const validImg = safeHttpUrl(r.imageUrl);
@@ -587,26 +755,34 @@ export function mountWorkout(el) {
       <div id="w-import-panel" class="hidden rounded-2xl border border-brand/30 bg-lav-soft/35 p-3.5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 class="text-sm font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('wand', { size: 15, className: 'text-brand' })}<span>แปลงข้อความดิบ / ตาราง เป็น Template ออกกำลังกาย</span></h3>
-            <p class="text-[11px] text-slate-500">วางข้อความดิบ, ตาราง Markdown หรือคัดลอกจาก Excel/Sheets ได้เลย ระบบจะจัดเป็น 3 ช่วง (Warm-up / Main / Cool-down) เก็บลิงก์รูปเข้ากรอบภาพประกอบ และประเมินค่าเริ่มต้นให้อัตโนมัติเมื่อข้อมูลขาด</p>
+            <h3 class="text-sm font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('wand', { size: 15, className: 'text-brand' })}<span>แปลงแผนการฝึกเป็น Template</span></h3>
+            <p class="text-[11px] text-slate-500">1. วางข้อความแผน → 2. กด "แปลงเป็น Template" → 3. ตรวจแก้ไขและบันทึก</p>
           </div>
           <div class="flex items-center gap-1.5">
             <button type="button" id="w-import-sample" class="chip bg-white border border-slate-200 text-slate-600 text-[11px]">ใส่ตัวอย่าง</button>
             <button type="button" id="w-import-close" class="tm-modal-close shrink-0" aria-label="ปิดหน้าต่างนำเข้า">${iconSvg('close', { size: 18 })}</button>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[11px] font-medium text-slate-500">เทมเพลตสำเร็จรูป (0 โทเค็น):</span>
-          ${WORKOUT_PRESET_TEMPLATES.map((p, i) => `<button type="button" data-w-preset="${i}" class="chip bg-white border border-slate-200 hover:border-brand/50 hover:bg-lav-soft/60 text-slate-700 text-[11px]">${p.icon} ${esc(p.label)}</button>`).join('')}
-        </div>
-        <textarea id="w-import-text" rows="7" class="input text-xs leading-relaxed font-sans" aria-label="ข้อความดิบหรือตารางออกกำลังกาย" placeholder="วางข้อความดิบหรือตารางออกกำลังกายที่นี่... เช่น&#10;Day A — Lower Body&#10;ขาและสะโพก&#10;ประมาณ 20–30 นาที&#10;Warm-up&#10;https://...&#10;March in Place&#10;60 วินาที&#10;เดินยกเข่าสลับซ้ายขวา..."></textarea>
+        <textarea id="w-import-text" rows="6" class="input text-xs leading-relaxed font-sans" aria-label="ข้อความดิบหรือตารางออกกำลังกาย" placeholder="วางข้อความดิบหรือตารางออกกำลังกายที่นี่... เช่น&#10;Day A — Lower Body&#10;ขาและสะโพก&#10;ประมาณ 20–30 นาที&#10;Warm-up&#10;March in Place · 60 วินาที&#10;Main Workout&#10;Goblet Squat · 2 kg · 2 × 10 ครั้ง"></textarea>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <button type="button" id="w-import-clear" class="btn btn-ghost btn-sm min-h-[44px]">ล้างข้อความ</button>
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="w-import-ai" class="btn btn-soft btn-sm min-h-[44px]">${iconSvg('sparkles', { size: 14 })} ให้ AI ช่วยจัดโครงสร้าง</button>
-            <button type="button" id="w-import-parse" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('list-checks', { size: 14 })} แปลงเป็น Template</button>
-          </div>
+          <button type="button" id="w-import-parse" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('list-checks', { size: 14 })} แปลงเป็น Template</button>
         </div>
+        <details id="w-import-extras" class="tm-details rounded-xl bg-white/80 border border-slate-200/80 px-3 py-1.5">
+          <summary class="tm-details-summary cursor-pointer min-h-[40px] flex items-center justify-between gap-2 text-xs font-medium text-slate-600 select-none">
+            <span>ตัวเลือกเสริม · เทมเพลตสำเร็จรูป &amp; ให้ AI ช่วยจัดโครงสร้าง</span>
+            ${detailsToggleHtml({ compact: true })}
+          </summary>
+          <div class="space-y-2.5 pt-2 pb-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] font-medium text-slate-500">เทมเพลตสำเร็จรูป (0 โทเค็น):</span>
+              ${WORKOUT_PRESET_TEMPLATES.map((p, i) => `<button type="button" data-w-preset="${i}" class="chip bg-white border border-slate-200 hover:border-brand/50 hover:bg-lav-soft/60 text-slate-700 text-[11px]">${p.icon} ${esc(p.label)}</button>`).join('')}
+            </div>
+            <div class="flex justify-end">
+              <button type="button" id="w-import-ai" class="btn btn-soft btn-sm min-h-[44px]">${iconSvg('sparkles', { size: 14 })} ให้ AI ช่วยจัดโครงสร้าง</button>
+            </div>
+          </div>
+        </details>
         <div id="w-import-preview" class="hidden space-y-3 pt-2 border-t border-brand/20"></div>
       </div>
 
@@ -622,6 +798,7 @@ export function mountWorkout(el) {
           <div class="col-span-1 sm:col-span-3"><label class="lbl" for="w-dur">ระยะเวลารวม (นาที)</label><input id="w-dur" type="number" inputmode="numeric" class="input" placeholder="ไม่บังคับ"></div>
           <div class="col-span-1 sm:col-span-3"><label class="lbl" for="w-int">ความหนัก</label><select id="w-int" class="input"><option value="light">เบา (คุยได้สบาย)</option><option value="moderate" selected>ปานกลาง</option><option value="vigorous">หนัก (เหนื่อยมาก)</option></select></div>
         </div>
+        <div id="w-smart-meta-hint" class="hidden rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2"></div>
         <p id="w-burn" class="text-xs text-slate-500"></p>
       </div>
 
@@ -692,7 +869,25 @@ export function mountWorkout(el) {
       <div id="w-cal-selected-bar" class="hidden rounded-2xl border border-slate-200 bg-slate-50/90 p-3 space-y-2.5"></div>
     </div>
     <div class="lg:col-span-7 space-y-6">
-      <div class="card space-y-3"><h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('overview', { size: 17, className: 'text-brand' })}<span>7 วันที่ผ่านมา</span></h3><div id="w-week" class="text-sm text-slate-700 space-y-1"></div></div>
+      <div class="card space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('overview', { size: 17, className: 'text-brand' })}<span>สรุปการฝึกประจำสัปดาห์</span></h3>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" id="w-wk-prev" class="btn btn-ghost !px-2.5 min-w-[40px] min-h-[40px]" aria-label="สัปดาห์ก่อน">${iconSvg('chevron-left', { size: 15 })}</button>
+            <button type="button" id="w-wk-current" class="chip bg-slate-100 text-slate-700 text-[11px] min-h-[40px]">สัปดาห์นี้</button>
+            <button type="button" id="w-wk-next" class="btn btn-ghost !px-2.5 min-w-[40px] min-h-[40px]" aria-label="สัปดาห์ถัดไป">${iconSvg('chevron-right', { size: 15 })}</button>
+          </div>
+        </div>
+        <div id="w-week" class="text-sm text-slate-700 space-y-2"></div>
+        <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+          <button type="button" id="w-week-copy" class="btn btn-ghost btn-sm min-h-[40px]">${iconSvg('copy', { size: 13 })} คัดลอกสรุป</button>
+          <button type="button" id="w-week-csv" class="btn btn-ghost btn-sm min-h-[40px]">${iconSvg('download', { size: 13 })} ส่งออก CSV</button>
+        </div>
+      </div>
+      <div id="w-recovery-history-card" class="card space-y-2.5 hidden">
+        <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5 text-sm">${iconSvg('heart', { size: 16, className: 'text-brand' })}<span>ประวัติการฟื้นตัว &amp; ความตึง</span></h3>
+        <div id="w-recovery-history" class="space-y-1.5 text-xs"></div>
+      </div>
       <div class="card space-y-3">
         <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('list', { size: 17, className: 'text-brand' })}<span>ประวัติ & แผนที่บันทึก</span></h3>
         <div id="w-hist-status-tabs" class="tm-seg tm-seg--3" role="tablist" aria-label="กรองสถานะบันทึก">
@@ -701,7 +896,14 @@ export function mountWorkout(el) {
           <button type="button" role="tab" aria-selected="false" data-hstatus="done" class="tm-seg-btn">ทำแล้ว</button>
         </div>
         <div class="space-y-2">
-          <input id="w-hist-q" class="input text-xs" placeholder="ค้นหาชื่อท่าออกกำลังกาย / ประเภท / โน้ต" aria-label="ค้นหาประวัติการออกกำลังกาย">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input id="w-hist-q" class="input text-xs sm:col-span-2" placeholder="ค้นหาชื่อท่าออกกำลังกาย / ประเภท / โน้ต" aria-label="ค้นหาประวัติการออกกำลังกาย">
+            <select id="w-hist-type" class="input text-xs" aria-label="กรองตามประเภทการออกกำลังกาย">
+              <option value="all">ทุกประเภท</option>
+              ${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}
+              <option value="uncategorized">ยังไม่ระบุประเภท</option>
+            </select>
+          </div>
           <details class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2">
             <summary class="tm-details-summary cursor-pointer text-xs font-medium text-slate-600 select-none"><span>กรองตามช่วงวันที่</span>${detailsToggleHtml({ compact: true })}</summary>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2.5">
@@ -857,13 +1059,50 @@ export function mountWorkout(el) {
       }
       return;
     }
+    const toggleShort = e.target.closest('[data-toggle-short-routines]');
+    if (toggleShort) {
+      const nextHide = !getHideShortRoutinesPref();
+      setHideShortRoutinesPref(nextHide);
+      renderSections();
+      toast(nextHide ? 'ซ่อนปุ่มชุดวอร์มอัพ/คูลดาวน์สั้นแล้ว (ข้อมูลเดิมไม่ถูกลบ)' : 'แสดงปุ่มชุดวอร์มอัพ/คูลดาวน์สั้นแล้ว');
+      return;
+    }
+    const imgManageBtn = e.target.closest('[data-img-manage]');
+    if (imgManageBtn) {
+      const [sec, i] = imgManageBtn.dataset.imgManage.split(':');
+      const row = draft[sec]?.[+i];
+      if (!row?.name?.trim()) return toast('ใส่ชื่อท่าก่อนจัดการรูปประกอบ', 'err');
+      openExerciseImageManager(row);
+      return;
+    }
+    const reuseLibBtn = e.target.closest('[data-reuse-lib]');
+    if (reuseLibBtn) {
+      const [sec, i] = reuseLibBtn.dataset.reuseLib.split(':');
+      const row = draft[sec]?.[+i];
+      if (!row?.name?.trim()) return;
+      const lib = findLibraryExerciseMatch(row.name);
+      if (!lib) return toast('ไม่พบข้อมูลท่านี้ในคลัง', 'err');
+      if (lib.weightKg != null) row.weightKg = lib.weightKg;
+      if (lib.sets != null) row.sets = lib.sets;
+      if (lib.reps != null) row.reps = lib.reps;
+      if (lib.repUnit) row.repUnit = lib.repUnit;
+      row.perSide = Boolean(lib.perSide);
+      if (!row.note && lib.note) row.note = lib.note;
+      if (lib.imageUrl) { row.imageUrl = lib.imageUrl; row.imageHint = ''; }
+      if (Array.isArray(lib.images) && lib.images.length) row.images = lib.images.slice();
+      renderSections();
+      renderSmartMetaHint();
+      toast(`ดึงข้อมูลและรูปเดิมของ "${row.name}" แล้ว`);
+      return;
+    }
     if (add) {
       const k = add.dataset.add;
       if (Object.hasOwn(collapsedSections, k)) collapsedSections[k] = false;
       draft[k].push(blankRow());
       renderSections();
+      renderSmartMetaHint();
     }
-    if (rm) { const [sec, i] = rm.dataset.rm.split(':'); draft[sec].splice(+i, 1); renderSections(); }
+    if (rm) { const [sec, i] = rm.dataset.rm.split(':'); draft[sec].splice(+i, 1); renderSections(); renderSmartMetaHint(); }
   });
 
   $('#w-import-toggle', root).addEventListener('click', () => {
@@ -1020,12 +1259,72 @@ export function mountWorkout(el) {
     historyStatusFilter = tab.dataset.hstatus || 'all';
     renderHistory();
   });
+  $('#w-hist-type', root)?.addEventListener('change', e => {
+    historyTypeFilter = e.target.value || 'all';
+    renderHistory();
+  });
   $('#w-hist-clear', root).addEventListener('click', () => {
     historyStatusFilter = 'all';
+    historyTypeFilter = 'all';
     $('#w-hist-q', root).value = '';
     $('#w-hist-from', root).value = '';
     $('#w-hist-to', root).value = '';
+    if ($('#w-hist-type', root)) $('#w-hist-type', root).value = 'all';
     renderHistory();
+  });
+  $('#w-wk-prev', root)?.addEventListener('click', () => {
+    if (!summaryWeekStart) summaryWeekStart = mondayOf(localDateStr());
+    summaryWeekStart = addDays(summaryWeekStart, -7);
+    renderWeeklySummaryCard();
+  });
+  $('#w-wk-next', root)?.addEventListener('click', () => {
+    if (!summaryWeekStart) summaryWeekStart = mondayOf(localDateStr());
+    summaryWeekStart = addDays(summaryWeekStart, 7);
+    renderWeeklySummaryCard();
+  });
+  $('#w-wk-current', root)?.addEventListener('click', () => {
+    summaryWeekStart = mondayOf(localDateStr());
+    renderWeeklySummaryCard();
+  });
+  $('#w-week-copy', root)?.addEventListener('click', async () => {
+    const start = summaryWeekStart || mondayOf(localDateStr());
+    const sum = buildWeeklyWorkoutSummary(state.workouts || [], start);
+    const ok = await copyTextSafe(formatWeeklyWorkoutSummaryText(sum));
+    toast(ok ? 'คัดลอกสรุปประจำสัปดาห์แล้ว 📋' : 'คัดลอกไม่สำเร็จ', ok ? 'ok' : 'err');
+  });
+  $('#w-week-csv', root)?.addEventListener('click', () => {
+    const start = summaryWeekStart || mondayOf(localDateStr());
+    const end = addDays(start, 6);
+    const list = (state.workouts || []).filter(w => w && w.date >= start && w.date <= end);
+    const rows = buildWorkoutCsvRows(list);
+    if (rows.length <= 1) return toast('ยังไม่มีรายการที่ทำแล้วในสัปดาห์นี้ให้ส่งออก', 'err');
+    const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `trackme-workout-${start}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`ส่งออก CSV สัปดาห์ ${start} แล้ว`);
+  });
+  $('#w-smart-meta-hint', root)?.addEventListener('click', e => {
+    const applyBtn = e.target.closest('[data-apply-smart-meta]');
+    if (!applyBtn) return;
+    const t = applyBtn.dataset.smartType || '';
+    const g = applyBtn.dataset.smartGroup || '';
+    if (t && TYPES[t]) $('#w-type', root).value = t;
+    if (g && !$('#w-muscle', root).value.trim()) $('#w-muscle', root).value = g;
+    syncWorkoutMetaDetails();
+    burnPreview();
+    toast('นำคำแนะนำไปใส่แล้ว (ปรับแก้เองได้ตลอด)');
+  });
+  $('#w-recovery-history', root)?.addEventListener('click', e => {
+    const editBtn = e.target.closest('[data-recovery-detail]');
+    if (editBtn) {
+      const [wid, d] = editBtn.dataset.recoveryDetail.split(':');
+      if (wid) openDetailedRecoveryModal(wid, d);
+    }
   });
 
   $('#w-date', root).addEventListener('change', () => {
@@ -1159,12 +1458,270 @@ export function mountWorkout(el) {
   });
 
   historyStatusFilter = 'all';
+  historyTypeFilter = 'all';
+  summaryWeekStart = mondayOf(localDateStr());
   setWorkoutTab('plan', { reset: true });
   const preferredType = readQuickDefaults(state.uid).workoutType;
   if (!editingId && preferredType && TYPES[preferredType] && $('#w-type', root)) {
     $('#w-type', root).value = preferredType;
   }
   render();
+}
+
+function openExerciseImageManager(row) {
+  const exName = String(row?.name || '').trim();
+  if (!exName) return;
+  const renderModalContent = (el, close) => {
+    const { primaryUrl, images } = collectExerciseImageUrls(exName, row);
+    const activePrimary = safeHttpUrl(row.imageUrl) || primaryUrl;
+    el.innerHTML = `
+      <div class="space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-bold text-slate-800 text-sm inline-flex items-center gap-1.5 min-w-0">${iconSvg('images', { size: 16, className: 'text-brand shrink-0' })}<span class="truncate">จัดการรูปประกอบ: ${esc(exName)}</span></h3>
+          <button type="button" data-close class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+        </div>
+        <p class="text-[11px] text-slate-500">URL ภายนอกจะจัดการเฉพาะลิงก์อ้างอิงในแอปเท่านั้น ไม่ลบไฟล์ต้นทาง</p>
+        ${images.length ? `
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[45vh] overflow-y-auto p-0.5">
+            ${images.map((url, idx) => {
+              const isPrimary = url === activePrimary;
+              return `
+                <div class="rounded-xl border ${isPrimary ? 'border-brand bg-sky-50/50' : 'border-slate-200 bg-white'} p-2 space-y-2">
+                  <div class="aspect-square rounded-lg bg-slate-50 border border-slate-100 overflow-hidden flex items-center justify-center">
+                    <img src="${esc(url)}" alt="รูปท่า ${esc(exName)} #${idx + 1}" referrerpolicy="no-referrer" class="w-full h-full object-contain">
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    ${isPrimary
+                      ? `<span class="text-[11px] font-semibold text-brand-dark text-center py-1">★ รูปหลัก</span>`
+                      : `<button type="button" data-eximg-primary="${esc(url)}" class="btn btn-soft btn-sm !min-h-[34px] text-[11px]">ตั้งเป็นรูปหลัก</button>`}
+                    <button type="button" data-eximg-del="${esc(url)}" class="btn btn-ghost btn-sm !min-h-[34px] text-[11px] text-rose-700">${images.length <= 1 ? 'ลบไม่ได้ (รูปสุดท้าย)' : 'ลบลิงก์รูป'}</button>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>` : `<div class="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-xs text-slate-500">ยังไม่มีรูปสำหรับท่านี้ — เพิ่มลิงก์รูป/GIF ด้านล่างได้เลย</div>`}
+        <div class="pt-2 border-t border-slate-100 flex flex-wrap gap-2">
+          <input id="w-eximg-new-url" type="url" class="input text-xs flex-1 min-w-[200px]" placeholder="https://... (วาง URL รูป/GIF)" aria-label="เพิ่ม URL รูปใหม่">
+          <button type="button" id="w-eximg-add-btn" class="btn btn-primary btn-sm min-h-[40px]">${iconSvg('plus', { size: 13 })} เพิ่มรูป</button>
+        </div>
+        <div class="flex justify-end">
+          <button type="button" data-close class="btn btn-ghost btn-sm">ปิด</button>
+        </div>
+      </div>`;
+    el.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', close));
+    el.querySelector('#w-eximg-add-btn')?.addEventListener('click', () => {
+      const urlVal = safeHttpUrl(el.querySelector('#w-eximg-new-url')?.value || '');
+      if (!urlVal) return toast('กรุณากรอก URL รูปภาพที่ขึ้นต้นด้วย http:// หรือ https://', 'err');
+      const res = addExerciseImage(exName, urlVal, { setPrimary: !activePrimary, seedUrls: images });
+      if (!res.ok) return toast('เพิ่มรูปไม่สำเร็จ', 'err');
+      row.images = res.images;
+      row.imageUrl = res.primaryUrl;
+      row.imageHint = '';
+      renderSections();
+      renderModalContent(el, close);
+      toast('เพิ่มลิงก์รูปแล้ว');
+    });
+    el.querySelectorAll('[data-eximg-primary]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetUrl = btn.dataset.eximgPrimary;
+        const res = setPrimaryExerciseImage(exName, targetUrl, { seedUrls: images });
+        if (res.ok) {
+          row.imageUrl = res.primaryUrl;
+          row.images = res.images;
+          renderSections();
+          renderModalContent(el, close);
+          toast('ตั้งเป็นรูปหลักแล้ว');
+        }
+      });
+    });
+    el.querySelectorAll('[data-eximg-del]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const targetUrl = btn.dataset.eximgDel;
+        if (images.length <= 1) {
+          toast('ไม่สามารถลบรูปสุดท้ายได้ เพื่อไม่ให้กรอบรูปว่างเสีย — เพิ่มรูปใหม่ก่อนแล้วค่อยลบ', 'err');
+          return;
+        }
+        const ok = await confirmDialog({
+          title: 'ลบลิงก์รูปภาพนี้?',
+          message: `ต้องการลบลิงก์รูปนี้ออกจากท่า "${exName}" ใช่หรือไม่? (จะไม่ลบไฟล์ต้นทางจากเว็บไซต์ภายนอก)`,
+          confirmText: 'ลบลิงก์',
+          cancelText: 'ยกเลิก',
+          danger: true
+        });
+        if (!ok) return;
+        const res = removeExerciseImage(exName, targetUrl, { seedUrls: images });
+        if (!res.ok && res.reason === 'last_image') {
+          toast('ไม่สามารถลบรูปสุดท้ายได้', 'err');
+          return;
+        }
+        if (res.ok) {
+          row.images = res.images;
+          row.imageUrl = res.primaryUrl;
+          renderSections();
+          renderModalContent(el, close);
+          toast('ลบลิงก์รูปออกแล้ว');
+        }
+      });
+    });
+  };
+  const modal = openModal('<div id="w-eximg-modal-body"></div>', { size: 'lg' });
+  const container = modal.el.querySelector('#w-eximg-modal-body') || modal.el;
+  renderModalContent(container, modal.close);
+}
+
+function openDetailedRecoveryModal(workoutId, defaultDate = '') {
+  const target = (state.workouts || []).find(x => x.id === workoutId);
+  if (!target) return;
+  const draftRec = {
+    nextDayRecovery: target.nextDayRecovery || '',
+    nextDayRecoveryDate: target.nextDayRecoveryDate || defaultDate || (target.date ? addDays(target.date, 1) : localDateStr()),
+    nextDayRecoveryScore: target.nextDayRecoveryScore ?? null,
+    sorenessLevel: target.sorenessLevel || '',
+    sorenessAreas: Array.isArray(target.sorenessAreas) ? target.sorenessAreas.slice() : [],
+    recoveryNote: target.recoveryNote || '',
+    recoveryUnrelated: Boolean(target.recoveryUnrelated),
+    recoveryCauseNote: target.recoveryCauseNote || ''
+  };
+  const titleLabel = target.title || formatWorkoutTypeLabel(target.type, target.typeLabel);
+  const modal = openModal('<div id="w-rec-modal-body"></div>', { size: 'lg' });
+  const container = modal.el.querySelector('#w-rec-modal-body') || modal.el;
+
+  const paint = () => {
+    const corr = analyzeSorenessCorrelation(target, draftRec.sorenessAreas, { unrelated: draftRec.recoveryUnrelated });
+    container.innerHTML = `
+      <div class="space-y-3.5 text-xs">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="font-bold text-slate-800 text-sm">บันทึกการฟื้นตัว &amp; ความตึงกล้ามเนื้อ</h3>
+            <p class="text-[11px] text-slate-500">เชื่อมกับ: ${esc(titleLabel)} (${esc(fmtDate(target.date))})</p>
+          </div>
+          <button type="button" data-rec-close class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="lbl" for="w-rec-date">วันที่บันทึกการฟื้นตัว (ย้อนหลังได้)</label>
+            <input id="w-rec-date" type="date" class="input text-xs" value="${esc(draftRec.nextDayRecoveryDate)}">
+          </div>
+          <div>
+            <label class="lbl" for="w-rec-score">คะแนนฟื้นตัวรวม (1–10)</label>
+            <input id="w-rec-score" type="number" min="1" max="10" inputmode="numeric" class="input text-xs tabular-nums" value="${draftRec.nextDayRecoveryScore ?? ''}" placeholder="เช่น 8">
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <p class="font-semibold text-slate-700">ภาพรวมการฟื้นตัว</p>
+          <div class="grid grid-cols-3 gap-1.5">
+            ${NEXT_DAY_RECOVERIES.map(opt => `<button type="button" data-rm-rec="${opt.id}" aria-pressed="${draftRec.nextDayRecovery === opt.id}" class="wa-eval-btn justify-center !min-h-[40px] ${draftRec.nextDayRecovery === opt.id ? 'is-active' : ''}">${esc(opt.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <p class="font-semibold text-slate-700">ระดับความปวดตึง (Soreness)</p>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            ${SORENESS_LEVELS.map(opt => `<button type="button" data-rm-sore="${opt.id}" aria-pressed="${draftRec.sorenessLevel === opt.id}" class="wa-eval-btn justify-center !min-h-[40px] ${draftRec.sorenessLevel === opt.id ? 'is-active' : ''}">${esc(opt.label)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <p class="font-semibold text-slate-700">บริเวณที่รู้สึกตึง/ล้า (เลือกได้หลายจุด)</p>
+          <div class="flex flex-wrap gap-1.5">
+            ${SORENESS_AREAS.map(a => {
+              const on = draftRec.sorenessAreas.includes(a.id);
+              return `<button type="button" data-rm-area="${a.id}" aria-pressed="${on}" class="chip !min-h-[36px] text-xs ${on ? 'bg-brand-fill text-white font-semibold' : 'bg-slate-100 text-slate-700'}">${esc(a.label)}</button>`;
+            }).join('')}
+          </div>
+          ${corr.message ? `<p class="rounded-lg px-2.5 py-1.5 text-[11px] ${corr.isPossibleMatch ? 'bg-sky-50 border border-sky-200 text-sky-900' : 'bg-slate-50 border border-slate-200 text-slate-600'}">${esc(corr.message)}</p>` : ''}
+        </div>
+        <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+          <input id="w-rec-unrelated" type="checkbox" class="w-4 h-4 accent-brand" ${draftRec.recoveryUnrelated ? 'checked' : ''}>
+          <span>ไม่เกี่ยวข้องกับการฝึกนี้ / มาจากสาเหตุอื่น</span>
+        </label>
+        ${draftRec.recoveryUnrelated ? `<div><label class="lbl" for="w-rec-cause">สาเหตุอื่น (ไม่บังคับ)</label><input id="w-rec-cause" class="input text-xs" placeholder="เช่น นั่งทำงานนาน, นอนตกหมอน" value="${esc(draftRec.recoveryCauseNote)}"></div>` : ''}
+        <div>
+          <label class="lbl" for="w-rec-note">โน้ตเพิ่มเติม</label>
+          <textarea id="w-rec-note" rows="2" class="input text-xs" placeholder="เช่น ตึงหน้าขาตอนขึ้นบันได">${esc(draftRec.recoveryNote)}</textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" data-rec-close class="btn btn-ghost btn-sm">ยกเลิก</button>
+          <button type="button" id="w-rec-save-btn" class="btn btn-primary btn-sm min-h-[42px]">${iconSvg('save', { size: 14 })} บันทึกการฟื้นตัว</button>
+        </div>
+      </div>`;
+    const captureInputs = () => {
+      draftRec.nextDayRecoveryDate = container.querySelector('#w-rec-date')?.value || draftRec.nextDayRecoveryDate;
+      const scRaw = container.querySelector('#w-rec-score')?.value.trim();
+      draftRec.nextDayRecoveryScore = scRaw === '' ? null : Number(scRaw);
+      draftRec.recoveryNote = container.querySelector('#w-rec-note')?.value || '';
+      const causeEl = container.querySelector('#w-rec-cause');
+      if (causeEl) draftRec.recoveryCauseNote = causeEl.value || '';
+    };
+    container.querySelectorAll('[data-rec-close]').forEach(b => b.addEventListener('click', modal.close));
+    container.querySelectorAll('[data-rm-rec]').forEach(b => b.addEventListener('click', () => {
+      captureInputs();
+      const id = b.dataset.rmRec;
+      draftRec.nextDayRecovery = draftRec.nextDayRecovery === id ? '' : id;
+      paint();
+    }));
+    container.querySelectorAll('[data-rm-sore]').forEach(b => b.addEventListener('click', () => {
+      captureInputs();
+      const id = b.dataset.rmSore;
+      draftRec.sorenessLevel = draftRec.sorenessLevel === id ? '' : id;
+      paint();
+    }));
+    container.querySelectorAll('[data-rm-area]').forEach(b => b.addEventListener('click', () => {
+      captureInputs();
+      const id = b.dataset.rmArea;
+      draftRec.sorenessAreas = draftRec.sorenessAreas.includes(id)
+        ? draftRec.sorenessAreas.filter(x => x !== id)
+        : [...draftRec.sorenessAreas, id];
+      paint();
+    }));
+    container.querySelector('#w-rec-unrelated')?.addEventListener('change', e => {
+      captureInputs();
+      draftRec.recoveryUnrelated = Boolean(e.target.checked);
+      paint();
+    });
+    container.querySelector('#w-rec-save-btn')?.addEventListener('click', async () => {
+      if (guardPreviewWrite('การบันทึกการฟื้นตัว')) return;
+      captureInputs();
+      const uid = state.uid;
+      const epoch = getAuthEpoch();
+      if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+      if (draftRec.nextDayRecoveryScore !== null && (!Number.isFinite(draftRec.nextDayRecoveryScore) || draftRec.nextDayRecoveryScore < 1 || draftRec.nextDayRecoveryScore > 10)) {
+        toast('คะแนนฟื้นตัวต้องอยู่ระหว่าง 1–10', 'err');
+        return;
+      }
+      if (!isValidCalendarDate(draftRec.nextDayRecoveryDate)) {
+        toast('กรุณาเลือกวันที่บันทึกการฟื้นตัวให้ถูกต้อง', 'err');
+        return;
+      }
+      const saveBtn = container.querySelector('#w-rec-save-btn');
+      await workoutSubmitLock.run(`recovery-detail:${workoutId}`, async () => {
+        if (saveBtn) saveBtn.disabled = true;
+        try {
+          const patch = {
+            nextDayRecovery: draftRec.nextDayRecovery || null,
+            nextDayRecoveryDate: draftRec.nextDayRecoveryDate,
+            nextDayRecoveryScore: draftRec.nextDayRecoveryScore != null ? Math.round(draftRec.nextDayRecoveryScore) : null,
+            sorenessLevel: draftRec.sorenessLevel || null,
+            sorenessAreas: draftRec.sorenessAreas,
+            recoveryNote: draftRec.recoveryNote.trim().slice(0, 500) || null,
+            recoveryUnrelated: draftRec.recoveryUnrelated || null,
+            recoveryCauseNote: draftRec.recoveryUnrelated ? (draftRec.recoveryCauseNote.trim().slice(0, 200) || null) : null,
+            updatedAt: new Date()
+          };
+          await recordRepository.update(uid, 'workout_records', workoutId, patch);
+          if (!isAuthEpochCurrent(epoch, uid)) return;
+          Object.assign(target, patch);
+          modal.close();
+          renderWeekStrip();
+          renderWeeklySummaryCard();
+          renderHistory();
+          toast('บันทึกการฟื้นตัวเรียบร้อยแล้ว');
+        } catch (err) {
+          if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+        } finally {
+          if (saveBtn?.isConnected) saveBtn.disabled = false;
+        }
+      });
+    });
+  };
+  paint();
 }
 
 function syncWorkoutMetaDetails({ forceOpen = null } = {}) {
@@ -1238,6 +1795,142 @@ async function saveNextDayRecovery(workoutId, recoveryId, recoveryDate) {
 }
 
 async function handleRecordAction(e) {
+  const recDetailBtn = e.target.closest('[data-recovery-detail]');
+  if (recDetailBtn) {
+    const [workoutId, d] = recDetailBtn.dataset.recoveryDetail.split(':');
+    if (workoutId) openDetailedRecoveryModal(workoutId, d);
+    return;
+  }
+  const inlineToggleBtn = e.target.closest('[data-inline-edit-toggle]');
+  if (inlineToggleBtn) {
+    const wid = inlineToggleBtn.dataset.inlineEditToggle;
+    inlineEditWorkoutId = inlineEditWorkoutId === wid ? '' : wid;
+    renderHistory();
+    return;
+  }
+  const inlineCancelBtn = e.target.closest('[data-inline-edit-cancel]');
+  if (inlineCancelBtn) {
+    inlineEditWorkoutId = '';
+    renderHistory();
+    return;
+  }
+  const inlineSaveBtn = e.target.closest('[data-inline-edit-save]');
+  if (inlineSaveBtn) {
+    if (guardPreviewWrite('การแก้ไขบันทึกออกกำลังกาย')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+    const wid = inlineSaveBtn.dataset.inlineEditSave;
+    const target = state.workouts.find(x => x.id === wid);
+    if (!target) return;
+    const panel = inlineSaveBtn.closest('[data-inline-edit-panel]');
+    if (!panel) return;
+    const durRaw = panel.querySelector('[data-ie-dur]')?.value.trim();
+    const nextDur = durRaw === '' ? null : Number(durRaw);
+    if (nextDur !== null && (!Number.isFinite(nextDur) || nextDur < 0 || nextDur > 1440)) {
+      toast('ระยะเวลาต้องอยู่ระหว่าง 0–1,440 นาที', 'err');
+      return;
+    }
+    const nextSections = {
+      warmup: Array.isArray(target.sections?.warmup) ? target.sections.warmup.map(r => ({ ...r })) : [],
+      main: Array.isArray(target.sections?.main) ? target.sections.main.map(r => ({ ...r })) : [],
+      cooldown: Array.isArray(target.sections?.cooldown) ? target.sections.cooldown.map(r => ({ ...r })) : []
+    };
+    let badMsg = '';
+    panel.querySelectorAll('[data-ie-row]').forEach(rowEl => {
+      if (badMsg) return;
+      const sec = rowEl.dataset.ieSec;
+      const idx = Number(rowEl.dataset.ieIdx);
+      const item = nextSections[sec]?.[idx];
+      if (!item) return;
+      const wRaw = rowEl.querySelector('[data-ie-weight]')?.value.trim();
+      const sRaw = rowEl.querySelector('[data-ie-sets]')?.value.trim();
+      const rRaw = rowEl.querySelector('[data-ie-reps]')?.value.trim();
+      const wVal = wRaw === '' ? null : Number(wRaw);
+      const sVal = sRaw === '' ? 1 : Math.round(Number(sRaw));
+      const rVal = rRaw === '' ? null : Number(rRaw);
+      if (wVal !== null && (!Number.isFinite(wVal) || wVal < 0 || wVal >= 100000)) badMsg = `น้ำหนักของ "${item.name}" ไม่ถูกต้อง`;
+      else if (!Number.isFinite(sVal) || sVal < 1 || sVal > 99) badMsg = `จำนวนเซตของ "${item.name}" ต้องเป็น 1–99`;
+      else if (rVal !== null && (!Number.isFinite(rVal) || rVal < 0 || rVal >= 100000)) badMsg = `จำนวนครั้ง/เวลาของ "${item.name}" ไม่ถูกต้อง`;
+      else {
+        item.weightKg = wVal;
+        item.sets = sVal;
+        item.reps = rVal;
+      }
+    });
+    if (badMsg) return toast(badMsg, 'err');
+    await workoutSubmitLock.run(`inline-edit:${wid}`, async () => {
+      inlineSaveBtn.disabled = true;
+      try {
+        const cleanSec = cleanRowsObject(nextSections);
+        const estKcal = estimateBurn(target.type, target.intensity || 'moderate', nextDur, currentWeightKg());
+        const patch = { sections: cleanSec, durationMin: nextDur, estKcal, updatedAt: new Date() };
+        await recordRepository.update(uid, 'workout_records', wid, patch);
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        Object.assign(target, patch);
+        inlineEditWorkoutId = '';
+        renderWeeklySummaryCard();
+        renderWorkoutCalendar();
+        renderHistory();
+        toast('บันทึกการแก้ไขเรียบร้อยแล้ว');
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (inlineSaveBtn.isConnected) inlineSaveBtn.disabled = false;
+      }
+    });
+    return;
+  }
+  const fbToggleBtn = e.target.closest('[data-edit-ex-fb]');
+  if (fbToggleBtn) {
+    const key = fbToggleBtn.dataset.editExFb;
+    inlineEditFbKey = inlineEditFbKey === key ? '' : key;
+    renderHistory();
+    return;
+  }
+  const fbSaveBtn = e.target.closest('[data-save-ex-fb]');
+  if (fbSaveBtn) {
+    if (guardPreviewWrite('การแก้ไขผลประเมินท่า')) return;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+    const wid = fbSaveBtn.dataset.saveExFb;
+    const exName = fbSaveBtn.dataset.exName || '';
+    const plannedSets = Number(fbSaveBtn.dataset.plannedSets) || 1;
+    const target = state.workouts.find(x => x.id === wid);
+    if (!target || !exName) return;
+    const box = fbSaveBtn.closest('[data-ex-fb-panel]');
+    const rpeRaw = box?.querySelector('[data-fb-rpe]')?.value.trim();
+    const rirRaw = box?.querySelector('[data-fb-rir]')?.value.trim();
+    const rpe = rpeRaw === '' ? null : Number(rpeRaw);
+    const rir = rirRaw === '' ? null : Number(rirRaw);
+    if (rpe !== null && (!Number.isInteger(rpe) || rpe < 1 || rpe > 10)) return toast('RPE ต้องเป็นเลข 1–10', 'err');
+    if (rir !== null && (!Number.isInteger(rir) || rir < 0 || rir > 10)) return toast('RIR ต้องเป็นเลข 0–10', 'err');
+    await workoutSubmitLock.run(`ex-fb:${wid}:${exName}`, async () => {
+      fbSaveBtn.disabled = true;
+      try {
+        const nextFb = buildExerciseFeedbackPatch(target.exerciseFeedback, exName, {
+          rpe,
+          rir,
+          completedSets: plannedSets,
+          plannedSets
+        });
+        const patch = { exerciseFeedback: nextFb, updatedAt: new Date() };
+        await recordRepository.update(uid, 'workout_records', wid, patch);
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        Object.assign(target, patch);
+        inlineEditFbKey = '';
+        renderWeeklySummaryCard();
+        renderHistory();
+        toast(`อัปเดตผลประเมินท่า "${exName}" แล้ว`);
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกไม่สำเร็จ: ' + err.message, 'err');
+      } finally {
+        if (fbSaveBtn.isConnected) fbSaveBtn.disabled = false;
+      }
+    });
+    return;
+  }
   const recBtn = e.target.closest('[data-recovery-set]');
   if (recBtn) {
     const [workoutId, recoveryId, recoveryDate] = recBtn.dataset.recoverySet.split(':');
@@ -1433,6 +2126,7 @@ function clearForm() {
   clearImportBox({ keepOpen: false });
   updateRecordEditUi();
   renderSections();
+  renderSmartMetaHint();
   burnPreview();
   renderWeekStrip();
 }
@@ -1615,10 +2309,54 @@ function onInput(e) {
     if (e.type === 'change') {
       const h = rowEl?.querySelector('[data-hint]');
       if (h) h.textContent = lastHint(t.value);
+      const reuseEl = rowEl?.querySelector('[data-reuse-wrap]');
+      if (reuseEl) {
+        const lib = findLibraryExerciseMatch(t.value);
+        reuseEl.innerHTML = lib
+          ? `<button type="button" data-reuse-lib="${sec}:${t.dataset.i}" class="chip bg-sky-soft/80 text-blue-800 border border-sky-200 !py-0.5 !px-2 text-[11px] min-h-[32px]">${iconSvg('rotate-left', { size: 12 })} ใช้ข้อมูลและรูปเดิม (${esc(lib.sourceLabel)})</button>`
+          : '';
+      }
+      renderSmartMetaHint();
     }
   }
   if (k === 'repUnit') renderSections();
   if (k === 'imageUrl' && e.type === 'change') renderSections();
+}
+
+function renderSmartMetaHint() {
+  if (!root) return;
+  const box = $('#w-smart-meta-hint', root);
+  if (!box) return;
+  const exercises = [...(draft.main || []), ...(draft.warmup || []), ...(draft.cooldown || [])].filter(r => r?.name?.trim());
+  const dayContext = $('#w-title', root)?.value || '';
+  if (!exercises.length) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  const suggestion = suggestWorkoutMetadata(exercises, {
+    dayContext,
+    libraryItems: [...(state.workouts || []).slice(0, 30), ...(state.templates || [])]
+  });
+  const currentType = $('#w-type', root)?.value || '';
+  const hasUsefulSuggestion = Boolean(
+    (suggestion.suggestedType && suggestion.suggestedType !== currentType) ||
+    (suggestion.suggestedMuscleGroup && !$('#w-muscle', root)?.value?.trim())
+  );
+  if (!hasUsefulSuggestion && suggestion.confidence !== 'low') {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  const confText = suggestion.confidence === 'high' ? 'มั่นใจสูง' : suggestion.confidence === 'medium' ? 'มั่นใจปานกลาง' : 'ข้อมูลยังไม่พอ';
+  const sugParts = [
+    suggestion.suggestedType ? `ประเภท: <b>${esc(TYPES[suggestion.suggestedType] || suggestion.suggestedType)}</b>` : '',
+    suggestion.suggestedMuscleGroup ? `กลุ่มกล้ามเนื้อ: <b>${esc(suggestion.suggestedMuscleGroup)}</b>` : ''
+  ].filter(Boolean).join(' · ');
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <span class="min-w-0">${iconSvg('lightbulb', { size: 13, className: 'inline text-brand mr-1' })}${sugParts ? `แนะนำ: ${sugParts}` : esc(suggestion.reason)} <span class="text-slate-500">(${confText} — ${esc(suggestion.reason)})</span></span>
+    ${(suggestion.suggestedType || suggestion.suggestedMuscleGroup) ? `<button type="button" data-apply-smart-meta data-smart-type="${esc(suggestion.suggestedType)}" data-smart-group="${esc(suggestion.suggestedMuscleGroup)}" class="chip bg-white border border-sky-300 text-blue-800 !py-1 !px-2.5 text-[11px] font-semibold shrink-0">ใช้ค่าแนะนำ</button>` : ''}`;
 }
 
 function lastPerformance(name) {
@@ -2120,7 +2858,8 @@ async function copyFormAsTemplate() {
 }
 
 function renderSections() {
-  $('#w-sections', root).innerHTML = SECTIONS.map(([k, title, icon], si) => {
+  const hideShortRoutines = getHideShortRoutinesPref();
+  const sectionsHtml = SECTIONS.map(([k, title, icon], si) => {
     const isCollapsed = !!collapsedSections[k];
     const rows = draft[k] || [];
     if (isCollapsed && rows.length === 0 && k !== 'main') {
@@ -2133,7 +2872,7 @@ function renderSections() {
           <span class="hidden sm:inline text-[11px] font-normal text-slate-400 shrink-0">(ไม่บังคับ)</span>
         </button>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" data-quick-routine="${k}" class="chip bg-sky-soft text-blue-800 border border-sky-200 !py-1 !px-2.5 min-h-[44px] text-xs whitespace-nowrap shrink-0" title="เพิ่ม${shortLabel} (~2 นาที)">${iconSvg(icon, { size: 13 })} ${shortLabel}</button>
+          ${!hideShortRoutines ? `<button type="button" data-quick-routine="${k}" class="chip bg-sky-soft text-blue-800 border border-sky-200 !py-1 !px-2.5 min-h-[44px] text-xs whitespace-nowrap shrink-0" title="เพิ่ม${shortLabel} (~2 นาที)">${iconSvg(icon, { size: 13 })} ${shortLabel}</button>` : ''}
           <button type="button" data-add="${k}" class="chip bg-white border border-slate-200 text-brand-dark !py-1 !px-2.5 min-h-[44px] text-xs whitespace-nowrap shrink-0">${iconSvg('plus', { size: 13 })} เพิ่มท่า</button>
         </div>
       </div>`;
@@ -2158,6 +2897,7 @@ function renderSections() {
         const hintText = lastHint(r.name);
         const refBadgeHtml = renderRefBadge(r, `${k}:${i}`);
         const isRowOpen = expandedRowMore.has(r) || Boolean(r.imageHint);
+        const libMatch = r.name?.trim() ? findLibraryExerciseMatch(r.name) : null;
         return `
         <div data-row data-row-sec="${k}" data-row-idx="${i}" class="bg-slate-50/90 rounded-xl p-2.5 space-y-2 border border-slate-200/80">
           <div class="flex items-start gap-2.5">
@@ -2175,6 +2915,7 @@ function renderSections() {
               </div>
             </div>
           </div>
+          <div data-reuse-wrap class="empty:hidden">${libMatch ? `<button type="button" data-reuse-lib="${k}:${i}" class="chip bg-sky-soft/80 text-blue-800 border border-sky-200 !py-0.5 !px-2 text-[11px] min-h-[32px]">${iconSvg('rotate-left', { size: 12 })} ใช้ข้อมูลและรูปเดิม (${esc(libMatch.sourceLabel)})</button>` : ''}</div>
           <div data-row-inline-meta class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 ${noteText || r.perSide ? '' : 'hidden'}">
             <span data-perside-badge class="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-700 font-medium ${r.perSide ? '' : 'hidden'}">ต่อข้าง</span>
             <span data-note-preview class="truncate max-w-full text-slate-600 ${noteText ? '' : 'hidden'}">${noteText ? esc(`โน้ต: ${noteText}`) : ''}</span>
@@ -2187,12 +2928,11 @@ function renderSections() {
               ${detailsToggleHtml({ compact: true })}
             </summary>
             <div class="mt-2 space-y-2">
-              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 items-end">
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
                 <div><label class="lbl" for="w-${k}-${i}-repUnit">หน่วย</label><select id="w-${k}-${i}-repUnit" data-sec="${k}" data-i="${i}" data-k="repUnit" class="input min-h-[44px]"><option value="reps" ${r.repUnit === 'reps' ? 'selected' : ''}>ครั้ง</option><option value="sec" ${r.repUnit === 'sec' ? 'selected' : ''}>วินาที</option><option value="min" ${r.repUnit === 'min' ? 'selected' : ''}>นาที</option></select></div>
                 <label class="flex items-center gap-1.5 min-h-[44px] text-xs text-slate-700 cursor-pointer px-1"><input data-sec="${k}" data-i="${i}" data-k="perSide" type="checkbox" class="w-4 h-4 accent-brand shrink-0" ${r.perSide ? 'checked' : ''}> ต่อข้าง</label>
-                <div class="col-span-2 sm:col-span-1 flex justify-end sm:justify-start">
-                  <button type="button" data-media="${k}:${i}" class="chip bg-sky-soft text-blue-700 !py-1.5 !px-3 min-h-[44px] w-full sm:w-auto justify-center" title="ค้นหารูปท่านี้">${iconSvg('image', { size: 14 })} หาภาพ</button>
-                </div>
+                <button type="button" data-media="${k}:${i}" class="chip bg-sky-soft text-blue-700 !py-1.5 !px-3 min-h-[44px] justify-center" title="ค้นหารูปท่านี้">${iconSvg('image', { size: 14 })} หาภาพ</button>
+                <button type="button" data-img-manage="${k}:${i}" class="chip bg-white border border-slate-200 text-slate-700 !py-1.5 !px-3 min-h-[44px] justify-center" title="จัดการรูปทั้งหมด">${iconSvg('images', { size: 14 })} จัดการรูป</button>
               </div>
               <div>
                 <label class="lbl" for="w-${k}-${i}-note">คำอธิบายท่า / โน้ต</label>
@@ -2207,25 +2947,32 @@ function renderSections() {
         </div>`;
       }).join('') : `<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
         <span>${k === 'main' ? 'ยังไม่มีท่าหลัก — กด "+ เพิ่มท่า" หรือเลือกเทมเพลตด้านบน (หรือใส่แค่เวลารวมสำหรับเดิน/วิ่งแล้วกดบันทึกได้เลย)' : `ยังไม่มีท่าในช่วง${k === 'warmup' ? 'วอร์มอัพ' : 'คูลดาวน์'}`}</span>
-        ${k !== 'main' ? `<button type="button" data-quick-routine="${k}" class="chip bg-sky-soft text-blue-800 border border-sky-200 !py-1 !px-3 min-h-[44px] text-xs shrink-0">${iconSvg(icon, { size: 13 })} ใส่ชุด${k === 'warmup' ? 'วอร์มอัพสั้น' : 'คูลดาวน์สั้น'}</button>` : ''}
+        ${k !== 'main' && !hideShortRoutines ? `<button type="button" data-quick-routine="${k}" class="chip bg-sky-soft text-blue-800 border border-sky-200 !py-1 !px-3 min-h-[44px] text-xs shrink-0">${iconSvg(icon, { size: 13 })} ใส่ชุด${k === 'warmup' ? 'วอร์มอัพสั้น' : 'คูลดาวน์สั้น'}</button>` : ''}
       </div>`}
       </div>
     </div>`;
   }).join('');
+  const routineToggleHtml = `<div class="flex justify-end"><button type="button" data-toggle-short-routines class="text-[11px] text-slate-500 hover:text-brand-dark underline py-1">${hideShortRoutines ? 'แสดงปุ่มชุดวอร์มอัพ/คูลดาวน์สั้นอีกครั้ง' : 'ซ่อนปุ่มชุดวอร์มอัพ/คูลดาวน์สั้น'}</button></div>`;
+  $('#w-sections', root).innerHTML = sectionsHtml + routineToggleHtml;
 }
 
-const cleanRowsObject = obj => Object.fromEntries(['warmup', 'main', 'cooldown'].map(k => [k, (obj?.[k] || []).filter(r => r?.name?.trim()).map(r => ({
-  name: r.name.trim().slice(0, 80),
-  imageUrl: safeHttpUrl(r.imageUrl).slice(0, 1000),
-  ...(r.refTitle?.trim() && { refTitle: r.refTitle.trim().slice(0, 200) }),
-  ...(safeHttpUrl(r.refUrl) && { refUrl: safeHttpUrl(r.refUrl).slice(0, 1000) }),
-  weightKg: r.weightKg != null && Number.isFinite(r.weightKg) && r.weightKg >= 0 && r.weightKg < 100000 ? r.weightKg : null,
-  perSide: !!r.perSide,
-  sets: Math.min(99, Math.max(1, Math.round(r.sets || 1))),
-  reps: r.reps != null && Number.isFinite(r.reps) && r.reps >= 0 && r.reps < 100000 ? r.reps : null,
-  repUnit: r.repUnit || 'reps',
-  note: (r.note || '').trim().slice(0, 400)
-}))]));
+const cleanRowsObject = obj => Object.fromEntries(['warmup', 'main', 'cooldown'].map(k => [k, (obj?.[k] || []).filter(r => r?.name?.trim()).map(r => {
+  const primary = safeHttpUrl(r.imageUrl).slice(0, 1000);
+  const extraImages = Array.isArray(r.images) ? [...new Set(r.images.map(u => safeHttpUrl(u).slice(0, 1000)).filter(Boolean))].slice(0, 10) : [];
+  return {
+    name: r.name.trim().slice(0, 80),
+    imageUrl: primary,
+    ...(extraImages.length && { images: extraImages }),
+    ...(r.refTitle?.trim() && { refTitle: r.refTitle.trim().slice(0, 200) }),
+    ...(safeHttpUrl(r.refUrl) && { refUrl: safeHttpUrl(r.refUrl).slice(0, 1000) }),
+    weightKg: r.weightKg != null && Number.isFinite(r.weightKg) && r.weightKg >= 0 && r.weightKg < 100000 ? r.weightKg : null,
+    perSide: !!r.perSide,
+    sets: Math.min(99, Math.max(1, Math.round(r.sets || 1))),
+    reps: r.reps != null && Number.isFinite(r.reps) && r.reps >= 0 && r.reps < 100000 ? r.reps : null,
+    repUnit: r.repUnit || 'reps',
+    note: (r.note || '').trim().slice(0, 400)
+  };
+})]));
 
 const findInvalidDraftRow = obj => {
   for (const k of ['warmup', 'main', 'cooldown']) {
@@ -2478,7 +3225,7 @@ function renderWeekStrip() {
   dayPlansEl.className = 'tm-swipe-list tm-swipe-list--cards';
   dayPlansEl.innerHTML = dayList.length ? dayList.map(w => {
     const hasRows = Object.values(w.sections || {}).some(arr => Array.isArray(arr) && arr.length);
-    const titleLabel = w.title || TYPES[w.type] || w.type;
+    const titleLabel = w.title || formatWorkoutTypeLabel(w.type, w.typeLabel);
     const totalMin = computeWorkoutTotalMinutes(w);
     const mainSets = w.status === 'planned' ? 0 : countMainCompletedSets(w);
     const intensityLabel = formatIntensityLabel(w.intensity);
@@ -2499,7 +3246,7 @@ function renderWeekStrip() {
           <div class="min-w-0 flex-1 space-y-0.5">
             <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
               <span class="font-semibold ${w.status === 'planned' ? 'text-amber-700' : 'text-green-700'}">[${w.status === 'planned' ? 'แผน' : 'ทำแล้ว'}]</span>
-              <b class="text-slate-800">${esc(titleLabel)}</b>${w.title ? `<span class="text-slate-500">(${esc(TYPES[w.type] || w.type)})</span>` : ''}${w.muscleGroup ? `<span class="text-[11px] px-1.5 py-0.5 rounded bg-lav-soft/70 text-brand-dark font-medium">${esc(w.muscleGroup)}</span>` : ''}
+              <b class="text-slate-800">${esc(titleLabel)}</b>${w.title ? `<span class="text-slate-500">(${esc(formatWorkoutTypeLabel(w.type, w.typeLabel))})</span>` : ''}${w.muscleGroup ? `<span class="text-[11px] px-1.5 py-0.5 rounded bg-lav-soft/70 text-brand-dark font-medium">${esc(w.muscleGroup)}</span>` : ''}
             </div>
             ${(metricLine || sessionEval || notesText) ? `<div class="text-[11px] text-slate-600 tabular-nums break-words">${esc(metricLine)}${sessionEval ? `${metricLine ? ' · ' : ''}<span class="text-brand-dark font-medium">${esc(sessionEval)}</span>` : ''}${notesText ? ` <span class="text-slate-500">· ${esc(notesText)}</span>` : ''}</div>` : ''}
           </div>
@@ -2538,22 +3285,95 @@ function renderWeekStrip() {
             <span class="text-[11px] text-slate-500">เชื่อมข้อมูลเข้าวันที่ ${esc(fmtDate(prevDate))}</span>
           </div>
           ${targets.map(w => {
-            const titleLabel = w.title || TYPES[w.type] || w.type || 'ออกกำลังกาย';
+            const titleLabel = w.title || formatWorkoutTypeLabel(w.type, w.typeLabel);
+            const corr = Array.isArray(w.sorenessAreas) && w.sorenessAreas.length
+              ? analyzeSorenessCorrelation(w, w.sorenessAreas, { unrelated: Boolean(w.recoveryUnrelated) })
+              : null;
             return `
               <div class="space-y-1.5 pt-1 border-t border-slate-200/70 first:border-t-0 first:pt-0">
-                <p class="text-xs font-medium text-slate-700">${esc(titleLabel)}</p>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="text-xs font-medium text-slate-700">${esc(titleLabel)}</p>
+                  <button type="button" data-recovery-detail="${esc(w.id)}:${esc(selected)}" class="chip bg-white border border-slate-200 text-brand-dark !py-1 !px-2.5 text-[11px] min-h-[34px]">บันทึกละเอียด / แก้ไข</button>
+                </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                   ${NEXT_DAY_RECOVERIES.map(opt => `
                     <button type="button" data-recovery-set="${esc(w.id)}:${opt.id}:${esc(selected)}" aria-pressed="${w.nextDayRecovery === opt.id}" class="wa-eval-btn justify-center !min-h-[44px] !py-1.5 text-xs ${w.nextDayRecovery === opt.id ? 'is-active' : ''}">
                       ${esc(opt.label)}
                     </button>`).join('')}
                 </div>
+                ${(w.nextDayRecoveryScore != null || w.sorenessLevel || (w.sorenessAreas?.length)) ? `<p class="text-[11px] text-slate-600">${esc([w.nextDayRecoveryScore != null ? `คะแนน ${w.nextDayRecoveryScore}/10` : '', w.sorenessLevel ? `ความตึง: ${formatSorenessLevelLabel(w.sorenessLevel)}` : '', w.sorenessAreas?.length ? w.sorenessAreas.map(formatSorenessAreaLabel).join(', ') : ''].filter(Boolean).join(' · '))}</p>` : ''}
+                ${corr?.message ? `<p class="text-[11px] text-sky-900 bg-sky-50/80 border border-sky-200 rounded-lg px-2 py-1">${esc(corr.message)}</p>` : ''}
               </div>`;
           }).join('')}
         </div>`;
     } else {
       recoveryEl.innerHTML = '';
     }
+  }
+}
+
+function renderWeeklySummaryCard() {
+  if (!root) return;
+  const weekEl = $('#w-week', root);
+  if (!weekEl) return;
+  const today = localDateStr();
+  const start = summaryWeekStart || mondayOf(today);
+  const sum = buildWeeklyWorkoutSummary(state.workouts || [], start);
+  const wk = (state.workouts || []).filter(w => w.date >= sum.weekStart && w.date <= sum.weekEnd && w.status !== 'planned');
+  const plannedCount = (state.workouts || []).filter(w => w.date >= today && w.status === 'planned').length;
+  const wkSummary = summarizeWorkoutCollection(wk);
+  const typeSummaryText = Object.entries(sum.byType).map(([t, n]) => `${t === 'uncategorized' ? 'ยังไม่ระบุประเภท' : formatWorkoutTypeLabel(t)} ${n}`).join(' · ');
+  const intensitySummaryText = formatIntensityBreakdown(wkSummary.byIntensity);
+  const durLabel = sum.totalMinutes != null
+    ? `${sum.totalMinutes} นาที${sum.recordedDurationCount < sum.sessionCount ? ` (บันทึก ${sum.recordedDurationCount}/${sum.sessionCount} ครั้ง)` : ''}`
+    : 'ยังไม่ระบุเวลา';
+  const repLabelText = sum.repCount != null ? `${sum.repCount} ครั้ง` : 'ยังไม่ระบุครั้ง';
+  const rangeLabel = `${fmtDate(sum.weekStart)} – ${fmtDate(sum.weekEnd)}`;
+
+  weekEl.innerHTML = `<p class="text-[11px] font-semibold text-slate-500">${esc(rangeLabel)}</p>` + (sum.sessionCount
+    ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
+        <div class="rounded-xl bg-slate-50 border border-slate-100 p-2"><div class="text-[11px] text-slate-500">วันที่ฝึก</div><div class="font-bold text-slate-800">${sum.trainingDays} วัน</div></div>
+        <div class="rounded-xl bg-slate-50 border border-slate-100 p-2"><div class="text-[11px] text-slate-500">เซสชัน</div><div class="font-bold text-slate-800">${sum.sessionCount} ครั้ง</div></div>
+        <div class="rounded-xl bg-slate-50 border border-slate-100 p-2"><div class="text-[11px] text-slate-500">ท่า / เซต / ครั้ง</div><div class="font-bold text-slate-800 text-xs">${sum.exerciseCount} / ${sum.setCount} / ${esc(repLabelText)}</div></div>
+        <div class="rounded-xl bg-slate-50 border border-slate-100 p-2"><div class="text-[11px] text-slate-500">เวลารวม</div><div class="font-bold text-slate-800 text-xs">${esc(durLabel)}</div></div>
+      </div>`
+      + `<div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">`
+        + (typeSummaryText ? `<span>ประเภท: ${esc(typeSummaryText)}</span>` : '')
+        + (sum.muscleGroups.length ? `<span>กล้ามเนื้อ: ${esc(sum.muscleGroups.join(', '))}</span>` : '')
+        + (intensitySummaryText ? `<span>ความหนัก: ${esc(intensitySummaryText)}</span>` : '')
+      + `</div>`
+      + (wkSummary.avgSessionRpe != null ? `<p class="text-xs text-brand-dark tabular-nums">RPE เฉลี่ย ${wkSummary.avgSessionRpe}/10</p>` : '')
+      + (sum.recoveryEntries.length ? `<div class="rounded-xl bg-sky-50/60 border border-sky-100 p-2 space-y-1 text-[11px] text-slate-700">${sum.recoveryEntries.slice(0, 4).map(r => `<p><b>${esc(fmtDate(r.date || r.workoutDate))}:</b> ${esc([formatRecoveryLabel(r.nextDayRecovery), r.nextDayRecoveryScore != null ? `${r.nextDayRecoveryScore}/10` : '', r.sorenessLevel ? `ความตึง ${formatSorenessLevelLabel(r.sorenessLevel)}` : '', r.sorenessAreas?.length ? `(${r.sorenessAreas.map(formatSorenessAreaLabel).join(', ')})` : '', r.recoveryNote || ''].filter(Boolean).join(' · '))}</p>`).join('')}</div>` : '')
+    : '<p class="text-xs text-slate-500">ยังไม่มีการออกกำลังกายที่ทำแล้วในสัปดาห์นี้</p>')
+    + (plannedCount ? `<p class="text-xs text-amber-800 pt-1 tabular-nums">มีแผนที่วางไว้ ${plannedCount} รายการ</p>` : '');
+
+  const recCard = $('#w-recovery-history-card', root);
+  const recListEl = $('#w-recovery-history', root);
+  if (recCard && recListEl) {
+    const recItems = (state.workouts || [])
+      .filter(w => w && w.status !== 'planned' && (w.nextDayRecovery || w.nextDayRecoveryScore != null || w.sorenessLevel || (w.sorenessAreas?.length) || w.recoveryNote))
+      .slice()
+      .sort((a, b) => String(b.nextDayRecoveryDate || b.date || '').localeCompare(String(a.nextDayRecoveryDate || a.date || '')))
+      .slice(0, 12);
+    recCard.classList.toggle('hidden', recItems.length === 0);
+    recListEl.innerHTML = recItems.map(w => {
+      const recDate = w.nextDayRecoveryDate || (w.date ? addDays(w.date, 1) : '');
+      const titleLabel = w.title || formatWorkoutTypeLabel(w.type, w.typeLabel);
+      const summaryParts = [
+        formatRecoveryLabel(w.nextDayRecovery),
+        w.nextDayRecoveryScore != null ? `คะแนน ${w.nextDayRecoveryScore}/10` : '',
+        w.sorenessLevel ? `ความตึง: ${formatSorenessLevelLabel(w.sorenessLevel)}` : '',
+        w.sorenessAreas?.length ? w.sorenessAreas.map(formatSorenessAreaLabel).join(', ') : '',
+        w.recoveryUnrelated ? `ไม่เกี่ยวกับการฝึก${w.recoveryCauseNote ? ` (${w.recoveryCauseNote})` : ''}` : ''
+      ].filter(Boolean).join(' · ');
+      return `<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-100 px-2.5 py-2">
+        <div class="min-w-0 flex-1">
+          <p class="font-semibold text-slate-800">${esc(fmtDate(recDate))} · ${esc(titleLabel)}</p>
+          <p class="text-[11px] text-slate-600">${esc(summaryParts)}${w.recoveryNote ? ` — ${esc(w.recoveryNote)}` : ''}</p>
+        </div>
+        <button type="button" data-recovery-detail="${esc(w.id)}:${esc(recDate)}" class="chip bg-white border border-slate-200 text-brand-dark !py-1 !px-2 text-[11px] min-h-[34px] shrink-0">แก้ไข</button>
+      </div>`;
+    }).join('');
   }
 }
 
@@ -2564,7 +3384,7 @@ export function render() {
   $('#w-names', root).innerHTML = [...names].sort().map(n => `<option value="${esc(n)}">`).join('');
 
   const sortedTpl = state.templates.slice().sort((a, b) => a.name.localeCompare(b.name, 'th'));
-  $('#w-tpl', root).innerHTML = '<option value="">เลือกเทมเพลต…</option>' + sortedTpl.map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(TYPES[t.type] || '')})</option>`).join('');
+  $('#w-tpl', root).innerHTML = '<option value="">เลือกเทมเพลต…</option>' + sortedTpl.map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(formatWorkoutTypeLabel(t.type))})</option>`).join('');
   const tplListEl = $('#w-tpl-list', root);
   $('#w-tpl-swipe-hint', root)?.classList.toggle('hidden', !sortedTpl.length);
   tplListEl.innerHTML = sortedTpl.length
@@ -2575,7 +3395,7 @@ export function render() {
           <button type="button" data-tdel="${esc(t.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบ ${esc(t.name)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
         </div>
         <div class="tm-swipe-card !flex-row justify-between items-center gap-2 text-sm !px-3 !py-2">
-          <button type="button" data-tuse="${esc(t.id)}" class="text-left text-slate-700 hover:text-brand-dark truncate min-w-0 flex-1 min-h-[44px]">${esc(t.name)} <span class="text-xs text-slate-500">(${esc(TYPES[t.type] || '')}${t.muscleGroup ? ' · ' + esc(t.muscleGroup) : ''})</span></button>
+          <button type="button" data-tuse="${esc(t.id)}" class="text-left text-slate-700 hover:text-brand-dark truncate min-w-0 flex-1 min-h-[44px]">${esc(t.name)} <span class="text-xs text-slate-500">(${esc(formatWorkoutTypeLabel(t.type))}${t.muscleGroup ? ' · ' + esc(t.muscleGroup) : ''})</span></button>
           <div class="flex items-center gap-2 shrink-0 text-xs">
             <button type="button" data-tstart="${esc(t.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่ม</button>
             <div class="tm-row-actions">
@@ -2589,33 +3409,7 @@ export function render() {
   bindSwipeRows(tplListEl);
 
   renderWeekStrip();
-
-  const today = localDateStr(), since = addDays(today, -6);
-  const wk = state.workouts.filter(w => w.date >= since && w.date <= today && w.status !== 'planned');
-  const plannedCount = state.workouts.filter(w => w.date >= today && w.status === 'planned').length;
-  const wkSummary = summarizeWorkoutCollection(wk);
-  const intensitySummaryText = formatIntensityBreakdown(wkSummary.byIntensity);
-  const feelingSummaryText = Object.entries(wkSummary.byFeeling).map(([lbl, n]) => `${lbl} ${n}`).join(' · ');
-  const effortSummaryText = Object.entries(wkSummary.byEffort).map(([lbl, n]) => `${lbl} ${n}`).join(' · ');
-  const recoverySummaryText = Object.entries(wkSummary.byRecovery).map(([lbl, n]) => `${lbl} ${n}`).join(' · ');
-  const typeSummaryText = Object.entries(wkSummary.byType).map(([t, n]) => `${TYPES[t] || t} ${n}`).join(' · ');
-  const kpiParts = [
-    `<b>${wkSummary.count}</b> ครั้ง`,
-    wkSummary.totalMinutes ? `${wkSummary.totalMinutes} นาที รวม` : '',
-    wkSummary.totalMainSets ? `ทำจริง ${wkSummary.totalMainSets} เซต` : '',
-    wkSummary.totalKcal ? `~${wkSummary.totalKcal} kcal` : ''
-  ].filter(Boolean).join(' · ');
-  $('#w-week', root).innerHTML = (wkSummary.count
-    ? `<p class="tabular-nums text-slate-800">${kpiParts}</p>`
-      + `<div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">`
-        + (typeSummaryText ? `<span>${esc(typeSummaryText)}</span>` : '')
-        + (intensitySummaryText ? `<span>ความหนัก: ${esc(intensitySummaryText)}</span>` : '')
-      + `</div>`
-      + ((wkSummary.avgSessionRpe != null || effortSummaryText || feelingSummaryText) ? `<p class="text-xs text-brand-dark tabular-nums">${esc([wkSummary.avgSessionRpe != null ? `RPE เฉลี่ย ${wkSummary.avgSessionRpe}/10` : '', effortSummaryText || feelingSummaryText].filter(Boolean).join(' · '))}</p>` : '')
-      + (recoverySummaryText ? `<p class="text-xs text-slate-600 tabular-nums">การฟื้นตัววันถัดไป: ${esc(recoverySummaryText)}</p>` : '')
-    : '<p class="text-xs text-slate-500">ยังไม่มีการออกกำลังกายที่ทำแล้วใน 7 วันนี้</p>')
-    + (plannedCount ? `<p class="text-xs text-amber-800 pt-1 tabular-nums">มีแผนที่วางไว้ ${plannedCount} รายการ</p>` : '');
-
+  renderWeeklySummaryCard();
   renderWorkoutCalendar();
   renderHistory();
   $$('[data-hint]', root).forEach(h => { const n = h.closest('[data-row]')?.querySelector('[data-k="name"]'); if (n) h.textContent = lastHint(n.value); });
@@ -2651,7 +3445,7 @@ function renderWorkoutCalendarSelectedBar() {
     ? `<div class="space-y-2">${dayItems.map(w => {
       const isPlan = w.status === 'planned';
       const hasRows = Object.values(w.sections || {}).some(arr => Array.isArray(arr) && arr.length);
-      const titleLabel = w.title || TYPES[w.type] || w.type;
+      const titleLabel = w.title || formatWorkoutTypeLabel(w.type, w.typeLabel);
       const totalMin = computeWorkoutTotalMinutes(w);
       const mainSets = isPlan ? 0 : countMainCompletedSets(w);
       const metricLine = [
@@ -2759,7 +3553,7 @@ function renderHistory() {
   const q = ($('#w-hist-q', root)?.value || '').trim().toLowerCase();
   const from = $('#w-hist-from', root)?.value || '';
   const to = $('#w-hist-to', root)?.value || '';
-  const filtering = Boolean(q || from || to || historyStatusFilter !== 'all');
+  const filtering = Boolean(q || from || to || historyStatusFilter !== 'all' || historyTypeFilter !== 'all');
   const today = localDateStr();
 
   const plannedTotal = state.workouts.filter(w => w.status === 'planned').length;
@@ -2778,12 +3572,20 @@ function renderHistory() {
     const isPlan = w.status === 'planned';
     if (historyStatusFilter === 'planned' && !isPlan) return false;
     if (historyStatusFilter === 'done' && isPlan) return false;
+    if (historyTypeFilter !== 'all') {
+      const hasValidType = Boolean(w.type && Object.hasOwn(TYPES, w.type));
+      if (historyTypeFilter === 'uncategorized') {
+        if (hasValidType) return false;
+      } else if (w.type !== historyTypeFilter) {
+        return false;
+      }
+    }
     if (from && (w.date || '') < from) return false;
     if (to && (w.date || '') > to) return false;
     if (!q) return true;
     const evalHay = formatWorkoutEvaluationParts(w).join(' ');
     const exerciseNames = Object.values(w.sections || {}).flat().map(r => `${r?.name || ''} ${r?.note || ''} ${r?.refTitle || ''}`).join(' ');
-    const hay = `${w.title || ''} ${w.muscleGroup || ''} ${TYPES[w.type] || w.type || ''} ${formatIntensityLabel(w.intensity)} ${evalHay} ${w.reflectionNote || ''} ${w.note || ''} ${exerciseNames}`.toLowerCase();
+    const hay = `${w.title || ''} ${w.muscleGroup || ''} ${formatWorkoutTypeLabel(w.type, w.typeLabel)} ${formatIntensityLabel(w.intensity)} ${evalHay} ${w.reflectionNote || ''} ${w.note || ''} ${exerciseNames}`.toLowerCase();
     return hay.includes(q);
   });
 
@@ -2800,6 +3602,7 @@ function renderHistory() {
   const renderedRows = rows.map(w => {
     const hasRows = Object.values(w.sections || {}).some(arr => Array.isArray(arr) && arr.length);
     const isPlan = w.status === 'planned';
+    const isInlineEditing = inlineEditWorkoutId === w.id;
     const fbList = Array.isArray(w.exerciseFeedback) ? w.exerciseFeedback : [];
     const fbByName = Object.fromEntries(
       fbList
@@ -2811,6 +3614,8 @@ function renderHistory() {
         <p class="text-xs font-semibold text-slate-600">${si + 1}. ${t}</p>
         ${w.sections[k].map((r, ri) => {
           const exFb = k === 'main' ? fbByName[String(r.name || '').trim().toLowerCase()] : null;
+          const fbKey = `${w.id}:${k}:${ri}`;
+          const isEditingFb = inlineEditFbKey === fbKey;
           const exFbText = exFb
             ? [exFb.rpe != null ? `RPE ${exFb.rpe}` : '', exFb.rir != null ? `เหลือ ${exFb.rir} ครั้ง` : ''].filter(Boolean).join(' · ')
             : '';
@@ -2824,11 +3629,39 @@ function renderHistory() {
               </div>
               ${r.note ? `<p class="text-[11px] text-slate-600 leading-relaxed break-words">${esc(r.note)}</p>` : ''}
               ${exFbText ? `<p class="text-[11px] text-brand-dark font-medium inline-flex flex-wrap items-center gap-1"><span>${esc(exFbText)}</span>${exFb.nextLabel ? `<span class="inline-flex items-center gap-1">· ${iconSvg('lightbulb', { size: 12 })} ${esc(exFb.nextLabel)}</span>` : ''}</p>` : ''}
+              ${(!isPlan && k === 'main') ? `<div><button type="button" data-edit-ex-fb="${esc(fbKey)}" class="text-[11px] text-brand-dark hover:underline">${exFb ? 'แก้ไขประเมินท่า (RPE/RIR)' : '+ ประเมินท่า (RPE/RIR)'}</button></div>` : ''}
+              ${isEditingFb ? `<div data-ex-fb-panel class="rounded-lg border border-sky-200 bg-white p-2 flex flex-wrap items-end gap-2 text-[11px]">
+                <div><label class="lbl text-[10px]">RPE (1–10)</label><input data-fb-rpe type="number" min="1" max="10" class="input !w-16 !min-h-[34px] text-xs tabular-nums" value="${exFb?.rpe ?? ''}"></div>
+                <div><label class="lbl text-[10px]">RIR (0–10)</label><input data-fb-rir type="number" min="0" max="10" class="input !w-16 !min-h-[34px] text-xs tabular-nums" value="${exFb?.rir ?? ''}"></div>
+                <button type="button" data-save-ex-fb="${esc(w.id)}" data-ex-name="${esc(r.name)}" data-planned-sets="${r.sets || 1}" class="btn btn-primary btn-sm !min-h-[34px]">บันทึก</button>
+              </div>` : ''}
               ${renderRefBadge(r, '', w.id)}
             </div>
           </div>`;
         }).join('')}
       </div>` : '')).join('');
+
+    const inlineEditHtml = isInlineEditing ? `
+      <div data-inline-edit-panel class="mt-2 rounded-xl border border-brand/30 bg-sky-50/40 p-2.5 space-y-2 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-bold text-slate-800">แก้ไขค่าการฝึกทันที</span>
+          <div class="flex items-center gap-1.5">
+            <label class="text-[11px] text-slate-600">เวลา (นาที):</label>
+            <input data-ie-dur type="number" min="0" max="1440" inputmode="numeric" class="input !w-20 !min-h-[36px] text-xs tabular-nums" value="${w.durationMin ?? ''}" placeholder="-">
+          </div>
+        </div>
+        ${SECTIONS.flatMap(([sk]) => (w.sections?.[sk] || []).map((r, idx) => `
+          <div data-ie-row data-ie-sec="${sk}" data-ie-idx="${idx}" class="grid grid-cols-1 sm:grid-cols-4 gap-1.5 items-center bg-white rounded-lg border border-slate-200 p-2">
+            <span class="font-medium text-slate-800 truncate">${esc(r.name)}</span>
+            <input data-ie-weight type="number" step="0.5" min="0" class="input !min-h-[34px] text-xs tabular-nums" placeholder="น้ำหนัก kg" aria-label="น้ำหนัก ${esc(r.name)}" value="${r.weightKg ?? ''}">
+            <input data-ie-sets type="number" min="1" max="99" class="input !min-h-[34px] text-xs tabular-nums" placeholder="เซต" aria-label="เซต ${esc(r.name)}" value="${r.sets ?? 1}">
+            <input data-ie-reps type="number" min="0" class="input !min-h-[34px] text-xs tabular-nums" placeholder="${repLabel(r.repUnit)}" aria-label="${repLabel(r.repUnit)} ${esc(r.name)}" value="${r.reps ?? ''}">
+          </div>`)).join('')}
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" data-inline-edit-cancel class="btn btn-ghost btn-sm !min-h-[36px]">ยกเลิก</button>
+          <button type="button" data-inline-edit-save="${esc(w.id)}" class="btn btn-primary btn-sm !min-h-[36px]">บันทึกการแก้ไข</button>
+        </div>
+      </div>` : '';
 
     const totalMinutes = computeWorkoutTotalMinutes(w);
     const intensityLabel = formatIntensityLabel(w.intensity);
@@ -2836,9 +3669,10 @@ function renderHistory() {
     const estKcal = Number(w.estKcal ?? w.caloriesBurn) || 0;
     const sessionEval = formatWorkoutEvaluationParts(w).join(' · ');
     const notesText = buildWorkoutNotesText(w);
+    const typeLabelText = formatWorkoutTypeLabel(w.type, w.typeLabel);
     const statusPrefix = isPlan ? '<span class="text-amber-700 font-semibold mr-1">[วางแผนไว้]</span>' : '';
-    const titleStr = w.title ? `${esc(w.title)} <span class="text-xs font-normal text-slate-400">(${esc(TYPES[w.type] || w.type)})</span>` : esc(TYPES[w.type] || w.type);
-    const ariaLabel = w.title || TYPES[w.type] || w.type;
+    const titleStr = w.title ? `${esc(w.title)} <span class="text-xs font-normal text-slate-400">(${esc(typeLabelText)})</span>` : esc(typeLabelText);
+    const ariaLabel = w.title || typeLabelText;
     const nextDayDate = w.date ? addDays(w.date, 1) : '';
     const canLogNextDayRecovery = !isPlan && w.date && nextDayDate <= today;
     const hasRecFeedback = Boolean(recoveryFeedback && w.id === recoveryFeedbackId);
@@ -2847,7 +3681,10 @@ function renderHistory() {
       <div class="mt-2 pt-2 border-t border-slate-100 space-y-1.5 rounded-lg ${shouldFlashRec ? 'pl-feedback-flash' : ''}">
         <div class="flex flex-wrap items-center justify-between gap-1.5">
           <p class="text-[11px] font-semibold text-slate-600">การฟื้นตัวในวันถัดไป (${esc(fmtDate(nextDayDate))})</p>
-          <span data-w-recovery-feedback class="pl-feedback-pill ${hasRecFeedback ? '' : 'hidden'}" role="status" aria-live="polite">${hasRecFeedback ? esc(recoveryFeedback) : ''}</span>
+          <div class="flex items-center gap-1.5">
+            <span data-w-recovery-feedback class="pl-feedback-pill ${hasRecFeedback ? '' : 'hidden'}" role="status" aria-live="polite">${hasRecFeedback ? esc(recoveryFeedback) : ''}</span>
+            <button type="button" data-recovery-detail="${esc(w.id)}:${esc(nextDayDate)}" class="chip bg-white border border-slate-200 text-brand-dark !py-0.5 !px-2 text-[11px] min-h-[32px]">บันทึกละเอียด / แก้ไข</button>
+          </div>
         </div>
         <div class="flex flex-wrap gap-1.5">
           ${NEXT_DAY_RECOVERIES.map(opt => `
@@ -2859,6 +3696,7 @@ function renderHistory() {
     const quickBtnsHtml = (hasRows || isPlan || !isPlan) ? `
       <div class="flex flex-wrap gap-2 ${isPlan ? 'pt-1.5' : 'mt-2.5'}">
         ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
+        <button type="button" data-inline-edit-toggle="${esc(w.id)}" class="chip bg-slate-100 text-slate-700 min-h-[44px]">${iconSvg('edit', { size: 12 })} แก้ไขเร็ว</button>
         ${isPlan ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-700 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จแล้ว</button>` : ''}
         ${!isPlan ? `<button type="button" data-again="${esc(w.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">ทำซ้ำ</button>` : ''}
       </div>` : '';
@@ -2870,7 +3708,7 @@ function renderHistory() {
       </div>
       <div class="tm-swipe-card tm-swipe-card--stack !p-2.5">
         <div class="flex items-start justify-between gap-2">
-          <details data-hist-id="${esc(w.id)}" ${openHistIds.has(w.id) ? 'open' : ''} class="tm-details min-w-0 flex-1">
+          <details data-hist-id="${esc(w.id)}" ${openHistIds.has(w.id) || isInlineEditing || inlineEditFbKey.startsWith(`${w.id}:`) ? 'open' : ''} class="tm-details min-w-0 flex-1">
             <summary class="tm-details-summary cursor-pointer text-sm break-words py-1"><div class="min-w-0 flex-1 space-y-0.5"><div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">${statusPrefix}<b>${esc(fmtDate(w.date))}</b><span>·</span><span class="text-slate-800">${titleStr}</span>${w.muscleGroup ? `<span class="text-[11px] px-1.5 py-0.5 rounded bg-lav-soft/70 text-brand-dark font-medium">${esc(w.muscleGroup)}</span>` : ''}</div>${(() => {
               const histMetrics = [
                 totalMinutes ? `${totalMinutes} นาที รวม` : '',
@@ -2880,7 +3718,7 @@ function renderHistory() {
               ].filter(Boolean).join(' · ');
               return (histMetrics || sessionEval) ? `<div class="text-xs text-slate-600 tabular-nums">${esc(histMetrics)}${sessionEval ? `${histMetrics ? ' · ' : ''}<span class="text-brand-dark font-medium">${esc(sessionEval)}</span>` : ''}</div>` : '';
             })()}</div>${detailsToggleHtml({ compact: true })}</summary>
-            <div class="mt-1.5">${detail || '<p class="text-xs text-slate-500">ไม่มีรายการท่า</p>'}${notesText ? `<p class="text-xs mt-1.5 text-slate-600 break-words">โน้ต: ${esc(notesText)}</p>` : ''}${recoveryPickerHtml}${isPlan ? '' : quickBtnsHtml}</div>
+            <div class="mt-1.5">${inlineEditHtml || (detail || '<p class="text-xs text-slate-500">ไม่มีรายการท่า</p>')}${notesText ? `<p class="text-xs mt-1.5 text-slate-600 break-words">โน้ต: ${esc(notesText)}</p>` : ''}${recoveryPickerHtml}${isPlan ? '' : quickBtnsHtml}</div>
           </details>
           <div class="tm-row-actions">
             <button type="button" data-edit-workout="${esc(w.id)}" class="tm-row-action-btn" aria-label="แก้ไข ${esc(ariaLabel)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
@@ -2896,7 +3734,7 @@ function renderHistory() {
   $('#w-history-swipe-hint', root)?.classList.toggle('hidden', !rows.length);
   histEl.innerHTML = rows.length
     ? `${recentRows}${olderRows ? `<details id="w-history-more" class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2"><summary class="tm-details-summary cursor-pointer text-xs font-semibold text-slate-700 select-none"><span>ดูรายการเก่าทั้งหมด (${rows.length - 5})</span>${detailsToggleHtml({ compact: true })}</summary><div class="mt-2 tm-swipe-list tm-swipe-list--cards">${olderRows}</div></details>` : ''}`
-    : `<p class="text-xs text-slate-500 py-2">${filtering ? (historyStatusFilter === 'planned' ? 'ยังไม่มีแผนที่วางไว้' : 'ไม่พบบันทึกที่ตรงกับคำค้นหา/ช่วงวันที่') : 'ยังไม่มีบันทึกการออกกำลังกาย'}</p>`;
+    : `<p class="text-xs text-slate-500 py-2">${filtering ? (historyStatusFilter === 'planned' ? 'ยังไม่มีแผนที่วางไว้' : 'ไม่พบบันทึกที่ตรงกับคำค้นหา/ตัวกรอง') : 'ยังไม่มีบันทึกการออกกำลังกาย'}</p>`;
   bindSwipeRows(histEl);
 }
 

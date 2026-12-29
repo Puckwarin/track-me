@@ -46,7 +46,84 @@ export function getCachedExerciseImage(name) {
   const key = norm(name) || String(name || '').toLowerCase().trim();
   if (!key) return null;
   const cached = readExCache()[key];
-  return cached?.url ? { name: cached.name || name, url: cached.url } : null;
+  const primary = cached?.url || (Array.isArray(cached?.images) ? cached.images[0] : '');
+  return primary ? { name: cached.name || name, url: primary } : null;
+}
+
+function dedupeUrls(list = []) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    const s = String(raw || '').trim();
+    if (!s || !/^https?:\/\//i.test(s)) continue;
+    if (!seen.has(s)) {
+      seen.add(s);
+      out.push(s);
+    }
+  }
+  return out;
+}
+
+export function getExerciseImages(name, extraUrls = []) {
+  const key = norm(name) || String(name || '').toLowerCase().trim();
+  const cached = key ? readExCache()[key] : null;
+  const combined = dedupeUrls([
+    cached?.url,
+    ...(Array.isArray(cached?.images) ? cached.images : []),
+    ...(Array.isArray(extraUrls) ? extraUrls : [])
+  ]);
+  const primaryUrl = cached?.url && combined.includes(cached.url)
+    ? cached.url
+    : (combined[0] || '');
+  return { primaryUrl, images: combined };
+}
+
+export function addExerciseImage(name, url, { setPrimary = false, seedUrls = [] } = {}) {
+  const key = norm(name) || String(name || '').toLowerCase().trim();
+  const cleanUrl = String(url || '').trim();
+  if (!key || !/^https?:\/\//i.test(cleanUrl)) return { ok: false, reason: 'invalid_url', primaryUrl: '', images: [] };
+  const cache = readExCache();
+  const prev = cache[key] || { name: String(name || '').trim() };
+  const images = dedupeUrls([
+    ...(setPrimary ? [cleanUrl] : []),
+    prev.url,
+    ...(Array.isArray(prev.images) ? prev.images : []),
+    ...seedUrls,
+    cleanUrl
+  ]);
+  const primaryUrl = setPrimary ? cleanUrl : (prev.url && images.includes(prev.url) ? prev.url : images[0]);
+  writeExCache(key, { name: prev.name || String(name || '').trim(), url: primaryUrl, images });
+  return { ok: true, primaryUrl, images };
+}
+
+export function setPrimaryExerciseImage(name, url, { seedUrls = [] } = {}) {
+  const key = norm(name) || String(name || '').toLowerCase().trim();
+  const cleanUrl = String(url || '').trim();
+  if (!key || !/^https?:\/\//i.test(cleanUrl)) return { ok: false, reason: 'invalid_url', primaryUrl: '', images: [] };
+  const cache = readExCache();
+  const prev = cache[key] || { name: String(name || '').trim() };
+  const images = dedupeUrls([cleanUrl, prev.url, ...(Array.isArray(prev.images) ? prev.images : []), ...seedUrls]);
+  writeExCache(key, { name: prev.name || String(name || '').trim(), url: cleanUrl, images });
+  return { ok: true, primaryUrl: cleanUrl, images };
+}
+
+export function removeExerciseImage(name, url, { seedUrls = [] } = {}) {
+  const key = norm(name) || String(name || '').toLowerCase().trim();
+  const cleanUrl = String(url || '').trim();
+  if (!key || !cleanUrl) return { ok: false, reason: 'invalid_url', primaryUrl: '', images: [] };
+  const cache = readExCache();
+  const prev = cache[key] || { name: String(name || '').trim() };
+  const current = dedupeUrls([prev.url, ...(Array.isArray(prev.images) ? prev.images : []), ...seedUrls]);
+  if (!current.includes(cleanUrl)) {
+    return { ok: false, reason: 'not_found', primaryUrl: prev.url || current[0] || '', images: current };
+  }
+  if (current.length <= 1) {
+    return { ok: false, reason: 'last_image', primaryUrl: current[0] || '', images: current };
+  }
+  const nextImages = current.filter(u => u !== cleanUrl);
+  const nextPrimary = prev.url === cleanUrl || !nextImages.includes(prev.url) ? nextImages[0] : prev.url;
+  writeExCache(key, { name: prev.name || String(name || '').trim(), url: nextPrimary, images: nextImages });
+  return { ok: true, primaryUrl: nextPrimary, images: nextImages };
 }
 
 export async function findExerciseImage(name) {
@@ -69,7 +146,8 @@ export async function findExerciseImage(name) {
     .sort((a,b) => b.score - a.score);
   const best = ranked[0]?.item;
   if (!best?.images?.length) return null;
-  const result = { name:best.name, url:'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/'+best.images[0] };
-  writeExCache(key, result);
+  const allUrls = best.images.map(img => 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/' + img);
+  const result = { name:best.name, url:allUrls[0] };
+  writeExCache(key, { ...result, images: allUrls });
   return result;
 }
