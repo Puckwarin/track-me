@@ -623,10 +623,172 @@ export async function disablePushForThisDevice() {
       subscriptions: remaining,
       updatedAt: new Date()
     }, uid, epoch);
-    if (isAuthEpochCurrent(epoch, uid)) window.dispatchEvent(new Event('trackme:push-change'));
+    if (isAuthEpochCurrent(epoch, uid)) {
+      state.pushSettings = { ...(state.pushSettings || {}), id: 'push', enabled: remaining.length > 0, subscriptions: remaining };
+      window.dispatchEvent(new Event('trackme:push-change'));
+    }
   } catch (err) {
     if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกการตั้งค่า Push ไม่สำเร็จ: ' + err.message, 'err');
   }
+}
+
+export function summarizeUserAgent(ua = '') {
+  const s = String(ua || '');
+  const os = /iphone|ipad|ipod/i.test(s)
+    ? 'iPhone / iPad'
+    : /android/i.test(s)
+      ? 'Android'
+      : /windows/i.test(s)
+        ? 'Windows'
+        : /macintosh|mac os/i.test(s)
+          ? 'Mac'
+          : 'อุปกรณ์';
+  const browser = /edg\//i.test(s)
+    ? 'Edge'
+    : /firefox|fxios/i.test(s)
+      ? 'Firefox'
+      : /chrome|crios/i.test(s) && !/edg\//i.test(s)
+        ? 'Chrome'
+        : /safari/i.test(s)
+          ? 'Safari'
+          : 'Browser';
+  return `${os} · ${browser}`;
+}
+
+export function getRegisteredPushDevices(currentEndpoint = null) {
+  const subs = Array.isArray(state.pushSettings?.subscriptions) ? state.pushSettings.subscriptions : [];
+  return subs
+    .filter(s => s && typeof s.endpoint === 'string' && s.endpoint.trim())
+    .map((s, idx) => {
+      const ep = s.endpoint.trim();
+      const tail = ep.slice(-8);
+      return {
+        index: idx,
+        endpoint: ep,
+        shortId: tail ? `…${tail}` : `#${idx + 1}`,
+        label: summarizeUserAgent(s.userAgent),
+        userAgent: String(s.userAgent || ''),
+        updatedAt: s.updatedAt || null,
+        isCurrentDevice: Boolean(currentEndpoint && ep === currentEndpoint)
+      };
+    });
+}
+
+export async function clearCurrentDeviceNotifications() {
+  const uid = state.uid || '';
+  if (!uid) throw new Error('กรุณาเข้าสู่ระบบก่อนล้างแจ้งเตือนบนอุปกรณ์');
+  let closedCount = 0;
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration?.();
+      if (reg?.getNotifications) {
+        const active = await reg.getNotifications();
+        for (const notif of active || []) {
+          try {
+            notif?.close?.();
+            closedCount += 1;
+          } catch {}
+        }
+      }
+    } catch {
+      // Ignore browser SW tray access issues; ledger still resets cleanly
+    }
+  }
+
+  const key = sanitizeLedgerKey(uid);
+  let clearedLedger = false;
+  if (key && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(key);
+      clearedLedger = true;
+    } catch {}
+  }
+
+  schedulerStatus = {
+    ...schedulerStatus,
+    error: null,
+    lastDispatchCount: 0
+  };
+  return { closedCount, clearedLedger };
+}
+
+export async function clearPushDeviceRegistration({ scope = 'current', endpoints = [] } = {}) {
+  if (!state.uid || isPreviewMode()) {
+    throw new Error('กรุณาเข้าสู่ระบบด้วย Google ก่อนจัดการอุปกรณ์ Push');
+  }
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  if (!isAuthEpochCurrent(epoch, uid)) {
+    throw new Error('บัญชีเปลี่ยนระหว่างจัดการอุปกรณ์ กรุณาลองอีกครั้ง');
+  }
+
+  const existing = Array.isArray(state.pushSettings?.subscriptions) ? state.pushSettings.subscriptions : [];
+  const validEndpoints = new Set(existing.map(s => s?.endpoint).filter(Boolean));
+  const sub = await getCurrentBrowserSubscription();
+  if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) {
+    throw new Error('บัญชีเปลี่ยนระหว่างจัดการอุปกรณ์ กรุณาลองอีกครั้ง');
+  }
+
+  const targetEndpoints = new Set();
+  if (scope === 'current') {
+    if (sub?.endpoint && validEndpoints.has(sub.endpoint)) {
+      targetEndpoints.add(sub.endpoint);
+    } else if (!sub) {
+      throw new Error('ไม่พบการลงทะเบียน Push ของอุปกรณ์นี้');
+    }
+  } else if (scope === 'selected') {
+    for (const ep of Array.isArray(endpoints) ? endpoints : []) {
+      if (typeof ep === 'string' && validEndpoints.has(ep)) targetEndpoints.add(ep);
+    }
+    if (!targetEndpoints.size) {
+      throw new Error('กรุณาเลือกอุปกรณ์ที่ต้องการล้างการลงทะเบียน');
+    }
+  } else if (scope === 'all') {
+    for (const ep of validEndpoints) targetEndpoints.add(ep);
+    if (!targetEndpoints.size && !sub) {
+      throw new Error('ยังไม่มีอุปกรณ์ที่ลงทะเบียนรับ Push');
+    }
+  } else {
+    throw new Error('รูปแบบการล้างอุปกรณ์ไม่ถูกต้อง');
+  }
+
+  let unsubscribedLocal = false;
+  if (sub && (scope === 'all' || scope === 'current' || (sub.endpoint && targetEndpoints.has(sub.endpoint)))) {
+    try {
+      await sub.unsubscribe();
+      unsubscribedLocal = true;
+    } catch {}
+  }
+
+  if (!isAuthEpochCurrent(epoch, uid) || isPreviewMode()) {
+    throw new Error('บัญชีเปลี่ยนระหว่างจัดการอุปกรณ์ กรุณาลองอีกครั้ง');
+  }
+
+  const remaining = existing.filter(s => !targetEndpoints.has(s?.endpoint));
+  const nextEnabled = remaining.length > 0;
+  if (targetEndpoints.size > 0 || existing.length !== remaining.length) {
+    await savePushSettings({
+      enabled: nextEnabled,
+      subscriptions: remaining,
+      updatedAt: new Date()
+    }, uid, epoch);
+    if (!isAuthEpochCurrent(epoch, uid)) {
+      throw new Error('บัญชีเปลี่ยนระหว่างจัดการอุปกรณ์ กรุณาลองอีกครั้ง');
+    }
+    state.pushSettings = {
+      ...(state.pushSettings || {}),
+      id: 'push',
+      enabled: nextEnabled,
+      subscriptions: remaining
+    };
+    window.dispatchEvent(new Event('trackme:push-change'));
+  }
+
+  return {
+    removedCount: targetEndpoints.size,
+    remainingCount: remaining.length,
+    unsubscribedLocal
+  };
 }
 
 export async function syncPeriodRemindToPush() {

@@ -195,6 +195,36 @@ export function getHomeShortcuts(preferences) {
     .filter(item => item.label);
 }
 
+export function getQuickAddItems(preferences) {
+  const pinnedTabs = new Set(getBottomNavItems(preferences).map(item => item.tab));
+  const catByTab = new Map(CATEGORIES.map(c => [c.tab, c]));
+  const orderedTabs = normalizeMoreMenuOrder(preferences?.moreMenuOrder);
+  const items = [];
+  for (const tab of orderedTabs) {
+    const cat = catByTab.get(tab);
+    if (!cat) continue;
+    if (isModuleHidden(tab, preferences)) continue;
+    if (pinnedTabs.has(tab)) continue;
+    const meta = tabMetadata(tab);
+    items.push({
+      key: cat.key,
+      tab: cat.tab,
+      icon: meta.icon || cat.icon || cat.tab,
+      emoji: meta.emoji || cat.emoji || '',
+      label: meta.label || cat.label,
+      compactLabel: meta.compactLabel || meta.label || cat.label,
+      focus: cat.focus || '',
+      group: groupOf(tab)
+    });
+  }
+  return items;
+}
+
+export function shouldShowSubnavForGroup(group, tabs = []) {
+  if (group === 'more') return false;
+  return Array.isArray(tabs) && tabs.length >= 2;
+}
+
 export function getAllNavigationTabs() {
   return ALL_TABS.filter(tab => tab !== 'home').map(tab => ({ tab, group: groupOf(tab), ...tabMetadata(tab) }));
 }
@@ -202,4 +232,5 @@ export function getAllNavigationTabs() {
 export function isProtectedNavigationTab(tab) {
   return PROTECTED_TABS.has(tab);
 }
+
 

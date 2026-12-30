@@ -1,4 +1,4 @@
-# Project Setup — ตั้งค่า Track Me v8.0.0
+# Project Setup — ตั้งค่า Track Me v8.1.0
 
 เอกสารนี้ใช้สำหรับติดตั้งครั้งแรกหรือย้ายไปยัง Firebase/GitHub project ใหม่ หากใช้งาน Track Me production อยู่แล้ว ให้อ่านหัวข้ออัปเดตและคีย์เสริมด้านล่างก่อนทำซ้ำ การใช้บริการฟรีมีโควตาและข้อจำกัดตามผู้ให้บริการ; ไม่ต้องใส่บัตรเพื่อใช้ GitHub Pages และ Firebase Spark แต่ API ภายนอกอาจจำกัดคำขอหรือขัดข้องชั่วคราว
 
@@ -420,12 +420,12 @@ v1.3 เพิ่ม collections สำหรับฟีเจอร์ให�
 
 ---
 
-## อัปเดต v8.0.0 Beta (V1.1 Batches 1–6)
+## อัปเดต v8.1.0 Beta (ต่อยอด V1.1 Batches 1–6 + WP7–WP13)
 
-- **ไม่ต้องอัปเดต Firestore Rules หรือทำ data migration เพิ่มเติม**: การตั้งค่าการแจ้งเตือนใหม่เก็บเป็น nested map `preferences` ภายใน `users/{uid}/settings/push` และสถานะกันแจ้งเตือนซ้ำเก็บเฉพาะใน `localStorage` แยกตาม UID (`trackme_notif_ledger_v1:${uid}`)
+- **ไม่ต้องอัปเดต Firestore Rules หรือทำ data migration เพิ่มเติม**: การตั้งค่าการแจ้งเตือนใหม่เก็บเป็น nested map `preferences` ภายใน `users/{uid}/settings/push`, สถานะกันแจ้งเตือนซ้ำเก็บเฉพาะใน `localStorage` แยกตาม UID (`trackme_notif_ledger_v1:${uid}`) และสลิป OCR ทำงานบนเครื่อง 100% โดยไม่เพิ่มฟิลด์นอกสคีมาใน `expense_records`
 - **ระบบแจ้งเตือน 3 ชั้น (ขอบเขตจริง):**
   1. **แจ้งเตือนในแอป (In-app):** ทำงานเมื่อเปิดแอปและโหลดข้อมูลแล้ว
-  2. **Browser Notification:** ทำงานเมื่อเปิดแท็บแอปไว้และอนุญาตสิทธิ์ในเบราว์เซอร์ (ระบบจะไม่เด้งขอสิทธิ์อัตโนมัติ — กดเปิดได้ที่ **ตั้งค่า → การแจ้งเตือน** หรือตามลิงก์จากหน้าแจ้งเตือน)
-  3. **Scheduled Daily Push (`12:15 น. ICT`):** ต้องตั้งค่า GitHub Actions Secrets (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `FIREBASE_SERVICE_ACCOUNT`) ตามหัวข้อ v2.6 ด้านบน; บน GitHub Pages **ไม่รองรับ real-time custom-time background push ขณะปิดเบราว์เซอร์**
-- **การตั้งค่าใหม่ที่ผู้ใช้ควบคุมได้:** ปรับแท็บนำทางล่าง, ซ่อน/แสดงโมดูลที่ไม่ใช้ (ข้อมูลไม่หาย), ซ่อน/แสดงทางเข้าแชท AI, ซ่อน/แสดงปุ่มวอร์มสั้น/คูลดาวน์สั้น, ตั้งเวลาเตือนงานไม่ระบุเวลา (`preferredTime`) และเลือกหมวดแจ้งเตือน (`reminders`, `period`, `inventory`, `bills`, `workouts`)
-- **ส่ง Feedback แอป:** ผู้ทดลองใช้งาน v8.0.0 Beta สามารถส่งรายงานหรือข้อเสนอแนะได้ที่ **ตั้งค่า → ส่ง Feedback แอป** (`#st-open-feedback`) ซึ่งบันทึกไว้ใต้บัญชีตนเอง (`settings/feedback_*`)
+  2. **Browser Notification:** ทำงานเมื่อเปิดแท็บแอปไว้และอนุญาตสิทธิ์ในเบราว์เซอร์ (จัดการได้ที่ **ตั้งค่า → การแจ้งเตือน** เพียงจุดเดียว)
+  3. **Scheduled Daily Push (`12:15 น. ICT`):** ต้องตั้งค่า GitHub Actions Secrets (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `FIREBASE_SERVICE_ACCOUNT`) ตามหัวข้อ v2.6 ด้านบน; บน GitHub Pages **ไม่รองรับ real-time custom-time background push ขณะปิดเบราว์เซอร์** และหน้า **การแจ้งเตือน** สามารถถอดการลงทะเบียนอุปกรณ์ Web Push รายเครื่องหรือล้างทั้งหมดได้
+- **การตั้งค่าใหม่ที่ผู้ใช้ควบคุมได้:** หน้าตั้งค่าแบบ Accordion พับเริ่มต้น, ปรับแท็บนำทางล่างพร้อมตัวอย่างสดและ Save/Discard, จัดเรียงเมนูด้วย Drag & Drop + Touch/Pointer, ซ่อน/แสดงโมดูลและทางเข้าแชท AI, ซ่อน/แสดงปุ่มวอร์มสั้น/คูลดาวน์สั้น, ตั้งเวลาเตือนงานไม่ระบุเวลา (`preferredTime`) และเลือกหมวดแจ้งเตือน
+- **ส่ง Feedback แอป:** ผู้ทดลองใช้งาน v8.1.0 Beta สามารถส่งรายงานหรือข้อเสนอแนะได้ที่ **ตั้งค่า → ส่ง Feedback แอป** (`#st-open-feedback`) ซึ่งบันทึกไว้ใต้บัญชีตนเอง (`settings/feedback_*`)

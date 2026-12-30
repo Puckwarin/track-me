@@ -133,30 +133,30 @@ describe('V1.1 Batch 1 — WP1.1: Mobile input font-size & viewport stability', 
     expect(viewport).not.toMatch(/user-scalable\s*=\s*no/i);
   });
 
-  it('sets explicit 16px font-size on mobile/coarse-pointer controls while keeping desktop 0.875rem', () => {
+  it('uses central WP7 typography tokens (--text-control / --text-control-mobile) and >=44px mobile touch targets', () => {
     const css = readSrc('src/style.css');
     const mobileIdx = css.indexOf('@media (max-width: 767px), (hover: none) and (pointer: coarse)');
     expect(mobileIdx).toBeGreaterThan(-1);
     const mobileSection = css.slice(mobileIdx, css.indexOf('input::-webkit-date-and-time-value', mobileIdx));
 
-    expect(mobileSection).toContain('font-size: 16px;');
-    expect(mobileSection).not.toContain('font-size: 0.875rem;');
-    expect(mobileSection).not.toContain('font-size: 0.8rem;');
-    expect(mobileSection).not.toContain('font-size: 1rem;');
+    expect(mobileSection).toContain('font-size: var(--text-control-mobile, 0.875rem);');
+    expect(mobileSection).toContain('min-height: var(--control-height-mobile, 2.75rem);');
     for (const sel of ['.input', '.tm-input', '.tm-select', '.db-month-select', '.ov-sub-select', '.wa-rest-select', '.tx-search-input', '.ai-chat-textarea', 'select', 'textarea', '[contenteditable="true"]']) {
       expect(mobileSection).toContain(sel);
     }
 
     const desktopIdx = css.indexOf('@media (min-width: 768px)', mobileIdx - 1200);
     const desktopSection = css.slice(desktopIdx, mobileIdx);
-    expect(desktopSection).toContain('font-size: 0.875rem;');
-    expect(desktopSection).toContain('height: 2.5rem;');
+    expect(desktopSection).toContain('font-size: var(--text-control, 0.8125rem);');
+    expect(desktopSection).toContain('height: var(--control-height-desktop, 2.5rem);');
 
     const tokens = readSrc('src/design-tokens.css');
+    expect(tokens).toContain('--text-control: 0.8125rem;');
+    expect(tokens).toContain('--text-control-mobile: 0.875rem;');
     const tokensMobileIdx = tokens.indexOf('@media (max-width: 767px), (hover: none) and (pointer: coarse)');
     const tokensMobile = tokens.slice(tokensMobileIdx);
-    expect(tokensMobile).toContain('font-size: 16px;');
-    expect(tokensMobile).not.toContain('font-size: 0.875rem;');
+    expect(tokensMobile).toContain('font-size: var(--text-control-mobile, 0.875rem);');
+    expect(tokensMobile).toContain('min-height: var(--control-height-mobile, 2.75rem);');
   });
 });
 

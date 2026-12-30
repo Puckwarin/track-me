@@ -21,6 +21,8 @@ import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } fro
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { mountNavigationSettings } from './navigationSettings.js';
 import { mountHomeWidgetSettings } from './homeWidgetSettings.js';
+import { getBottomNavItems, readNavigationPreferences } from './navigation.js';
+import { getHomeWidgetConfig, HOME_WIDGET_DEFS } from './home.js';
 import { hasDevicePin, saveDevicePin, removeDevicePin } from './local-lock.js';
 import {
   hasEnvVapidKey,
@@ -63,151 +65,16 @@ export function mountSettings(el) {
 
     <div class="card space-y-3">
       <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('lock', { size: 18, className: 'text-brand' })}<span>ล็อกแอปด้วย PIN</span></h3>
-      <p class="text-xs text-slate-500">ใช้ PIN 4 หลักล็อกหน้าจอเมื่อให้คนอื่นยืมมือถือ · PIN เก็บเฉพาะอุปกรณ์นี้ และไม่ได้เข้ารหัสข้อมูลในบัญชี</p>
+      <p class="tm-helper">ใช้ PIN 4 หลักล็อกหน้าจอเมื่อให้คนอื่นยืมมือถือ · PIN เก็บเฉพาะอุปกรณ์นี้ และไม่ได้เข้ารหัสข้อมูลในบัญชี</p>
       <div class="grid grid-cols-2 gap-2"><input id="st-pin" type="password" inputmode="numeric" maxlength="4" class="input min-h-[44px] text-center tracking-[.4em]" aria-label="PIN 4 หลัก" placeholder="PIN 4 หลัก"><input id="st-pin-confirm" type="password" inputmode="numeric" maxlength="4" class="input min-h-[44px] text-center tracking-[.4em]" aria-label="ยืนยัน PIN 4 หลัก" placeholder="ยืนยัน PIN"></div>
       <div class="flex flex-wrap gap-2"><button id="st-pin-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} ตั้ง / เปลี่ยน PIN</button><button id="st-lock-now" class="btn btn-soft">${iconSvg('lock', { size: 15 })} ล็อกตอนนี้</button><button id="st-pin-remove" class="btn btn-ghost">${iconSvg('close', { size: 15 })} ปิด PIN</button></div>
-      <p id="st-pin-state" class="text-xs text-slate-500"></p>
+      <p id="st-pin-state" class="tm-helper"></p>
     </div>
-
-    <section class="card space-y-3 lg:col-span-2" aria-labelledby="st-profile-title">
-      <header class="flex items-start justify-between gap-3">
-        <div>
-          <h3 id="st-profile-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('target', { size: 18, className: 'text-brand' })}<span>เป้าหมายพลังงาน &amp; มื้ออาหาร</span></h3>
-          <p class="text-xs text-slate-500 mt-0.5">คำนวณ BMI / BMR / TDEE และกำหนดมื้ออาหารของฉัน</p>
-        </div>
-        <button type="button" class="pl-collapse-btn" data-st-collapse="profile" aria-expanded="true" aria-controls="st-profile" aria-label="หุบเป้าหมายพลังงานและมื้ออาหาร" title="หุบ">${iconSvg('chevron-up', { size: 16 })}</button>
-      </header>
-      <div class="space-y-3" id="st-profile"></div>
-    </section>
-
-    <section class="card space-y-4 lg:col-span-2" id="st-home-widget-settings" aria-labelledby="st-home-widget-title">
-      <header class="flex items-start justify-between gap-3">
-        <div>
-          <h3 id="st-home-widget-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('compass', { size: 18, className: 'text-brand' })}<span>ปรับแต่งหน้าแรก เมนู และทางลัด</span></h3>
-          <p class="text-xs text-slate-500 mt-1">เลือกส่วนที่แสดงบนหน้าแรก ปักหมุดทางลัด และจัดลำดับเมนูย่อย (เก็บเฉพาะอุปกรณ์นี้)</p>
-        </div>
-        <button type="button" class="pl-collapse-btn" data-st-collapse="home-widgets" aria-expanded="true" aria-controls="st-home-and-nav-body" aria-label="หุบปรับแต่งหน้าแรก เมนู และทางลัด" title="หุบ">${iconSvg('chevron-up', { size: 16 })}</button>
-      </header>
-      <div id="st-home-and-nav-body" class="space-y-5">
-        <div id="st-home-widget-controls"></div>
-        <hr class="border-slate-200">
-        <div id="st-nav-customize" class="space-y-5">
-          <div><label class="lbl" for="st-nav-landing">หน้าเริ่มต้นเมื่อเปิดแอป</label><select id="st-nav-landing" class="input"></select></div>
-
-          <section class="space-y-2" aria-labelledby="st-nav-bottom-title">
-            <div>
-              <h4 id="st-nav-bottom-title" class="text-sm font-semibold text-slate-700">แถบเมนูด้านล่าง (มือถือ)</h4>
-              <p class="text-xs text-slate-500">เลือกได้สูงสุด 4 เมนู และจัดลำดับได้ ปุ่มบันทึกด่วน (+) และปุ่ม “เพิ่มเติม” (เข้าถึงการตั้งค่าได้เสมอ) จะแสดงตลอด</p>
-            </div>
-            <div id="st-nav-bottom-preview" class="nav-preview-bar" aria-label="ตัวอย่างแถบเมนูด้านล่าง"></div>
-            <div id="st-nav-bottom-list" class="nav-pref-list"></div>
-          </section>
-
-          <section class="space-y-2" aria-labelledby="st-nav-more-title">
-            <div>
-              <h4 id="st-nav-more-title" class="text-sm font-semibold text-slate-700">ลำดับเมนูเพิ่มเติม (More Menu)</h4>
-              <p class="text-xs text-slate-500">ลากวางหรือกดปุ่มลูกศรเพื่อจัดลำดับ ลำดับนี้คงที่ในทุกหน้าและแยกจากแถบเมนูด้านล่าง</p>
-            </div>
-            <div id="st-nav-more-list" class="nav-pref-list"></div>
-          </section>
-
-          <section class="space-y-2" aria-labelledby="st-nav-modules-title">
-            <div>
-              <h4 id="st-nav-modules-title" class="text-sm font-semibold text-slate-700">การแสดงผลโมดูล</h4>
-              <p class="text-xs text-slate-500">ซ่อนโมดูลที่ไม่ได้ใช้เพื่อให้เมนูโล่งขึ้น ข้อมูลเดิมจะไม่ถูกลบและเปิดกลับมาได้ทุกเมื่อ</p>
-            </div>
-            <div id="st-nav-modules-list" class="nav-pref-list"></div>
-          </section>
-
-          <section class="space-y-2" aria-labelledby="st-nav-chat-title">
-            <h4 id="st-nav-chat-title" class="text-sm font-semibold text-slate-700">ปุ่มผู้ช่วยแชท (AI Assistant)</h4>
-            <div id="st-nav-chat-control"></div>
-          </section>
-
-          <div><h4 class="text-sm font-semibold text-slate-700 mb-1">ทางลัดบนหน้าหลัก</h4><p class="text-xs text-slate-500 mb-2">เลือกได้สูงสุด 8 รายการ และใช้ปุ่มลูกศรจัดลำดับได้</p><div id="st-nav-favorites" class="nav-pref-list"></div></div>
-          <div><h4 class="text-sm font-semibold text-slate-700 mb-1">ลำดับเมนูย่อยตามหมวด</h4><p class="text-xs text-slate-500 mb-2">ปรับลำดับรายการภายในแต่ละกลุ่มสำหรับแถบเมนูด้านข้างบนเดสก์ท็อป</p><div id="st-nav-submenus" class="space-y-4"></div></div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <button type="button" id="st-nav-reset" class="btn btn-ghost text-sm">รีเซ็ตเมนูเป็นค่าเริ่มต้น</button>
-            <p class="text-xs text-slate-500" id="st-nav-storage-note">การปรับแต่งเมนูจะไม่เปลี่ยนข้อมูลสุขภาพหรือบัญชี</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <div id="st-push-card" class="card space-y-3">
-      <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('notifications', { size: 18, className: 'text-brand' })}<span>การแจ้งเตือน</span></h3>
-      <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] text-slate-600 space-y-1 leading-relaxed">
-        <p><b>1. ในแอป (In-app):</b> แสดงแถบเตือน กระดิ่ง และปฏิทินหน้าหลักเมื่อเปิดแอป</p>
-        <p><b>2. เบราว์เซอร์ (Browser Notification):</b> แจ้งเตือนเมื่อเปิดแท็บแอปไว้และอนุญาตสิทธิ์แล้ว</p>
-        <p><b>3. รายวันอัตโนมัติ (Background Push):</b> ส่งสรุปรายวันเวลา <b>12:15 น. ICT</b> ผ่าน GitHub Actions เมื่อตั้งค่า VAPID &amp; Secrets ครบ (ไม่รองรับการส่ง Push แบบเรียลไทม์รายนาทีเมื่อปิดเบราว์เซอร์บน GitHub Pages)</p>
-      </div>
-      <div id="st-notif-perm-box" class="rounded-xl border border-slate-200 bg-white p-2.5 text-xs space-y-1"></div>
-      <label class="flex items-start gap-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs text-slate-700 cursor-pointer">
-        <input type="checkbox" id="st-push-hide-details" class="mt-0.5 w-4 h-4 accent-brand shrink-0">
-        <span><b>ซ่อนรายละเอียดส่วนตัวบนหน้าจอล็อก (แนะนำ)</b><br><span class="text-[11px] text-slate-500">แสดงเฉพาะจำนวนรายการรวมบนแจ้งเตือน เพื่อไม่ให้ข้อมูลรอบเดือน สุขภาพ หรือนัดหมายแสดงบนหน้าจอล็อก</span></span>
-      </label>
-      <div id="st-notif-prefs" class="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5 text-xs">
-        <p class="font-semibold text-slate-700">ช่องทาง &amp; เวลามาตรฐาน (สำหรับรายการไม่ระบุเวลา)</p>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <label class="flex items-center gap-2 min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 cursor-pointer">
-            <input type="checkbox" id="st-notif-inapp" class="w-4 h-4 accent-brand shrink-0">
-            <span>แจ้งเตือนในแอป</span>
-          </label>
-          <label class="flex items-center gap-2 min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 cursor-pointer">
-            <input type="checkbox" id="st-notif-browser" class="w-4 h-4 accent-brand shrink-0">
-            <span>แจ้งเตือนบนเบราว์เซอร์</span>
-          </label>
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <label for="st-notif-time" class="text-slate-700 font-medium">เวลาแจ้งเตือนรายการทั้งวัน (เวลาเครื่อง)</label>
-          <input type="time" id="st-notif-time" class="input !w-auto min-h-[44px] text-xs tabular-nums" value="09:00">
-        </div>
-        <div class="space-y-1.5">
-          <p class="text-[11px] font-semibold text-slate-600">หมวดหมู่ที่ต้องการรับแจ้งเตือน</p>
-          <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-            <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="reminders" class="w-4 h-4 accent-brand"><span>เตือน &amp; นัดหมาย</span></label>
-            <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="period" class="w-4 h-4 accent-brand"><span>รอบเดือน</span></label>
-            <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="inventory" class="w-4 h-4 accent-brand"><span>ของใช้ &amp; สต๊อก</span></label>
-            <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="bills" class="w-4 h-4 accent-brand"><span>บิลประจำ</span></label>
-            <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="workouts" class="w-4 h-4 accent-brand"><span>ออกกำลังกาย</span></label>
-          </div>
-        </div>
-        <div class="flex justify-end">
-          <button type="button" id="st-notif-prefs-save" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('save', { size: 14 })} บันทึกการตั้งค่าแจ้งเตือน</button>
-        </div>
-      </div>
-      <div id="st-ios-guide" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
-        <b>สำหรับ iPhone / iPad (iOS 16.4+):</b> กรุณากดปุ่ม <b>แชร์ (Share)</b> → <b>เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</b> แล้วเปิดแอปจากไอคอนบนหน้าจอก่อนจึงจะกดเปิดรับการแจ้งเตือนได้
-      </div>
-      <div id="st-vapid-wrap" class="hidden space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
-        <label class="lbl !mb-0" for="st-vapid">คีย์ระบบแจ้งเตือน (สำหรับผู้ดูแลระบบ)</label>
-        <p class="text-[11px] text-slate-500">ใช้เฉพาะกรณีที่เซิร์ฟเวอร์ยังไม่ได้ตั้งค่าคีย์แจ้งเตือนไว้ล่วงหน้า</p>
-        <div class="flex gap-2">
-          <input id="st-vapid" class="input min-h-[44px] text-xs flex-1" placeholder="วาง VAPID Public Key">
-          <button type="button" id="st-vapid-save" class="btn btn-soft btn-sm min-h-[44px] whitespace-nowrap">${iconSvg('save', { size: 14 })} บันทึกคีย์</button>
-        </div>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <button type="button" id="st-push-enable" class="btn btn-primary">${iconSvg('notifications', { size: 15 })} เปิดรับการแจ้งเตือน</button>
-        <button type="button" id="st-push-disable" class="btn btn-ghost hidden">${iconSvg('close', { size: 15 })} ปิดเครื่องนี้</button>
-        <button type="button" id="st-push-test" class="btn btn-soft">${iconSvg('notifications', { size: 15 })} ทดสอบแจ้งเตือน</button>
-        <button type="button" id="st-pwa-install" class="btn btn-soft">${iconSvg('smartphone', { size: 15 })} <span>ติดตั้งเป็นแอป</span></button>
-      </div>
-      <p id="st-notif-state" class="text-xs text-slate-500"></p>
-      <p id="st-pwa-state" class="text-xs text-slate-500"></p>
-      <div id="st-notif-diag" class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] text-slate-600 space-y-1 tabular-nums"></div>
-      <div class="flex flex-wrap gap-2 pt-1 border-t border-slate-100">
-        <button type="button" data-page-go="notifications" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ดูแจ้งเตือนที่ถึงกำหนด</span></button>
-        <button type="button" data-page-go="remind" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('remind', { size: 14 })}<span>จัดการรายการเตือน</span></button>
-      </div>
-    </div>
-
-    <div class="card space-y-3" id="st-backup"></div>
 
     <div class="card lg:col-span-2 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
       <div class="space-y-1.5 min-w-0">
         <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('note', { size: 18, className: 'text-brand' })}<span>โน้ตผู้ช่วย &amp; ส่ง Feedback</span></h3>
-        <p class="text-xs text-slate-500">ดู แก้ไข หรือลบโน้ตที่ผู้ช่วย Track Me จดไว้ และส่งความคิดเห็นหรือแจ้งปัญหาเพื่อพัฒนาแอปต่อ</p>
+        <p class="tm-helper">ดู แก้ไข หรือลบโน้ตที่ผู้ช่วย Track Me จดไว้ และส่งความคิดเห็นหรือแจ้งปัญหาเพื่อพัฒนาแอปต่อ</p>
         <p id="st-nf-summary" class="text-xs text-slate-600"></p>
       </div>
       <div class="flex flex-wrap gap-2 shrink-0">
@@ -216,39 +83,236 @@ export function mountSettings(el) {
       </div>
     </div>
 
-    <div class="card space-y-3 lg:col-span-2" id="st-api-keys">
-      <header class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('key', { size: 18, className: 'text-brand' })}<span>คีย์เชื่อมต่อ (ตัวเลือก)</span></h3>
-          <p class="text-xs text-slate-500 mt-0.5">จัดคีย์ที่นี่เป็นหมวดเดียวกัน · เก็บเฉพาะเบราว์เซอร์อุปกรณ์นี้ ไม่ซิงค์และไม่อยู่ในไฟล์สำรอง</p>
+    <section class="card space-y-3 lg:col-span-2" aria-labelledby="st-profile-title">
+      <header class="flex items-start justify-between gap-3 cursor-pointer" data-st-header="profile">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="st-profile-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('target', { size: 18, className: 'text-brand' })}<span>เป้าหมายพลังงาน &amp; มื้ออาหาร</span></h3>
+            <span id="st-profile-summary" class="tm-badge tm-badge-info"></span>
+          </div>
+          <p class="tm-helper mt-0.5">คำนวณ BMI / BMR / TDEE และกำหนดมื้ออาหารของฉัน</p>
         </div>
-        <span id="st-keys-summary" class="text-xs text-slate-600 tabular-nums"></span>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="profile" aria-expanded="false" aria-controls="st-profile" aria-label="กางเป้าหมายพลังงานและมื้ออาหาร" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
       </header>
-      <details id="st-keys-details" class="tm-details rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
-        <summary class="tm-details-summary cursor-pointer min-h-[44px] text-xs font-semibold text-slate-700 select-none"><span>เปิดดู / ตั้งค่า API Keys (Gemini, Groq, OpenRouter, USDA)</span>${detailsToggleHtml({ compact: true })}</summary>
-        <div class="mt-3 space-y-3">
-          <section class="rounded-xl border border-[#E4E8F3] bg-[#FFF9E6] p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800 inline-flex items-center gap-1.5">${iconSvg('wand', { size: 15, className: 'text-slate-800' })}<span>Gemini</span></h4><p class="text-xs text-slate-500">ใช้ถ่ายรูปอาหาร/ฉลาก สแกนซองอาหารสัตว์เลี้ยง อ่านผลตรวจ และประมาณโภชนาการ · ค้นหาโมเดลที่บัญชีรองรับและสลับอัตโนมัติ (timeout 35 วิ)</p><input type="password" id="st-key" class="input min-h-[44px]" aria-label="Gemini API Key" placeholder="Gemini API Key" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-key-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ Gemini</button><button id="st-key-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-key-status" class="text-xs text-slate-500"></p></section>
-          <section class="rounded-xl border border-[#D0DBF7] bg-[#D0DBF7]/35 p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800">Groq AI (สำรอง)</h4><p class="text-xs text-slate-500">ระบบค้นหารุ่นข้อความ/ภาพที่บัญชีใช้งานได้ แล้วใช้เป็นแหล่งสำรองถัดจาก Gemini</p><input type="password" id="st-groq" class="input min-h-[44px]" aria-label="Groq API Key" placeholder="Groq API Key" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-groq-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ Groq</button><button id="st-groq-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-groq-status" class="text-xs text-slate-500"></p></section>
-          <section class="rounded-xl border border-slate-200 bg-white p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800">OpenRouter AI (สำรองแบบเลือกโมเดลฟรี)</h4><p class="text-xs text-slate-500">ระบบค้นหาโมเดลฟรีที่รองรับเครื่องมืออัตโนมัติ · ขอคีย์ได้ที่ <a class="underline" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai</a></p><input type="password" id="st-openrouter" class="input min-h-[44px]" aria-label="OpenRouter API Key" placeholder="OpenRouter API Key (ไม่บังคับ)" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-openrouter-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ OpenRouter</button><button id="st-openrouter-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-openrouter-status" class="text-xs text-slate-500"></p></section>
-          <p class="text-xs text-slate-600">ลำดับสำรอง AI: Gemini → Groq → OpenRouter (เลือกเฉพาะโมเดลฟรี) · ค้นหาโภชนาการ: คลังในเครื่อง → USDA → Open Food Facts → AI · งานอ่านฉลากใช้ OCR ในเครื่องเมื่อโควตา AI เต็ม</p>
-          <section class="rounded-xl border border-[#D7EBF6] bg-[#E3F1FB] p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800 inline-flex items-center gap-1.5">${iconSvg('database', { size: 15, className: 'text-slate-800' })}<span>USDA FoodData Central</span></h4><p class="text-xs text-slate-500">ค้นหาข้อมูลโภชนาการได้ทันที หรือใส่คีย์ฟรีของตัวเองเพื่อเพิ่มโควตาได้ที่ <a class="underline" href="https://fdc.nal.usda.gov/api-key-signup/" target="_blank" rel="noopener noreferrer">fdc.nal.usda.gov</a></p><input type="password" id="st-usda" class="input min-h-[44px]" aria-label="USDA API Key" placeholder="USDA API Key (เว้นว่างเพื่อใช้ค่าเริ่มต้น)" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-usda-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ USDA</button><button id="st-usda-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-usda-status" class="text-xs text-slate-500"></p></section>
-          <details class="tm-details rounded-xl border border-slate-200 bg-white/80 p-2.5">
-            <summary class="tm-details-summary cursor-pointer min-h-[44px] text-xs font-semibold text-slate-600 select-none"><span>รายละเอียดเพิ่มเติมเกี่ยวกับระบบสำรอง AI</span>${detailsToggleHtml({ compact: true })}</summary>
-            <p class="mt-2 text-xs text-slate-500 leading-relaxed">Google Search เปิดแยกเป็นลิงก์ · Google Custom Search API ปิดรับผู้ใช้ใหม่ · ChatGPT API ไม่รวมในแผนฟรีจึงไม่เรียกใช้งาน · OpenRouter ใช้เฉพาะโมเดลฟรีและไม่มีการสร้างคีย์ให้แทน</p>
-          </details>
+      <div class="space-y-3 hidden" id="st-profile"></div>
+    </section>
+
+    <section class="card space-y-4 lg:col-span-2" id="st-home-widget-settings" aria-labelledby="st-home-widget-title">
+      <header class="flex items-start justify-between gap-3 cursor-pointer" data-st-header="home-widgets">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="st-home-widget-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('compass', { size: 18, className: 'text-brand' })}<span>ปรับแต่งหน้าแรก เมนู และทางลัด</span></h3>
+            <span id="st-home-nav-summary" class="tm-badge tm-badge-info"></span>
+          </div>
+          <p class="tm-helper mt-1">จัดการการ์ดหน้าแรก แถบเมนูด้านล่าง เมนูเพิ่มเติม และทางลัดในหน้าเดียว</p>
         </div>
-      </details>
-    </div>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="home-widgets" aria-expanded="false" aria-controls="st-home-and-nav-body" aria-label="กางปรับแต่งหน้าแรก เมนู และทางลัด" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
+      </header>
+      <div id="st-home-and-nav-body" class="space-y-5 hidden">
+        <div id="st-home-widget-controls"></div>
+        <hr class="border-slate-200">
+        <div id="st-nav-customize" class="space-y-5">
+          <section class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5" aria-labelledby="st-nav-bottom-title">
+            <div>
+              <h4 id="st-nav-bottom-title" class="text-sm font-semibold text-slate-700">ตัวอย่าง &amp; แถบเมนูด้านล่าง (มือถือ)</h4>
+              <p class="tm-helper">เลือกสูงสุด 4 เมนู และลากสลับลำดับได้ · ปุ่มบันทึกด่วน (+) และ “เพิ่มเติม” เป็นช่องคงที่</p>
+            </div>
+            <div id="st-nav-bottom-preview" class="nav-preview-bar" aria-label="ตัวอย่างแถบเมนูด้านล่าง"></div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <p id="st-nav-dirty-note" class="text-xs text-slate-500">บันทึกเป็นปัจจุบันแล้ว (เก็บเฉพาะอุปกรณ์นี้)</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="st-nav-discard" class="btn btn-ghost btn-sm min-h-[44px] hidden">ยกเลิก</button>
+                <button type="button" id="st-nav-save" class="btn btn-primary btn-sm min-h-[44px]" disabled>${iconSvg('save', { size: 14 })} บันทึกการตั้งค่าเมนู</button>
+              </div>
+            </div>
+          </section>
+
+          <div><label class="lbl" for="st-nav-landing">หน้าเริ่มต้นเมื่อเปิดแอป</label><select id="st-nav-landing" class="input"></select></div>
+
+          <section class="space-y-2" aria-label="เลือกรายการแถบเมนูด้านล่าง">
+            <h4 class="text-sm font-semibold text-slate-700">จัดลำดับแถบเมนูด้านล่าง (มือถือ)</h4>
+            <div id="st-nav-bottom-list" class="nav-pref-list"></div>
+          </section>
+
+          <section class="space-y-2" aria-labelledby="st-nav-modules-title">
+            <div>
+              <h4 id="st-nav-modules-title" class="text-sm font-semibold text-slate-700">การเปิด/ปิดแสดงผลโมดูล</h4>
+              <p class="tm-helper">กำหนดการแสดงผลของแต่ละโมดูลในจุดเดียว (แถบด้านข้าง, เมนูเพิ่มเติม, ปุ่ม +) ข้อมูลเดิมไม่ถูกลบ</p>
+            </div>
+            <div id="st-nav-modules-list" class="nav-pref-list"></div>
+          </section>
+
+          <section class="space-y-2" aria-labelledby="st-nav-more-title">
+            <div>
+              <h4 id="st-nav-more-title" class="text-sm font-semibold text-slate-700">ลำดับเมนูเพิ่มเติม (More Menu)</h4>
+              <p class="tm-helper">ลากไอคอนจุดจับหรือกดลูกศรเพื่อเรียงลำดับ · เมนูจำเป็นจะแสดงเสมอ</p>
+            </div>
+            <div id="st-nav-more-list" class="nav-pref-list"></div>
+          </section>
+
+          <section class="space-y-2" aria-labelledby="st-nav-chat-title">
+            <h4 id="st-nav-chat-title" class="text-sm font-semibold text-slate-700">ปุ่มผู้ช่วยแชท (AI Assistant)</h4>
+            <div id="st-nav-chat-control"></div>
+          </section>
+
+          <section class="space-y-2">
+            <div>
+              <h4 class="text-sm font-semibold text-slate-700">ทางลัดบนหน้าหลัก</h4>
+              <p class="tm-helper">เลือกสูงสุด 8 รายการ และลากสลับลำดับได้</p>
+            </div>
+            <div id="st-nav-favorites" class="nav-pref-list"></div>
+          </section>
+
+          <section class="space-y-2">
+            <div>
+              <h4 class="text-sm font-semibold text-slate-700">ลำดับเมนูย่อยตามหมวด</h4>
+              <p class="tm-helper">จัดลำดับเมนูย่อยของแต่ละกลุ่มบนแถบด้านข้าง (การเปิด/ปิดดูได้ที่หัวข้อด้านบน)</p>
+            </div>
+            <div id="st-nav-submenus" class="space-y-4"></div>
+          </section>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <button type="button" id="st-nav-reset" class="btn btn-danger-soft btn-sm min-h-[44px]">${iconSvg('cycle', { size: 14 })} รีเซ็ตเมนูเป็นค่าเริ่มต้น</button>
+            <p class="tm-helper" id="st-nav-storage-note">การปรับแต่งเมนูจะไม่เปลี่ยนข้อมูลสุขภาพหรือบัญชี</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="st-push-card" class="card space-y-3 lg:col-span-2" aria-labelledby="st-push-title">
+      <header class="flex items-start justify-between gap-3 cursor-pointer" data-st-header="push">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="st-push-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('notifications', { size: 18, className: 'text-brand' })}<span>การแจ้งเตือน</span></h3>
+            <span id="st-push-summary" class="tm-badge tm-badge-info"></span>
+          </div>
+          <p class="tm-helper mt-0.5">ตั้งค่าสิทธิ์เบราว์เซอร์ เวลารายวัน ช่องทางแจ้งเตือน และ Push รายวัน 12:15 น.</p>
+        </div>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="push" aria-expanded="false" aria-controls="st-push-body" aria-label="กางการแจ้งเตือน" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
+      </header>
+      <div id="st-push-body" class="space-y-3 hidden">
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] text-slate-600 space-y-1 leading-relaxed">
+          <p><b>1. ในแอป (In-app):</b> แสดงแถบเตือน กระดิ่ง และปฏิทินหน้าหลักเมื่อเปิดแอป</p>
+          <p><b>2. เบราว์เซอร์ (Browser Notification):</b> แจ้งเตือนเมื่อเปิดแท็บแอปไว้และอนุญาตสิทธิ์แล้ว</p>
+          <p><b>3. รายวันอัตโนมัติ (Background Push):</b> ส่งสรุปรายวันเวลา <b>12:15 น. ICT</b> ผ่าน GitHub Actions เมื่อตั้งค่า VAPID &amp; Secrets ครบ (ไม่รองรับการส่ง Push แบบเรียลไทม์รายนาทีเมื่อปิดเบราว์เซอร์บน GitHub Pages)</p>
+        </div>
+        <div id="st-notif-perm-box" class="rounded-xl border border-slate-200 bg-white p-2.5 text-xs space-y-1"></div>
+        <label class="flex items-start gap-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs text-slate-700 cursor-pointer">
+          <input type="checkbox" id="st-push-hide-details" class="mt-0.5 w-4 h-4 accent-brand shrink-0">
+          <span><b>ซ่อนรายละเอียดส่วนตัวบนหน้าจอล็อก (แนะนำ)</b><br><span class="text-[11px] text-slate-500">แสดงเฉพาะจำนวนรายการรวมบนแจ้งเตือน เพื่อไม่ให้ข้อมูลรอบเดือน สุขภาพ หรือนัดหมายแสดงบนหน้าจอล็อก</span></span>
+        </label>
+        <div id="st-notif-prefs" class="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5 text-xs">
+          <p class="font-semibold text-slate-700">ช่องทาง &amp; เวลามาตรฐาน (สำหรับรายการไม่ระบุเวลา)</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 cursor-pointer">
+              <input type="checkbox" id="st-notif-inapp" class="w-4 h-4 accent-brand shrink-0">
+              <span>แจ้งเตือนในแอป</span>
+            </label>
+            <label class="flex items-center gap-2 min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 cursor-pointer">
+              <input type="checkbox" id="st-notif-browser" class="w-4 h-4 accent-brand shrink-0">
+              <span>แจ้งเตือนบนเบราว์เซอร์</span>
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="st-notif-time" class="text-slate-700 font-medium">เวลาแจ้งเตือนรายการทั้งวัน (เวลาเครื่อง)</label>
+            <input type="time" id="st-notif-time" class="input !w-auto min-h-[44px] text-xs tabular-nums" value="09:00">
+          </div>
+          <div class="space-y-1.5">
+            <p class="text-[11px] font-semibold text-slate-600">หมวดหมู่ที่ต้องการรับแจ้งเตือน</p>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="reminders" class="w-4 h-4 accent-brand"><span>เตือน &amp; นัดหมาย</span></label>
+              <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="period" class="w-4 h-4 accent-brand"><span>รอบเดือน</span></label>
+              <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="inventory" class="w-4 h-4 accent-brand"><span>ของใช้ &amp; สต๊อก</span></label>
+              <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="bills" class="w-4 h-4 accent-brand"><span>บิลประจำ</span></label>
+              <label class="flex items-center gap-1.5 min-h-[38px] cursor-pointer"><input type="checkbox" data-notif-cat="workouts" class="w-4 h-4 accent-brand"><span>ออกกำลังกาย</span></label>
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <button type="button" id="st-notif-prefs-save" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('save', { size: 14 })} บันทึกการตั้งค่าแจ้งเตือน</button>
+          </div>
+        </div>
+        <div id="st-ios-guide" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+          <b>สำหรับ iPhone / iPad (iOS 16.4+):</b> กรุณากดปุ่ม <b>แชร์ (Share)</b> → <b>เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</b> แล้วเปิดแอปจากไอคอนบนหน้าจอก่อนจึงจะกดเปิดรับการแจ้งเตือนได้
+        </div>
+        <div id="st-vapid-wrap" class="hidden space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+          <label class="lbl !mb-0" for="st-vapid">คีย์ระบบแจ้งเตือน (สำหรับผู้ดูแลระบบ)</label>
+          <p class="text-[11px] text-slate-500">ใช้เฉพาะกรณีที่เซิร์ฟเวอร์ยังไม่ได้ตั้งค่าคีย์แจ้งเตือนไว้ล่วงหน้า</p>
+          <div class="flex gap-2">
+            <input id="st-vapid" class="input min-h-[44px] text-xs flex-1" placeholder="วาง VAPID Public Key">
+            <button type="button" id="st-vapid-save" class="btn btn-soft btn-sm min-h-[44px] whitespace-nowrap">${iconSvg('save', { size: 14 })} บันทึกคีย์</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="st-push-enable" class="btn btn-primary">${iconSvg('notifications', { size: 15 })} เปิดรับการแจ้งเตือน</button>
+          <button type="button" id="st-push-disable" class="btn btn-ghost hidden">${iconSvg('close', { size: 15 })} ปิดเครื่องนี้</button>
+          <button type="button" id="st-push-test" class="btn btn-soft">${iconSvg('notifications', { size: 15 })} ทดสอบแจ้งเตือน</button>
+          <button type="button" id="st-pwa-install" class="btn btn-soft">${iconSvg('smartphone', { size: 15 })} <span>ติดตั้งเป็นแอป</span></button>
+        </div>
+        <p id="st-notif-state" class="text-xs text-slate-500"></p>
+        <p id="st-pwa-state" class="text-xs text-slate-500"></p>
+        <div id="st-notif-diag" class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] text-slate-600 space-y-1 tabular-nums"></div>
+        <div class="flex flex-wrap gap-2 pt-1 border-t border-slate-100">
+          <button type="button" data-page-go="notifications" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ดูแจ้งเตือนที่ถึงกำหนด</span></button>
+          <button type="button" data-page-go="remind" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('remind', { size: 14 })}<span>จัดการรายการเตือน</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card space-y-3 lg:col-span-2" id="st-backup-card" aria-labelledby="st-backup-title">
+      <header class="flex items-start justify-between gap-3 cursor-pointer" data-st-header="backup">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="st-backup-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('archive', { size: 18, className: 'text-brand' })}<span>สำรอง &amp; กู้คืนข้อมูล</span></h3>
+            <span class="tm-badge tm-badge-info">JSON · ไม่รวมคีย์/Push Token</span>
+          </div>
+          <p class="tm-helper mt-0.5">ส่งออกข้อมูลทั้งบัญชีเป็นไฟล์ JSON หรือนำเข้าจากไฟล์สำรอง</p>
+        </div>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="backup" aria-expanded="false" aria-controls="st-backup" aria-label="กางสำรองและกู้คืนข้อมูล" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
+      </header>
+      <div class="space-y-3 hidden" id="st-backup"></div>
+    </section>
+
+    <section class="card space-y-3 lg:col-span-2" id="st-api-keys" aria-labelledby="st-keys-title">
+      <header class="flex items-start justify-between gap-3 cursor-pointer" data-st-header="api-keys">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="st-keys-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('key', { size: 18, className: 'text-brand' })}<span>คีย์เชื่อมต่อ (ตัวเลือก)</span></h3>
+            <span id="st-keys-summary" class="tm-badge tm-badge-info tabular-nums"></span>
+          </div>
+          <p class="tm-helper mt-0.5">จัดคีย์ที่นี่เป็นหมวดเดียวกัน · เก็บเฉพาะเบราว์เซอร์อุปกรณ์นี้ ไม่ซิงค์และไม่อยู่ในไฟล์สำรอง</p>
+        </div>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="api-keys" aria-expanded="false" aria-controls="st-keys-body" aria-label="กางคีย์เชื่อมต่อ" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
+      </header>
+      <div id="st-keys-body" class="space-y-3 hidden">
+        <details id="st-keys-details" open class="tm-details rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+          <summary class="tm-details-summary cursor-pointer min-h-[44px] text-xs font-semibold text-slate-700 select-none"><span>เปิดดู / ตั้งค่า API Keys (Gemini, Groq, OpenRouter, USDA)</span>${detailsToggleHtml({ compact: true })}</summary>
+          <div class="mt-3 space-y-3">
+            <section class="rounded-xl border border-[#E4E8F3] bg-[#FFF9E6] p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800 inline-flex items-center gap-1.5">${iconSvg('wand', { size: 15, className: 'text-slate-800' })}<span>Gemini</span></h4><p class="tm-helper">ใช้ถ่ายรูปอาหาร/ฉลาก สแกนซองอาหารสัตว์เลี้ยง อ่านผลตรวจ และประมาณโภชนาการ · ค้นหาโมเดลที่บัญชีรองรับและสลับอัตโนมัติ (timeout 35 วิ)</p><input type="password" id="st-key" class="input min-h-[44px]" aria-label="Gemini API Key" placeholder="Gemini API Key" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-key-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ Gemini</button><button id="st-key-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-key-status" class="text-xs text-slate-500"></p></section>
+            <section class="rounded-xl border border-[#D0DBF7] bg-[#D0DBF7]/35 p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800">Groq AI (สำรอง)</h4><p class="tm-helper">ระบบค้นหารุ่นข้อความ/ภาพที่บัญชีใช้งานได้ แล้วใช้เป็นแหล่งสำรองถัดจาก Gemini</p><input type="password" id="st-groq" class="input min-h-[44px]" aria-label="Groq API Key" placeholder="Groq API Key" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-groq-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ Groq</button><button id="st-groq-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-groq-status" class="text-xs text-slate-500"></p></section>
+            <section class="rounded-xl border border-slate-200 bg-white p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800">OpenRouter AI (สำรองแบบเลือกโมเดลฟรี)</h4><p class="tm-helper">ระบบค้นหาโมเดลฟรีที่รองรับเครื่องมืออัตโนมัติ · ขอคีย์ได้ที่ <a class="underline" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai</a></p><input type="password" id="st-openrouter" class="input min-h-[44px]" aria-label="OpenRouter API Key" placeholder="OpenRouter API Key (ไม่บังคับ)" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-openrouter-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ OpenRouter</button><button id="st-openrouter-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-openrouter-status" class="text-xs text-slate-500"></p></section>
+            <p class="tm-helper">ลำดับสำรอง AI: Gemini → Groq → OpenRouter (เลือกเฉพาะโมเดลฟรี) · ค้นหาโภชนาการ: คลังในเครื่อง → USDA → Open Food Facts → AI · งานอ่านฉลากใช้ OCR ในเครื่องเมื่อโควตา AI เต็ม</p>
+            <section class="rounded-xl border border-[#D7EBF6] bg-[#E3F1FB] p-3 space-y-2"><h4 class="font-semibold text-sm text-slate-800 inline-flex items-center gap-1.5">${iconSvg('database', { size: 15, className: 'text-slate-800' })}<span>USDA FoodData Central</span></h4><p class="tm-helper">ค้นหาข้อมูลโภชนาการได้ทันที หรือใส่คีย์ฟรีของตัวเองเพื่อเพิ่มโควตาได้ที่ <a class="underline" href="https://fdc.nal.usda.gov/api-key-signup/" target="_blank" rel="noopener noreferrer">fdc.nal.usda.gov</a></p><input type="password" id="st-usda" class="input min-h-[44px]" aria-label="USDA API Key" placeholder="USDA API Key (เว้นว่างเพื่อใช้ค่าเริ่มต้น)" autocomplete="off"><div class="flex flex-wrap gap-2"><button id="st-usda-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} บันทึกคีย์ USDA</button><button id="st-usda-test" class="btn btn-soft">${iconSvg('zap', { size: 15 })} ทดสอบการเชื่อมต่อ</button></div><p id="st-usda-status" class="text-xs text-slate-500"></p></section>
+            <details class="tm-details rounded-xl border border-slate-200 bg-white/80 p-2.5">
+              <summary class="tm-details-summary cursor-pointer min-h-[44px] text-xs font-semibold text-slate-600 select-none"><span>รายละเอียดเพิ่มเติมเกี่ยวกับระบบสำรอง AI</span>${detailsToggleHtml({ compact: true })}</summary>
+              <p class="mt-2 text-xs text-slate-500 leading-relaxed">Google Search เปิดแยกเป็นลิงก์ · Google Custom Search API ปิดรับผู้ใช้ใหม่ · ChatGPT API ไม่รวมในแผนฟรีจึงไม่เรียกใช้งาน · OpenRouter ใช้เฉพาะโมเดลฟรีและไม่มีการสร้างคีย์ให้แทน</p>
+            </details>
+          </div>
+        </details>
+      </div>
+    </section>
 
     <section class="card space-y-3 lg:col-span-2" id="st-sync-log-card" aria-labelledby="st-sync-log-title">
-      <header class="flex items-start justify-between gap-3">
-        <div>
-          <h3 id="st-sync-log-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('cycle', { size: 18, className: 'text-brand' })}<span>ประวัติการซิงค์ข้อมูล (Sync Log)</span></h3>
-          <p class="text-xs text-slate-500 mt-0.5">ตรวจสอบประวัติการซิงค์สำเร็จ/ล้มเหลวและสถานะเครือข่าย เพื่อช่วยวินิจฉัยปัญหาการเชื่อมต่อ (เก็บเฉพาะอุปกรณ์นี้)</p>
+      <header class="flex items-start justify-between gap-3 cursor-pointer" data-st-header="sync-log">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="st-sync-log-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('cycle', { size: 18, className: 'text-brand' })}<span>ประวัติการซิงค์ข้อมูล (Sync Log)</span></h3>
+            <span id="st-sync-summary" class="tm-badge tm-badge-info tabular-nums"></span>
+          </div>
+          <p class="tm-helper mt-0.5">ตรวจสอบประวัติการซิงค์สำเร็จ/ล้มเหลวและสถานะเครือข่าย เพื่อช่วยวินิจฉัยปัญหาการเชื่อมต่อ (เก็บเฉพาะอุปกรณ์นี้)</p>
         </div>
-        <button type="button" class="pl-collapse-btn" data-st-collapse="sync-log" aria-expanded="true" aria-controls="st-sync-log-body" aria-label="หุบประวัติการซิงค์ข้อมูล" title="หุบ">${iconSvg('chevron-up', { size: 16 })}</button>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="sync-log" aria-expanded="false" aria-controls="st-sync-log-body" aria-label="กางประวัติการซิงค์ข้อมูล" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
       </header>
-      <div id="st-sync-log-body" class="space-y-3">
+      <div id="st-sync-log-body" class="space-y-3 hidden">
         <div id="st-sync-status-bar" class="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2"></div>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap gap-1.5" role="tablist" aria-label="กรองประวัติการซิงค์">
@@ -274,7 +338,7 @@ export function mountSettings(el) {
       getOpenRouterKey() ? 'OpenRouter' : '',
       getUsdaKey() ? 'USDA' : ''
     ].filter(Boolean);
-    sumEl.textContent = active.length ? `ตั้งค่าแล้ว: ${active.join(', ')}` : 'ยังไม่ได้ใส่คีย์เสริม (ใช้ฟีเจอร์ในเครื่องฟรีได้)';
+    sumEl.textContent = active.length ? `ตั้งค่าแล้ว ${active.length} คีย์ (${active.join(', ')})` : 'ยังไม่ได้ใส่คีย์เสริม';
   };
   updateKeysSummary();
   $('#st-key', el).value = getGeminiKey();
@@ -397,19 +461,79 @@ export function mountSettings(el) {
     toast('ปิด PIN แล้ว');
   });
   updatePinState();
+
+  const setAccordionOpen = (key, open) => {
+    const btn = el.querySelector(`[data-st-collapse="${key}"]`);
+    const targetId = btn?.getAttribute('aria-controls');
+    const targetEl = targetId ? $('#' + targetId, el) : null;
+    if (!btn || !targetEl) return;
+    const nextCollapsed = !open;
+    const baseLabel = (btn.getAttribute('aria-label') || '').replace(/^(หุบ|กาง)/, '') || 'ส่วนนี้';
+    targetEl.classList.toggle('hidden', nextCollapsed);
+    btn.setAttribute('aria-expanded', String(!nextCollapsed));
+    btn.setAttribute('aria-label', `${nextCollapsed ? 'กาง' : 'หุบ'}${baseLabel}`);
+    btn.title = nextCollapsed ? 'กาง' : 'หุบ';
+    btn.innerHTML = iconSvg(nextCollapsed ? 'chevron-down' : 'chevron-up', { size: 16 });
+  };
+
   el.querySelectorAll('[data-st-collapse]').forEach(btn => {
+    const key = btn.dataset.stCollapse;
     const targetId = btn.getAttribute('aria-controls');
     const targetEl = targetId ? $('#' + targetId, el) : null;
     if (!targetEl) return;
-    const baseLabel = (btn.getAttribute('aria-label') || '').replace(/^(หุบ|กาง)/, '') || 'ส่วนนี้';
-    btn.addEventListener('click', () => {
-      const nextCollapsed = !targetEl.classList.contains('hidden');
-      targetEl.classList.toggle('hidden', nextCollapsed);
-      btn.setAttribute('aria-expanded', String(!nextCollapsed));
-      btn.setAttribute('aria-label', `${nextCollapsed ? 'กาง' : 'หุบ'}${baseLabel}`);
-      btn.title = nextCollapsed ? 'กาง' : 'หุบ';
-      btn.innerHTML = iconSvg(nextCollapsed ? 'chevron-down' : 'chevron-up', { size: 16 });
+    btn.addEventListener('click', event => {
+      event.stopPropagation();
+      const nextOpen = targetEl.classList.contains('hidden');
+      setAccordionOpen(key, nextOpen);
     });
+  });
+
+  el.querySelectorAll('[data-st-header]').forEach(headerEl => {
+    headerEl.addEventListener('click', event => {
+      if (event.target.closest('button, a, input, select')) return;
+      const key = headerEl.dataset.stHeader;
+      const btn = el.querySelector(`[data-st-collapse="${key}"]`);
+      const targetId = btn?.getAttribute('aria-controls');
+      const targetEl = targetId ? $('#' + targetId, el) : null;
+      if (!targetEl) return;
+      setAccordionOpen(key, targetEl.classList.contains('hidden'));
+    });
+  });
+
+  const updateAccordionSummaries = () => {
+    const profSum = $('#st-profile-summary', el);
+    if (profSum) {
+      const kcal = Number(state.profile?.calorieGoal || state.profile?.tdee);
+      const wt = Number(state.profile?.weight);
+      profSum.textContent = kcal > 0
+        ? `เป้า ${Math.round(kcal).toLocaleString('th-TH')} kcal`
+        : wt > 0 ? `น้ำหนัก ${wt} กก.` : 'ยังไม่ได้ตั้งเป้าหมาย';
+    }
+    const navSum = $('#st-home-nav-summary', el);
+    if (navSum) {
+      const prefs = readNavigationPreferences(state.uid);
+      const hw = getHomeWidgetConfig();
+      const shownWidgets = hw.order.filter(id => HOME_WIDGET_DEFS.some(w => w.id === id) && !hw.hidden.has(id)).length;
+      const bottomCount = getBottomNavItems(prefs).length;
+      const hiddenCount = Array.isArray(prefs.hiddenModules) ? prefs.hiddenModules.length : 0;
+      navSum.textContent = `หน้าแรก ${shownWidgets}/${HOME_WIDGET_DEFS.length} · แถบล่าง ${bottomCount}${hiddenCount ? ` · ซ่อน ${hiddenCount}` : ''}`;
+    }
+  };
+  updateAccordionSummaries();
+  window.addEventListener('trackme:settings-summary', updateAccordionSummaries);
+  window.addEventListener('trackme:navigation-change', updateAccordionSummaries);
+  window.addEventListener('trackme:focus', event => {
+    if (event.detail?.tab !== 'settings' || !event.detail?.focusId) return;
+    const target = document.getElementById(event.detail.focusId);
+    if (!target || !el.contains(target)) return;
+    const hiddenPanel = target.classList?.contains('hidden')
+      ? target
+      : target.querySelector?.('.hidden[id]') || target.closest('.hidden[id]');
+    const panelId = hiddenPanel?.id;
+    const collapseBtn = panelId ? el.querySelector(`[aria-controls="${panelId}"][data-st-collapse]`) : target.querySelector?.('[data-st-collapse]');
+    if (collapseBtn?.dataset.stCollapse) {
+      setAccordionOpen(collapseBtn.dataset.stCollapse, true);
+    }
   });
 
   const ns = $('#st-notif-state', el);
@@ -563,6 +687,18 @@ export function mountSettings(el) {
       disableBtn.classList.toggle('hidden', st.totalDevices === 0);
     }
 
+    const pushSummary = $('#st-push-summary', el);
+    if (pushSummary?.isConnected) {
+      const summaryParts = [permMeta.label];
+      if (st.totalDevices > 0) summaryParts.push(`Push ${st.totalDevices} เครื่อง`);
+      pushSummary.textContent = summaryParts.join(' · ');
+      pushSummary.className = permMeta.tone === 'ok'
+        ? 'tm-badge tm-badge-success'
+        : permMeta.tone === 'err'
+          ? 'tm-badge tm-badge-error'
+          : 'tm-badge tm-badge-warning';
+    }
+
     if (diagBox?.isConnected) {
       const schedLabel = sched.status === 'active'
         ? 'กำลังติดตามเมื่อเปิดแอป'
@@ -670,6 +806,18 @@ export function mountSettings(el) {
     if (cAll) cAll.textContent = String(logs.length);
     if (cOk) cOk.textContent = String(okCount);
     if (cErr) cErr.textContent = String(errCount);
+
+    const syncSummaryEl = $('#st-sync-summary', el);
+    if (syncSummaryEl) {
+      const syncStateLabel = diag.isPreview
+        ? 'โหมดตัวอย่าง'
+        : diag.error
+          ? 'ขัดข้อง'
+          : !diag.online
+            ? 'ออฟไลน์'
+            : 'ปกติ';
+      syncSummaryEl.textContent = `${syncStateLabel} · ${logs.length} รายการ`;
+    }
 
     if (syncStatusBar) {
       const dotClass = diag.isPreview

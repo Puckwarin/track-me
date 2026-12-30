@@ -565,7 +565,11 @@ vi.mock('./push.js', () => ({
   getNotificationPreferences: vi.fn(() => ({ inAppEnabled: true, browserEnabled: false, preferredTime: '09:00', categories: { reminders: true, period: true, inventory: true, bills: true, workouts: true } })),
   saveNotificationPreferences: vi.fn(async patch => patch),
   getNotificationSchedulerStatus: vi.fn(() => ({ lastCheckedAt: null, status: 'idle', error: null, missedCount: 0, dueCount: 0, lastDispatchCount: 0 })),
-  checkAndDispatchForegroundReminders: vi.fn(async () => ({ dispatched: 0, dueCount: 0, missedCount: 0, collapsed: false }))
+  checkAndDispatchForegroundReminders: vi.fn(async () => ({ dispatched: 0, dueCount: 0, missedCount: 0, collapsed: false })),
+  getRegisteredPushDevices: vi.fn(() => []),
+  getCurrentBrowserSubscription: vi.fn(async () => null),
+  clearCurrentDeviceNotifications: vi.fn(async () => ({ closedCount: 0, clearedLedger: true })),
+  clearPushDeviceRegistration: vi.fn(async () => ({ removedCount: 0, remainingCount: 0 }))
 }));
 vi.mock('./nutrition.js', async importOriginal => {
   const actual = await importOriginal();

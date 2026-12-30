@@ -64,7 +64,7 @@
       </div>
       <h1 class="text-xl font-bold text-slate-800">Track Me ถูกล็อกอยู่</h1>
       <p class="text-sm text-slate-500">กรอก PIN 4 หลักเพื่อเปิดแอปบนอุปกรณ์นี้</p>
-      <input id="lock-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" class="input text-center !text-2xl tracking-[.6em]" aria-label="PIN 4 หลัก">
+      <input id="lock-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" class="input text-center text-lg font-bold tracking-[.5em]" aria-label="PIN 4 หลัก">
       <p id="lock-error" class="text-xs text-rose-600"></p>
       <button id="lock-submit" type="submit" class="btn btn-primary w-full justify-center !py-3">ปลดล็อก</button>
       <button id="lock-reset" type="button" class="text-xs text-slate-500 underline">ลืม PIN? ยืนยันบัญชี Google เพื่อรีเซ็ต</button>
@@ -257,16 +257,6 @@
         </div>
         <div id="quick-frequent" class="hidden mb-3.5 space-y-2.5"></div>
         <div id="quick-grid" class="grid grid-cols-3 gap-2.5"></div>
-        <button type="button" data-quick="overview" class="mt-3 w-full flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 min-h-[44px] text-left hover:bg-sky-soft/60 transition-colors">
-          <span class="flex items-center gap-2.5 min-w-0">
-            <span class="emoji-bubble icon-bubble emoji-sm !mr-0" aria-hidden="true" data-ph-icon="overview" data-ph-size="16"></span>
-            <span class="min-w-0">
-              <span class="block text-sm font-semibold text-slate-800">ประวัติ &amp; รายงาน</span>
-              <span class="block text-[11px] text-slate-500">ดูกราฟภาพรวม สรุป และส่งออก PDF / CSV</span>
-            </span>
-          </span>
-          <span class="text-slate-400 shrink-0" aria-hidden="true" data-ph-icon="chevron-right" data-ph-size="16"></span>
-        </button>
       </div>
     </div>
 

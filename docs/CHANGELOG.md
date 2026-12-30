@@ -3,6 +3,32 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v8.1.0] - 2026-12-29 (Beta)
+
+รุ่นปรับละเอียด UX/UI, ลดความซับซ้อนการนำทางและการตั้งค่า และยกระดับความแม่นยำ Slip OCR (WP7–WP13) ต่อยอดจาก **v8.0.0** โดยซิงค์เลขเวอร์ชันใน `package.json`, `package-lock.json`, `src/version.js` และ fallback ใน `vite.config.js` เป็น **`8.1.0`**
+
+### WP7 — Typography & Form Controls
+- กำหนด Scale ฟอนต์กลางใน `src/design-tokens.css` (`--text-control: 0.8125rem`, `--text-control-sm: 0.75rem`, `--text-control-mobile: 0.875rem`, `--text-placeholder: 0.78125rem`, `--text-label: 0.75rem`, `--text-helper: 0.75rem`) และเชื่อมเข้ากับ `.input`, `.tm-input`, `.tm-select`, `.tm-label`, `.tm-helper`, `select`, `textarea` ใน `src/style.css`
+- ลดขนาดตัวอักษรในช่องกรอกและ Dropdown จากเดิมที่ใหญ่เกินองค์ประกอบอื่น (desktop `14px` → `13px`, mobile `16px` → `14px`) โดยยังรักษา touch target บนมือถือ `min-height: 2.75rem` (`44px`) และคง pinch-zoom ไว้ครบถ้วน
+
+### WP8 — Settings Simplification & Unified Drag & Drop
+- แปลงหมวดหนักใน `src/settings.js` (โปรไฟล์/ล็อก, จัดการหน้า Home และเมนู, การแจ้งเตือน & Web Push, สำรองข้อมูล, คีย์ AI และ Sync Log) เป็น Accordion พับเริ่มต้นพร้อมป้ายสรุปย่อใน header และกางอัตโนมัติเมื่อเปิดแบบระบุเป้าหมาย (`trackme:focus`)
+- รวมการจัดการซ่อน/แสดงโมดูลไว้ที่ `#st-nav-modules-list` จุดเดียว ตัดช่องซ้ำใน `#st-nav-submenus`, เพิ่มแถบตัวอย่าง Bottom Nav สดพร้อมป้ายช่องคงที่ และเพิ่มโหมดร่าง/บันทึก/ยกเลิกการเปลี่ยนแปลง (`#st-nav-save`, `#st-nav-discard`)
+- สร้างระบบ Drag & Drop + Touch/Pointer กลางใน `src/dragReorder.js` (ลากได้จากมือจับ `[data-drag-handle]`) ใช้ร่วมกันทั้ง `homeWidgetSettings.js` และ `navigationSettings.js`
+
+### WP9 — Notification Page Simplification & Device/Alert Clearing
+- ถอดปุ่มตั้งค่าแจ้งเตือน/ขอสิทธิ์ซ้ำซ้อนทั้ง 3 จุดออกจาก `src/reminders.js` เหลือหน้า **ตั้งค่า → การแจ้งเตือน (`#st-push-card`)** เป็นศูนย์กลางการตั้งค่าเพียงจุดเดียว (แสดงสถานะเป็นป้ายอ่านอย่างเดียว)
+- เพิ่มเครื่องมือจัดการและล้างแจ้งเตือนที่ชัดเจนแยกขอบเขตใน `src/reminders.js` และ `src/push.js`: ล้างแจ้งเตือนค้างและประวัติบนอุปกรณ์นี้ (`#nt-clear-device-notifs`), ปิดแจ้งเตือนรายการค้างรอบนี้ทั้งบัญชี (`#nt-ack-all-due`), และล้างการลงทะเบียน Web Push เฉพาะเครื่องนี้/ที่เลือก/ทุกอุปกรณ์ (`#nt-clear-push-current`, `#nt-clear-push-selected`, `#nt-clear-push-all`) โดยตรวจสอบ UID, AuthEpoch, `confirmDialog` และแจ้งข้อจำกัด Web Push อย่างตรงไปตรงมา
+
+### WP10 & WP11 — Navigation Cleanup & Central `+` Quick Menu Alignment
+- ซ่อนและล้าง `#subnav` ทันทีเมื่อเปิดหน้าในกลุ่ม `more` (`notifications`, `settings`) เพื่อไม่ให้แสดงแถบนำทางซ้ำซ้อนใต้ header, พร้อมจัดการ `aria-current="page"` และ history `popstate` สำหรับปุ่มย้อนกลับเบราว์เซอร์
+- ลบปุ่มนำทาง `[data-quick="overview"]` ออกจาก `#quick-sheet` และใช้ `getQuickAddItems()` ใน `src/navigation.js` แสดงเฉพาะหมวดสร้างรายการที่ไม่ได้ซ้ำกับแถบนำทางล่าง (เช่น `workout` นำหมวดสุขภาพสอดคล้องกับลำดับ `moreMenuOrder` และเมนูย่อย)
+
+### WP12 — Slip OCR Accuracy & Expense Review UI
+- ยกระดับการเตรียมภาพในเครื่องใน `src/slipOcr.js`: ตัดขอบภาพหน้าจอ (`computeContentBoundsFromRgba`), กลับสีอัตโนมัติสำหรับสลิปโหมดมืด (`enhanceSlipImageData`), ปรับคอนทราสต์ + ลดลายน้ำจาง, ปรับเอียงอัตโนมัติเล็กน้อย (`±3.5°`), คมชัดตัวอักษรไทย, ถอดรหัส QR มาตรฐาน EMVCo (`parseEmvCoQrPayload` via `BarcodeDetector`) เพื่อตรวจทานยอดเงิน, และอ่านซ้ำเฉพาะโซนเมื่อรอบแรกไม่มั่นใจโดยตัดโซน QR ด้านล่างออก
+- ขยาย `parseSlipText()` ให้ดึง `bank`, `sender`/`senderBank`/`senderAccount`, `recipient`/`recipientBank`/`recipientAccount`, `fee` (แยกออกจาก `amount`), `transactionRef`, วันที่ตามลำดับความสำคัญ, เวลา `AM/PM`, แก้ตัวเลข OCR เพี้ยน (`O`/`l`/`I`/`|`) และแสดงในกล่องตรวจสลิปเดี่ยว/หลายใบของ `src/expense.js` โดยไม่เพิ่มฟิลด์นอกสคีมาลงใน `expense_records`
+
+---
 ## [v8.0.0] - 2026-12-29 (Beta)
 
 เตรียมปล่อยรุ่น **V8.0.0 Beta** บน branch `feature/product-enhancement-v1-1` (สำหรับ PR #41) รวมงาน **V1.1 Batches 1–6** พร้อมซิงค์หมายเลขเวอร์ชันใน `package.json`, `package-lock.json`, `src/version.js` และ fallback ใน `vite.config.js` จาก `7.0.0` เป็น `8.0.0` (คง dependency `tesseract.js` `^7.0.0` และ `@fontsource/prompt` `^5.3.0` ไว้ตามเดิม)

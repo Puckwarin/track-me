@@ -517,7 +517,7 @@ describe('UX/UI Overhaul v6.5.0 (Phases A–C): Runtime Behavior & Contracts', (
 
       const remSrc = readSrc('src/reminders.js');
       expect(remSrc).toContain('data-page-go="remind"');
-      expect(remSrc).toContain('data-page-go="settings" data-focus="st-push-card"');
+      expect(remSrc).toContain('id="nt-device-clear-card"');
 
       const logSrc = readSrc('src/remindLog.js');
       expect(logSrc).toContain('data-page-go="notifications"');

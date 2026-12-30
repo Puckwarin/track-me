@@ -1840,6 +1840,28 @@ async function runMultiSlipScan(files) {
   }
 }
 
+function renderSlipMetaBadges(parsed) {
+  if (!parsed) return '';
+  const items = [];
+  if (parsed.bank) items.push(`<span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">${esc(parsed.bank)}</span>`);
+  if (parsed.sender) {
+    const senderText = parsed.senderBank && parsed.senderBank !== parsed.bank ? `${parsed.sender} (${parsed.senderBank})` : parsed.sender;
+    items.push(`<span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">จาก ${esc(senderText)}</span>`);
+  }
+  if (typeof parsed.fee === 'number') {
+    items.push(`<span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600">ค่าธรรมเนียม ${fmtMoney(parsed.fee)} ฿</span>`);
+  }
+  if (parsed.transactionRef) {
+    items.push(`<span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 font-mono">Ref ${esc(parsed.transactionRef)}</span>`);
+  }
+  if (parsed.qrMatched) {
+    items.push('<span class="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">✓ ยอดตรงกับ QR</span>');
+  } else if (parsed.qrAmount != null && Number.isFinite(Number(parsed.qrAmount))) {
+    items.push(`<span class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-semibold">QR ${fmtMoney(parsed.qrAmount)} ฿</span>`);
+  }
+  return items.length ? `<div class="flex flex-wrap gap-1.5 text-[11px] mb-2">${items.join('')}</div>` : '';
+}
+
 function openBatchSlipsConfirmModal(results) {
   const okItems = results.filter(r => r.parsed);
   const failedItems = results.filter(r => !r.parsed);
@@ -1866,6 +1888,7 @@ function openBatchSlipsConfirmModal(results) {
             <span class="flex items-center gap-2"><input type="checkbox" class="ms-chk" checked> สลิป ${idx + 1} (${esc(fileName)})</span>
             <span class="text-[11px] ${amtBadgeCls}">${amtBadgeText}</span>
           </label>
+          ${renderSlipMetaBadges(parsed)}
           ${hasWarn ? `<p class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">${esc(parsed.warnings.join(' · '))}</p>` : ''}
           <div class="grid grid-cols-2 gap-2">
             <div><label class="lbl" for="ms-amt-${idx}">ยอดเงิน (บาท) *</label><input id="ms-amt-${idx}" type="number" step="0.01" min="0" inputmode="decimal" class="input ms-amt text-xs font-bold text-rose-700" value="${parsed.amount ?? ''}" placeholder="0.00"></div>
@@ -1996,6 +2019,7 @@ export function openSlipConfirmModal(rawParsed) {
     <p class="text-xs text-green-800 bg-ok-soft rounded-xl px-3 py-2 mb-3">
       ประมวลผล OCR บนเครื่องของคุณเท่านั้น และล้างรูปภาพออกจากหน่วยความจำแล้ว — บันทึกเฉพาะข้อความ/ตัวเลขเป็น <b>รายจ่าย (Expense)</b>
     </p>
+    ${renderSlipMetaBadges(parsed)}
     ${Array.isArray(parsed.warnings) && parsed.warnings.length ? `<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 mb-3 text-xs text-amber-800 space-y-0.5">
       <p class="font-semibold">จุดที่ควรตรวจสอบก่อนบันทึก:</p>
       ${parsed.warnings.map(w => `<p>• ${esc(w)}</p>`).join('')}

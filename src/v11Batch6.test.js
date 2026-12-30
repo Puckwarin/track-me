@@ -238,11 +238,12 @@ describe('V1.1 Batch 6 — Notification Reliability & Final Integration', () => 
     expect(localTimeStr(earlyMorning)).toBe('00:01');
   });
 
-  it('15. wires single permission entry routing, Settings preferences & diagnostics, honest 12:15 Push copy, and visibility/focus refresh', () => {
+  it('15. keeps Settings as single notification config entry without duplicate reminders buttons, wires diagnostics and visibility/focus refresh', () => {
     const remSrc = readSrc('src/reminders.js');
     expect(remSrc).not.toContain('await Notification.requestPermission()');
-    expect(remSrc).toContain("detail: { tab: 'settings', focus: 'st-push-card' }");
-    expect(remSrc).toContain('ไม่รองรับ Push แบบเรียลไทม์รายนาทีเมื่อปิดเบราว์เซอร์');
+    expect(remSrc).not.toContain('id="nt-notif-perm"');
+    expect(remSrc).not.toContain('data-page-go="settings"');
+    expect(remSrc).toContain('id="nt-device-clear-card"');
     expect(remSrc).toContain('runForegroundReminderCheck');
 
     const settingsSrc = readSrc('src/settings.js');

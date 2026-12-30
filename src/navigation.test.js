@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultNavigationPreferences,
   getHomeShortcuts,
+  getQuickAddItems,
   getSubnavTabs,
   readNavigationPreferences,
-  saveNavigationPreferences
+  saveNavigationPreferences,
+  shouldShowSubnavForGroup
 } from './navigation.js';
 
 const store = new Map();
@@ -70,5 +72,29 @@ describe('navigation preferences', () => {
     expect(getSubnavTabs('overview', preferences).map(item => item.tab)).toEqual(['overview']);
     expect(getSubnavTabs('health', preferences).map(item => item.tab)).toEqual(['workout', 'period', 'symptoms', 'body']);
     expect(getHomeShortcuts({ favorites: ['weekly', 'report'] }).map(item => item.tab)).toEqual(['weekly', 'report']);
+  });
+
+  it('orders central + quick-add items by moreMenuOrder, excludes bottom-nav pinned and hidden tabs, and hides subnav for utility group', () => {
+    const prefs = defaultNavigationPreferences();
+    // Default bottom nav has ['home', 'food', 'expense']
+    const defaultQuickTabs = getQuickAddItems(prefs).map(item => item.tab);
+    expect(defaultQuickTabs).toEqual(['workout', 'period', 'symptoms', 'body', 'care', 'remind', 'inventory']);
+    expect(defaultQuickTabs).not.toContain('overview');
+    expect(defaultQuickTabs).not.toContain('food');
+    expect(defaultQuickTabs).not.toContain('expense');
+
+    // If user removes 'food' from bottom nav and puts 'inventory' first, + follows cleanly
+    prefs.bottomNavTabs = ['home', 'workout'];
+    prefs.moreMenuOrder = ['inventory', 'food', ...prefs.moreMenuOrder];
+    prefs.hiddenModules = ['symptoms'];
+    const customQuickTabs = getQuickAddItems(prefs).map(item => item.tab);
+    expect(customQuickTabs[0]).toBe('inventory');
+    expect(customQuickTabs[1]).toBe('food');
+    expect(customQuickTabs).not.toContain('workout');
+    expect(customQuickTabs).not.toContain('symptoms');
+
+    expect(shouldShowSubnavForGroup('more', ['notifications', 'settings'])).toBe(false);
+    expect(shouldShowSubnavForGroup('health', ['workout', 'period'])).toBe(true);
+    expect(shouldShowSubnavForGroup('food', ['food'])).toBe(false);
   });
 });

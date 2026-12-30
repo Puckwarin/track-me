@@ -591,8 +591,9 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
       expect(new Set([granted.className, denied.className, promptState.className, unsupported.className]).size).toBe(4);
 
       const remSrc = readSrc('src/reminders.js');
-      expect(remSrc).toContain('id="nt-notif-perm" type="button" data-perm="${esc(notifMeta.permission)}"');
-      expect(remSrc).toContain("toast('การแจ้งเตือนถูกบล็อกอยู่ — กรุณาเปิดอนุญาตในการตั้งค่าเบราว์เซอร์สำหรับเว็บไซต์นี้', 'warn')");
+      expect(remSrc).not.toContain('id="nt-notif-perm"');
+      expect(remSrc).not.toContain('data-page-go="settings"');
+      expect(remSrc).toContain('esc(notifState)');
     });
 
     it('unifies <details>/<summary> and collapse button labels ("หุบ" / "กาง") and icons', () => {
@@ -652,18 +653,18 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
 
       const css = readSrc('src/style.css');
       expect(css).toContain('@media (min-width: 768px)');
-      expect(css).toContain('height: 2.5rem;');
-      expect(css).toContain('font-size: 0.875rem;');
+      expect(css).toContain('height: var(--control-height-desktop, 2.5rem);');
+      expect(css).toContain('font-size: var(--text-control, 0.8125rem);');
       expect(css).toContain('@media (max-width: 767px), (hover: none) and (pointer: coarse)');
-      expect(css).toContain('height: 2.35rem;');
+      expect(css).toContain('min-height: var(--control-height-mobile, 2.75rem);');
       expect(css).not.toMatch(/\.db-month-select[\s\S]*?font-size:[^;]*!important/);
       expect(css).not.toMatch(/\.ov-sub-select[\s\S]*?font-size:[^;]*!important/);
 
       const tokens = readSrc('src/design-tokens.css');
-      expect(tokens).toContain('font-size: 0.875rem;');
-      expect(tokens).toContain('height: 2.5rem;');
+      expect(tokens).toContain('font-size: var(--text-control, 0.8125rem);');
+      expect(tokens).toContain('height: var(--control-height-desktop, 2.5rem);');
       expect(tokens).toContain('@media (max-width: 767px), (hover: none) and (pointer: coarse)');
-      expect(tokens).toContain('height: 2.35rem;');
+      expect(tokens).toContain('min-height: var(--control-height-mobile, 2.75rem);');
 
       const html = readSrc('index.html');
       expect(html).not.toMatch(/maximum-scale\s*=\s*1/i);

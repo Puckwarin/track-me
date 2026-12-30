@@ -23,8 +23,18 @@ import { APP_VERSION_LABEL } from './version.js';
 import { watch, stopAll, renderSyncStatus } from './sync.js';
 import { initAuth, exitPreviewMode } from './auth.js';
 import { isPreviewMode, getPreviewCollection, getPreviewFoodByDate } from './preview.js';
-import { CATEGORIES, GROUPS, groupOf } from './categories.js';
-import { getBottomNavItems, getHomeShortcuts, getMoreMenuItems, getSubnavTabs, isChatEntryVisible, isModuleHidden, readNavigationPreferences } from './navigation.js';
+import { GROUPS, groupOf } from './categories.js';
+import {
+  getBottomNavItems,
+  getHomeShortcuts,
+  getMoreMenuItems,
+  getQuickAddItems,
+  getSubnavTabs,
+  isChatEntryVisible,
+  isModuleHidden,
+  readNavigationPreferences,
+  shouldShowSubnavForGroup
+} from './navigation.js';
 import { iconSvg, iconBubble } from './icons.js';
 import { getHomeWidgetConfig, mountHome, renderHome, resetHomePlannerState, resetHomePlannerToToday } from './home.js';
 import { bindGlobalTablistKeyboard, ensureFocusedElementAboveBottomNav, measureBottomNavClearance } from './ui.js';
@@ -227,12 +237,18 @@ function syncNavActiveState(name) {
 function renderSubnav(group, name) {
   const nav = $('#subnav');
   if (!nav) return;
+  if (group === 'more') {
+    nav.classList.add('hidden');
+    nav.classList.remove('subnav--tiles');
+    nav.innerHTML = '';
+    return;
+  }
   const preferences = readNavigationPreferences(state.uid);
   // ใช้ลำดับคงที่จาก moreMenuOrder เสมอ (ไม่สลับลำดับตามหน้าปัจจุบันอีกต่อไป)
   const tabs = (group === 'care' || group === 'health')
     ? getMoreMenuItems(preferences).filter(item => item.group === 'care' || item.group === 'health')
     : getSubnavTabs(group, preferences, name);
-  const show = tabs.length >= 2;
+  const show = shouldShowSubnavForGroup(group, tabs);
   const useTiles = show && (group === 'health' || group === 'care');
   nav.classList.toggle('hidden', !show);
   nav.classList.toggle('subnav--tiles', useTiles);
@@ -488,7 +504,25 @@ document.addEventListener('focusin', event => {
   }, 220);
 });
 
-export function showTab(name, { preserveDate = false } = {}) {
+let historySeeded = false;
+function syncTabBrowserHistory(name, fromPopState = false) {
+  if (fromPopState || typeof window === 'undefined' || !window.history?.pushState) return;
+  try {
+    const currentStateTab = window.history.state?.trackmeTab;
+    if (!historySeeded) {
+      window.history.replaceState({ ...(window.history.state || {}), trackmeTab: name }, '');
+      historySeeded = true;
+      return;
+    }
+    if (currentStateTab !== name) {
+      window.history.pushState({ trackmeTab: name }, '');
+    }
+  } catch {
+    // Ignore history API restrictions in sandboxed environments
+  }
+}
+
+export function showTab(name, { preserveDate = false, fromPopState = false } = {}) {
   if (!TABS.includes(name)) name = 'home';
   const visibleTab = name === 'weekly' ? 'overview' : name;
   TABS.forEach(t => { const panel = $('#tab-' + t); if (panel) panel.classList.toggle('hidden', t !== visibleTab); });
@@ -501,9 +535,22 @@ export function showTab(name, { preserveDate = false } = {}) {
   } else {
     syncNavActiveState(name);
   }
-  $('#btn-bell').classList.toggle('is-active', name === 'notifications');
-  $('#btn-settings').classList.toggle('is-active', name === 'settings');
+  const btnBell = $('#btn-bell');
+  const btnSettings = $('#btn-settings');
+  const isNotif = name === 'notifications';
+  const isSettings = name === 'settings';
+  btnBell?.classList.toggle('is-active', isNotif);
+  if (btnBell) {
+    if (isNotif) btnBell.setAttribute('aria-current', 'page');
+    else btnBell.removeAttribute('aria-current');
+  }
+  btnSettings?.classList.toggle('is-active', isSettings);
+  if (btnSettings) {
+    if (isSettings) btnSettings.setAttribute('aria-current', 'page');
+    else btnSettings.removeAttribute('aria-current');
+  }
   document.documentElement.dataset.page = name;
+  syncTabBrowserHistory(name, fromPopState);
   renderBottomNav(name);
   renderSubnav(group, lastSub[group]);
   let pending = Promise.resolve();
@@ -639,8 +686,10 @@ function openQuick(event, triggerEl = null) {
     ? candidate
     : (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : $('#btn-quick-add'));
   renderQuickFrequentSection();
-  const visibleCategories = CATEGORIES.filter(c => !isModuleHidden(c.tab, preferences));
-  $('#quick-grid').innerHTML = visibleCategories.map(c => `<button data-quick="${c.tab}" data-focus="${c.focus || ''}" class="cat-tile">${iconBubble(c.icon || c.key, { size: 22 })}<span>${c.label}</span></button>`).join('');
+  const quickItems = getQuickAddItems(preferences);
+  $('#quick-grid').innerHTML = quickItems.length
+    ? quickItems.map(c => `<button type="button" data-quick="${esc(c.tab)}" data-focus="${esc(c.focus || '')}" class="cat-tile">${iconBubble(c.icon || c.key, { size: 22 })}<span>${esc(c.compactLabel || c.label)}</span></button>`).join('')
+    : '<p class="col-span-3 text-xs text-slate-500 py-3 text-center">หมวดบันทึกด่วนทั้งหมดปักหมุดไว้ที่แถบด้านล่างหรือถูกซ่อนอยู่</p>';
   sheet.classList.remove('hidden');
   requestAnimationFrame(() => sheet.classList.add('is-open'));
   $('#btn-quick-add')?.setAttribute('aria-expanded', 'true');
@@ -1158,6 +1207,12 @@ $('#desktop-nav')?.addEventListener('toggle', e => {
   else collapsedDesktopGroups.add(groupEl.dataset.navGroup);
 }, true);
 $('#subnav').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b) goTo(b.dataset.sub); });
+window.addEventListener('popstate', e => {
+  const nextTab = e.state?.trackmeTab;
+  if (nextTab && TABS.includes(nextTab)) {
+    void showTab(nextTab, { preserveDate: true, fromPopState: true });
+  }
+});
 window.addEventListener('trackme:goto', e => { if (e.detail?.tab) goTo(e.detail.tab, e.detail?.focus || null); });
 $('#btn-logo').addEventListener('click', () => goTo('home'));
 $('#btn-bell').addEventListener('click', () => goTo('notifications'));
