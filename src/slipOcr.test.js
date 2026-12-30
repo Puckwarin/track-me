@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeContentBoundsFromRgba,
+  computeEmvCoCrc16,
   enhanceSlipImageData,
   parseEmvCoQrPayload,
   parseSlipText
@@ -135,16 +136,20 @@ Remarks: Iced Latte`);
     expect(noisy.bank).toBe('ธ.ไทยพาณิชย์ (SCB)');
   });
 
-  it('parses EMVCo PromptPay QR TLV payloads and cross-validates extracted amounts safely', () => {
-    const payload = '00020101021229370016A0000006770101110113006681234567853037645406345.505802TH5911Coffee Haus62140510INV20260016304ABCD';
+  it('parses EMVCo PromptPay QR TLV payloads with CRC-16 validation and cross-validates extracted amounts safely', () => {
+    const body = '00020101021229370016A0000006770101110113006681234567853037645406345.505802TH5911Coffee Haus62140510INV20260016304';
+    const payload = body + computeEmvCoCrc16(body);
     const qr = parseEmvCoQrPayload(payload);
     expect(qr).toEqual({
       valid: true,
       amount: 345.5,
       merchant: 'Coffee Haus',
       ref: 'INV2026001',
-      currency: '764'
+      currency: '764',
+      crcValid: true,
+      invalidReason: ''
     });
+    expect(parseEmvCoQrPayload(`${body}0000`)).toMatchObject({ valid: false, crcValid: false, invalidReason: 'crc_mismatch' });
     expect(parseEmvCoQrPayload('https://example.com/verify?id=123').valid).toBe(false);
 
     const matched = parseSlipText('รายการสินค้า 100.00\nรวมทั้งสิ้น 345.50 บาท\n10 ธ.ค. 2569 11:20', { qr });
@@ -156,6 +161,12 @@ Remarks: Iced Latte`);
     const mismatched = parseSlipText('จำนวนเงิน 400.00 บาท\n10 ธ.ค. 2569 11:20', { qr });
     expect(mismatched.amount).toBe(400);
     expect(mismatched.qrMatched).toBe(false);
+    expect(mismatched.qrMismatch).toBe(true);
+    // CRITICAL: Conflicting QR amount MUST downgrade confidence and flag needsReview
+    expect(mismatched.confidence.amount).toBe('low');
+    expect(mismatched.confidence.overall).toBe('low');
+    expect(mismatched.needsReview).toBe(true);
+    expect(mismatched.reviewReasons).toContain('amount_qr_mismatch');
     expect(mismatched.warnings.some(w => w.includes('ไม่ตรงกับยอดใน QR'))).toBe(true);
   });
 
@@ -270,6 +281,122 @@ a.
     expect(lightData[0]).toBeLessThan(35);
     expect(lightData[4]).toBe(255);
     expect(lightData[12]).toBe(255);
+  });
+
+  it('ignores receipt subtotal/discount/change/cash and continuation numbers after fee labels', () => {
+    const receipt = parseSlipText(`ร้านอาหารตัวอย่าง (Synthetic)
+วันที่ 18 ธ.ค. 2569 19:40
+ค่าธรรมเนียม
+0.00
+ส่วนลด 20.00
+รวมเป็นเงิน 270.00
+รวมทั้งสิ้น 250.00 บาท
+รับเงินสด 500.00
+เงินทอน
+250.00
+ไปยัง Sample Bistro`);
+    expect(receipt.amount).toBe(250);
+    expect(receipt.date).toBe('2026-12-18');
+    expect(receipt.merchant).toBe('Sample Bistro');
+    expect(receipt.confidence.amount).toBe('high');
+  });
+
+  it('detects overexposed/washed-out and blurry images and gates confidence to needsReview', () => {
+    const w = 48;
+    const h = 48;
+    // Overexposed buffer: background 252, faint text 180
+    const bright = new Uint8ClampedArray(w * h * 4);
+    for (let p = 0; p < w * h; p += 1) {
+      const v = p % 15 === 0 ? 180 : 252;
+      bright[p * 4] = v; bright[p * 4 + 1] = v; bright[p * 4 + 2] = v; bright[p * 4 + 3] = 255;
+    }
+    const brightStats = enhanceSlipImageData({ data: bright, width: w, height: h });
+    expect(brightStats.isOverexposed).toBe(true);
+    expect(bright[0]).toBeLessThan(120); // faint ink darkened for OCR
+
+    const parsedBlurry = parseSlipText(`ไปยัง Test Cafe\n10 ธ.ค. 2569 09:00\nจำนวนเงิน 120.00 บาท`, {
+      imageQuality: { isBlurry: true, isOverexposed: false, lowContrast: false }
+    });
+    expect(parsedBlurry.confidence.overall).toBe('low');
+    expect(parsedBlurry.needsReview).toBe(true);
+    expect(parsedBlurry.reviewReasons).toContain('image_blurry');
+
+    const badBody = '00020101021253037645406120.005802TH5909Test Cafe6304';
+    const corruptQr = parseEmvCoQrPayload(`${badBody}FFFF`);
+    expect(corruptQr.valid).toBe(false);
+    const parsedCorrupt = parseSlipText('ไปยัง Test Cafe\n10 ธ.ค. 2569 09:00\nจำนวนเงิน 120.00 บาท', { qr: corruptQr });
+    expect(parsedCorrupt.qrMatched).toBe(false);
+    expect(parsedCorrupt.needsReview).toBe(true);
+    expect(parsedCorrupt.reviewReasons).toContain('qr_crc_invalid');
+  });
+
+  it('evaluates synthetic E2E OCR accuracy corpus with 0% false-acceptance on conflicting/degraded slips', () => {
+    const validQrBody = '00020101021253037645406220.005802TH5913Sample Bakery62140510SYNTHREF016304';
+    const validQr = parseEmvCoQrPayload(validQrBody + computeEmvCoCrc16(validQrBody));
+
+    const corpus = [
+      {
+        name: 'clean-kbank-synthetic',
+        text: 'โอนเงินสำเร็จ K+\n05 ธ.ค. 69 08:15\nจาก Sample User A\nธ.กสิกรไทย\nxxx-x-x0001-x\nไปยัง Sample Mart\nธ.กสิกรไทย\nxxx-x-x0002-x\nเลขที่รายการ: SYNTH202612050001\nจำนวนเงิน 450.00 บาท\nค่าธรรมเนียม 0.00 บาท\nบันทึกช่วยจำ ซื้อของ',
+        expected: { amount: 450, date: '2026-12-05', merchant: 'Sample Mart', ref: 'SYNTH202612050001' },
+        mustReview: false
+      },
+      {
+        name: 'qr-matched-synthetic',
+        text: 'ไปยัง Sample Bakery\n06 ธ.ค. 2569 10:30\nจำนวนเงิน 220.00 บาท\nเลขที่อ้างอิง: SYNTHREF01',
+        options: { qr: validQr },
+        expected: { amount: 220, date: '2026-12-06', merchant: 'Sample Bakery', ref: 'SYNTHREF01' },
+        mustReview: false
+      },
+      {
+        name: 'qr-amount-conflict-synthetic',
+        text: 'ไปยัง Sample Bakery\n06 ธ.ค. 2569 10:30\nจำนวนเงิน 290.00 บาท\nเลขที่อ้างอิง: SYNTHREF01',
+        options: { qr: validQr },
+        expected: { amount: 290, date: '2026-12-06', merchant: 'Sample Bakery', ref: 'SYNTHREF01' },
+        mustReview: true
+      },
+      {
+        name: 'qr-ref-conflict-synthetic',
+        text: 'ไปยัง Sample Bakery\n06 ธ.ค. 2569 10:30\nจำนวนเงิน 220.00 บาท\nเลขที่อ้างอิง: OTHERREF99',
+        options: { qr: validQr },
+        expected: { amount: 220, date: '2026-12-06', merchant: 'Sample Bakery', ref: 'OTHERREF99' },
+        mustReview: true
+      },
+      {
+        name: 'missing-amount-date-synthetic',
+        text: 'ทำรายการสำเร็จ',
+        expected: { amount: null, date: null, merchant: '', ref: '' },
+        mustReview: true
+      },
+      {
+        name: 'overexposed-receipt-synthetic',
+        text: 'ไปยัง Sample Pharmacy\n07 ธ.ค. 2569 15:20\nรวมทั้งสิ้น 315.50 บาท\nเงินทอน 184.50',
+        options: { imageQuality: { isOverexposed: true, isBlurry: false, lowContrast: false } },
+        expected: { amount: 315.5, date: '2026-12-07', merchant: 'Sample Pharmacy', ref: '' },
+        mustReview: true
+      }
+    ];
+
+    let exactFields = 0;
+    let totalFields = 0;
+    let falseAccepts = 0;
+    for (const c of corpus) {
+      const res = parseSlipText(c.text, c.options);
+      const checks = [
+        res.amount === c.expected.amount,
+        (res.detectedDate ? res.date : null) === c.expected.date,
+        res.merchant === c.expected.merchant,
+        res.transactionRef === c.expected.ref
+      ];
+      exactFields += checks.filter(Boolean).length;
+      totalFields += checks.length;
+      if (c.mustReview && !res.needsReview) falseAccepts += 1;
+      if (!c.mustReview && res.needsReview) {
+        throw new Error(`Unexpected review flag on clean fixture: ${c.name} (${res.reviewReasons.join(',')})`);
+      }
+    }
+    expect(exactFields / totalFields).toBe(1);
+    expect(falseAccepts).toBe(0);
   });
 });
 

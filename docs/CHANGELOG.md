@@ -3,6 +3,23 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v8.3.0] - 2026-12-30 (Reliable Data + Better Daily Experience — ยังไม่ push/merge/deploy)
+
+ต่อยอดจาก baseline **`v8.2.1` (`41107dbff75b8520cd243d57174b0ec6c9ca439c`)** บน branch `feature/v8.3.0-reliable-data-daily-experience` โดย **ไม่เปลี่ยน Firestore Rules, Schema หรือ Production Data**
+
+### Features & Daily Experience (WP1, WP5–WP7)
+- **ปฏิทินอาหารรายเดือน (`src/food.js`, `src/foodHistoryState.js`):** เพิ่มปุ่ม **`ปฏิทิน`** (`#f-open-cal`) และ Modal ปฏิทินอาหารรายเดือนที่ใช้สไตล์ `.hx-mcal-*` ร่วมกับหน้าแรกและออกกำลังกาย รองรับเปลี่ยนเดือน/ปี, วันที่มีจำนวนไม่เท่ากันและปีอธิกสุรทิน, ปุ่ม `วันนี้`, สถิติรายเดือน (วันที่บันทึก/เฉลี่ย kcal/จำนวนรายการ), สถานะโหลด/ผิดพลาด+ลองใหม่ และดูตัวอย่างรายการของวันที่เลือกก่อนกระโดดไปวันนั้น
+- **Settings Simplification (`src/settings.js`, `src/design-tokens.css`):** เพิ่มป้ายขอบเขต **`บัญชีนี้`** / **`อุปกรณ์นี้`** (ใช้ `.tm-badge-neutral` และ `.tm-badge-info` จาก design tokens กลาง) ในการ์ด PIN, เป้าหมายพลังงาน, ปรับแต่งหน้าแรก/เมนู, การแจ้งเตือน, สำรองข้อมูล, คีย์เชื่อมต่อ และ Sync Log พร้อมแก้คำอธิบายแถบนำทางล่างที่ยังอ้างอิงช่อง “เพิ่มเติม” เดิมให้ตรงกับ UI ปัจจุบัน (4 เมนู + ปุ่ม `+` คงที่)
+
+### Data Reliability & Race/Stale Guards (WP2, WP3, WP9, WP11)
+- **Food History Request Race (`src/foodHistoryState.js`, `src/food.js`):** แยก `createFoodHistoryController` เพื่อจัดการ in-flight request แยกตาม session และช่วงวันที่, merge coverage ranges สำหรับช่วงที่ทับซ้อน, ดึงเฉพาะช่วงที่ยังขาด และกัน stale response หลัง `force: true` หรือหลังเปลี่ยนบัญชี/Auth Epoch
+- **Stale Food Items Guard (`src/foodHistoryState.js`, `src/food.js`, `src/foodService.js`, `src/sync.js`):** เพิ่ม `createFoodDayGuard` และพารามิเตอร์ `onError` (backward-compatible) ให้ `watch()`/`watchFoodRecords()` ล้างรายการวันเก่าทันทีเมื่อเปลี่ยนวัน, ตรวจ `UID + Auth Epoch + reqSeq + activeDate` ก่อนรับ snapshot, ป้องกัน edit/delete/bulk action/checkbox ระหว่างกำลังโหลดหรือมีข้อผิดพลาด และแยกสถานะ **กำลังโหลด / โหลดไม่สำเร็จ+ลองใหม่ / ว่าง** ชัดเจน
+- **Offline & Sync Recovery (`src/sync.js`):** เมื่อกลับมาออนไลน์ (`online` event) จะล้างเฉพาะ error เครือข่ายชั่วคราว (`offline`, `unavailable`, `network`, `deadline-exceeded`, `aborted`) โดยคง error สิทธิ์/การยืนยันตัวตนไว้ตามเดิม
+
+### Slip OCR Accuracy & Safety (WP4, WP12)
+- **`src/slipOcr.js`, `src/expense.js`:** เพิ่มการตรวจ checksum **EMVCo CRC-16/CCITT-FALSE** (`computeEmvCoCrc16`), ตรวจจับภาพมืด/สว่างเกิน/เบลอ/คอนทราสต์ต่ำพร้อมปรับ contrast ภาพสว่างเกิน, กรองบรรทัดที่ไม่ใช่ยอดสุทธิของใบเสร็จ (`ส่วนลด`, `เงินทอน`, `รับเงิน`, `เงินสด`, `ก่อนหักส่วนลด`) และตัวเลขบรรทัดต่อท้ายค่าธรรมเนียม/เงินทอน, บังคับลด `amountConfidence` เป็น `low` เมื่อยอด OCR ขัดแย้งกับ QR (กัน false-acceptance), cross-check `qrRefMismatch`, และส่งคืน `needsReview` + `reviewReasons` เพื่อแสดงป้ายเตือนชัดเจนใน Modal ยืนยันสลิป
+
+---
 ## [v8.2.1] - 2026-12-30 (Emergency Hotfix)
 
 Hotfix เร่งด่วนต่อยอดจาก **v8.2.0** เพื่อแก้ไขปัญหาความเป็นส่วนตัว ความถูกต้องของการเขียนข้อมูล และความสอดคล้องของรายงาน/Telemetry/UI โดย **ไม่เปลี่ยน Firestore Rules, Schema หรือโครงสร้างข้อมูลเดิม**

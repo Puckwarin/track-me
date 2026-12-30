@@ -40,14 +40,15 @@ function decodeFoodRecordsSafe(uid, records) {
   return decoded;
 }
 
-export function watchFoodRecords(uid, date, onRecords) {
+export function watchFoodRecords(uid, date, onRecords, onError = null) {
   if (isPreviewMode()) {
     return registerPreviewFoodWatcher(date, onRecords);
   }
   return watch(
     'food',
     query(userCol(uid, 'food_records'), where('date', '==', date)),
-    records => onRecords(decodeFoodRecordsSafe(uid, records))
+    records => onRecords(decodeFoodRecordsSafe(uid, records)),
+    onError
   );
 }
 

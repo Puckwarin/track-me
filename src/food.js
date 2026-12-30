@@ -14,7 +14,6 @@ import { DEFAULT_PRESETS, MEAL_ORDER, MEAL_ICONS, BUILTIN_FAV_KEY, HIDDEN_BUILTI
 import {
   buildCustomFoodDeleteImpact,
   buildFoodAdvice,
-  buildFoodHistoryDateSummary,
   calculateRiceAdjustment,
   buildMealCaloriePieData,
   canWeigh,
@@ -46,9 +45,17 @@ import {
   planSafeImportWrites
 } from './batch.js';
 import { reportRuntimeError } from './runtimeErrorMonitor.js';
+import { describeSyncError } from './sync.js';
+import {
+  buildFoodCalendarMonth,
+  createFoodDayGuard,
+  createFoodHistoryController,
+  formatFoodCalendarJumpLabel
+} from './foodHistoryState.js';
 export { guessFoodCategory };
 export { openFoodEditor, openFoodHistorySearch };
 export { getPresets } from './foodConstants.js';
+export { buildFoodCalendarMonth, formatFoodCalendarJumpLabel };
 
 const recordRepository = createRecordRepository(firestoreRecordStore);
 async function mutateFoodChunks(uid, operations, epoch) {
@@ -64,16 +71,30 @@ let lastTrackedUid = null;
 let stripScrollMode = 'center';
 let frequentFoodsList = [];
 let manualMealTouched = false;
-let foodHistoryRecords = [];
-let foodHistoryDateSummary = new Map();
-let foodHistoryCacheKey = '';
-let foodHistoryLoadedRange = { from: '', to: '' };
-let foodHistoryFetchPromise = null;
 let lastScanDrafts = [];
 const barcodeLookupCache = new Map();
 const selectedFoodIds = new Set();
 const collapsedMeals = new Set();
 const foodSubmitLock = createSubmitLock();
+const foodDayGuard = createFoodDayGuard();
+let foodHistoryChangeListeners = new Set();
+
+const foodHistoryController = createFoodHistoryController({
+  fetchRange: (uid, from, to) => getFoodRecordsInRange(uid, from, to),
+  getSession: () => ({ uid: state.uid, epoch: getAuthEpoch() }),
+  isSessionCurrent: (epoch, uid) => isAuthEpochCurrent(epoch, uid),
+  onChange: () => {
+    if (root?.isConnected) renderDay();
+    foodHistoryChangeListeners.forEach(fn => { try { fn(); } catch { /* ignore listener errors */ } });
+  },
+  onError: err => {
+    reportRuntimeError(err, { category: 'firebase', source: 'food_history' });
+    foodHistoryChangeListeners.forEach(fn => { try { fn(); } catch { /* ignore listener errors */ } });
+  }
+});
+
+const getFoodHistoryDateSummary = () => foodHistoryController.getSummaryMap();
+const getFoodHistoryRecords = () => foodHistoryController.getRecords();
 const num = v => (typeof v === 'number' ? v : 0);
 const defaultQtyFor = preset => {
   if (!preset) return 1;
@@ -81,9 +102,8 @@ const defaultQtyFor = preset => {
   return preset.defaultQuantity ?? (canWeigh(preset) && initialMode === 'grams' ? preset.gramsPerUnit : 1);
 };
 
-function invalidateFoodHistoryCache() {
-  foodHistoryCacheKey = '';
-  foodHistoryLoadedRange = { from: '', to: '' };
+function invalidateFoodHistoryCache(date = '') {
+  foodHistoryController.invalidate({ date });
 }
 
 function formatFoodMonthLabel(dateStr) {
@@ -96,44 +116,19 @@ function formatFoodMonthLabel(dateStr) {
   }
 }
 
-async function ensureFoodHistoryLoaded(focusDate = localDateStr(), { force = false } = {}) {
+async function ensureFoodHistoryLoaded(focusDate = localDateStr(), { force = false, from = '', to = '' } = {}) {
   const uid = state.uid;
-  if (!uid) return;
+  if (!uid) return { status: 'skipped', rows: [] };
   const today = localDateStr();
   const baseFrom = addDays(today, -90);
   const baseTo = addDays(today, 21);
-  const wantFrom = focusDate < baseFrom ? addDays(focusDate, -14) : baseFrom;
-  const wantTo = focusDate > baseTo ? addDays(focusDate, 14) : baseTo;
-  const covers = !force
-    && foodHistoryCacheKey === uid
-    && foodHistoryLoadedRange.from
-    && foodHistoryLoadedRange.from <= wantFrom
-    && foodHistoryLoadedRange.to >= wantTo;
-  if (covers) return;
-  if (foodHistoryFetchPromise && !force) return foodHistoryFetchPromise;
-
-  const epoch = getAuthEpoch();
-  const p = Promise.resolve()
-    .then(() => getFoodRecordsInRange(uid, wantFrom, wantTo))
-    .then(snap => {
-      if (!isAuthEpochCurrent(epoch, uid)) return;
-      const rows = (snap?.docs || []).map(d => ({ id: d.id, ...(typeof d.data === 'function' ? d.data() : d) }));
-      foodHistoryRecords = rows;
-      foodHistoryDateSummary = buildFoodHistoryDateSummary(rows);
-      foodHistoryCacheKey = uid;
-      foodHistoryLoadedRange = { from: wantFrom, to: wantTo };
-      if (root?.isConnected) {
-        renderDay();
-      }
-    })
-    .catch(err => {
-      reportRuntimeError(err, { category: 'firebase', source: 'food_history' });
-    })
-    .finally(() => {
-      if (foodHistoryFetchPromise === p) foodHistoryFetchPromise = null;
-    });
-  foodHistoryFetchPromise = p;
-  return p;
+  const wantFrom = /^\d{4}-\d{2}-\d{2}$/.test(from)
+    ? from
+    : (focusDate < baseFrom ? addDays(focusDate, -14) : baseFrom);
+  const wantTo = /^\d{4}-\d{2}-\d{2}$/.test(to)
+    ? to
+    : (focusDate > baseTo ? addDays(focusDate, 14) : baseTo);
+  return foodHistoryController.ensureRange(wantFrom, wantTo, { force });
 }
 
 export function resetFoodState() {
@@ -143,11 +138,9 @@ export function resetFoodState() {
   lastTrackedUid = null;
   frequentFoodsList = [];
   manualMealTouched = false;
-  foodHistoryRecords = [];
-  foodHistoryDateSummary = new Map();
-  foodHistoryCacheKey = '';
-  foodHistoryLoadedRange = { from: '', to: '' };
-  foodHistoryFetchPromise = null;
+  foodDayGuard.reset();
+  foodHistoryController.reset();
+  foodHistoryChangeListeners.clear();
   lastScanDrafts = [];
   barcodeLookupCache.clear();
   selectedFoodIds.clear();
@@ -185,6 +178,7 @@ export function mountFood(el) {
             <input type="date" id="f-date" class="input !w-auto min-h-[44px] !py-1.5 !text-xs" aria-label="เลือกวันที่">
             <span id="f-month-label" class="hidden text-xs font-medium text-slate-500 whitespace-nowrap"></span>
             <div id="f-week-nav-slot" class="shrink-0">${weekNavBarHtml({ isToday: true, prevAttrs: 'id="f-wk-prev"', todayAttrs: 'id="f-wk-now"', nextAttrs: 'id="f-wk-next"', showArrows: true, ariaLabel: 'เลื่อนดูปฏิทินอาหาร' })}</div>
+            <button type="button" id="f-open-cal" class="hx-cal-btn" aria-label="ดูปฏิทินอาหารรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
           </div>
         </div>
         <div id="f-week-strip" class="tm-week-strip tabular-nums" role="group" aria-label="ปฏิทินประวัติอาหารแบบเลื่อนซ้ายขวา"></div>
@@ -343,12 +337,18 @@ export function mountFood(el) {
       renderDay();
     }
   });
+  $('#f-open-cal', root)?.addEventListener('click', () => {
+    openFoodCalendarModal($('#f-date', root)?.value || localDateStr());
+  });
   $('#f-week-strip', root).addEventListener('click', e => {
     const b = e.target.closest('[data-strip-day]');
     if (!b) return;
     stripScrollMode = 'preserve';
-    $('#f-date', root).value = b.dataset.stripDay;
-    watchDay();
+    const target = b.dataset.stripDay;
+    if (target && $('#f-date', root).value !== target) {
+      $('#f-date', root).value = target;
+      watchDay();
+    }
   });
   $('#f-jump-list', root)?.addEventListener('click', () => {
     $('#f-list-card', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -413,6 +413,7 @@ export function mountFood(el) {
   $('#f-scan-barcode', root).addEventListener('change', e => onScanFiles(e, 'barcode'));
   $('#f-scan-label', root).addEventListener('change', e => onScanFiles(e, 'label'));
   $('#f-sel-all', root).addEventListener('change', e => {
+    if (!foodDayGuard.canMutate()) { e.target.checked = false; return; }
     items.forEach(i => { if (e.target.checked) selectedFoodIds.add(i.id); else selectedFoodIds.delete(i.id); });
     renderDay();
   });
@@ -423,6 +424,7 @@ export function mountFood(el) {
   $('#f-bulk-move', root).addEventListener('click', bulkMoveFoodMeal);
   $('#f-bulk-del', root)?.addEventListener('click', bulkDeleteFoodLogs);
   $('#f-body', root).addEventListener('change', e => {
+    if (!foodDayGuard.canMutate()) return;
     const mealChk = e.target.closest('[data-meal-sel]');
     if (mealChk) {
       const mealName = mealChk.dataset.mealSel;
@@ -441,6 +443,10 @@ export function mountFood(el) {
     renderDay();
   });
   $('#f-body', root).addEventListener('click', async e => {
+    if (e.target.closest('#f-day-retry')) {
+      watchDay();
+      return;
+    }
     const toggleMeal = e.target.closest('[data-meal-toggle]');
     if (toggleMeal) {
       const mealName = toggleMeal.dataset.mealToggle;
@@ -454,6 +460,7 @@ export function mountFood(el) {
       collapsedMeals.delete(addMeal.dataset.addMeal);
       return focusMealLogForm(addMeal.dataset.addMeal);
     }
+    if (!foodDayGuard.canMutate()) return;
     const favBtn = e.target.closest('[data-fav-log]');
     if (favBtn) return void toggleFoodRecordFavorite(favBtn.dataset.favLog);
     const edit = e.target.closest('[data-edit-log]');
@@ -462,6 +469,8 @@ export function mountFood(el) {
     if (b) {
       const uid = state.uid;
       const epoch = getAuthEpoch();
+      const targetDate = foodDayGuard.getActiveDate();
+      const reqSeq = foodDayGuard.getSeq();
       if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
       const delId = b.dataset.del;
       const ok = await confirmDialog({
@@ -471,15 +480,15 @@ export function mountFood(el) {
         cancelText: 'ยกเลิก',
         danger: true
       });
-      if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+      if (!ok || !isAuthEpochCurrent(epoch, uid) || foodDayGuard.getSeq() !== reqSeq || !foodDayGuard.canMutate()) return;
       await foodSubmitLock.run(`del-food:${delId}`, async () => {
         b.disabled = true;
         try {
           await deleteFoodRecord(uid, delId);
           if (!isAuthEpochCurrent(epoch, uid)) return;
           selectedFoodIds.delete(delId);
-          invalidateFoodHistoryCache();
-          void ensureFoodHistoryLoaded($('#f-date', root)?.value || localDateStr(), { force: true });
+          invalidateFoodHistoryCache(targetDate);
+          void ensureFoodHistoryLoaded(targetDate || localDateStr(), { force: true });
           renderDay();
         } catch (err) {
           if (isAuthEpochCurrent(epoch, uid)) toast('ลบไม่สำเร็จ: ' + err.message, 'err');
@@ -700,16 +709,250 @@ export function watchDay() {
   if (!state.uid || !root) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  const date = $('#f-date', root).value;
+  const dateEl = $('#f-date', root);
+  const rawDate = dateEl?.value || '';
+  const date = isValidCalendarDate(rawDate) ? rawDate : localDateStr();
+  if (dateEl && dateEl.value !== date) dateEl.value = date;
+
+  const ticket = foodDayGuard.begin({ uid, epoch, date });
+  if (ticket.changedTarget) {
+    // Clear stale rows immediately so previous day's records never flash or get mutated under the new date
+    items = [];
+    selectedFoodIds.clear();
+  }
+  renderDay();
   void ensureFoodHistoryLoaded(date);
-  watchFoodRecords(uid, date, list => {
-    if (!isAuthEpochCurrent(epoch, uid)) return;
-    items = list;
-    // Keep current day summary in sync immediately even before next range fetch completes
-    const daySum = buildFoodHistoryDateSummary(list).get(date);
-    if (daySum) foodHistoryDateSummary.set(date, daySum);
-    else foodHistoryDateSummary.delete(date);
-    renderDay();
+
+  const unsub = watchFoodRecords(
+    uid,
+    date,
+    list => {
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      if (!ticket.isCurrent(epoch, uid)) return;
+      if (!ticket.resolveSnapshot()) return;
+      items = Array.isArray(list) ? list : [];
+      foodHistoryController.applyDaySnapshot(date, items, { uid, epoch });
+      renderDay();
+    },
+    err => {
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      if (!ticket.isCurrent(epoch, uid)) return;
+      const { detail } = describeSyncError(err);
+      if (!ticket.resolveError(detail)) return;
+      items = [];
+      selectedFoodIds.clear();
+      renderDay();
+    }
+  );
+  ticket.setUnsub(unsub);
+}
+
+export function openFoodCalendarModal(initialDate = ($('#f-date', root)?.value || localDateStr())) {
+  const safeInit = isValidCalendarDate(initialDate) ? initialDate : localDateStr();
+  const [iy, im] = safeInit.split('-').map(Number);
+  let viewYear = iy;
+  let viewMonth = im - 1;
+  let previewDate = safeInit;
+  const today = localDateStr();
+
+  const m = openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('planner', { size: 18, className: 'text-brand' })}<span>ปฏิทินอาหารรายเดือน</span></h3>
+          <p class="text-xs text-slate-500 mt-0.5">เลือกวันที่เพื่อดูแคลอรี่และรายการอาหารย้อนหลังหรือล่วงหน้า</p>
+        </div>
+        <button type="button" data-food-mcal-close class="tm-modal-close shrink-0" aria-label="ปิดปฏิทิน">${iconSvg('close', { size: 18 })}</button>
+      </div>
+      <div id="f-mcal-stats" class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums"></div>
+      <div class="hx-cal-header">
+        <h4 id="f-mcal-title" class="font-bold text-slate-800 text-sm sm:text-base"></h4>
+        <div class="hx-cal-nav">
+          <button type="button" id="f-mcal-today" class="hx-cal-today">วันนี้</button>
+          <button type="button" id="f-mcal-prev" class="hx-cal-arrow" aria-label="เดือนก่อนหน้า">${iconSvg('chevron-left', { size: 15 })}</button>
+          <button type="button" id="f-mcal-next" class="hx-cal-arrow" aria-label="เดือนถัดไป">${iconSvg('chevron-right', { size: 15 })}</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-7 gap-1 text-center text-xs text-slate-500 font-medium">${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(d => `<div>${d}</div>`).join('')}</div>
+      <div id="f-mcal-grid" class="grid grid-cols-7 gap-1 tabular-nums" role="grid" aria-label="ปฏิทินอาหารรายเดือน"></div>
+      <div class="hx-cal-legend">
+        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-task" aria-hidden="true"></span>มีบันทึกอาหาร</span>
+        <span class="hx-cal-legend-item"><span class="inline-block w-3 h-3 rounded border border-[#287DBF]" aria-hidden="true"></span>วันนี้</span>
+        <span class="hx-cal-legend-item"><span class="inline-block w-3 h-3 rounded bg-[#287DBF]" aria-hidden="true"></span>วันที่เลือก</span>
+      </div>
+      <div id="f-mcal-status" class="hidden text-xs rounded-xl border px-3 py-2"></div>
+      <div id="f-mcal-preview" class="rounded-2xl border border-slate-200 bg-slate-50/90 p-3 space-y-2"></div>
+    </div>`, { size: 'md' });
+
+  let closed = false;
+  let monthError = '';
+  let monthLoading = false;
+
+  const loadMonthCoverage = async (force = false) => {
+    const info = buildFoodCalendarMonth(viewYear, viewMonth, getFoodHistoryDateSummary(), today);
+    if (!state.uid) return;
+    monthLoading = true;
+    monthError = '';
+    renderModalMonth();
+    const res = await ensureFoodHistoryLoaded(info.from, { force, from: info.from, to: info.to });
+    if (closed) return;
+    monthLoading = false;
+    if (res?.status === 'error') {
+      monthError = describeSyncError(res.error).detail;
+    }
+    renderModalMonth();
+  };
+
+  const renderModalMonth = () => {
+    if (closed || !m.el?.isConnected) return;
+    const summaryMap = getFoodHistoryDateSummary();
+    const data = buildFoodCalendarMonth(viewYear, viewMonth, summaryMap, today);
+    const titleEl = $('#f-mcal-title', m.el);
+    if (titleEl) titleEl.textContent = data.monthTitle;
+    const todayBtn = $('#f-mcal-today', m.el);
+    if (todayBtn) {
+      const now = new Date();
+      const onCurrentMonthAndDay = data.year === now.getFullYear() && data.month === now.getMonth() && previewDate === today;
+      todayBtn.classList.toggle('hidden', onCurrentMonthAndDay);
+    }
+    const statsEl = $('#f-mcal-stats', m.el);
+    if (statsEl) {
+      statsEl.innerHTML = [
+        `<span class="hx-mcal-stat is-task">บันทึกแล้ว <b>${data.loggedDays}</b> วัน</span>`,
+        `<span class="hx-mcal-stat is-done">เฉลี่ย <b>${data.avgCalories.toLocaleString()}</b> kcal/วัน</span>`,
+        `<span class="hx-mcal-stat is-reminder">รวม <b>${data.totalItems}</b> รายการ</span>`
+      ].join('');
+    }
+    const statusEl = $('#f-mcal-status', m.el);
+    if (statusEl) {
+      if (monthError) {
+        statusEl.className = 'text-xs rounded-xl border border-rose-200 bg-rose-50 text-rose-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2';
+        statusEl.innerHTML = `<span>${esc(monthError)}</span><button type="button" id="f-mcal-retry" class="btn btn-soft btn-sm min-h-[36px]">ลองใหม่</button>`;
+      } else if (monthLoading) {
+        statusEl.className = 'text-xs rounded-xl border border-sky-200 bg-sky-50 text-sky-900 px-3 py-2';
+        statusEl.setAttribute('role', 'status');
+        statusEl.textContent = 'กำลังโหลดข้อมูลอาหารของเดือนนี้…';
+      } else {
+        statusEl.className = 'hidden';
+        statusEl.textContent = '';
+      }
+    }
+    const gridEl = $('#f-mcal-grid', m.el);
+    if (gridEl) {
+      const blanks = '<div></div>'.repeat(data.firstWeekday);
+      const cells = data.days.map(day => {
+        const isSel = day.date === previewDate;
+        const cls = ['hx-mcal-day', day.isToday ? 'is-today' : '', isSel ? 'is-selected' : '', day.hasData ? 'is-has-data' : ''].filter(Boolean).join(' ');
+        const [yy, mm, dd] = day.date.split('-').map(Number);
+        const ariaDate = new Date(yy, mm - 1, dd).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' });
+        const desc = day.hasData ? ` (${day.count} รายการ, ${day.calories.toLocaleString()} kcal)` : ' (ไม่มีบันทึก)';
+        return `<button type="button" class="${cls}" data-food-mcal-day="${day.date}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="${esc(ariaDate + desc)}">
+          <span class="hx-mcal-num">${day.dayNum}</span>
+          ${day.hasData ? `<span class="hx-cal-dots" aria-hidden="true"><span class="hx-cal-dot is-task"></span></span>` : '<span class="hx-cal-dots" aria-hidden="true"></span>'}
+        </button>`;
+      }).join('');
+      gridEl.innerHTML = blanks + cells;
+    }
+
+    const previewEl = $('#f-mcal-preview', m.el);
+    if (previewEl) {
+      const [py, pm, pd] = previewDate.split('-').map(Number);
+      const pDateObj = new Date(py, pm - 1, pd);
+      const dtLabel = previewDate === today
+        ? `วันนี้ · ${pDateObj.toLocaleDateString('th-TH', { day: 'numeric', month: 'long' })}`
+        : pDateObj.toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+      const dayRows = getFoodHistoryRecords().filter(r => r.date === previewDate);
+      const daySum = summaryMap.get(previewDate);
+      const totalKcal = daySum ? Math.round(num(daySum.calories)) : Math.round(dayRows.reduce((s, r) => s + num(r.calories), 0));
+      const count = daySum ? Number(daySum.count || 0) : dayRows.length;
+      const listHtml = dayRows.length
+        ? `<ul class="space-y-1.5 max-h-40 overflow-y-auto">${dayRows.slice(0, 12).map(row => `
+            <li class="flex items-center justify-between gap-2 text-xs rounded-xl bg-white border border-slate-200/90 px-2.5 py-2">
+              <span class="min-w-0 flex-1 truncate font-medium text-slate-800">${esc(foodLogName(row.name))}</span>
+              <span class="text-slate-600 shrink-0 tabular-nums font-semibold">${Math.round(num(row.calories))} kcal</span>
+            </li>`).join('')}${dayRows.length > 12 ? `<li class="text-[11px] text-slate-500 text-center">และอีก ${dayRows.length - 12} รายการ</li>` : ''}</ul>`
+        : count > 0
+          ? `<p class="text-xs text-slate-600">มี ${count} รายการ รวม ${totalKcal.toLocaleString()} kcal — กดปุ่มด้านขวาเพื่อเปิดดูรายละเอียด</p>`
+          : `<p class="text-xs text-slate-500">${monthLoading ? 'กำลังตรวจสอบข้อมูลวันนี้…' : 'ยังไม่มีบันทึกอาหารในวันที่เลือก'}</p>`;
+      previewEl.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-xs font-bold text-slate-800">${esc(dtLabel)}</p>
+            <p class="text-[11px] text-slate-500 tabular-nums">${count > 0 ? `${count} รายการ · ${totalKcal.toLocaleString()} kcal` : 'ว่าง'}</p>
+          </div>
+          <button type="button" data-food-mcal-jump="${esc(previewDate)}" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('arrow-right', { size: 14 })}<span>${esc(formatFoodCalendarJumpLabel(previewDate, today))}</span></button>
+        </div>
+        ${listHtml}`;
+    }
+  };
+
+  const onHistoryChange = () => renderModalMonth();
+  foodHistoryChangeListeners.add(onHistoryChange);
+  const origClose = m.close.bind(m);
+  m.close = () => {
+    closed = true;
+    foodHistoryChangeListeners.delete(onHistoryChange);
+    origClose();
+  };
+
+  renderModalMonth();
+  void loadMonthCoverage(false);
+
+  m.el.addEventListener('click', e => {
+    if (e.target.closest('[data-food-mcal-close]')) {
+      m.close();
+      return;
+    }
+    if (e.target.closest('#f-mcal-retry')) {
+      void loadMonthCoverage(true);
+      return;
+    }
+    if (e.target.closest('#f-mcal-prev')) {
+      const d = new Date(viewYear, viewMonth - 1, 1);
+      viewYear = d.getFullYear();
+      viewMonth = d.getMonth();
+      renderModalMonth();
+      void loadMonthCoverage(false);
+      return;
+    }
+    if (e.target.closest('#f-mcal-next')) {
+      const d = new Date(viewYear, viewMonth + 1, 1);
+      viewYear = d.getFullYear();
+      viewMonth = d.getMonth();
+      renderModalMonth();
+      void loadMonthCoverage(false);
+      return;
+    }
+    if (e.target.closest('#f-mcal-today')) {
+      const nowObj = new Date();
+      viewYear = nowObj.getFullYear();
+      viewMonth = nowObj.getMonth();
+      previewDate = localDateStr(nowObj);
+      renderModalMonth();
+      void loadMonthCoverage(false);
+      return;
+    }
+    const dayBtn = e.target.closest('[data-food-mcal-day]');
+    if (dayBtn) {
+      previewDate = dayBtn.dataset.foodMcalDay;
+      renderModalMonth();
+      return;
+    }
+    const jumpBtn = e.target.closest('[data-food-mcal-jump]');
+    if (jumpBtn) {
+      const target = jumpBtn.dataset.foodMcalJump;
+      m.close();
+      if (target && isValidCalendarDate(target) && root?.isConnected) {
+        const dateEl = $('#f-date', root);
+        stripScrollMode = 'smooth';
+        if (dateEl && dateEl.value !== target) {
+          dateEl.value = target;
+          watchDay();
+        } else {
+          renderDay();
+        }
+      }
+    }
   });
 }
 
@@ -909,7 +1152,7 @@ function renderRecentFoodStrip(favNames = null) {
   const excludedIds = new Set(favPresets.map(p => p.id).filter(Boolean));
   const excludedNames = favNames || new Set(favPresets.map(p => String(p.name || '').trim().toLocaleLowerCase('th')));
   const pool = getFrequentFoods({
-    historyFood: foodHistoryRecords,
+    historyFood: getFoodHistoryRecords(),
     todayFood: items.length ? items : state.todayFood,
     customFoods: state.customFoods,
     presets: getPresets(),
@@ -1132,7 +1375,7 @@ async function saveFood() {
       await addFoodRecord(uid, rec);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       if (rec.mealId) saveQuickDefaults(uid, { foodMealId: rec.mealId });
-      invalidateFoodHistoryCache();
+      invalidateFoodHistoryCache(date);
       void ensureFoodHistoryLoaded(date, { force: true });
       clearFoodForm();
     } catch (e) {
@@ -1168,6 +1411,7 @@ function isFoodRecordFavorite(item) {
 }
 
 async function toggleFoodRecordFavorite(id) {
+  if (!foodDayGuard.canMutate()) return;
   const item = items.find(row => row.id === id);
   if (!item) return;
   const match = findMatchingLibraryFood(item);
@@ -1481,6 +1725,7 @@ function setupFoodBodyGestures() {
 }
 
 function editFoodQuantity(id) {
+  if (!foodDayGuard.canMutate()) return;
   const item = items.find(row => row.id === id);
   if (!item) return;
   const isGross = Number.isFinite(item.weighedGrams) && Number.isFinite(item.edibleFraction) && item.edibleUnitGrams > 0;
@@ -1563,15 +1808,18 @@ function editFoodQuantity(id) {
 function renderDay() {
   if (!root) return;
   renderFavoriteStrip();
+  const isDayLoading = foodDayGuard.isLoading();
+  const dayError = foodDayGuard.getError();
   const validIds = new Set(items.map(i => i.id));
   selectedFoodIds.forEach(id => { if (!validIds.has(id)) selectedFoodIds.delete(id); });
 
   const bulkBar = $('#f-bulk-bar', root);
   if (bulkBar) {
-    bulkBar.classList.toggle('hidden', items.length === 0);
-    $('#f-sel-all', root).checked = items.length > 0 && items.every(i => selectedFoodIds.has(i.id));
-    $('#f-sel-count', root).textContent = selectedFoodIds.size;
-    const hasSelection = selectedFoodIds.size > 0;
+    const showBulk = !isDayLoading && !dayError && items.length > 0;
+    bulkBar.classList.toggle('hidden', !showBulk);
+    $('#f-sel-all', root).checked = showBulk && items.every(i => selectedFoodIds.has(i.id));
+    $('#f-sel-count', root).textContent = showBulk ? selectedFoodIds.size : 0;
+    const hasSelection = showBulk && selectedFoodIds.size > 0;
     $('#f-bulk-move', root).disabled = !hasSelection;
     const bulkDelBtn = $('#f-bulk-del', root);
     if (bulkDelBtn) bulkDelBtn.disabled = !hasSelection;
@@ -1591,17 +1839,32 @@ function renderDay() {
   }
   const unmatchedAlert = $('#f-unmatched-meal-alert', root);
   if (unmatchedAlert) {
-    const unmatchedRows = items.filter(i => !activeMealNames.has(resolvedMeal(i)));
+    const unmatchedRows = !isDayLoading && !dayError ? items.filter(i => !activeMealNames.has(resolvedMeal(i))) : [];
     unmatchedAlert.classList.toggle('hidden', unmatchedRows.length === 0);
     if (unmatchedRows.length) {
       const unmatchedNames = [...new Set(unmatchedRows.map(resolvedMeal))];
       $('#f-unmatched-meal-text', root).innerHTML = `พบ <b>${unmatchedRows.length}</b> รายการในมื้อเก่า/มื้ออื่น ๆ (${esc(unmatchedNames.join(', '))}) ที่ไม่ตรงกับมื้อปัจจุบัน`;
     }
   }
-  $('#f-swipe-hint', root)?.classList.toggle('hidden', items.length === 0);
+  $('#f-swipe-hint', root)?.classList.toggle('hidden', isDayLoading || Boolean(dayError) || items.length === 0);
 
   const targets = getTargets();
   const presetsList = getPresets();
+  if (isDayLoading) {
+    body.setAttribute('aria-busy', 'true');
+    body.innerHTML = `<div class="rounded-2xl border border-slate-200 bg-slate-50/80 p-6 text-center text-slate-600 text-xs space-y-1.5" role="status" aria-live="polite">
+      <p class="font-semibold">กำลังโหลดรายการอาหารของวันที่เลือก…</p>
+      <p class="text-[11px] text-slate-500">ระบบซ่อนรายการวันก่อนหน้าเพื่อป้องกันข้อมูลแสดงคลาดเคลื่อน</p>
+    </div>`;
+  } else if (dayError) {
+    body.removeAttribute('aria-busy');
+    body.innerHTML = `<div class="rounded-2xl border border-rose-200 bg-rose-50/90 p-5 text-center text-rose-900 text-xs space-y-2.5" role="alert">
+      <p class="font-semibold">โหลดรายการอาหารไม่สำเร็จ</p>
+      <p class="text-rose-800">${esc(dayError)}</p>
+      <button type="button" id="f-day-retry" class="btn btn-soft btn-sm min-h-[44px]">ลองใหม่อีกครั้ง</button>
+    </div>`;
+  } else {
+    body.removeAttribute('aria-busy');
   body.innerHTML = items.length ? meals.map(meal => {
     const rows = items.filter(i => resolvedMeal(i) === meal);
     if (!rows.length) return '';
@@ -1690,6 +1953,7 @@ function renderDay() {
       </section>`;
   }).join('')
     : '<div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-6 text-center text-slate-500 text-xs">ยังไม่มีรายการอาหารในวันที่เลือก — เพิ่มจากฟอร์ม สแกนรูป หรือดึงจากคลังอาหารได้เลย</div>';
+  }
 
   body.querySelectorAll('[data-meal-sel]').forEach(chk => {
     const mealName = chk.dataset.mealSel;
@@ -1700,7 +1964,7 @@ function renderDay() {
 
   const sum = k => items.reduce((a, i) => a + num(i[k]), 0);
   const t = { cal: sum('calories'), p: sum('protein'), c: sum('carbs'), f: sum('fat'), sugar: sum('sugar'), na: sum('sodium') };
-  const hasItems = items.length > 0;
+  const hasItems = !isDayLoading && !dayError && items.length > 0;
   const jumpBtn = $('#f-jump-list', root);
   if (jumpBtn) {
     jumpBtn.classList.toggle('hidden', !hasItems);
@@ -1708,7 +1972,11 @@ function renderDay() {
   }
   const totalEl = $('#f-total', root);
   if (totalEl) {
-    if (hasItems) {
+    if (isDayLoading) {
+      totalEl.innerHTML = `<span>กำลังโหลด...</span>`;
+    } else if (dayError) {
+      totalEl.innerHTML = `<span>โหลดไม่สำเร็จ</span>`;
+    } else if (hasItems) {
       totalEl.innerHTML = `<b id="f-total-num">${Math.round(t.cal).toLocaleString()}</b><span> / ${targets.kcal.toLocaleString()} kcal</span>`;
       animateNumberTicker($('#f-total-num', root), Math.round(t.cal));
     } else {
@@ -1754,7 +2022,11 @@ function renderDay() {
     const label = date === today
       ? `วันนี้ · ${dtObj.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}`
       : dtObj.toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' });
-    dateSubEl.textContent = items.length ? `${label} · ${items.length} รายการ` : label;
+    dateSubEl.textContent = isDayLoading
+      ? `${label} · กำลังโหลด…`
+      : dayError
+        ? `${label} · โหลดไม่สำเร็จ`
+        : (items.length ? `${label} · ${items.length} รายการ` : label);
   }
   const wkNowBtn = $('#f-wk-now', root);
   if (wkNowBtn) {
@@ -1767,11 +2039,12 @@ function renderDay() {
     const prevScroll = stripEl.scrollLeft;
     const hadPills = stripEl.children.length > 0;
     const stripDays = buildWeekStripRange(today, date);
+    const historySummaryMap = getFoodHistoryDateSummary();
     stripEl.innerHTML = stripDays.map(m => {
       const active = m.date === date;
-      const summary = m.date === date && items.length
+      const summary = m.date === date && !isDayLoading && !dayError && items.length
         ? { count: items.length, calories: t.cal }
-        : foodHistoryDateSummary.get(m.date);
+        : historySummaryMap.get(m.date);
       const hasData = Boolean(summary && summary.count > 0);
       const tipText = hasData
         ? `${m.date} · ${summary.count} รายการ · ${Math.round(summary.calories)} kcal`
@@ -1792,11 +2065,15 @@ function renderDay() {
   const left = targets.kcal - t.cal;
   const remainEl = $('#f-remain', root);
   remainEl.className = `hx-hero-left tabular-nums${hasItems && left < 0 ? ' is-over' : ''}`;
-  remainEl.innerHTML = !hasItems
-    ? `เป้าหมาย ${targets.kcal.toLocaleString()} kcal · ยังไม่มีรายการ`
-    : left >= 0
-      ? `เหลืออีก ${Math.round(left).toLocaleString()} kcal`
-      : `เกินเป้า ${Math.round(-left).toLocaleString()} kcal`;
+  remainEl.innerHTML = isDayLoading
+    ? `เป้าหมาย ${targets.kcal.toLocaleString()} kcal · กำลังโหลดรายการ`
+    : dayError
+      ? `ไม่สามารถคำนวณยอดคงเหลือได้จนกว่าจะโหลดข้อมูลสำเร็จ`
+      : !hasItems
+        ? `เป้าหมาย ${targets.kcal.toLocaleString()} kcal · ยังไม่มีรายการ`
+        : left >= 0
+          ? `เหลืออีก ${Math.round(left).toLocaleString()} kcal`
+          : `เกินเป้า ${Math.round(-left).toLocaleString()} kcal`;
 
   const burned = state.workouts.filter(w => w.date === date).reduce((a, w) => a + (w.estKcal || 0), 0);
   const burnEl = $('#f-burn', root);
@@ -1879,6 +2156,7 @@ function openFoodSearchModal(initialQuery = '') {
 async function bulkMoveFoodMeal() {
   if (guardPreviewWrite('การย้ายมื้อหลายรายการ')) return;
   if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+  if (!foodDayGuard.canMutate()) return toast('กรุณารอให้ข้อมูลวันที่เลือกโหลดเสร็จก่อน', 'info');
   const targetSel = $('#f-bulk-meal', root);
   const mealId = targetSel.value;
   const meal = targetSel.selectedOptions[0]?.textContent || '';
@@ -1917,6 +2195,7 @@ async function bulkMoveFoodMeal() {
 async function bulkDeleteFoodLogs() {
   if (guardPreviewWrite('การลบรายการอาหารหลายรายการ')) return;
   if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+  if (!foodDayGuard.canMutate()) return toast('กรุณารอให้ข้อมูลวันที่เลือกโหลดเสร็จก่อน', 'info');
   const targets = items.filter(i => selectedFoodIds.has(i.id));
   if (!targets.length) return;
   const names = targets.slice(0, 5).map(i => `• ${foodLogName(i.name)} (${Math.round(num(i.calories))} kcal)`).join('\n');
@@ -1931,8 +2210,9 @@ async function bulkDeleteFoodLogs() {
   if (!ok) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  if (!isAuthEpochCurrent(epoch, uid)) return;
+  if (!isAuthEpochCurrent(epoch, uid) || !foodDayGuard.canMutate()) return;
   const delBtn = $('#f-bulk-del', root);
+  const targetDate = foodDayGuard.getActiveDate();
   await foodSubmitLock.run('bulk-delete-food', async () => {
     if (delBtn) {
       delBtn.disabled = true;
@@ -1944,8 +2224,8 @@ async function bulkDeleteFoodLogs() {
       await mutateFoodChunks(uid, ops, epoch);
       if (!isAuthEpochCurrent(epoch, uid)) return;
       targets.forEach(item => selectedFoodIds.delete(item.id));
-      invalidateFoodHistoryCache();
-      void ensureFoodHistoryLoaded($('#f-date', root)?.value || localDateStr(), { force: true });
+      invalidateFoodHistoryCache(targetDate);
+      void ensureFoodHistoryLoaded(targetDate || localDateStr(), { force: true });
       toast(`ลบ ${targets.length} รายการแล้ว (คลังอาหารไม่ถูกแตะต้อง)`);
       renderDay();
     } catch (err) {
@@ -2926,7 +3206,7 @@ function openQuickBulkFoodLog() {
         }
         if (!isAuthEpochCurrent(epoch, uid)) return;
 
-        invalidateFoodHistoryCache();
+        invalidateFoodHistoryCache(date);
         void ensureFoodHistoryLoaded(date, { force: true });
         if ($('#f-date', root) && $('#f-date', root).value !== date) {
           $('#f-date', root).value = date;

@@ -304,6 +304,7 @@
 .tm-badge-warning { background: var(--color-warning-bg); color: var(--color-warning-fg); }
 .tm-badge-error { background: var(--color-error-bg); color: var(--color-error-fg); }
 .tm-badge-info { background: var(--color-info-bg); color: var(--color-info-fg); }
+.tm-badge-neutral { background: var(--color-surface-subtle); color: var(--color-ink-secondary); border: 1px solid var(--color-border, #DCE5EF); }
 .tm-badge-dot {
   width: 0.4rem;
   height: 0.4rem;

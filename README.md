@@ -2,11 +2,11 @@
 
 เว็บแอปจัดการชีวิตและบันทึกสุขภาพส่วนตัว ครอบคลุมอาหาร การออกกำลังกาย รายรับ-รายจ่าย ประจำเดือน อาการและผิว น้ำหนักและสัดส่วน สัตว์เลี้ยงและผลตรวจ บันทึกแจ้งเตือน และของใช้ ซิงค์ข้อมูลส่วนตัวผ่าน Google Sign-in และ Firebase Firestore พร้อมใช้งานแบบ PWA
 
-- **เวอร์ชัน:** v8.2.1 (Emergency Hotfix)
+- **เวอร์ชัน:** v8.3.0 (Reliable Data + Better Daily Experience — ระหว่างตรวจรับก่อน release)
 - **เทคโนโลยี:** Vanilla JavaScript (ES modules), Vite, Tailwind CSS, Firebase Authentication/Firestore, Vitest และ Vite PWA/Workbox
 - **ใช้งานแอป:** https://puckwarin.github.io/track-me/
 - **คู่มือการใช้งาน (User Guide):** [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
-- **Release Notes (v8.2.1 Emergency Hotfix):** [docs/RELEASE_NOTES_V8.md](docs/RELEASE_NOTES_V8.md)
+- **Release Notes (v8.3.0):** [docs/RELEASE_NOTES_V8.md](docs/RELEASE_NOTES_V8.md)
 - **คู่มือการตั้งค่า (Setup Guide):** [docs/SETUP.md](docs/SETUP.md)
 - **สถาปัตยกรรม:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **โครงสร้างโปรเจกต์:** [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md)

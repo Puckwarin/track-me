@@ -64,8 +64,20 @@ export async function consumePendingSharedSlip() {
   }
 }
 
+export function computeEmvCoCrc16(payloadWithoutCrcValue) {
+  const s = String(payloadWithoutCrcValue || '');
+  let crc = 0xffff;
+  for (let i = 0; i < s.length; i += 1) {
+    crc ^= (s.charCodeAt(i) & 0xff) << 8;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 0x8000) ? (((crc << 1) ^ 0x1021) & 0xffff) : ((crc << 1) & 0xffff);
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
 export function parseEmvCoQrPayload(rawPayload) {
-  const empty = { valid: false, amount: null, merchant: '', ref: '', currency: '' };
+  const empty = { valid: false, amount: null, merchant: '', ref: '', currency: '', crcValid: null, invalidReason: '' };
   const s = String(rawPayload || '').trim();
   if (s.length < 16 || /^https?:\/\//i.test(s) || !/^\d{4}/.test(s)) return empty;
 
@@ -87,11 +99,30 @@ export function parseEmvCoQrPayload(rawPayload) {
   };
 
   const root = parseTlv(s);
-  if (!root || !root.has('00')) return empty;
+  if (!root || !root.has('00')) return { ...empty, invalidReason: 'malformed_tlv' };
+
+  // Verify EMVCo CRC-16/CCITT-FALSE when tag 63 is present at the tail
+  let crcValid = null;
+  if (root.has('63')) {
+    const crcTagVal = String(root.get('63') || '').toUpperCase();
+    const expectedTail = `6304${crcTagVal}`;
+    if (crcTagVal.length !== 4 || !/^[0-9A-F]{4}$/.test(crcTagVal) || !s.toUpperCase().endsWith(expectedTail)) {
+      return { ...empty, crcValid: false, invalidReason: 'crc_malformed' };
+    }
+    const computed = computeEmvCoCrc16(s.slice(0, s.length - 4));
+    crcValid = computed === crcTagVal;
+    if (!crcValid) {
+      return { ...empty, crcValid: false, invalidReason: 'crc_mismatch' };
+    }
+  }
 
   let amount = null;
+  const currency = String(root.get('53') || '');
   const rawAmt = root.get('54');
   if (rawAmt) {
+    if (!/^\d+(?:\.\d{1,2})?$/.test(rawAmt)) {
+      return { ...empty, crcValid, invalidReason: 'invalid_amount' };
+    }
     const n = Number(rawAmt);
     if (Number.isFinite(n) && n > 0 && n < 10000000) {
       amount = Math.round(n * 100) / 100;
@@ -121,7 +152,9 @@ export function parseEmvCoQrPayload(rawPayload) {
     amount,
     merchant: String(root.get('59') || '').trim().slice(0, 80),
     ref: String(ref || '').slice(0, 48),
-    currency: String(root.get('53') || '')
+    currency,
+    crcValid,
+    invalidReason: ''
   };
 }
 
@@ -184,7 +217,12 @@ export function computeContentBoundsFromRgba(rgba, width, height) {
 export function enhanceSlipImageData(imageData) {
   const { data, width, height } = imageData;
   const total = width * height;
-  if (!data || total <= 0) return { inverted: false, meanLum: 255 };
+  if (!data || total <= 0) {
+    return {
+      inverted: false, meanLum: 255, pLow: 255, pHigh: 255, span: 0,
+      isTooDark: false, isOverexposed: false, lowContrast: true, sharpnessScore: 0, isBlurry: true
+    };
+  }
 
   const gray = new Uint8Array(total);
   const hist = new Uint32Array(256);
@@ -220,8 +258,27 @@ export function enhanceSlipImageData(imageData) {
       break;
     }
   }
-  const span = Math.max(24, pHigh - pLow);
-  const isCleanDigitalLight = !inverted && meanLum >= 165 && pHigh >= 242 && pLow <= 75;
+  const span = Math.max(0, pHigh - pLow);
+  const normSpan = Math.max(24, span);
+  const isOverexposed = !inverted && meanLum >= 230 && pLow >= 140;
+  const lowContrast = span < 80;
+  const isCleanDigitalLight = !inverted && !isOverexposed && meanLum >= 165 && pHigh >= 242 && pLow <= 75;
+
+  // Lightweight sampled gradient-energy sharpness check to flag blurry photos before trusting OCR
+  let gradSum = 0;
+  let gradCount = 0;
+  const step = Math.max(1, Math.floor(Math.min(width, height) / 80));
+  for (let y = 1; y < height - 1; y += step) {
+    for (let x = 1; x < width - 1; x += step) {
+      const p = y * width + x;
+      const gx = Math.abs(gray[p + 1] - gray[p - 1]);
+      const gy = Math.abs(gray[p + width] - gray[p - width]);
+      gradSum += gx + gy;
+      gradCount += 1;
+    }
+  }
+  const sharpnessScore = gradCount ? Math.round((gradSum / gradCount) * 10) / 10 : 0;
+  const isBlurry = width >= 32 && height >= 32 && span >= 30 && sharpnessScore < 10;
 
   const stretched = new Uint8Array(total);
   if (isCleanDigitalLight) {
@@ -230,9 +287,18 @@ export function enhanceSlipImageData(imageData) {
       const g = gray[p];
       stretched[p] = g >= 208 ? 255 : Math.max(0, Math.min(255, Math.round((g / 208) * 242)));
     }
+  } else if (isOverexposed) {
+    // Overexposed/washed-out receipts: pull faint mid-high ink down for better contrast
+    const low = Math.max(0, pLow - 15);
+    const hi = Math.max(low + 24, pHigh);
+    for (let p = 0; p < total; p += 1) {
+      const rel = Math.max(0, Math.min(1, (gray[p] - low) / (hi - low)));
+      const gamma = Math.pow(rel, 1.35);
+      stretched[p] = Math.round(gamma * 255);
+    }
   } else {
     for (let p = 0; p < total; p += 1) {
-      let val = Math.round(((gray[p] - pLow) / span) * 255);
+      let val = Math.round(((gray[p] - pLow) / normSpan) * 255);
       if (val < 0) val = 0;
       else if (val > 255) val = 255;
       if (val >= 224) val = 255;
@@ -240,8 +306,8 @@ export function enhanceSlipImageData(imageData) {
     }
   }
 
-  // Light 3x3 unsharp-mask sharpen only on low-contrast camera/dim slips (avoid ringing on crisp digital fonts)
-  const applySharpen = !isCleanDigitalLight && span < 165;
+  // Light 3x3 unsharp-mask sharpen only on low-contrast camera/dim/overexposed slips (avoid ringing on crisp digital fonts)
+  const applySharpen = !isCleanDigitalLight && (span < 165 || isOverexposed);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const p = y * width + x;
@@ -263,7 +329,18 @@ export function enhanceSlipImageData(imageData) {
     }
   }
 
-  return { inverted, meanLum: Math.round(meanLum) };
+  return {
+    inverted,
+    meanLum: Math.round(meanLum),
+    pLow,
+    pHigh,
+    span,
+    isTooDark: inverted,
+    isOverexposed,
+    lowContrast,
+    sharpnessScore,
+    isBlurry
+  };
 }
 
 function estimateMicroSkewAngle(canvas) {
@@ -357,7 +434,7 @@ async function prepareSlipCanvas(file) {
     ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, workCanvas.width, workCanvas.height);
 
     const imgData = ctx.getImageData(0, 0, workCanvas.width, workCanvas.height);
-    enhanceSlipImageData(imgData);
+    const quality = enhanceSlipImageData(imgData);
     ctx.putImageData(imgData, 0, 0);
 
     const skewDeg = estimateMicroSkewAngle(workCanvas);
@@ -373,12 +450,12 @@ async function prepareSlipCanvas(file) {
       dCtx.drawImage(workCanvas, -workCanvas.width / 2, -workCanvas.height / 2);
       clearCanvas(workCanvas);
       workCanvas = null;
-      return deskewed;
+      return { canvas: deskewed, quality: { ...quality, skewDeg } };
     }
 
     const ready = workCanvas;
     workCanvas = null;
-    return ready;
+    return { canvas: ready, quality: { ...quality, skewDeg } };
   } finally {
     clearCanvas(rawCanvas);
     clearCanvas(workCanvas);
@@ -422,10 +499,10 @@ function scoreParsedSlip(parsed) {
   return s;
 }
 
-async function recognizeSlipWithRegions(worker, source, rawFile, qrResult) {
+async function recognizeSlipWithRegions(worker, source, rawFile, qrResult, imageQuality = null) {
   const fullRes = await worker.recognize(source || rawFile);
   const fullText = fullRes?.data?.text || '';
-  let bestParsed = parseSlipText(fullText, { qr: qrResult });
+  let bestParsed = parseSlipText(fullText, { qr: qrResult, imageQuality });
   let bestText = fullText;
   let bestScore = scoreParsedSlip(bestParsed);
 
@@ -474,7 +551,7 @@ async function recognizeSlipWithRegions(worker, source, rawFile, qrResult) {
     const regionsCombined = regionTexts.join('\n');
     const mergedText = [fullText, regionsCombined].filter(Boolean).join('\n');
     for (const candidateText of [regionsCombined, mergedText]) {
-      const candidateParsed = parseSlipText(candidateText, { qr: qrResult });
+      const candidateParsed = parseSlipText(candidateText, { qr: qrResult, imageQuality });
       const candidateScore = scoreParsedSlip(candidateParsed);
       if (candidateScore > bestScore) {
         bestScore = candidateScore;
@@ -499,8 +576,11 @@ export async function ocrSlipInBrowser(file, onProgress = () => {}) {
   let worker = null;
   try {
     onProgress('อัปโหลด 1 รูป · กำลังเตรียมภาพสลิป 1/1 (0%)…', { status: 'busy', current: 1, total: 1, percent: 0 });
+    let imageQuality = null;
     try {
-      canvas = await prepareSlipCanvas(file);
+      const prepared = await prepareSlipCanvas(file);
+      canvas = prepared?.canvas || prepared || null;
+      imageQuality = prepared?.quality || null;
     } catch {
       canvas = null;
     }
@@ -518,7 +598,7 @@ export async function ocrSlipInBrowser(file, onProgress = () => {}) {
       }
     });
 
-    const { text, parsed } = await recognizeSlipWithRegions(worker, canvas, file, qrResult);
+    const { text, parsed } = await recognizeSlipWithRegions(worker, canvas, file, qrResult, imageQuality);
     onProgress('✓ อ่านสลิปครบ 1/1 รูป (100%)', { status: 'ok', current: 1, total: 1, percent: 100 });
     return { text, parsed };
   } finally {
@@ -565,9 +645,16 @@ export async function ocrMultipleSlipsInBrowser(files, onProgress = () => {}) {
         percent: basePct
       });
       try {
-        try { canvas = await prepareSlipCanvas(file); } catch { canvas = null; }
+        let imageQuality = null;
+        try {
+          const prepared = await prepareSlipCanvas(file);
+          canvas = prepared?.canvas || prepared || null;
+          imageQuality = prepared?.quality || null;
+        } catch {
+          canvas = null;
+        }
         const qrResult = await tryDecodeSlipQr(canvas || file);
-        const { parsed } = await recognizeSlipWithRegions(worker, canvas, file, qrResult);
+        const { parsed } = await recognizeSlipWithRegions(worker, canvas, file, qrResult, imageQuality);
         results.push({ fileName: file.name, parsed, error: null });
       } catch (err) {
         results.push({ fileName: file.name, parsed: null, error: err?.message || 'อ่านสลิปไม่สำเร็จ' });
@@ -674,14 +761,19 @@ function extractTransactionRef(lines) {
 }
 
 function extractAmount(lines, qrResult = null) {
-  const ignoreLine = /ค่าธรรมเนียม|\bfee\b|ยอดคงเหลือ|\bbalance\b|เลขที่รายการ|เลขที่อ้างอิง|เลขอ้างอิง|รหัสอ้างอิง|เลขที่\b|อ้างอิง|\bref\b|รหัส|tax\s*id|ประจำตัวผู้เสียภาษี|สาขาที่|qty|จำนวนชิ้น|จำนวนรายการ|โทร|\btel\b|\bphone\b|\bpromptpay\s*id\b/i;
-  const preferLine = /จำนวนเงิน|จำนวน|ยอดเงิน|ยอดโอน|ยอดชำระ|ชำระเงิน|โอนเงิน|รวมทั้งสิ้น|amount|total|paid|บาท|thb|฿/i;
+  const ignoreLine = /ค่าธรรมเนียม|\bfee\b|ยอดคงเหลือ|\bbalance\b|เงินทอน|\bchange\b|รับเงิน|เงินสด|cash\s*tender|ส่วนลด|\bdiscount\b|ก่อนหักส่วนลด|\bsubtotal\b|เลขที่รายการ|เลขที่อ้างอิง|เลขอ้างอิง|รหัสอ้างอิง|เลขที่\b|อ้างอิง|\bref\b|รหัส|tax\s*id|ประจำตัวผู้เสียภาษี|สาขาที่|qty|จำนวนชิ้น|จำนวนรายการ|โทร|\btel\b|\bphone\b|\bpromptpay\s*id\b/i;
+  const preferLine = /รวมทั้งสิ้น|grand\s*total|net\s*total|จำนวนเงินสุทธิ|ยอดชำระ|จำนวนเงิน|จำนวน|ยอดเงิน|ยอดโอน|ชำระเงิน|โอนเงิน|amount|total|paid|บาท|thb|฿/i;
+  const strongTotalLine = /รวมทั้งสิ้น|grand\s*total|net\s*total|จำนวนเงินสุทธิ|ยอดชำระ|ยอดโอน|จำนวนเงิน/i;
+  const standaloneMoneyLine = /^(?:฿|THB)?\s*[\dOo|lI]{1,3}(?:,[\dOo|lI]{3})*(?:\s*\.\s*[\dOo|lI]{2})\s*(?:บาท|THB)?$/i;
 
   const candidates = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (ignoreLine.test(line)) continue;
+    // Skip standalone amount immediately continuing an ignored label (e.g., "ค่าธรรมเนียม\n0.00" or "เงินทอน\n50.00")
+    if (i > 0 && ignoreLine.test(lines[i - 1]) && standaloneMoneyLine.test(line.trim())) continue;
     const hasPrefer = preferLine.test(line);
+    const hasStrongTotal = strongTotalLine.test(line);
     const hasCurrency = /บาท|thb|฿/i.test(line);
     // รองรับรูปแบบ 1,250.50, ฿1,250.50, 120 . 50, THB450.00 และ OCR ที่เพี้ยนเลข 0/1
     const normalizedLine = line.replace(/(?:฿|THB)\s*(?=[\dOo|lI])/gi, '฿ ');
@@ -692,6 +784,7 @@ function extractAmount(lines, qrResult = null) {
       if (val !== null && val > 0) {
         let score = 1;
         if (hasPrefer) score += 5;
+        if (hasStrongTotal) score += 2;
         if (hasCurrency) score += 3;
         if (/\.\s*[\dOo|lI]{2}$/.test(m[1])) score += 2;
         if (!hasPrefer && i > 0 && preferLine.test(lines[i - 1]) && !ignoreLine.test(lines[i - 1])) score += 3;
@@ -702,7 +795,7 @@ function extractAmount(lines, qrResult = null) {
 
   // Fallback for integer amounts directly next to explicit currency/amount labels
   if (!candidates.length) {
-    const joined = lines.join('\n');
+    const joined = lines.filter((l, idx) => !ignoreLine.test(l) && !(idx > 0 && ignoreLine.test(lines[idx - 1]) && standaloneMoneyLine.test(l.trim()))).join('\n');
     const fb = joined.match(/(?:จำนวน(?:เงิน)?|ยอดเงิน|ยอดโอน|ยอดชำระ|amount|total)[^\d\n]{0,20}(\d{1,7}(?:,\d{3})*(?:\.\d{1,2})?)/i);
     if (fb) {
       const val = parseMoneyToken(fb[1]);
@@ -729,7 +822,10 @@ function extractAmount(lines, qrResult = null) {
       }
     }
     const distinctAlt = candidates.find(c => c.val !== best.val && best.score - c.score <= 2);
-    const amountConfidence = qrMatched || (best.score >= 8 && !distinctAlt) ? 'high' : 'low';
+    // CRITICAL: Never mark amountConfidence 'high' if QR amount conflicts with OCR amount
+    const amountConfidence = qrMismatch
+      ? 'low'
+      : (qrMatched || (best.score >= 8 && !distinctAlt) ? 'high' : 'low');
     return {
       amount: best.val,
       amountConfidence,
@@ -1091,7 +1187,9 @@ function extractNote(rawLines) {
 }
 
 export function parseSlipText(rawText, options = {}) {
-  const qr = options?.qr?.valid ? options.qr : null;
+  const rawQr = options?.qr || null;
+  const qr = rawQr?.valid ? rawQr : null;
+  const imageQuality = options?.imageQuality || null;
   const lines = String(rawText || '')
     .split(/\r?\n/)
     .map(l => normalizeThaiText(l).trim())
@@ -1099,6 +1197,7 @@ export function parseSlipText(rawText, options = {}) {
 
   const fee = extractFee(lines);
   const ocrRef = extractTransactionRef(lines);
+  const qrRefMismatch = Boolean(ocrRef && qr?.ref && ocrRef.toUpperCase() !== qr.ref.toUpperCase());
   const transactionRef = ocrRef || qr?.ref || '';
   const amountInfo = extractAmount(lines, qr);
   const amount = amountInfo.amount;
@@ -1129,20 +1228,66 @@ export function parseSlipText(rawText, options = {}) {
   }
 
   const warnings = [];
+  const reviewReasons = [];
+  if (rawQr && !rawQr.valid && rawQr.invalidReason === 'crc_mismatch') {
+    warnings.push('QR บนสลิปมี checksum ไม่ถูกต้อง — ระบบไม่นำยอดจาก QR มาใช้ยืนยัน กรุณาตรวจสอบตัวเลขเอง');
+    reviewReasons.push('qr_crc_invalid');
+  }
+  if (qr?.currency && qr.currency !== '764') {
+    warnings.push(`พบสกุลเงินใน QR ไม่ใช่ THB (รหัส ${qr.currency}) กรุณาตรวจสอบยอดเงิน`);
+    reviewReasons.push('qr_non_thb');
+  }
+  if (imageQuality?.isBlurry) {
+    warnings.push('ภาพอาจเบลอหรือความคมชัดต่ำ — กรุณาตรวจสอบยอดเงินและวันที่ก่อนบันทึก');
+    reviewReasons.push('image_blurry');
+  }
+  if (imageQuality?.isOverexposed) {
+    warnings.push('ภาพสว่างเกินไปบางส่วน — กรุณาตรวจสอบตัวเลขที่อ่านได้');
+    reviewReasons.push('image_overexposed');
+  } else if (imageQuality?.lowContrast) {
+    warnings.push('ภาพมีคอนทราสต์ต่ำ — กรุณาตรวจสอบความถูกต้องก่อนบันทึก');
+    reviewReasons.push('image_low_contrast');
+  }
+
   if (amount === null && amountInfo.qrAmount !== null) {
     warnings.push(`ไม่พบตัวเลขยอดเงินจากข้อความ แต่พบยอด ${amountInfo.qrAmount.toFixed(2)} บาท จาก QR — กรุณาตรวจสอบก่อนกรอก`);
+    reviewReasons.push('amount_missing_ocr');
   } else if (amount === null) {
     warnings.push('ไม่พบยอดเงินที่ชัดเจน กรุณากรอกด้วยตนเอง');
+    reviewReasons.push('amount_missing');
   } else if (amountInfo.qrMismatch) {
     warnings.push(`ยอดเงินที่อ่านได้ (${amount}) ไม่ตรงกับยอดใน QR (${amountInfo.qrAmount}) กรุณาตรวจสอบ`);
+    reviewReasons.push('amount_qr_mismatch');
   } else if (amountInfo.ambiguous) {
     warnings.push('พบตัวเลขหลายยอดใกล้เคียงกัน กรุณาตรวจสอบยอดเงิน');
+    reviewReasons.push('amount_ambiguous');
   } else if (amountInfo.amountConfidence === 'low') {
     warnings.push('ความมั่นใจของยอดเงินต่ำ กรุณาตรวจสอบอีกครั้ง');
+    reviewReasons.push('amount_low_confidence');
   }
-  if (!detectedDate) warnings.push('ไม่พบวันที่บนสลิป (แสดงวันที่วันนี้ให้ชั่วคราว)');
+  if (qrRefMismatch) {
+    warnings.push('เลขอ้างอิงจากข้อความไม่ตรงกับ QR — กรุณาตรวจสอบรายการ');
+    reviewReasons.push('ref_qr_mismatch');
+  }
+  if (!detectedDate) {
+    warnings.push('ไม่พบวันที่บนสลิป (แสดงวันที่วันนี้ให้ชั่วคราว)');
+    reviewReasons.push('date_missing');
+  }
   if (!detectedTime) warnings.push('ไม่พบเวลาบนสลิป (แสดงเวลาปัจจุบันให้ชั่วคราว)');
-  if (!merchant) warnings.push('ไม่พบชื่อร้านค้า/ผู้รับเงิน');
+  if (!merchant) {
+    warnings.push('ไม่พบชื่อร้านค้า/ผู้รับเงิน');
+    reviewReasons.push('merchant_missing');
+  }
+
+  const qualityDegraded = Boolean(imageQuality?.isBlurry || imageQuality?.isOverexposed || imageQuality?.lowContrast);
+  const overall = amountInfo.amountConfidence === 'high'
+    && detectedDate
+    && merchant
+    && !amountInfo.qrMismatch
+    && !qrRefMismatch
+    && !qualityDegraded
+    ? 'high'
+    : (amount !== null ? 'low' : 'none');
 
   const confidence = {
     amount: amountInfo.amountConfidence,
@@ -1153,9 +1298,9 @@ export function parseSlipText(rawText, options = {}) {
     note: note ? 'high' : 'none',
     bank: parties.bank ? 'high' : 'none',
     fee: fee !== null ? 'high' : 'none',
-    transactionRef: transactionRef ? 'high' : 'none',
+    transactionRef: qrRefMismatch ? 'low' : (transactionRef ? 'high' : 'none'),
     category: categorySource === 'note' || categorySource === 'merchant' ? 'high' : (categorySource === 'text' ? 'low' : 'none'),
-    overall: amountInfo.amountConfidence === 'high' && detectedDate && merchant ? 'high' : (amount !== null ? 'low' : 'none')
+    overall
   };
 
   return {
@@ -1163,6 +1308,8 @@ export function parseSlipText(rawText, options = {}) {
     amountCandidates: amountInfo.candidates,
     qrAmount: amountInfo.qrAmount,
     qrMatched: amountInfo.qrMatched,
+    qrMismatch: amountInfo.qrMismatch,
+    qrRefMismatch,
     fee,
     transactionRef,
     bank: parties.bank,
@@ -1180,6 +1327,9 @@ export function parseSlipText(rawText, options = {}) {
     note,
     category,
     confidence,
+    imageQuality,
+    needsReview: overall !== 'high' || reviewReasons.length > 0,
+    reviewReasons,
     warnings,
     rawText: lines.join('\n').slice(0, 1200)
   };

@@ -1,9 +1,37 @@
-# Release Notes — Track Me v8.2.1 (Emergency Hotfix)
+# Release Notes — Track Me v8.3.0 (Reliable Data + Better Daily Experience)
 
-- **รุ่นฐาน:** `v8.2.0` (`a2ed78639fa890385fbacbc209f7bb67b82d95b8` — หมายเหตุ: Workspace นี้ไม่มี `.git` จึงไม่สามารถแยก branch/ตรวจ SHA จากเครื่องมือนี้ได้)
-- **ขอบเขต:** Emergency Hotfix เฉพาะ WP1–WP8 ของ **`v8.2.1`** เท่านั้น (ไม่เปลี่ยน Firestore Rules, Schema หรือโครงสร้างข้อมูลเดิม)
+- **รุ่นฐาน:** `v8.2.1` (`41107dbff75b8520cd243d57174b0ec6c9ca439c`)
+- **Branch เป้าหมาย:** `feature/v8.3.0-reliable-data-daily-experience`
+- **สถานะ:** **ยังไม่ push, merge หรือ deploy** (รอตรวจรับก่อนส่งขึ้น GitHub; ไม่เปลี่ยน Firestore Rules, Schema หรือ Production Data)
 
 ---
+
+## V8.3.0 Summary
+
+### Features & UX/UI Improvements
+- **WP1 — Food Monthly Calendar:** เพิ่มปุ่ม `ปฏิทิน` (`#f-open-cal`) และ Modal ปฏิทินอาหารรายเดือน ใช้ดีไซน์เดียวกับ Home/Exercise รองรับเปลี่ยนเดือน/ปี, ปีอธิกสุรทิน, ปุ่ม `วันนี้`, สถิติรายเดือน, ดูตัวอย่างอาหารในวันที่เลือก และกระโดดไปยังวันนั้นได้ทันที
+- **WP5–WP7 — Settings & Navigation Polish:** เพิ่มป้ายขอบเขต **`บัญชีนี้`** / **`อุปกรณ์นี้`** ด้วย design tokens กลาง (`.tm-badge-neutral`, `.tm-badge-info`) ในหน้า Settings และปรับข้อความคำอธิบาย Bottom Nav ให้ตรงกับโครงสร้างปัจจุบัน (4 เมนู + ปุ่ม `+`) พร้อมคงพฤติกรรม `วันนี้` และ week navigation ที่สอดคล้องกันทั้ง Home, Food และ Exercise
+
+### Bug Fixes & Reliability Improvements
+- **WP2 — Food History Request Race:** เพิ่ม `createFoodHistoryController` (`src/foodHistoryState.js`) แยก in-flight request ตาม session/range, รวม coverage ranges, และกัน stale response หลัง `force` refresh หรือเปลี่ยนบัญชี
+- **WP3 — Stale Food Items Guard:** เพิ่ม `createFoodDayGuard` ล้างรายการวันเก่าทันทีเมื่อเปลี่ยนวัน, ตรวจ `UID + Auth Epoch + reqSeq + activeDate` ก่อนนำ snapshot มาใช้, บล็อกการแก้ไข/ลบ/bulk action ระหว่างโหลดหรือ error และแยกสถานะ **กำลังโหลด / โหลดไม่สำเร็จ+ลองใหม่ / ว่าง** ชัดเจน
+- **WP4 — Slip OCR Enhancement:** เพิ่ม EMVCo CRC-16 validation, ตรวจภาพมืด/สว่างเกิน/เบลอ/คอนทราสต์ต่ำ, กรองบรรทัดใบเสร็จที่ไม่ใช่ยอดสุทธิและบรรทัดต่อท้ายค่าธรรมเนียม, บังคับ `needsReview` เมื่อ QR ขัดแย้งกับ OCR หรือคุณภาพภาพต่ำ และแสดงป้ายเตือนชัดเจนใน Modal ยืนยันสลิป
+- **WP9 & WP11 — Offline/Sync & Error States:** เพิ่ม `onError` ใน `watch()`/`watchFoodRecords()` และล้าง transient network error อัตโนมัติเมื่อกลับมาออนไลน์ โดยคง auth/permission error ไว้
+
+### Testing (ผลจริงในเครื่องนี้)
+- Targeted unit & regression tests **13 ไฟล์ / 106 เทสต์ ผ่านทั้งหมด** (รวม WP1–WP3 `src/foodHistoryState.test.js` 9/9, WP4 synthetic OCR E2E corpus `src/slipOcr.test.js` 13/13 — ความแม่นยำ field-level **24/24 (100%)**, false-acceptance **0%**)
+- Lockfile check (`npm run lock:check`): ผ่าน (`1236 entries`)
+- Privacy check: ไม่มี `IMG_1863_0cf8e204.png` ใน `public/` หรือ `dist/`
+- **ข้อจำกัดการทดสอบ:** Firestore Emulator tests (`src/firestoreRules.test.js`, `src/persistenceIntegration.test.js`) ยังไม่ได้รันในรอบนี้เนื่องจากเครื่องนี้ไม่มี Java 21
+
+### Known Limitations
+- การทดสอบ Slip OCR วัดจากชุดทดสอบ synthetic/redacted text และ synthetic pixel buffers (ไม่ได้ทดสอบกับภาพถ่ายสลิปจริงผ่าน Tesseract WASM ใน headless browser)
+- ข้อมูลอาหารบน Production Firestore และข้อมูลตัวอย่างเดิมใน `src/slipOcr.test.js:42,57,73,74,87` ยังคงเป็นรายการติดตามจาก V8.2.1
+- ยังไม่มีการ commit, push, merge หรือ deploy จากสภาพแวดล้อมนี้
+
+---
+
+## ประวัติรุ่นก่อนหน้า (v8.2.1 Emergency Hotfix)
 
 ## V8.2.1 — Emergency Hotfix Notes
 

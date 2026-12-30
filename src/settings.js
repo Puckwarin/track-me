@@ -86,7 +86,10 @@ export function mountSettings(el) {
     </div>
 
     <div class="card space-y-3">
-      <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('lock', { size: 18, className: 'text-brand' })}<span>ล็อกแอปด้วย PIN</span></h3>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('lock', { size: 18, className: 'text-brand' })}<span>ล็อกแอปด้วย PIN</span></h3>
+        <span class="tm-badge tm-badge-neutral">อุปกรณ์นี้</span>
+      </div>
       <p class="tm-helper">ใช้ PIN 4 หลักล็อกหน้าจอเมื่อให้คนอื่นยืมมือถือ · PIN เก็บเฉพาะอุปกรณ์นี้ และไม่ได้เข้ารหัสข้อมูลในบัญชี</p>
       <div class="grid grid-cols-2 gap-2"><input id="st-pin" type="password" inputmode="numeric" maxlength="4" class="input min-h-[44px] text-center tracking-[.4em]" aria-label="PIN 4 หลัก" placeholder="PIN 4 หลัก"><input id="st-pin-confirm" type="password" inputmode="numeric" maxlength="4" class="input min-h-[44px] text-center tracking-[.4em]" aria-label="ยืนยัน PIN 4 หลัก" placeholder="ยืนยัน PIN"></div>
       <div class="flex flex-wrap gap-2"><button id="st-pin-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} ตั้ง / เปลี่ยน PIN</button><button id="st-lock-now" class="btn btn-soft">${iconSvg('lock', { size: 15 })} ล็อกตอนนี้</button><button id="st-pin-remove" class="btn btn-ghost">${iconSvg('close', { size: 15 })} ปิด PIN</button></div>
@@ -110,6 +113,7 @@ export function mountSettings(el) {
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h3 id="st-profile-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('target', { size: 18, className: 'text-brand' })}<span>เป้าหมายพลังงาน &amp; มื้ออาหาร</span></h3>
+            <span class="tm-badge tm-badge-info">บัญชีนี้</span>
             <span id="st-profile-summary" class="tm-badge tm-badge-info"></span>
           </div>
           <p class="tm-helper mt-0.5">คำนวณ BMI / BMR / TDEE และกำหนดมื้ออาหารของฉัน</p>
@@ -124,6 +128,7 @@ export function mountSettings(el) {
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h3 id="st-home-widget-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('compass', { size: 18, className: 'text-brand' })}<span>ปรับแต่งหน้าแรก เมนู และทางลัด</span></h3>
+            <span class="tm-badge tm-badge-neutral">อุปกรณ์นี้</span>
             <span id="st-home-nav-summary" class="tm-badge tm-badge-info"></span>
           </div>
           <p class="tm-helper mt-1">จัดการการ์ดหน้าแรก แถบเมนูด้านล่าง เมนูเพิ่มเติม และทางลัดในหน้าเดียว</p>
@@ -137,7 +142,7 @@ export function mountSettings(el) {
           <section class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5" aria-labelledby="st-nav-bottom-title">
             <div>
               <h4 id="st-nav-bottom-title" class="text-sm font-semibold text-slate-700">ตัวอย่าง &amp; แถบเมนูด้านล่าง (มือถือ)</h4>
-              <p class="tm-helper">เลือกสูงสุด 4 เมนู และลากสลับลำดับได้ · ปุ่มบันทึกด่วน (+) และ “เพิ่มเติม” เป็นช่องคงที่</p>
+              <p class="tm-helper">เลือกสูงสุด 4 เมนู และลากสลับลำดับได้ · ปุ่มบันทึกด่วน (+) อยู่ตรงกลางแบบคงที่</p>
             </div>
             <div id="st-nav-bottom-preview" class="nav-preview-bar" aria-label="ตัวอย่างแถบเมนูด้านล่าง"></div>
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -206,6 +211,7 @@ export function mountSettings(el) {
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h3 id="st-push-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('notifications', { size: 18, className: 'text-brand' })}<span>การแจ้งเตือน</span></h3>
+            <span class="tm-badge tm-badge-neutral">บัญชีนี้ + อุปกรณ์นี้</span>
             <span id="st-push-summary" class="tm-badge tm-badge-info"></span>
           </div>
           <p class="tm-helper mt-0.5">ตั้งค่าสิทธิ์ ช่องทาง เวลารายวัน ล้างแจ้งเตือนค้าง และจัดการอุปกรณ์ Push</p>
@@ -314,7 +320,8 @@ export function mountSettings(el) {
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h3 id="st-backup-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('archive', { size: 18, className: 'text-brand' })}<span>สำรอง &amp; กู้คืนข้อมูล</span></h3>
-            <span class="tm-badge tm-badge-info">JSON · ไม่รวมคีย์/Push Token</span>
+            <span class="tm-badge tm-badge-info">บัญชีนี้</span>
+            <span class="tm-badge tm-badge-neutral">JSON · ไม่รวมคีย์/Push Token</span>
           </div>
           <p class="tm-helper mt-0.5">ส่งออกข้อมูลทั้งบัญชีเป็นไฟล์ JSON หรือนำเข้าจากไฟล์สำรอง</p>
         </div>
@@ -328,6 +335,7 @@ export function mountSettings(el) {
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h3 id="st-keys-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('key', { size: 18, className: 'text-brand' })}<span>คีย์เชื่อมต่อ (ตัวเลือก)</span></h3>
+            <span class="tm-badge tm-badge-neutral">อุปกรณ์นี้</span>
             <span id="st-keys-summary" class="tm-badge tm-badge-info tabular-nums"></span>
           </div>
           <p class="tm-helper mt-0.5">จัดคีย์ที่นี่เป็นหมวดเดียวกัน · เก็บเฉพาะเบราว์เซอร์อุปกรณ์นี้ ไม่ซิงค์และไม่อยู่ในไฟล์สำรอง</p>
@@ -357,6 +365,7 @@ export function mountSettings(el) {
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h3 id="st-sync-log-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('cycle', { size: 18, className: 'text-brand' })}<span>ประวัติการซิงค์ข้อมูล (Sync Log)</span></h3>
+            <span class="tm-badge tm-badge-neutral">อุปกรณ์นี้</span>
             <span id="st-sync-summary" class="tm-badge tm-badge-info tabular-nums"></span>
           </div>
           <p class="tm-helper mt-0.5">ตรวจสอบประวัติการซิงค์สำเร็จ/ล้มเหลวและสถานะเครือข่าย เพื่อช่วยวินิจฉัยปัญหาการเชื่อมต่อ (เก็บเฉพาะอุปกรณ์นี้)</p>

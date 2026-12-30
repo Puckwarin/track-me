@@ -200,7 +200,7 @@ function loadOnSnapshot() {
   return onSnapshotPromise;
 }
 
-export function watch(key, q, cb) {
+export function watch(key, q, cb, onError = null) {
   if (unsubs.has(key)) unsubs.get(key)();   // เปลี่ยน query ของ key เดิม (เช่น เปลี่ยนวันที่) ให้เลิกฟังอันเก่าก่อน
   let active = true;
   let unsubscribe;
@@ -223,10 +223,14 @@ export function watch(key, q, cb) {
       }, err => {
         if (!isCurrent()) { cancel(); return; }
         onSyncError(err, key);
+        if (typeof onError === 'function') onError(err);
       });
     })
     .catch(err => {
-      if (isCurrent()) onSyncError(err, key);
+      if (isCurrent()) {
+        onSyncError(err, key);
+        if (typeof onError === 'function') onError(err);
+      }
     });
   return cancel;
 }
@@ -343,6 +347,10 @@ export function renderSyncStatus() {
 }
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('online', () => {
+    const errText = String(syncState.error || '').toLowerCase();
+    if (errText && /offline|unavailable|network|deadline-exceeded|aborted/.test(errText)) {
+      syncState.error = null;
+    }
     if (!isPreviewMode()) {
       appendSyncLog({
         status: 'success',

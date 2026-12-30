@@ -1856,8 +1856,16 @@ function renderSlipMetaBadges(parsed) {
   }
   if (parsed.qrMatched) {
     items.push('<span class="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">✓ ยอดตรงกับ QR</span>');
+  } else if (parsed.qrMismatch && parsed.qrAmount != null && Number.isFinite(Number(parsed.qrAmount))) {
+    items.push(`<span class="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-800 font-semibold">! ยอดไม่ตรง QR (${fmtMoney(parsed.qrAmount)} ฿)</span>`);
   } else if (parsed.qrAmount != null && Number.isFinite(Number(parsed.qrAmount))) {
     items.push(`<span class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-semibold">QR ${fmtMoney(parsed.qrAmount)} ฿</span>`);
+  }
+  if (parsed.qrRefMismatch) {
+    items.push('<span class="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-800 font-semibold">! Ref ไม่ตรง QR</span>');
+  }
+  if (parsed.needsReview) {
+    items.push('<span class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-amber-900 font-semibold">ต้องตรวจสอบก่อนบันทึก</span>');
   }
   return items.length ? `<div class="flex flex-wrap gap-1.5 text-[11px] mb-2">${items.join('')}</div>` : '';
 }
@@ -2020,9 +2028,11 @@ export function openSlipConfirmModal(rawParsed) {
       ประมวลผล OCR บนเครื่องของคุณเท่านั้น และล้างรูปภาพออกจากหน่วยความจำแล้ว — บันทึกเฉพาะข้อความ/ตัวเลขเป็น <b>รายจ่าย (Expense)</b>
     </p>
     ${renderSlipMetaBadges(parsed)}
-    ${Array.isArray(parsed.warnings) && parsed.warnings.length ? `<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 mb-3 text-xs text-amber-800 space-y-0.5">
-      <p class="font-semibold">จุดที่ควรตรวจสอบก่อนบันทึก:</p>
-      ${parsed.warnings.map(w => `<p>• ${esc(w)}</p>`).join('')}
+    ${(parsed.needsReview || (Array.isArray(parsed.warnings) && parsed.warnings.length)) ? `<div class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 mb-3 text-xs text-amber-950 space-y-0.5" role="alert">
+      <p class="font-semibold">${parsed.qrMismatch || parsed.qrRefMismatch ? 'พบข้อมูลขัดแย้งระหว่างข้อความกับ QR — กรุณาตรวจสอบก่อนบันทึก:' : 'จุดที่ควรตรวจสอบก่อนบันทึก:'}</p>
+      ${Array.isArray(parsed.warnings) && parsed.warnings.length
+        ? parsed.warnings.map(w => `<p>• ${esc(w)}</p>`).join('')
+        : '<p>• ความมั่นใจของข้อมูลบางช่องต่ำ กรุณาตรวจสอบก่อนกดยืนยัน</p>'}
     </div>` : ''}
     <div class="space-y-3">
       <div class="grid grid-cols-2 gap-2.5">
