@@ -1,17 +1,35 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DAILY_ENCOURAGEMENTS, HOME_WIDGET_DEFS, HOME_WIDGET_IDS, dailyEncouragementForDate, getHomeWidgetConfig, saveHomeWidgetConfig } from './home.js';
+import {
+  DAILY_ENCOURAGEMENTS,
+  HOME_WIDGET_DEFS,
+  HOME_WIDGET_IDS,
+  buildHomeDayEntries,
+  dailyEncouragementForDate,
+  getHomeWidgetConfig,
+  saveHomeWidgetConfig
+} from './home.js';
 import { state } from './state.js';
 
 describe('home widget customization contract', () => {
   const originalHomeWidgets = state.homeWidgets;
   const originalProfile = state.profile;
   const originalUid = state.uid;
+  const originalPlanner = state.planner;
+  const originalWorkouts = state.workouts;
+  const originalPetCare = state.petCare;
+  const originalReplacements = state.replacements;
   let values;
 
   beforeEach(() => {
     state.homeWidgets = null;
     state.profile = null;
     state.uid = 'user-a';
+    state.planner = null;
+    state.workouts = [];
+    state.petCare = [];
+    state.replacements = [];
     values = new Map();
     vi.stubGlobal('localStorage', {
       getItem: key => values.get(key) ?? null,
@@ -24,14 +42,17 @@ describe('home widget customization contract', () => {
     state.homeWidgets = originalHomeWidgets;
     state.profile = originalProfile;
     state.uid = originalUid;
+    state.planner = originalPlanner;
+    state.workouts = originalWorkouts;
+    state.petCare = originalPetCare;
+    state.replacements = originalReplacements;
     vi.unstubAllGlobals();
   });
 
-  it('exposes stable widget IDs and definitions matching all slots', () => {
+  it('exposes stable widget IDs and definitions matching all slots (with Weekly Planner merged into Daily Overview)', () => {
     expect(HOME_WIDGET_IDS).toEqual([
       'shortcuts',
       'daily-overview',
-      'planner',
       'summary'
     ]);
     expect(HOME_WIDGET_DEFS.map(def => def.id)).toEqual(HOME_WIDGET_IDS);
@@ -44,10 +65,10 @@ describe('home widget customization contract', () => {
     expect(cfg.pinnedShortcuts).toEqual([]);
   });
 
-  it('applies custom order, hidden widgets, and pinnedShortcuts while discarding invalid IDs', () => {
+  it('applies custom order, hidden widgets, and pinnedShortcuts while discarding invalid or legacy planner IDs', () => {
     state.homeWidgets = {
-      order: ['daily-overview', 'unknown-widget', 'quick-access'],
-      hidden: ['planner'],
+      order: ['daily-overview', 'planner', 'unknown-widget', 'quick-access'],
+      hidden: ['planner', 'summary'],
       pinnedShortcuts: ['food', 'expense', '', null]
     };
 
@@ -55,17 +76,16 @@ describe('home widget customization contract', () => {
     expect(cfg.order).toEqual([
       'daily-overview',
       'shortcuts',
-      'planner',
       'summary'
     ]);
-    expect([...cfg.hidden]).toEqual(['planner']);
+    expect([...cfg.hidden]).toEqual(['summary']);
     expect(cfg.pinnedShortcuts).toEqual(['food', 'expense']);
   });
 
   it('reads from state.profile.homeWidgets or localStorage and survives malformed JSON', () => {
     state.profile = {
       homeWidgets: {
-        order: ['daily-overview', 'planner'],
+        order: ['daily-overview', 'summary'],
         hidden: ['daily-overview'],
         pinnedShortcuts: ['workout']
       }
@@ -88,13 +108,13 @@ describe('home widget customization contract', () => {
   it('stores widget preferences under the active account and sanitizes values', () => {
     expect(saveHomeWidgetConfig({
       order: ['daily-overview', 'daily-overview', 'invalid'],
-      hidden: ['planner', 'invalid'],
+      hidden: ['summary', 'planner', 'invalid'],
       pinnedShortcuts: ['food', 'food', 'invalid']
     })).toBe(true);
 
     expect(JSON.parse(values.get('trackme_home_widgets:v1:user-a'))).toEqual({
-      order: ['daily-overview', 'shortcuts', 'planner', 'summary'],
-      hidden: ['planner'],
+      order: ['daily-overview', 'shortcuts', 'summary'],
+      hidden: ['summary'],
       pinnedShortcuts: ['food']
     });
     state.uid = 'user-b';
@@ -102,25 +122,24 @@ describe('home widget customization contract', () => {
     expect(getHomeWidgetConfig().order).toEqual(HOME_WIDGET_IDS);
   });
 
-  it('preserves user custom order even when planner is moved before daily-overview', () => {
+  it('preserves user custom order even when summary is moved before daily-overview', () => {
     state.homeWidgets = {
-      order: ['planner', 'daily-overview', 'summary', 'shortcuts'],
+      order: ['summary', 'daily-overview', 'shortcuts'],
       hidden: [],
       pinnedShortcuts: []
     };
     expect(getHomeWidgetConfig().order).toEqual([
-      'planner',
-      'daily-overview',
       'summary',
+      'daily-overview',
       'shortcuts'
     ]);
   });
 
   it('does not read or save preferences without a signed-in account', () => {
     state.uid = null;
-    values.set('trackme_home_widgets', JSON.stringify({ hidden: ['planner'] }));
-    expect(getHomeWidgetConfig().hidden.has('planner')).toBe(false);
-    expect(saveHomeWidgetConfig({ hidden: ['planner'] })).toBe(false);
+    values.set('trackme_home_widgets', JSON.stringify({ hidden: ['summary'] }));
+    expect(getHomeWidgetConfig().hidden.has('summary')).toBe(false);
+    expect(saveHomeWidgetConfig({ hidden: ['summary'] })).toBe(false);
   });
 
   it('rotates daily encouragement deterministically by date with varied positive phrases', () => {
@@ -135,5 +154,37 @@ describe('home widget customization contract', () => {
       weekPhrases.push(dailyEncouragementForDate(`2026-11-${d}`));
     }
     expect(new Set(weekPhrases).size).toBeGreaterThanOrEqual(7);
+  });
+
+  it('integrates Weekly Planner controls directly into Daily Overview without static Firestore imports or separate #home-planner widget', () => {
+    state.planner = {
+      doneMap: { '2026-12-28': ['r-week'] },
+      routines: [
+        { id: 'r-week', title: 'ล้างจาน', days: [0], weekStart: '2026-12-28', icon: '🍽️' },
+        { id: 'r-other-week', title: 'ซักผ้า', days: [0], weekStart: '2026-12-21', icon: '🧺' },
+        { id: 'r-move', title: 'รดน้ำต้นไม้', days: [0], weekStart: '2026-12-28', icon: '🪴' },
+        { id: 'r-skip', title: 'งดวันนี้', days: [0], weekStart: '2026-12-28' }
+      ],
+      moves: [{ routineId: 'r-move', from: '2026-12-28', to: '2026-12-29' }],
+      skips: [{ routineId: 'r-skip', date: '2026-12-28' }]
+    };
+
+    const mon = buildHomeDayEntries('2026-12-28');
+    expect(mon.entries.map(e => e.id)).toEqual(['r-week']);
+    expect(mon.completed.map(e => e.id)).toEqual(['r-week']);
+
+    const tue = buildHomeDayEntries('2026-12-29');
+    expect(tue.entries.map(e => e.id)).toEqual(['r-move']);
+
+    const homeSrc = readFileSync(resolve(process.cwd(), 'src/home.js'), 'utf8');
+    expect(homeSrc).not.toContain('id="home-planner"');
+    expect(homeSrc).not.toContain('id="home-planner-open"');
+    expect(homeSrc).not.toMatch(/^\s*import\s+[^;]*from\s+['"]\.\/planner\.js['"]/m);
+    expect(homeSrc).not.toMatch(/^\s*import\s+[^;]*firestoreRecordStore['"]/m);
+    expect(homeSrc).toContain('data-home-task-add=');
+    expect(homeSrc).toContain('data-home-task-edit=');
+    expect(homeSrc).toContain('data-home-task-move=');
+    expect(homeSrc).toContain('data-home-task-del=');
+    expect(homeSrc).toContain("addEventListener('trackme:planner-change'");
   });
 });

@@ -593,7 +593,8 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
       const remSrc = readSrc('src/reminders.js');
       expect(remSrc).not.toContain('id="nt-notif-perm"');
       expect(remSrc).not.toContain('data-page-go="settings"');
-      expect(remSrc).toContain('esc(notifState)');
+      expect(remSrc).not.toContain('id="nt-device-clear-card"');
+      expect(readSrc('src/settings.js')).toContain('id="st-notif-perm-box"');
     });
 
     it('unifies <details>/<summary> and collapse button labels ("หุบ" / "กาง") and icons', () => {
@@ -603,7 +604,8 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
       expect(compactToggle).toContain('>กาง</span>');
 
       expect(readSrc('src/planner.js')).toContain('aria-label="หุบ Weekly Planner" title="หุบ"');
-      expect(readSrc('src/home.js')).toContain('aria-label="กาง Weekly Planner" title="กาง"');
+      expect(readSrc('src/home.js')).toContain('id="home-day-add-btn"');
+      expect(readSrc('src/home.js')).not.toContain('id="home-planner-open"');
       expect(readSrc('src/settings.js')).toContain("btn.setAttribute('aria-label', `${nextCollapsed ? 'กาง' : 'หุบ'}${baseLabel}`)");
       expect(readSrc('src/dashboard.js')).not.toContain('แตะเพื่อย่อ/ขยาย');
       expect(readSrc('src/dashboard.js')).toContain('detailsToggleHtml()');

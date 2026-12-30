@@ -716,11 +716,16 @@ export function mountWorkout(el) {
       </div>
 
       <div class="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5">${iconSvg('weekly', { size: 15, className: 'text-brand' })}<span>วางแผนรายสัปดาห์</span></span>
-          <div class="flex items-center gap-1.5 ml-auto shrink-0">
-            <button type="button" id="w-open-cal" class="chip bg-slate-100 text-slate-700 hover:bg-lav-soft hover:text-brand-dark text-xs min-h-[44px]" aria-label="ดูปฏิทินรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
+        <div class="hx-cal-header">
+          <div class="min-w-0 flex-1">
+            <h3 class="hx-day-title inline-flex items-center gap-1.5">${iconSvg('weekly', { size: 17, className: 'text-brand' })}<span>วางแผนรายสัปดาห์</span></h3>
+            <p id="w-plan-date-label" class="hx-day-subtitle"></p>
+          </div>
+          <div class="hx-cal-nav">
             ${weekNavBarHtml({ isToday: true, todayAttrs: 'id="w-wk-now"', showArrows: false })}
+            <button type="button" id="w-plan-wk-prev" class="hx-cal-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 15 })}</button>
+            <button type="button" id="w-plan-wk-next" class="hx-cal-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 15 })}</button>
+            <button type="button" id="w-open-cal" class="hx-cal-btn" aria-label="ดูปฏิทินรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
           </div>
         </div>
         <div id="w-week-strip" class="tm-week-strip tabular-nums" role="group" aria-label="เลือกวันที่แบบเลื่อนซ้ายขวา"></div>
@@ -870,12 +875,15 @@ export function mountWorkout(el) {
     </div>
     <div class="lg:col-span-7 space-y-6">
       <div class="card space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('overview', { size: 17, className: 'text-brand' })}<span>สรุปการฝึกประจำสัปดาห์</span></h3>
-          <div class="flex items-center gap-1 shrink-0">
-            <button type="button" id="w-wk-prev" class="btn btn-ghost !px-2.5 min-w-[40px] min-h-[40px]" aria-label="สัปดาห์ก่อน">${iconSvg('chevron-left', { size: 15 })}</button>
-            <button type="button" id="w-wk-current" class="chip bg-slate-100 text-slate-700 text-[11px] min-h-[40px]">สัปดาห์นี้</button>
-            <button type="button" id="w-wk-next" class="btn btn-ghost !px-2.5 min-w-[40px] min-h-[40px]" aria-label="สัปดาห์ถัดไป">${iconSvg('chevron-right', { size: 15 })}</button>
+        <div class="hx-cal-header">
+          <div class="min-w-0 flex-1">
+            <h3 class="hx-day-title inline-flex items-center gap-1.5">${iconSvg('overview', { size: 17, className: 'text-brand' })}<span>สรุปการฝึกประจำสัปดาห์</span></h3>
+            <p id="w-wk-range-label" class="hx-day-subtitle tabular-nums"></p>
+          </div>
+          <div class="hx-cal-nav">
+            <button type="button" id="w-wk-current" class="hx-cal-today hidden">สัปดาห์นี้</button>
+            <button type="button" id="w-wk-prev" class="hx-cal-arrow" aria-label="สัปดาห์ก่อน">${iconSvg('chevron-left', { size: 15 })}</button>
+            <button type="button" id="w-wk-next" class="hx-cal-arrow" aria-label="สัปดาห์ถัดไป">${iconSvg('chevron-right', { size: 15 })}</button>
           </div>
         </div>
         <div id="w-week" class="text-sm text-slate-700 space-y-2"></div>
@@ -1239,6 +1247,14 @@ export function mountWorkout(el) {
     weekStart = mondayOf(t);
     selectPlanDate(t, { scrollMode: 'smooth' });
   });
+  const shiftWorkoutPlanDate = days => {
+    const base = $('#w-date', root)?.value || localDateStr();
+    const next = addDays(base, days);
+    weekStart = mondayOf(next);
+    selectPlanDate(next, { scrollMode: 'smooth' });
+  };
+  $('#w-plan-wk-prev', root)?.addEventListener('click', () => shiftWorkoutPlanDate(-7));
+  $('#w-plan-wk-next', root)?.addEventListener('click', () => shiftWorkoutPlanDate(7));
   $('#w-week-strip', root).addEventListener('click', e => {
     const b = e.target.closest('[data-wday]');
     if (b) {
@@ -3183,7 +3199,20 @@ function renderWeekStrip() {
   const today = localDateStr();
   if (!weekStart) weekStart = mondayOf(selected);
   const wkNowBtn = $('#w-wk-now', root);
-  if (wkNowBtn) wkNowBtn.classList.toggle('is-current', selected === today);
+  if (wkNowBtn) {
+    const isTodaySel = selected === today;
+    wkNowBtn.classList.toggle('is-current', isTodaySel);
+    wkNowBtn.classList.toggle('hidden', isTodaySel);
+  }
+  const planDateLabelEl = $('#w-plan-date-label', root);
+  if (planDateLabelEl) {
+    const [yy, mm, dd] = selected.split('-').map(Number);
+    const dtObj = yy && mm && dd ? new Date(yy, mm - 1, dd) : new Date();
+    const label = selected === today
+      ? `วันนี้ · ${dtObj.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}`
+      : dtObj.toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' });
+    planDateLabelEl.textContent = label;
+  }
 
   const byDate = {};
   state.workouts.forEach(w => {
@@ -3329,8 +3358,14 @@ function renderWeeklySummaryCard() {
     : 'ยังไม่ระบุเวลา';
   const repLabelText = sum.repCount != null ? `${sum.repCount} ครั้ง` : 'ยังไม่ระบุครั้ง';
   const rangeLabel = `${fmtDate(sum.weekStart)} – ${fmtDate(sum.weekEnd)}`;
+  const wkRangeEl = $('#w-wk-range-label', root);
+  if (wkRangeEl) wkRangeEl.textContent = rangeLabel;
+  const wkCurBtn = $('#w-wk-current', root);
+  if (wkCurBtn) {
+    wkCurBtn.classList.toggle('hidden', start === mondayOf(today));
+  }
 
-  weekEl.innerHTML = `<p class="text-[11px] font-semibold text-slate-500">${esc(rangeLabel)}</p>` + (sum.sessionCount
+  weekEl.innerHTML = (sum.sessionCount
     ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
         <div class="rounded-xl bg-slate-50 border border-slate-100 p-2"><div class="text-[11px] text-slate-500">วันที่ฝึก</div><div class="font-bold text-slate-800">${sum.trainingDays} วัน</div></div>
         <div class="rounded-xl bg-slate-50 border border-slate-100 p-2"><div class="text-[11px] text-slate-500">เซสชัน</div><div class="font-bold text-slate-800">${sum.sessionCount} ครั้ง</div></div>

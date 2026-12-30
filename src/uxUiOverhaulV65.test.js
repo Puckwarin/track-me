@@ -485,9 +485,9 @@ describe('UX/UI Overhaul v6.5.0 (Phases A–C): Runtime Behavior & Contracts', (
 
       const html = readSrc('index.html');
       expect(html).toContain('id="btn-quick-add" type="button" class="nav-plus" data-ph-icon="plus"');
-      expect(html).toContain('data-nav="care" data-tab="care"');
-      expect(html).toContain('data-ph-icon="more"');
-      expect(html).toContain('<span>เพิ่มเติม</span>');
+      expect(html).toContain('data-nav="health" data-tab="workout"');
+      expect(html).not.toContain('data-ph-icon="more"');
+      expect(html).not.toContain('<span>เพิ่มเติม</span>');
     });
   });
 
@@ -517,7 +517,8 @@ describe('UX/UI Overhaul v6.5.0 (Phases A–C): Runtime Behavior & Contracts', (
 
       const remSrc = readSrc('src/reminders.js');
       expect(remSrc).toContain('data-page-go="remind"');
-      expect(remSrc).toContain('id="nt-device-clear-card"');
+      expect(remSrc).not.toContain('id="nt-device-clear-card"');
+      expect(remSrc).not.toContain('id="nt-period-days"');
 
       const logSrc = readSrc('src/remindLog.js');
       expect(logSrc).toContain('data-page-go="notifications"');
@@ -527,6 +528,8 @@ describe('UX/UI Overhaul v6.5.0 (Phases A–C): Runtime Behavior & Contracts', (
       const settingsSrc = readSrc('src/settings.js');
       expect(settingsSrc).toContain('data-page-go="notifications"');
       expect(settingsSrc).toContain('data-page-go="remind"');
+      expect(settingsSrc).toContain('id="st-device-clear-card"');
+      expect(settingsSrc).toContain('id="st-period-days"');
 
       const invSrc = readSrc('src/inventory.js');
       expect(invSrc).toContain('button type="button" data-page-go="remind"');

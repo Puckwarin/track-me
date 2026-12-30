@@ -53,12 +53,11 @@ function renderBottomNavPreview(root, preferences) {
   const splitIdx = Math.ceil(items.length / 2);
   const before = items.slice(0, splitIdx);
   const after = items.slice(splitIdx);
-  const totalCols = Math.min(6, Math.max(2, items.length + 2));
+  const totalCols = Math.min(5, Math.max(2, items.length + 1));
   preview.dataset.cols = String(totalCols);
   const slotHtml = item => `<div class="nav-preview-slot">${renderNavItemIcon(item.tab, item.icon)}<span>${esc(item.compactLabel || item.label)}</span></div>`;
   const plusHtml = `<div class="nav-preview-slot is-plus" title="ช่องคงที่: ปุ่มบันทึกด่วน (+)" aria-label="ปุ่มบันทึกด่วน (ช่องคงที่)">${iconSvg('plus', { size: 16 })}</div>`;
-  const moreHtml = `<div class="nav-preview-slot is-fixed" title="ช่องคงที่: เพิ่มเติม">${iconSvg('more', { size: 18 })}<span>เพิ่มเติม</span></div>`;
-  preview.innerHTML = [...before.map(slotHtml), plusHtml, ...after.map(slotHtml), moreHtml].join('');
+  preview.innerHTML = [...before.map(slotHtml), plusHtml, ...after.map(slotHtml)].join('');
 }
 
 function renderSaveBar(root, hasPending) {

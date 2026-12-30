@@ -76,12 +76,13 @@ describe('navigation preferences', () => {
 
   it('orders central + quick-add items by moreMenuOrder, excludes bottom-nav pinned and hidden tabs, and hides subnav for utility group', () => {
     const prefs = defaultNavigationPreferences();
-    // Default bottom nav has ['home', 'food', 'expense']
+    // Default bottom nav has ['home', 'food', 'expense', 'workout']
     const defaultQuickTabs = getQuickAddItems(prefs).map(item => item.tab);
-    expect(defaultQuickTabs).toEqual(['workout', 'period', 'symptoms', 'body', 'care', 'remind', 'inventory']);
+    expect(defaultQuickTabs).toEqual(['period', 'symptoms', 'body', 'care', 'remind', 'inventory']);
     expect(defaultQuickTabs).not.toContain('overview');
     expect(defaultQuickTabs).not.toContain('food');
     expect(defaultQuickTabs).not.toContain('expense');
+    expect(defaultQuickTabs).not.toContain('workout');
 
     // If user removes 'food' from bottom nav and puts 'inventory' first, + follows cleanly
     prefs.bottomNavTabs = ['home', 'workout'];

@@ -126,3 +126,22 @@
 - **ผลลัพธ์การแก้ Static/Dynamic Import:** เปลี่ยนการ import `src/repositories/firestoreRecordStore.js` ใน `src/app.js`, `src/home.js` และ `src/profile.js` เป็น dynamic `import()` แบบ cached promise ทำให้ Entry Chunk ลดลง **`701.83 kB` minified (`-52.7%`) / `182.84 kB` gzip (`-51.4%`)**, `dist/index.html` ไม่มี `modulepreload` ของ Firestore SDK และ **ไม่พบ Vite/Rollup warnings** (0 static/dynamic warnings, 0 chunk-size warnings)
 - **Lazy Chunks ใหญ่สุดใน `v8.0.0 Beta`:** `expense` (`308.92 kB` / `74.57 kB` gzip), `workout` (`195.88 kB` / `49.42 kB` gzip), `food` (`153.42 kB` / `41.80 kB` gzip), `settings` (`92.68 kB` / `23.09 kB` gzip), `aiAssistant` (`67.03 kB` / `18.94 kB` gzip), `body` (`64.26 kB` / `17.22 kB` gzip), `care` (`57.07 kB` / `15.15 kB` gzip), `chatWidget` (`55.30 kB` / `14.96 kB` gzip)
 - ค่าทั้งหมดเป็นผลจาก build output ในเครื่องพัฒนา ไม่ใช่การวัด FCP/LCP จริงบนอุปกรณ์มือถือ
+
+---
+
+## ผลวัด Production Build รุ่น v8.2.0 Beta (2026-12-30)
+
+ผลจากคำสั่ง `npm run build` จริงหลังอัปเดตเวอร์ชันเป็น **`8.2.0`** (`vite v6.4.6`):
+
+| รายการ | v8.0.0 Beta | v8.2.0 Beta |
+|---|---:|---:|
+| Modules transformed | 286 | **287** |
+| JavaScript Entry (`index`) | 629.42 kB / 172.88 kB gzip | **646.05 kB / 177.41 kB gzip** |
+| Firestore SDK dynamic chunk (`index.esm`) | 698.58 kB / 182.43 kB gzip | **698.58 kB / 182.43 kB gzip** |
+| `firestore.js` / `firestoreRecordStore.js` chunks | 0.46 kB / 3.25 kB | **0.46 kB / 3.25 kB** |
+| CSS (`index.css`) | 213.29 kB / 38.79 kB gzip | **218.78 kB / 39.63 kB gzip** |
+| PWA precache | 70 รายการ / 3,584.82 KiB | **69 รายการ / 3,644.62 KiB** |
+
+- **Lazy Chunks ใหญ่สุดใน `v8.2.0 Beta`:** `expense` (`310.14 kB` / `74.89 kB` gzip), `workout` (`196.82 kB` / `49.80 kB` gzip), `food` (`153.93 kB` / `42.10 kB` gzip), `settings` (`118.88 kB` / `28.55 kB` gzip — เพิ่มขึ้นจากการรวมศูนย์เครื่องมือล้างแจ้งเตือนและจัดการอุปกรณ์ Web Push ไว้ในตั้งค่า), `aiAssistant` (`67.03 kB` / `18.94 kB` gzip), `body` (`64.26 kB` / `17.22 kB` gzip), `care` (`57.07 kB` / `15.15 kB` gzip), `chatWidget` (`55.30 kB` / `14.96 kB` gzip)
+- **Warnings:** 0 static/dynamic import warnings, 0 chunk-size warnings
+- ค่าทั้งหมดเป็นผลจาก build output ในเครื่องพัฒนา ไม่ใช่การวัด FCP/LCP จริงบนอุปกรณ์มือถือ

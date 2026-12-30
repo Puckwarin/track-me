@@ -202,7 +202,9 @@ describe('V1.1 Batch 6 — Notification Reliability & Final Integration', () => 
 
     const homeSrc = readSrc('src/home.js');
     expect(homeSrc).toContain('(parseIsoDay(dateStr).getDay() + 6) % 7');
-    expect(homeSrc).toContain("item.source === 'reminder' ? `<span class=\"hx-task-tag\">ทั้งวัน</span>` : ''");
+    expect(homeSrc).toContain("const isReminder = item.source === 'reminder';");
+    expect(homeSrc).toContain('(isReminder ? `<span class="hx-task-tag">ทั้งวัน</span>` : \'\')');
+    expect(homeSrc).toContain('<span class="hx-task-tag is-reminder">แจ้งเตือน</span>');
   });
 
   it('13. reports กำลังเชื่อมต่อ... before first server sync and switches to ซิงค์แล้ว once confirmed', async () => {
@@ -238,18 +240,27 @@ describe('V1.1 Batch 6 — Notification Reliability & Final Integration', () => 
     expect(localTimeStr(earlyMorning)).toBe('00:01');
   });
 
-  it('15. keeps Settings as single notification config entry without duplicate reminders buttons, wires diagnostics and visibility/focus refresh', () => {
+  it('15. keeps Settings as single notification/period/push-device config entry without duplicate Reminders sections, wires diagnostics and visibility/focus refresh', () => {
     const remSrc = readSrc('src/reminders.js');
     expect(remSrc).not.toContain('await Notification.requestPermission()');
     expect(remSrc).not.toContain('id="nt-notif-perm"');
     expect(remSrc).not.toContain('data-page-go="settings"');
-    expect(remSrc).toContain('id="nt-device-clear-card"');
+    expect(remSrc).not.toContain('id="nt-period-days"');
+    expect(remSrc).not.toContain('id="nt-period-dismiss"');
+    expect(remSrc).not.toContain('id="nt-device-clear-card"');
+    expect(remSrc).toContain('export async function acknowledgeAllPendingReminders');
     expect(remSrc).toContain('runForegroundReminderCheck');
 
     const settingsSrc = readSrc('src/settings.js');
     expect(settingsSrc).toContain('id="st-notif-perm-box"');
     expect(settingsSrc).toContain('id="st-notif-prefs"');
+    expect(settingsSrc).toContain('id="st-period-days"');
     expect(settingsSrc).toContain('id="st-notif-diag"');
+    expect(settingsSrc).toContain('id="st-device-clear-card"');
+    expect(settingsSrc).toContain('id="st-clear-device-notifs"');
+    expect(settingsSrc).toContain('id="st-ack-all-due"');
+    expect(settingsSrc).toContain('id="st-push-devices-wrap"');
+    expect(settingsSrc).toContain('acknowledgeAllPendingReminders');
     expect(settingsSrc).toContain("document.addEventListener('visibilitychange', refreshPermOnReturn)");
     expect(settingsSrc).toContain("window.addEventListener('focus', refreshPermOnReturn)");
     expect(settingsSrc).toContain('testBtn.disabled = true');
@@ -257,5 +268,64 @@ describe('V1.1 Batch 6 — Notification Reliability & Final Integration', () => 
     const appSrc = readSrc('src/app.js');
     expect(appSrc).toContain('runForegroundReminderCheck');
     expect(appSrc).not.toContain('requestPermission');
+  });
+
+  it('16. marks reminders distinctly, exposes month calendar helper, unifies Food/Workout week nav headers, and docks bottom nav without More slot', async () => {
+    const { state } = await import('./state.js');
+    const home = await import('./home.js');
+    expect(home.buildHomeDayMarks({ pending: [{ source: 'reminder' }], completed: [] })).toEqual({
+      hasPendingReminder: true,
+      hasPendingTask: false,
+      hasDoneOnly: false
+    });
+    expect(home.buildHomeDayMarks({ pending: [{ source: 'reminder' }, { source: 'routine' }], completed: [] })).toEqual({
+      hasPendingReminder: true,
+      hasPendingTask: true,
+      hasDoneOnly: false
+    });
+    expect(home.buildHomeDayMarks({ pending: [], completed: [{ source: 'workout' }] })).toEqual({
+      hasPendingReminder: false,
+      hasPendingTask: false,
+      hasDoneOnly: true
+    });
+
+    state.petProfiles = [{ id: 'p-cal', name: 'โมจิ' }];
+    state.petCare = [{ id: 'pc-cal', petId: 'p-cal', type: 'วัคซีน', nextDate: '2026-12-15', done: false }];
+    state.workouts = [{ id: 'wk-cal', date: '2026-12-15', title: 'วิ่ง', status: 'planned' }];
+    const monthData = home.buildHomeCalendarMonth(2026, 11, '2026-12-10');
+    expect(monthData.days).toHaveLength(31);
+    const day15 = monthData.days.find(d => d.date === '2026-12-15');
+    expect(day15.marks).toEqual({ hasPendingReminder: true, hasPendingTask: true, hasDoneOnly: false });
+    expect(monthData.pendingReminders).toBeGreaterThanOrEqual(1);
+    expect(monthData.pendingTasks).toBeGreaterThanOrEqual(1);
+
+    const homeSrc = readSrc('src/home.js');
+    expect(homeSrc).toContain('id="home-day-cal-btn" data-home-cal-open="1"');
+    expect(homeSrc).toContain('class="hx-cal-legend"');
+    expect(homeSrc).toContain('export function openHomeCalendarModal');
+
+    const foodSrc = readSrc('src/food.js');
+    expect(foodSrc).toContain('<div class="hx-cal-header">');
+    expect(foodSrc).toContain('id="f-date-subtitle"');
+    expect(foodSrc).toContain("wkNowBtn.classList.toggle('hidden', isCurrent);");
+
+    const workoutSrc = readSrc('src/workout.js');
+    expect(workoutSrc).toContain('id="w-plan-wk-prev"');
+    expect(workoutSrc).toContain('id="w-plan-wk-next"');
+    expect(workoutSrc).toContain('id="w-plan-date-label"');
+    expect(workoutSrc).toContain('id="w-wk-range-label"');
+    expect(workoutSrc).toContain("wkNowBtn.classList.toggle('hidden', isTodaySel);");
+
+    const cssSrc = readSrc('src/style.css');
+    expect(cssSrc).toContain('.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; padding: 0;');
+    expect(cssSrc).toContain('border-radius: 0; box-shadow: none;');
+
+    const appSrc = readSrc('src/app.js');
+    expect(appSrc).not.toContain("data-more-open=\"1\"");
+    expect(appSrc).toContain('const totalCols = Math.min(5, Math.max(2, items.length + 1));');
+
+    const navSettingsSrc = readSrc('src/navigationSettings.js');
+    expect(navSettingsSrc).not.toContain('const moreHtml =');
+    expect(navSettingsSrc).toContain('const totalCols = Math.min(5, Math.max(2, items.length + 1));');
   });
 });

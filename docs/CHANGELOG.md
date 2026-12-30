@@ -3,6 +3,27 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v8.2.0] - 2026-12-30 (Beta)
+
+รุ่นปรับปรุง UX ปฏิทินและการนำทาง รวมศูนย์การจัดการแจ้งเตือนในตั้งค่า ยกระดับความแม่นยำ Slip OCR สำหรับสลิปดิจิทัลทรงสูง และเสริมความเสถียรของการโหลดโมดูลในโหมด dev ต่อยอดจาก **v8.1.0** โดยซิงค์เลขเวอร์ชันใน `package.json`, `package-lock.json`, `src/version.js` และ fallback ใน `vite.config.js` เป็น **`8.2.0`**
+
+### ปฏิทินภาพรวม, หน้าแรก & การนำทาง
+- **หน้าแรก (`src/home.js`, `src/home.css`):** แสดงจุดเตือน/ป้ายแจ้งเตือนบนปฏิทินรายวัน, เพิ่มปุ่ม **`ปฏิทิน`** (`#home-day-cal-btn`) เปิดหน้าต่าง **ปฏิทินภาพรวมรายเดือน** (`#home-mcal-grid`) ดูแจ้งเตือน งาน กิจวัตร และแผนออกกำลังกายทั้งเดือน และรวมคำอธิบายสัญลักษณ์สีในแถบเดียว
+- **แถบเลื่อนสัปดาห์แบบเดียวกัน (`src/food.js`, `src/workout.js`, `src/ui.js`):** ปรับหัวเลื่อนสัปดาห์ในหน้า **อาหาร** (`#f-week-nav-slot`) และ **ออกกำลังกาย** (คู่ปุ่ม **`ปฏิทิน`** `#w-open-cal`) ให้ใช้ `weekNavBarHtml` พร้อมปุ่ม `วันนี้` รูปแบบเดียวกับหน้าหลัก
+- **แถบนำทางล่างมือถือแบบชิดขอบ (`index.html`, `src/style.css`, `src/navigation.js`):** ปรับ Bottom Nav ให้ชิดขอบล่าง (docked flush ไม่ลอย) และใช้เมนูจริง 4 ช่องคู่กับปุ่ม `+` ตรงกลาง (`หน้าหลัก`, `อาหาร`, `+`, `การเงิน`, `ออกกำลัง`) แทนปุ่ม `เพิ่มเติม`
+
+### รวมศูนย์เครื่องมือแจ้งเตือนไว้ในตั้งค่า
+- ย้ายเครื่องมือล้างแจ้งเตือนและจัดการอุปกรณ์ Web Push ออกจากหน้า **การแจ้งเตือน** ไปรวมใน **ตั้งค่า → การแจ้งเตือน (`#st-push-card`)**: `#st-clear-device-notifs`, `#st-ack-all-due`, `#st-clear-push-current`, `#st-clear-push-selected` และ `#st-clear-push-all` (คงปุ่มลัดและระบบเตือนรายตัวใน `src/reminders.js`)
+
+### Slip OCR Accuracy (สลิปดิจิทัลทรงสูง)
+- **`src/slipOcr.js`:** ปรับขนาด canvas ให้รักษาความกว้างของสลิปทรงยาว (`maxWidth: 1400`, `maxHeight: 3200`, `minWidth: 1050`) ไม่บีบฟอนต์จนเบลอ, ล้างลายน้ำพื้นหลังสีอ่อน (`>= 208 -> 255`) โดยไม่ใส่ unsharp-mask บนสลิปดิจิทัล, รองรับป้าย `เลขอ้างอิง(?:\s*[12])?` ข้ามบรรทัดที่ติดลายน้ำ, คงวงเล็บปิดของชื่อร้านค้า (`balanceTrailingDelimiters`), ดึงธนาคารผู้รับจากชื่อร้าน (`recipientBank`), แก้เลขบัญชี `0OXX` → `0XX`, และกรองข้อความขยะจากกรอบ QR (`isLikelyQrOrArtifactNoise`) ไม่ให้ปนเข้า `note`
+- **`src/slipOcr.test.js`:** เพิ่ม regression tests สำหรับสลิป Kept by Krungsri / `LINE MAN (QR by ttb)` ที่มี noise และการล้างลายน้ำบนพื้นหลังสีอ่อน
+
+### เสถียรภาพ Dev PWA & Dynamic Import
+- **`vite.config.js`:** ปิด `VitePWA` `devOptions` เป็นค่าเริ่มต้นในโหมด dev (`enabled: process.env.VITE_PWA_DEV === 'true'`) เพื่อป้องกัน `Error: send was called before connect` บน Vite 6 โดยยังคงเปิดใช้ Service Worker ในโปรดักชันตามปกติ
+- **`src/app.js`:** ลงทะเบียน `registerSW()` เฉพาะ `import.meta.env.PROD`, ล้าง Service Worker `dev-sw.js`/`sw.js` และแคช `workbox`/`vite-pwa` ที่ค้างในโหมด dev อัตโนมัติ, และเพิ่มการลองโหลดโมดูลใหม่อัตโนมัติ 1 ครั้ง (delay `350ms`) ใน `makeLazyFeature()` เมื่อเจอข้อผิดพลาด dynamic import fetch ชั่วคราว
+
+---
 ## [v8.1.0] - 2026-12-29 (Beta)
 
 รุ่นปรับละเอียด UX/UI, ลดความซับซ้อนการนำทางและการตั้งค่า และยกระดับความแม่นยำ Slip OCR (WP7–WP13) ต่อยอดจาก **v8.0.0** โดยซิงค์เลขเวอร์ชันใน `package.json`, `package-lock.json`, `src/version.js` และ fallback ใน `vite.config.js` เป็น **`8.1.0`**

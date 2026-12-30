@@ -196,4 +196,80 @@ Remarks: Iced Latte`);
     expect(darkData[4]).toBe(255);
     expect(darkData[0]).toBeLessThan(30);
   });
+
+  it('parses noisy Kept by Krungsri / LINE MAN OCR text cleanly without QR gibberish or truncated parentheses', () => {
+    const noisyKept = parseSlipText(`Kept ทำรายการสำเร็จ
+1ออ! เลขอ้างอิง:
+PEE MIR0002612301411281789623
+30 ธ.ค. 2569 - 11:28
+จาก dD Puckwarin Mongkolat...
+Krungsri
+0OXX-7-XXX29-4
+ไปยัง ๐ LINE MAN (QR by ttb)
+= 0OXX-5-XXX00-9-22030
+เลขอ้างอิง 1
+DCQ8GJCF2DEC703UOHPO
+เลขอ้างอิง 2
+261230539073280FO877
+จำนวน 111.00 บาท
+ค่าธรรมเนียม 0.00 บาท
+บันทึกช่วยจำ food
+[ต35ะร:โต]
+Elis]Tq โ[เซศร
+a.
+สแกนเพื่อตรวจสอบ`);
+
+    expect(noisyKept).toMatchObject({
+      amount: 111,
+      fee: 0,
+      transactionRef: 'MIR0002612301411281789623',
+      bank: 'ธ.กรุงศรี (Krungsri)',
+      sender: 'Puckwarin Mongkolat...',
+      senderBank: 'ธ.กรุงศรี (Krungsri)',
+      senderAccount: '0XX-7-XXX29-4',
+      recipient: 'LINE MAN (QR by ttb)',
+      recipientBank: 'ทีทีบี (ttb)',
+      recipientAccount: '0XX-5-XXX00-9-22030',
+      merchant: 'LINE MAN (QR by ttb)',
+      date: '2026-12-30',
+      time: '11:28',
+      detectedDate: true,
+      detectedTime: true,
+      note: 'food',
+      category: 'อาหาร',
+      warnings: []
+    });
+    expect(noisyKept.confidence).toMatchObject({
+      overall: 'high',
+      amount: 'high',
+      date: 'high',
+      time: 'high',
+      merchant: 'high',
+      category: 'high',
+      note: 'high',
+      transactionRef: 'high'
+    });
+  });
+
+  it('suppresses light-paper high-key watermarks without sharpening dark antialiased strokes', () => {
+    const w = 40;
+    const h = 40;
+    const lightData = new Uint8ClampedArray(w * h * 4);
+    for (let p = 0; p < w * h; p += 1) {
+      // Mix: 5% dark text (20), 10% watermark (228), rest white (255)
+      const mod = p % 20;
+      const v = mod === 0 ? 20 : (mod <= 2 ? 228 : 255);
+      lightData[p * 4] = v;
+      lightData[p * 4 + 1] = v;
+      lightData[p * 4 + 2] = v;
+      lightData[p * 4 + 3] = 255;
+    }
+    const stats = enhanceSlipImageData({ data: lightData, width: w, height: h });
+    expect(stats.inverted).toBe(false);
+    // Dark text stays crisp (~23), watermark (228 >= 208) becomes pure white (255)
+    expect(lightData[0]).toBeLessThan(35);
+    expect(lightData[4]).toBe(255);
+    expect(lightData[12]).toBe(255);
+  });
 });
+

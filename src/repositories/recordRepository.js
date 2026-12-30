@@ -21,6 +21,23 @@ function assertValidRecord(record, collection) {
   return record;
 }
 
+function applyOptionalNullClears(base, normalizedPatch, collection) {
+  const entity = SCHEMA_V1.entities[collection];
+  const merged = { ...base, ...normalizedPatch };
+  if (!entity) return merged;
+  for (const [field, value] of Object.entries(normalizedPatch)) {
+    if (value !== null) continue;
+    const isRequired = entity.required?.includes(field);
+    const schemaType = entity.fields?.[field];
+    // On full-document transactional writes (transaction.set), null for an optional
+    // non-nullable field in an update patch represents clearing/deleting that field.
+    if (!isRequired && typeof schemaType === 'string' && !schemaType.split('|').includes('null')) {
+      delete merged[field];
+    }
+  }
+  return merged;
+}
+
 function normalizePersistenceValues(value) {
   if (value instanceof Date) return value.toISOString();
   if (value && typeof value.toDate === 'function') return value.toDate().toISOString();
@@ -136,7 +153,9 @@ export function createRecordRepository(store) {
           return {
             type, collection, id,
             transform: current => assertValidRecord({
-              ...toV1Record(current, collection), ...normalizedPatch, id, schemaVersion: SCHEMA_V1.version
+              ...applyOptionalNullClears(toV1Record(current, collection), normalizedPatch, collection),
+              id,
+              schemaVersion: SCHEMA_V1.version
             }, collection)
           };
         }
@@ -175,7 +194,11 @@ export function createRecordRepository(store) {
         const base = current == null
           ? { id, schemaVersion: SCHEMA_V1.version }
           : toV1Record(current, collection);
-        return assertValidRecord({ ...base, ...normalizedPatch, id, schemaVersion: SCHEMA_V1.version }, collection);
+        return assertValidRecord({
+          ...applyOptionalNullClears(base, normalizedPatch, collection),
+          id,
+          schemaVersion: SCHEMA_V1.version
+        }, collection);
       });
     },
 
@@ -190,7 +213,11 @@ export function createRecordRepository(store) {
       const applyPatch = storedCurrent => {
         const current = toV1Record(storedCurrent, collection);
         return assertValidRecord(
-          { ...current, ...normalizePersistenceValues(patch), id, schemaVersion: SCHEMA_V1.version },
+          {
+            ...applyOptionalNullClears(current, normalizePersistenceValues(patch), collection),
+            id,
+            schemaVersion: SCHEMA_V1.version
+          },
           collection
         );
       };

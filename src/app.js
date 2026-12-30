@@ -93,7 +93,25 @@ setRuntimeErrorSink(createRuntimeErrorSink({
   isPreview: isPreviewMode
 }));
 initRuntimeErrorMonitoring();
-registerSW();
+if (import.meta.env.PROD) {
+  registerSW();
+} else if (import.meta.env.DEV && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  // Remove leftover dev-sw.js registrations from earlier VitePWA dev sessions so they cannot intercept or break dynamic ESM imports
+  navigator.serviceWorker.getRegistrations?.()
+    .then(regs => Promise.all(regs.map(reg => {
+      const scriptUrl = reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
+      if (/dev-sw\.js|\/sw\.js(?:[?#]|$)/i.test(scriptUrl)) {
+        return reg.unregister().catch(() => false);
+      }
+      return false;
+    })))
+    .catch(() => {});
+  if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => /workbox|vite-pwa/i.test(k)).map(k => caches.delete(k).catch(() => false))))
+      .catch(() => {});
+  }
+}
 initPwaInstall();
 document.querySelectorAll('.tm-app-version').forEach(el => {
   el.textContent = APP_VERSION_LABEL;
@@ -190,10 +208,8 @@ function renderBottomNav(activeTab = document.documentElement.dataset.page || 'h
   const splitIdx = Math.ceil(items.length / 2);
   const before = items.slice(0, splitIdx);
   const after = items.slice(splitIdx);
-  const totalCols = Math.min(6, Math.max(2, items.length + 2));
+  const totalCols = Math.min(5, Math.max(2, items.length + 1));
   inner.dataset.cols = String(totalCols);
-  const moreSheetOpen = Boolean($('#more-sheet') && !$('#more-sheet').classList.contains('hidden'));
-  const activeInBottom = items.some(item => item.tab === activeTab);
 
   const renderTabBtn = item => `
     <button type="button" data-nav="${esc(item.group || item.tab)}" data-tab="${esc(item.tab)}" class="nav-item">
@@ -203,16 +219,11 @@ function renderBottomNav(activeTab = document.documentElement.dataset.page || 'h
 
   const quickExpanded = $('#quick-sheet') && !$('#quick-sheet').classList.contains('hidden') ? 'true' : 'false';
   const plusBtn = `<button id="btn-quick-add" type="button" class="nav-plus" aria-label="เปิดเมนูบันทึกข้อมูลด่วน" aria-haspopup="dialog" aria-expanded="${quickExpanded}" aria-controls="quick-sheet">${iconSvg('plus', { size: 22, className: 'nav-plus-svg' })}</button>`;
-  const moreBtn = `<button type="button" data-more-open="1" class="nav-item${!activeInBottom && activeTab !== 'home' ? ' is-active' : ''}" aria-haspopup="dialog" aria-expanded="${moreSheetOpen ? 'true' : 'false'}" aria-controls="more-sheet">
-    <span class="nav-ico" aria-hidden="true">${iconSvg('more', { size: 20 })}</span>
-    <span>เพิ่มเติม</span>
-  </button>`;
 
   inner.innerHTML = [
     ...before.map(renderTabBtn),
     plusBtn,
-    ...after.map(renderTabBtn),
-    moreBtn
+    ...after.map(renderTabBtn)
   ].join('');
   syncNavActiveState(activeTab);
 }
@@ -286,14 +297,28 @@ function renderHomeShortcuts() {
   section.innerHTML = shortcuts.length ? `<h2>ทางลัดที่ปักหมุด</h2><div class="nav-shortcuts-grid" data-count="${shortcuts.length}">${shortcuts.map(item => `<button type="button" data-go="${item.tab}" class="nav-shortcut"><span class="nav-shortcut-ico" aria-hidden="true">${iconSvg(item.icon || item.tab, { size: 16 })}</span><span>${item.label}</span></button>`).join('')}</div>` : '';
 }
 
+function isTransientImportError(error) {
+  const msg = String(error?.message || error || '');
+  return /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed/i.test(msg);
+}
+
 function makeLazyFeature(loader, onMount, errorLabel) {
   let feature = null;
   let promise = null;
+  const loadWithRetry = async () => {
+    try {
+      return await loader();
+    } catch (error) {
+      if (!isTransientImportError(error)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 350));
+      return loader();
+    }
+  };
   return {
     get: () => feature,
     ensure: () => {
       if (!promise) {
-        promise = loader()
+        promise = loadWithRetry()
           .then(module => {
             feature = module;
             onMount(module);

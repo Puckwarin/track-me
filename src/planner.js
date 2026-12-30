@@ -41,6 +41,23 @@ function weekdayIdx(dateStr) {
   return (parseLocal(dateStr).getDay() + 6) % 7; // 0 = จ ... 6 = อา
 }
 
+function emitPlannerChange(detail = {}) {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('trackme:planner-change', { detail }));
+  }
+}
+
+export function setPlannerGo(navigate) {
+  if (typeof navigate === 'function') goFn = navigate;
+}
+
+export function setPlannerSelectedDate(dateStr) {
+  if (!isDateStr(dateStr)) return;
+  selectedDate = dateStr;
+  stripScrollMode = 'preserve';
+  if (root) renderPlanner();
+}
+
 export function shiftDateByWeeks(dateStr, deltaWeeks = 0) {
   const base = isDateStr(dateStr) ? dateStr : localDateStr();
   const delta = Number(deltaWeeks) || 0;
@@ -450,6 +467,7 @@ async function savePlanner(next) {
   const payload = buildPlannerPayload(next, cur);
   state.planner = { id: 'planner', ...payload };
   renderPlanner();
+  emitPlannerChange({ selectedDate });
   if (isPreviewMode()) {
     window.dispatchEvent(new Event('trackme:data-change'));
     return true;
@@ -460,6 +478,7 @@ async function savePlanner(next) {
   } catch (e) {
     state.planner = prevRaw;
     renderPlanner();
+    emitPlannerChange({ selectedDate });
     toast('บันทึก Planner ไม่สำเร็จ: ' + e.message, 'err');
     return false;
   }
@@ -571,6 +590,7 @@ async function toggleTaskStatus(kind, d, id, checked) {
     state.workouts = prevWorkouts.map(w => w.id === id ? { ...w, status: checked ? 'done' : 'planned' } : w);
     setPlannerFeedback(formatPlannerToast('toggle', { kind: 'workout', checked }), { pulse: false });
     renderPlanner();
+    emitPlannerChange({ selectedDate: d });
     if (isPreviewMode()) {
       window.dispatchEvent(new Event('trackme:data-change'));
       toast(checked ? 'เช็กออกกำลังกายเสร็จแล้ว (โหมดดูตัวอย่าง)' : 'เปลี่ยนกลับเป็นวางแผนไว้');
@@ -587,6 +607,7 @@ async function toggleTaskStatus(kind, d, id, checked) {
       state.workouts = (state.workouts || []).map(w => w.id === id ? { ...w, status: prevStatus } : w);
       setPlannerFeedback('');
       renderPlanner();
+      emitPlannerChange({ selectedDate: d });
       toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
       return false;
     }
@@ -643,6 +664,7 @@ async function rescheduleTask(kind, fromDate, id, toDate) {
     selectedDate = toDate;
     stripScrollMode = 'smooth';
     renderPlanner();
+    emitPlannerChange({ selectedDate: toDate, moved: true });
     if (isPreviewMode()) {
       window.dispatchEvent(new Event('trackme:data-change'));
       toast(`ย้ายแผนออกกำลังกายไป ${fmtDate(toDate)} แล้ว (โหมดดูตัวอย่าง)`);
@@ -660,6 +682,7 @@ async function rescheduleTask(kind, fromDate, id, toDate) {
       selectedDate = prevDate;
       stripScrollMode = 'smooth';
       renderPlanner();
+      emitPlannerChange({ selectedDate: prevDate });
       toast('ย้ายวันไม่สำเร็จ: ' + err.message, 'err');
       return false;
     }
@@ -682,6 +705,32 @@ async function rescheduleTask(kind, fromDate, id, toDate) {
   }
 
   return false;
+}
+
+export async function deleteOrSkipRoutineOccurrence(routineId, dateStr) {
+  if (!routineId || !isDateStr(dateStr)) {
+    return { ok: false, message: 'ข้อมูลวันที่หรือรายการไม่ถูกต้อง' };
+  }
+  const item = itemsForDate(dateStr).find(x => x.kind === 'routine' && x.id === routineId);
+  const res = skipRoutineOccurrence(getPlanner(), { routineId, dateStr });
+  if (!res.ok) {
+    toast(res.message, 'err');
+    return res;
+  }
+  const msg = formatPlannerToast('skip', {
+    title: item?.title,
+    dateStr,
+    scopedToWeek: item?.weekPattern === 'once'
+  });
+  setPlannerFeedback(msg);
+  const saved = await savePlanner(res.planner);
+  if (saved) {
+    const baseMsg = item?.weekPattern === 'once'
+      ? 'ลบงานแล้ว'
+      : `นำ "${item?.title || 'กิจกรรม'}" ออกจาก ${fmtDate(dateStr)} แล้ว (สัปดาห์อื่นคงเดิม)`;
+    toast(isPreviewMode() ? `${baseMsg} (โหมดดูตัวอย่าง)` : baseMsg);
+  }
+  return { ok: saved };
 }
 
 export function mountPlanner(el, navigate) {
@@ -1072,7 +1121,8 @@ export function renderPlanner() {
   }
 }
 
-function openRescheduleModal(kind, fromDate, id) {
+export function openRescheduleModal(kind, fromDate, id, navigate = null) {
+  if (typeof navigate === 'function') goFn = navigate;
   const items = itemsForDate(fromDate);
   const item = items.find(x => x.kind === kind && x.id === id);
   if (!item) return;
@@ -1186,7 +1236,8 @@ function openRescheduleModal(kind, fromDate, id) {
   });
 }
 
-function openRoutinesModal(opts = {}) {
+export function openRoutinesModal(opts = {}) {
+  if (typeof opts.go === 'function') goFn = opts.go;
   let editingId = null;
   const initialDate = isDateStr(opts.initialDate) ? opts.initialDate : (selectedDate || localDateStr());
   const weekMonday = mondayOf(initialDate);

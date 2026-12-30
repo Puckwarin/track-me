@@ -1,4 +1,4 @@
-import { $, esc, fmtDateTime, toast, confirmDialog } from './util.js';
+import { $, esc, fmtDate, fmtDateTime, toast, confirmDialog } from './util.js';
 import { APP_VERSION_LABEL } from './version.js';
 import { iconSvg } from './icons.js';
 import { detailsToggleHtml } from './ui.js';
@@ -18,12 +18,14 @@ import { mountProfile } from './profile.js';
 import { mountBackup, resetBackupState } from './backup.js';
 import { signOutUser, lockCurrentApp, exitPreviewMode } from './auth.js';
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
+import { createSubmitLock } from './batch.js';
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { mountNavigationSettings } from './navigationSettings.js';
 import { mountHomeWidgetSettings } from './homeWidgetSettings.js';
 import { getBottomNavItems, readNavigationPreferences } from './navigation.js';
 import { getHomeWidgetConfig, HOME_WIDGET_DEFS } from './home.js';
 import { hasDevicePin, saveDevicePin, removeDevicePin } from './local-lock.js';
+import { REMIND_OPTIONS, getPeriodRemindDays, setPeriodRemindDays } from './periodStats.js';
 import {
   hasEnvVapidKey,
   getVapidPublicKey,
@@ -39,7 +41,12 @@ import {
   getNotificationPermissionState,
   getNotificationPreferences,
   saveNotificationPreferences,
-  getNotificationSchedulerStatus
+  getNotificationSchedulerStatus,
+  getCurrentBrowserSubscription,
+  getRegisteredPushDevices,
+  clearCurrentDeviceNotifications,
+  clearPushDeviceRegistration,
+  syncPeriodRemindToPush
 } from './push.js';
 import { getPwaInstallState, triggerPwaInstall } from './pwaInstall.js';
 
@@ -47,6 +54,21 @@ let root = null;
 let updatePinStateFn = null;
 let showPushStatusFn = null;
 let updateNfSummaryFn = null;
+let refreshDeviceControlsFn = null;
+const selectedPushEndpoints = new Set();
+let currentBrowserEndpoint = null;
+let pushProbePending = false;
+const pushClearLock = createSubmitLock();
+let remindersFeaturePromise = null;
+function loadRemindersFeature() {
+  if (!remindersFeaturePromise) {
+    remindersFeaturePromise = import('./reminders.js').catch(() => {
+      remindersFeaturePromise = null;
+      return null;
+    });
+  }
+  return remindersFeaturePromise;
+}
 
 export function mountSettings(el) {
   root = el;
@@ -186,7 +208,7 @@ export function mountSettings(el) {
             <h3 id="st-push-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('notifications', { size: 18, className: 'text-brand' })}<span>การแจ้งเตือน</span></h3>
             <span id="st-push-summary" class="tm-badge tm-badge-info"></span>
           </div>
-          <p class="tm-helper mt-0.5">ตั้งค่าสิทธิ์เบราว์เซอร์ เวลารายวัน ช่องทางแจ้งเตือน และ Push รายวัน 12:15 น.</p>
+          <p class="tm-helper mt-0.5">ตั้งค่าสิทธิ์ ช่องทาง เวลารายวัน ล้างแจ้งเตือนค้าง และจัดการอุปกรณ์ Push</p>
         </div>
         <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="push" aria-expanded="false" aria-controls="st-push-body" aria-label="กางการแจ้งเตือน" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
       </header>
@@ -216,6 +238,10 @@ export function mountSettings(el) {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <label for="st-notif-time" class="text-slate-700 font-medium">เวลาแจ้งเตือนรายการทั้งวัน (เวลาเครื่อง)</label>
             <input type="time" id="st-notif-time" class="input !w-auto min-h-[44px] text-xs tabular-nums" value="09:00">
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="st-period-days" class="text-slate-700 font-medium">เตือนรอบเดือนล่วงหน้า</label>
+            <select id="st-period-days" class="input !w-auto min-h-[44px] text-xs">${REMIND_OPTIONS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
           </div>
           <div class="space-y-1.5">
             <p class="text-[11px] font-semibold text-slate-600">หมวดหมู่ที่ต้องการรับแจ้งเตือน</p>
@@ -251,6 +277,31 @@ export function mountSettings(el) {
         <p id="st-notif-state" class="text-xs text-slate-500"></p>
         <p id="st-pwa-state" class="text-xs text-slate-500"></p>
         <div id="st-notif-diag" class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] text-slate-600 space-y-1 tabular-nums"></div>
+
+        <section id="st-device-clear-card" class="space-y-3 pt-2 border-t border-slate-200" aria-labelledby="st-device-clear-title">
+          <div>
+            <h4 id="st-device-clear-title" class="text-sm font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('trash', { size: 15, className: 'text-rose-600' })}<span>ล้างแจ้งเตือนที่ค้าง &amp; จัดการอุปกรณ์ Push</span></h4>
+            <p class="text-[11px] text-slate-500 mt-0.5">แยกระหว่างการล้างบนอุปกรณ์นี้ การรับทราบแจ้งเตือนรอบนี้ของบัญชี และการถอดอุปกรณ์ออกจาก Web Push</p>
+          </div>
+          <div class="grid gap-2.5 sm:grid-cols-2">
+            <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between gap-2.5">
+              <div class="space-y-1">
+                <p class="text-xs font-semibold text-slate-800">บนอุปกรณ์นี้ (Local)</p>
+                <p class="text-[11px] text-slate-500">ปิดแจ้งเตือนที่ค้างในเบราว์เซอร์เครื่องนี้ และล้างประวัติแจ้งเตือนเฉพาะเครื่องนี้ โดยไม่กระทบข้อมูลอื่น</p>
+              </div>
+              <button id="st-clear-device-notifs" type="button" class="btn btn-soft btn-sm min-h-[44px] w-full text-xs">${iconSvg('check-circle', { size: 14 })}<span>ล้างแจ้งเตือนบนเครื่องนี้</span></button>
+            </div>
+            <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between gap-2.5">
+              <div class="space-y-1">
+                <p class="text-xs font-semibold text-slate-800">รายการค้างรอบปัจจุบัน (<span id="st-ack-due-count">0</span>)</p>
+                <p class="text-[11px] text-slate-500">รับทราบและซ่อนแจ้งเตือนที่ถึงกำหนดตอนนี้ทั้งหมดในบัญชี โดยไม่ลบรายการจริงหรือปิด Web Push</p>
+              </div>
+              <button id="st-ack-all-due" type="button" class="btn btn-outline btn-sm min-h-[44px] w-full text-xs" disabled>${iconSvg('check', { size: 14 })}<span>ปิดแจ้งเตือนค้างรอบนี้ทั้งหมด</span></button>
+            </div>
+          </div>
+          <div id="st-push-devices-wrap"></div>
+        </section>
+
         <div class="flex flex-wrap gap-2 pt-1 border-t border-slate-100">
           <button type="button" data-page-go="notifications" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('notifications', { size: 14 })}<span>ดูแจ้งเตือนที่ถึงกำหนด</span></button>
           <button type="button" data-page-go="remind" class="btn btn-ghost btn-sm min-h-[44px] text-xs">${iconSvg('remind', { size: 14 })}<span>จัดการรายการเตือน</span></button>
@@ -598,8 +649,13 @@ export function mountSettings(el) {
   const inAppChk = $('#st-notif-inapp', el);
   const browserChk = $('#st-notif-browser', el);
   const timeInput = $('#st-notif-time', el);
+  const periodDaysSelect = $('#st-period-days', el);
   const savePrefsBtn = $('#st-notif-prefs-save', el);
   const testBtn = $('#st-push-test', el);
+  const ackCountEl = $('#st-ack-due-count', el);
+  const ackAllBtn = $('#st-ack-all-due', el);
+  const clearDeviceBtn = $('#st-clear-device-notifs', el);
+  const pushDevicesWrap = $('#st-push-devices-wrap', el);
 
   const syncPrefsForm = () => {
     const prefs = getNotificationPreferences();
@@ -610,6 +666,7 @@ export function mountSettings(el) {
       browserChk.disabled = permMeta.permission !== 'granted';
     }
     if (timeInput?.isConnected) timeInput.value = prefs.preferredTime;
+    if (periodDaysSelect?.isConnected) periodDaysSelect.value = String(getPeriodRemindDays());
     el.querySelectorAll('[data-notif-cat]').forEach(chk => {
       const cat = chk.dataset.notifCat;
       if (cat && Object.prototype.hasOwnProperty.call(prefs.categories, cat)) {
@@ -617,6 +674,16 @@ export function mountSettings(el) {
       }
     });
   };
+
+  if (periodDaysSelect) {
+    periodDaysSelect.addEventListener('change', () => {
+      setPeriodRemindDays(periodDaysSelect.value);
+      void import('./period.js').then(m => m.checkReminder?.());
+      void loadRemindersFeature().then(m => m?.renderReminders?.());
+      syncPeriodRemindToPush();
+      toast('อัปเดตการเตือนรอบเดือนแล้ว');
+    });
+  }
 
   if (savePrefsBtn) {
     savePrefsBtn.addEventListener('click', async () => {
@@ -626,6 +693,10 @@ export function mountSettings(el) {
         el.querySelectorAll('[data-notif-cat]').forEach(chk => {
           if (chk.dataset.notifCat) categories[chk.dataset.notifCat] = Boolean(chk.checked);
         });
+        if (periodDaysSelect?.isConnected) {
+          setPeriodRemindDays(periodDaysSelect.value);
+          syncPeriodRemindToPush();
+        }
         const permMeta = getNotificationPermissionState();
         await saveNotificationPreferences({
           inAppEnabled: Boolean(inAppChk?.checked),
@@ -634,6 +705,7 @@ export function mountSettings(el) {
           categories
         });
         void import('./period.js').then(m => m.checkReminder?.());
+        void loadRemindersFeature().then(m => m?.renderReminders?.());
         toast('บันทึกการตั้งค่าแจ้งเตือนแล้ว');
         await showPushStatus();
       } catch (err) {
@@ -717,9 +789,212 @@ export function mountSettings(el) {
         <div class="flex flex-wrap items-center justify-between gap-1"><span>สถานะซิงค์:</span><span>${esc(syncDiag.isPreview ? 'โหมดตัวอย่าง (ยังไม่ซิงค์)' : syncLineText())}</span></div>
         ${sched.error ? `<p class="text-rose-700 font-medium pt-0.5">${esc(sched.error)}</p>` : ''}`;
     }
+    await refreshDeviceControls();
+  };
+
+  const renderPushDevicesBox = () => {
+    if (!pushDevicesWrap?.isConnected) return;
+    if (isPreviewMode() || !state.uid) {
+      pushDevicesWrap.innerHTML = '';
+      return;
+    }
+    const pushDevices = typeof getRegisteredPushDevices === 'function' ? getRegisteredPushDevices(currentBrowserEndpoint) : [];
+    const validPushEndpoints = new Set(pushDevices.map(d => d.endpoint));
+    selectedPushEndpoints.forEach(ep => { if (!validPushEndpoints.has(ep)) selectedPushEndpoints.delete(ep); });
+    if (!pushProbePending && pushDevices.length > 0 && typeof getCurrentBrowserSubscription === 'function') {
+      pushProbePending = true;
+      const probeUid = state.uid;
+      const probeEpoch = getAuthEpoch();
+      void getCurrentBrowserSubscription()
+        .then(sub => {
+          pushProbePending = false;
+          const ep = sub?.endpoint || null;
+          if (ep !== currentBrowserEndpoint && el.isConnected && isAuthEpochCurrent(probeEpoch, probeUid)) {
+            currentBrowserEndpoint = ep;
+            renderPushDevicesBox();
+          }
+        })
+        .catch(() => { pushProbePending = false; });
+    }
+    const hasCurrentPush = pushDevices.some(d => d.isCurrentDevice);
+    pushDevicesWrap.innerHTML = `<div id="st-push-devices-box" class="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-xs font-semibold text-slate-800">อุปกรณ์ที่ลงทะเบียนรับ Web Push (${pushDevices.length})</p>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="st-clear-push-current" type="button" class="btn btn-soft btn-sm min-h-[44px] text-xs" ${hasCurrentPush ? '' : 'disabled'}>ถอดอุปกรณ์นี้</button>
+          <button id="st-clear-push-selected" type="button" class="btn btn-outline btn-sm min-h-[44px] text-xs" ${selectedPushEndpoints.size ? '' : 'disabled'}>ล้างที่เลือก (${selectedPushEndpoints.size})</button>
+          <button id="st-clear-push-all" type="button" class="btn btn-danger-soft btn-sm min-h-[44px] text-xs" ${pushDevices.length ? '' : 'disabled'}>ล้างทุกอุปกรณ์</button>
+        </div>
+      </div>
+      ${pushDevices.length ? `<div class="space-y-1.5">${pushDevices.map(dev => `
+        <label class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 cursor-pointer min-h-[44px]">
+          <span class="flex items-center gap-2 min-w-0">
+            <input type="checkbox" data-st-push-dev="${esc(dev.endpoint)}" ${selectedPushEndpoints.has(dev.endpoint) ? 'checked' : ''}>
+            <span class="min-w-0">
+              <b class="text-xs text-slate-800 block truncate">${esc(dev.label)}</b>
+              <span class="text-[11px] text-slate-500">${esc(dev.shortId)}${dev.updatedAt ? ` · ${esc(fmtDate(String(dev.updatedAt).slice(0, 10)))}` : ''}</span>
+            </span>
+          </span>
+          ${dev.isCurrentDevice ? '<span class="text-[11px] px-2 py-0.5 rounded-md bg-sky-soft text-brand-dark font-semibold shrink-0">เครื่องนี้</span>' : ''}
+        </label>`).join('')}</div>`
+      : '<p class="text-xs text-slate-500">ยังไม่มีอุปกรณ์ที่ลงทะเบียนรับ Web Push ในบัญชีนี้</p>'}
+      <p class="text-[11px] text-slate-500">หมายเหตุ: การถอดอุปกรณ์จะหยุดรับ Web Push รอบถัดไป แต่ข้อความที่ระบบปฏิบัติการแสดงบนอุปกรณ์อื่นไปแล้วไม่สามารถสั่งลบข้ามเครื่องผ่านมาตรฐาน Web Push ได้</p>
+    </div>`;
+  };
+
+  const refreshDueCounter = async () => {
+    if (!el.isConnected) return;
+    if (!state.uid) {
+      if (ackCountEl?.isConnected) ackCountEl.textContent = '0';
+      if (ackAllBtn?.isConnected) ackAllBtn.disabled = true;
+      return;
+    }
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    try {
+      const remMod = await loadRemindersFeature();
+      if (!el.isConnected || !isAuthEpochCurrent(epoch, uid) || typeof localStorage === 'undefined') return;
+      const count = remMod?.collectReminders ? remMod.collectReminders().length : 0;
+      if (ackCountEl?.isConnected) ackCountEl.textContent = String(count);
+      if (ackAllBtn?.isConnected) ackAllBtn.disabled = count === 0;
+    } catch {
+      /* ignore async teardown races */
+    }
+  };
+
+  const refreshDeviceControls = async () => {
+    renderPushDevicesBox();
+    await refreshDueCounter();
   };
 
   showPushStatusFn = showPushStatus;
+  refreshDeviceControlsFn = refreshDeviceControls;
+
+  clearDeviceBtn?.addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: 'ล้างแจ้งเตือนที่ค้างบนอุปกรณ์นี้?',
+      message: 'ระบบจะปิดการแจ้งเตือนที่ยังค้างอยู่ในถาดเบราว์เซอร์ของเครื่องนี้ และรีเซ็ตประวัติการแจ้งเตือนเฉพาะเครื่องนี้ (ไม่ลบข้อมูลบันทึกหรือค่า Push ของบัญชี)',
+      confirmText: 'ล้างบนเครื่องนี้',
+      cancelText: 'ยกเลิก',
+      danger: false
+    });
+    if (!ok) return;
+    await pushClearLock.run('st-clear-device-notifs', async () => {
+      clearDeviceBtn.disabled = true;
+      try {
+        const res = await clearCurrentDeviceNotifications();
+        toast(res.closedCount > 0
+          ? `ปิดแจ้งเตือนค้าง ${res.closedCount} รายการ และล้างประวัติแจ้งเตือนบนเครื่องนี้แล้ว`
+          : 'ล้างประวัติแจ้งเตือนบนเครื่องนี้แล้ว');
+        await showPushStatus();
+      } catch (err) {
+        toast('ล้างแจ้งเตือนบนเครื่องไม่สำเร็จ: ' + (err?.message || 'ไม่ทราบสาเหตุ'), 'err');
+      } finally {
+        if (clearDeviceBtn.isConnected) clearDeviceBtn.disabled = false;
+      }
+    });
+  });
+
+  ackAllBtn?.addEventListener('click', async () => {
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid || !isAuthEpochCurrent(epoch, uid)) return;
+    const remMod = await loadRemindersFeature();
+    if (!remMod?.collectReminders || !remMod?.acknowledgeAllPendingReminders) return;
+    const activeItems = remMod.collectReminders();
+    if (!activeItems.length) {
+      toast('ไม่มีรายการแจ้งเตือนค้างอยู่ในรอบนี้');
+      await refreshDueCounter();
+      return;
+    }
+    const ok = await confirmDialog({
+      title: 'ปิดแจ้งเตือนรายการที่ค้างรอบนี้ทั้งหมด?',
+      message: `จะรับทราบและซ่อนแจ้งเตือนที่ถึงกำหนดตอนนี้จำนวน ${activeItems.length} รายการ (ซิงค์ข้ามอุปกรณ์ โดยไม่ลบรายการจริงหรือปิด Web Push)`,
+      confirmText: 'ปิดแจ้งเตือนรอบนี้ทั้งหมด',
+      cancelText: 'ยกเลิก',
+      danger: false
+    });
+    if (!ok || !isAuthEpochCurrent(epoch, uid)) return;
+
+    await pushClearLock.run('st-ack-all-due', async () => {
+      ackAllBtn.disabled = true;
+      try {
+        const res = await remMod.acknowledgeAllPendingReminders();
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        if (!res?.blockedPreview && !res?.aborted && res?.count > 0) {
+          toast(`ปิดแจ้งเตือนที่ค้างรอบนี้แล้ว ${res.count} รายการ`);
+        }
+        await showPushStatus();
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) {
+          toast('ปิดแจ้งเตือนทั้งหมดไม่สำเร็จ: ' + (err?.message || 'ไม่ทราบสาเหตุ'), 'err');
+        }
+      } finally {
+        await refreshDueCounter();
+      }
+    });
+  });
+
+  pushDevicesWrap?.addEventListener('change', e => {
+    const chk = e.target.closest('[data-st-push-dev]');
+    if (!chk) return;
+    const ep = chk.dataset.stPushDev || '';
+    if (!ep) return;
+    if (chk.checked) selectedPushEndpoints.add(ep);
+    else selectedPushEndpoints.delete(ep);
+    renderPushDevicesBox();
+  });
+
+  pushDevicesWrap?.addEventListener('click', async e => {
+    const pushScopeBtn = e.target.closest('#st-clear-push-current, #st-clear-push-selected, #st-clear-push-all');
+    if (!pushScopeBtn) return;
+    if (guardPreviewWrite('การล้างอุปกรณ์รับ Web Push')) return;
+    const scope = pushScopeBtn.id === 'st-clear-push-all'
+      ? 'all'
+      : pushScopeBtn.id === 'st-clear-push-selected'
+        ? 'selected'
+        : 'current';
+    const pickedEndpoints = scope === 'selected' ? [...selectedPushEndpoints] : [];
+    if (scope === 'selected' && !pickedEndpoints.length) {
+      toast('กรุณาเลือกอุปกรณ์ที่ต้องการล้างก่อน', 'warn');
+      return;
+    }
+    const title = scope === 'all'
+      ? 'ล้างการลงทะเบียน Push ทุกอุปกรณ์?'
+      : scope === 'selected'
+        ? `ล้างการลงทะเบียน Push ${pickedEndpoints.length} อุปกรณ์?`
+        : 'ถอดอุปกรณ์นี้ออกจาก Web Push?';
+    const ok = await confirmDialog({
+      title,
+      message: 'การถอดอุปกรณ์จะหยุดส่ง Web Push ในรอบถัดไปยังอุปกรณ์เหล่านั้น (หมายเหตุ: ข้อความที่ส่งไปแสดงในแถบแจ้งเตือนของอุปกรณ์อื่นแล้ว ไม่สามารถลบย้อนหลังข้ามเครื่องผ่านมาตรฐาน Web Push ได้)',
+      confirmText: scope === 'all' ? 'ล้างทุกอุปกรณ์' : 'ยืนยันถอดอุปกรณ์',
+      cancelText: 'ยกเลิก',
+      danger: scope === 'all'
+    });
+    if (!ok) return;
+
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    await pushClearLock.run(`st-clear-push:${scope}`, async () => {
+      pushScopeBtn.disabled = true;
+      try {
+        const res = await clearPushDeviceRegistration({ scope, endpoints: pickedEndpoints });
+        if (!isAuthEpochCurrent(epoch, uid)) return;
+        selectedPushEndpoints.clear();
+        if (scope === 'current' || scope === 'all') currentBrowserEndpoint = null;
+        toast(res.remainingCount === 0
+          ? 'ล้างการลงทะเบียน Push เรียบร้อยแล้ว'
+          : `ถอดอุปกรณ์ ${res.removedCount} เครื่องแล้ว (เหลือ ${res.remainingCount} เครื่อง)`);
+        await showPushStatus();
+      } catch (err) {
+        if (isAuthEpochCurrent(epoch, uid)) {
+          toast('ล้างอุปกรณ์ Push ไม่สำเร็จ: ' + (err?.message || 'ไม่ทราบสาเหตุ'), 'err');
+        }
+      } finally {
+        if (pushScopeBtn.isConnected) pushScopeBtn.disabled = false;
+      }
+    });
+  });
 
   enableBtn.addEventListener('click', async () => {
     enableBtn.disabled = true;
@@ -768,6 +1043,8 @@ export function mountSettings(el) {
   document.addEventListener('visibilitychange', refreshPermOnReturn);
   window.addEventListener('focus', refreshPermOnReturn);
   window.addEventListener('trackme:push-change', showPushStatus);
+  window.addEventListener('trackme:reminders', refreshDueCounter);
+  window.addEventListener('trackme:data-change', refreshDueCounter);
   showPushStatus();
 
   const nfSummary = $('#st-nf-summary', el);
@@ -935,6 +1212,10 @@ export function mountSettings(el) {
 
 export function resetSettingsState() {
   resetBackupState();
+  selectedPushEndpoints.clear();
+  currentBrowserEndpoint = null;
+  pushProbePending = false;
+  pushClearLock.clear();
   if (!root) return;
   const pinIn = $('#st-pin', root);
   const pinConfirm = $('#st-pin-confirm', root);
@@ -944,6 +1225,7 @@ export function resetSettingsState() {
   if (nf && !state.uid) nf.textContent = '';
   updatePinStateFn?.();
   updateNfSummaryFn?.();
+  void refreshDeviceControlsFn?.();
   refreshAccount();
 }
 
@@ -959,6 +1241,7 @@ export function refreshAccount() {
   updatePinStateFn?.();
   updateNfSummaryFn?.();
   if (typeof showPushStatusFn === 'function') void showPushStatusFn();
+  if (typeof refreshDeviceControlsFn === 'function') void refreshDeviceControlsFn();
   if (isPreviewMode()) {
     if (el) el.textContent = 'กำลังใช้งานโหมดดูตัวอย่าง (ไม่ได้เข้าสู่ระบบ · ข้อมูลจำลองชั่วคราว)';
     if (outBtn) outBtn.textContent = 'กลับไปหน้าเข้าสู่ระบบ Google';

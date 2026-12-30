@@ -221,30 +221,39 @@ export function enhanceSlipImageData(imageData) {
     }
   }
   const span = Math.max(24, pHigh - pLow);
+  const isCleanDigitalLight = !inverted && meanLum >= 165 && pHigh >= 242 && pLow <= 75;
 
   const stretched = new Uint8Array(total);
-  for (let p = 0; p < total; p += 1) {
-    let val = Math.round(((gray[p] - pLow) / span) * 255);
-    if (val < 0) val = 0;
-    else if (val > 255) val = 255;
-    // Softly suppress faint background watermarks while keeping dark glyph strokes crisp
-    if (val >= 224) val = 255;
-    stretched[p] = val;
+  if (isCleanDigitalLight) {
+    // Crisp digital light-paper slips: wipe high-key watermarks (>=208) while preserving antialiased edges without ringing
+    for (let p = 0; p < total; p += 1) {
+      const g = gray[p];
+      stretched[p] = g >= 208 ? 255 : Math.max(0, Math.min(255, Math.round((g / 208) * 242)));
+    }
+  } else {
+    for (let p = 0; p < total; p += 1) {
+      let val = Math.round(((gray[p] - pLow) / span) * 255);
+      if (val < 0) val = 0;
+      else if (val > 255) val = 255;
+      if (val >= 224) val = 255;
+      stretched[p] = val;
+    }
   }
 
-  // Light 3x3 unsharp-mask sharpen to protect Thai tone marks & vowels
+  // Light 3x3 unsharp-mask sharpen only on low-contrast camera/dim slips (avoid ringing on crisp digital fonts)
+  const applySharpen = !isCleanDigitalLight && span < 165;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const p = y * width + x;
       let out = stretched[p];
-      if (x > 0 && x < width - 1 && y > 0 && y < height - 1) {
+      if (applySharpen && x > 0 && x < width - 1 && y > 0 && y < height - 1) {
         const blur = (
           stretched[p - width]
           + stretched[p + width]
           + stretched[p - 1]
           + stretched[p + 1]
         ) >> 2;
-        out = Math.max(0, Math.min(255, Math.round(out + (out - blur) * 0.45)));
+        out = Math.max(0, Math.min(255, Math.round(out + (out - blur) * 0.35)));
       }
       const idx = p * 4;
       data[idx] = out;
@@ -328,12 +337,16 @@ async function prepareSlipCanvas(file) {
     const sw = Math.max(1, Math.min(bitmap.width - sx, Math.ceil(sampleBounds.width / sampleScale)));
     const sh = Math.max(1, Math.min(bitmap.height - sy, Math.ceil(sampleBounds.height / sampleScale)));
 
-    const maxDim = 1800;
-    const minDim = 1150;
-    const largest = Math.max(sw, sh) || 1;
+    // Preserve horizontal glyph resolution on tall mobile screenshots (e.g. 1125x2532)
+    const maxWidth = 1400;
+    const maxHeight = 3200;
+    const minWidth = 1050;
     let scale = 1;
-    if (largest > maxDim) scale = maxDim / largest;
-    else if (largest < minDim) scale = Math.min(2.4, minDim / largest);
+    if (sw > maxWidth || sh > maxHeight) {
+      scale = Math.min(maxWidth / sw, maxHeight / sh);
+    } else if (sw < minWidth) {
+      scale = Math.min(2.4, minWidth / sw, maxHeight / sh);
+    }
 
     workCanvas = document.createElement('canvas');
     workCanvas.width = Math.max(1, Math.round(sw * scale));
@@ -400,6 +413,7 @@ function scoreParsedSlip(parsed) {
   if (parsed.detectedDate) s += 4;
   if (parsed.detectedTime) s += 2;
   if (parsed.merchant) s += 3;
+  if (parsed.recipientBank) s += 1;
   if (parsed.sender) s += 1;
   if (parsed.bank) s += 1;
   if (parsed.transactionRef) s += 2;
@@ -411,8 +425,9 @@ function scoreParsedSlip(parsed) {
 async function recognizeSlipWithRegions(worker, source, rawFile, qrResult) {
   const fullRes = await worker.recognize(source || rawFile);
   const fullText = fullRes?.data?.text || '';
-  const bestParsed = parseSlipText(fullText, { qr: qrResult });
+  let bestParsed = parseSlipText(fullText, { qr: qrResult });
   let bestText = fullText;
+  let bestScore = scoreParsedSlip(bestParsed);
 
   const needsRegionFallback = Boolean(
     source
@@ -423,13 +438,14 @@ async function recognizeSlipWithRegions(worker, source, rawFile, qrResult) {
       || bestParsed.confidence?.amount !== 'high'
       || !bestParsed.detectedDate
       || !bestParsed.merchant
+      || !bestParsed.transactionRef
     )
   );
   if (!needsRegionFallback) {
     return { text: bestText, parsed: bestParsed };
   }
 
-  // Targeted region passes: Header (0..34%) and Body/Parties without bottom QR box (20..76%)
+  // Targeted region passes: Header (0..36%) and Body/Parties without bottom QR box (20..76%)
   const regions = [
     { yRatio: 0, hRatio: 0.36 },
     { yRatio: 0.20, hRatio: 0.56 }
@@ -455,10 +471,16 @@ async function recognizeSlipWithRegions(worker, source, rawFile, qrResult) {
   }
 
   if (regionTexts.length) {
-    const mergedText = [fullText, ...regionTexts].filter(Boolean).join('\n');
-    const mergedParsed = parseSlipText(mergedText, { qr: qrResult });
-    if (scoreParsedSlip(mergedParsed) > scoreParsedSlip(bestParsed)) {
-      return { text: mergedText, parsed: mergedParsed };
+    const regionsCombined = regionTexts.join('\n');
+    const mergedText = [fullText, regionsCombined].filter(Boolean).join('\n');
+    for (const candidateText of [regionsCombined, mergedText]) {
+      const candidateParsed = parseSlipText(candidateText, { qr: qrResult });
+      const candidateScore = scoreParsedSlip(candidateParsed);
+      if (candidateScore > bestScore) {
+        bestScore = candidateScore;
+        bestText = candidateText;
+        bestParsed = candidateParsed;
+      }
     }
   }
   return { text: bestText, parsed: bestParsed };
@@ -621,23 +643,38 @@ function extractFee(lines) {
 }
 
 function extractTransactionRef(lines) {
-  const refLabelRe = /(?:เลขที่รายการ|เลขที่อ้างอิง|รหัสอ้างอิง|หมายเลขอ้างอิง|\breference(?:\s*(?:id|no\.?|code))?\b|\btrans(?:action)?\s*(?:id|no\.?)\b|\btrx\s*id\b|\bref\.?\s*(?:id|no\.?)?\b)/i;
+  const refLabelRe = /(?:เลขที่รายการ|เลขที่อ้างอิง|เลขอ้างอิง(?:\s*[12])?|รหัสอ้างอิง|หมายเลขอ้างอิง|\breference(?:\s*(?:id|no\.?|code))?\b|\btrans(?:action)?\s*(?:id|no\.?)\b|\btrx\s*id\b|\bref\.?\s*(?:id|no\.?)?\b)/i;
+  const pickRefToken = str => {
+    const matches = String(str || '').match(/[A-Za-z0-9][A-Za-z0-9\-_]{5,39}/g) || [];
+    for (const tok of matches) {
+      if (!/\d/.test(tok)) continue;
+      if (isMaskedAccountLine(tok)) continue;
+      if (/^\d{1,2}[:.]\d{2}$/.test(tok)) continue;
+      return tok.slice(0, 48);
+    }
+    return '';
+  };
+
   for (let i = 0; i < (lines || []).length; i++) {
     const line = lines[i];
     const m = line.match(refLabelRe);
     if (!m) continue;
     const tail = line.slice(m.index + m[0].length).replace(/^[\s:：\-–—]+/, '').trim();
-    const tokenMatch = tail.match(/([A-Za-z0-9][A-Za-z0-9\-_]{5,39})/);
-    if (tokenMatch && /\d/.test(tokenMatch[1])) return tokenMatch[1].slice(0, 48);
-    const next = String(lines[i + 1] || '').trim();
-    const nextMatch = next.match(/^([A-Za-z0-9][A-Za-z0-9\-_]{5,39})$/);
-    if (nextMatch && /\d/.test(nextMatch[1])) return nextMatch[1].slice(0, 48);
+    const inlineTok = pickRefToken(tail);
+    if (inlineTok) return inlineTok;
+    for (let look = 1; look <= 2 && i + look < lines.length; look++) {
+      const next = stripSlipArtifacts(lines[i + look]);
+      if (!next) continue;
+      const nextTok = pickRefToken(next);
+      if (nextTok && nextTok.length >= 8) return nextTok;
+      if (!SLIP_WATERMARK_RE.test(next)) break;
+    }
   }
   return '';
 }
 
 function extractAmount(lines, qrResult = null) {
-  const ignoreLine = /ค่าธรรมเนียม|\bfee\b|ยอดคงเหลือ|\bbalance\b|เลขที่รายการ|เลขที่อ้างอิง|รหัสอ้างอิง|เลขที่\b|อ้างอิง|\bref\b|รหัส|tax\s*id|ประจำตัวผู้เสียภาษี|สาขาที่|qty|จำนวนชิ้น|จำนวนรายการ|โทร|\btel\b|\bphone\b|\bpromptpay\s*id\b/i;
+  const ignoreLine = /ค่าธรรมเนียม|\bfee\b|ยอดคงเหลือ|\bbalance\b|เลขที่รายการ|เลขที่อ้างอิง|เลขอ้างอิง|รหัสอ้างอิง|เลขที่\b|อ้างอิง|\bref\b|รหัส|tax\s*id|ประจำตัวผู้เสียภาษี|สาขาที่|qty|จำนวนชิ้น|จำนวนรายการ|โทร|\btel\b|\bphone\b|\bpromptpay\s*id\b/i;
   const preferLine = /จำนวนเงิน|จำนวน|ยอดเงิน|ยอดโอน|ยอดชำระ|ชำระเงิน|โอนเงิน|รวมทั้งสิ้น|amount|total|paid|บาท|thb|฿/i;
 
   const candidates = [];
@@ -810,13 +847,14 @@ function extractDateTime(lines) {
 
 const SLIP_WATERMARK_RE = /^(?:kept(?:\s+by\s+krungsri)?|by\s+krungsri|make\s+by\s+kbank|k\s*\+|scb|krungsri)$/i;
 const INLINE_WATERMARK_RE = /\b(?:kept(?:\s+by\s+krungsri)?|by\s+krungsri)\b/gi;
-const SLIP_SKIP_LINE_RE = /^(?:k\+|kbank|scb|krungthai|ktb|bbl|bay|krungsri|ttb|gsb|kept|promptpay|พร้อมเพย์|โอนเงินสำเร็จ|ทำรายการสำเร็จ|จ่ายบิลสำเร็จ|ชำระเงินสำเร็จ|สำเร็จ|successful|completed|จาก|from|เลขที่รายการ|เลขที่อ้างอิง|รหัสอ้างอิง|ref|fee|ค่าธรรมเนียม|จำนวน|amount|ยอด|สแกนเพื่อตรวจสอบ|สแกน|ตรวจสอบสลิป|verify|qr)/i;
+const SLIP_SKIP_LINE_RE = /^(?:k\+|kbank|scb|krungthai|ktb|bbl|bay|krungsri|ttb|gsb|kept|promptpay|พร้อมเพย์|โอนเงินสำเร็จ|ทำรายการสำเร็จ|จ่ายบิลสำเร็จ|ชำระเงินสำเร็จ|สำเร็จ|successful|completed|จาก|from|เลขที่รายการ|เลขที่อ้างอิง|เลขอ้างอิง|รหัสอ้างอิง|ref|fee|ค่าธรรมเนียม|จำนวน|amount|ยอด|สแกนเพื่อตรวจสอบ|สแกน|ตรวจสอบสลิป|verify|qr)/i;
 const SLIP_MASKED_ACCT_RE = /^[oOxX\d*\-.\s]{5,}$/;
 const SLIP_BANK_LINE_RE = /^(?:ธ\.|ธนาคาร|krungsri|kbank|กสิกร|scb|ไทยพาณิชย์|กรุงไทย|bbl|กรุงเทพ|ttb|gsb|promptpay|พร้อมเพย์)/i;
 const STRONG_MEMO_LABEL_RE = /(?:บัน\s*ทึก\s*ช่วย\s*จำ|ช่วย\s*จำ|หมาย\s*เหตุ|บันทึก(?=\s*[:\-])|\bmemos?\b|\bnotes?\b|\bremarks?\b|\bcomments?\b)/i;
 const MEMO_LABEL_RE = /(?:บัน\s*ทึก\s*ช่วย\s*จำ|ช่วย\s*จำ|หมาย\s*เหตุ|ราย\s*ละเอียด(?:เพิ่มเติม|การโอน)?|ข้อ\s*ความ(?:เพิ่มเติม)?|บันทึก(?=\s*[:\-])|\bmemos?\b|\bnotes?\b|\bremarks?\b|\bcomments?\b)/i;
 const FROM_LABEL_RE = /(?:^|\s)(?:จากบัญชี|จาก|ผู้โอน|\bfrom\b|\bsender\b)(?=\s*[:\-]?|\s|$)/i;
 const TO_LABEL_RE = /(?:ไปยังบัญชี|ไปยัง|ถึง|ผู้รับเงิน|ผู้รับโอน|ชื่อร้าน|ร้านค้า|\bto\b|\bmerchant\b|\bbiller\b|\bpaid to\b)/i;
+const QR_VERIFY_LINE_RE = /(?:สแกนเพื่อตรวจสอบ|สแกน\s*qr|ตรวจสอบสลิป|\bverify\b)/i;
 
 function detectBankInText(text) {
   const s = normalizeThaiText(text || '');
@@ -826,13 +864,50 @@ function detectBankInText(text) {
   return '';
 }
 
+function balanceTrailingDelimiters(s) {
+  let out = s;
+  while (out.endsWith(')')) {
+    const opens = (out.match(/\(/g) || []).length;
+    const closes = (out.match(/\)/g) || []).length;
+    if (closes > opens) out = out.slice(0, -1).trimEnd();
+    else break;
+  }
+  while (out.endsWith(']')) {
+    const opens = (out.match(/\[/g) || []).length;
+    const closes = (out.match(/\]/g) || []).length;
+    if (closes > opens) out = out.slice(0, -1).trimEnd();
+    else break;
+  }
+  return out;
+}
+
 function stripSlipArtifacts(text) {
-  return normalizeThaiText(text)
+  let out = normalizeThaiText(text)
     .replace(INLINE_WATERMARK_RE, ' ')
-    .replace(/^[\s•·|©®™*#@\[\]()<>\\/_:\-–—]+/, '')
-    .replace(/[\s•·|©®™\[\]()<>\\/_]+$/, '')
+    .replace(/^[\s•·|©®™*#@\[\]()<>\\/_:\-–—=+~"']+/, '')
+    .replace(/^[๐-๙]\s+(?=[A-Za-zก-๙])/, '')
+    .replace(/^[a-z][A-Z]\s+(?=[A-Zก-๙])/, '')
+    .replace(/^[oOcCqQ]\s+(?=[A-Zก-๙])/, '')
+    .replace(/[\s•·|©®™<>\\/_=+~"']+$/, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+  out = balanceTrailingDelimiters(out);
+  return out.replace(/^[\s()[\]]+$/, '').trim();
+}
+
+function isLikelyQrOrArtifactNoise(line) {
+  const raw = normalizeThaiText(line).trim();
+  if (!raw) return true;
+  if (QR_VERIFY_LINE_RE.test(raw)) return true;
+  const opens = (raw.match(/\[/g) || []).length;
+  const closes = (raw.match(/\]/g) || []).length;
+  if (opens !== closes) return true;
+  if (/[£¥§«»©®™]/.test(raw)) return true;
+  if (/[ก-๙]\d+[ก-๙]|[ก-๙]:[ก-๙]|[ก-๙][A-Z]{2,}|[A-Za-z]\][A-Za-zก-๙]/.test(raw)) return true;
+  const spacedFragments = raw.split(/\s+/).filter(Boolean);
+  if (spacedFragments.length >= 4 && spacedFragments.filter(w => w.length <= 2).length >= 3) return true;
+  if (raw.replace(/[^\p{L}\p{N}]/gu, '').length <= 2 && /[.=[\]]$/.test(raw)) return true;
+  return false;
 }
 
 function isUsefulCandidateLine(line) {
@@ -842,6 +917,7 @@ function isUsefulCandidateLine(line) {
   if (SLIP_SKIP_LINE_RE.test(cleaned)) return false;
   if (SLIP_BANK_LINE_RE.test(cleaned)) return false;
   if (SLIP_MASKED_ACCT_RE.test(cleaned) && /[xX*]|\d{4,}/.test(cleaned)) return false;
+  if (/^[A-Za-z0-9\-_]{12,}$/.test(cleaned) && /\d/.test(cleaned)) return false;
   if (/^\d[\d,.]*(?:\s*(?:บาท|thb|฿))?$/i.test(cleaned)) return false;
   if (cleaned.replace(/[^\p{L}\p{N}]/gu, '').length < 1) return false;
   return true;
@@ -850,6 +926,12 @@ function isUsefulCandidateLine(line) {
 function isMaskedAccountLine(line) {
   const c = stripSlipArtifacts(line);
   return Boolean(c && SLIP_MASKED_ACCT_RE.test(c) && (/[xX*]/.test(c) || /\d{3,}[-]\d{2,}/.test(c)));
+}
+
+function formatMaskedAccount(line) {
+  return stripSlipArtifacts(line)
+    .replace(/^(?:0[Oo]|[Oo])(?=XX)/i, '0')
+    .slice(0, 32);
 }
 
 function extractPartiesAndBanks(lines) {
@@ -886,7 +968,7 @@ function extractPartiesAndBanks(lines) {
         if (b) senderBank = b;
       }
       if (!senderAccount && isMaskedAccountLine(lines[j])) {
-        senderAccount = stripSlipArtifacts(lines[j]);
+        senderAccount = formatMaskedAccount(lines[j]);
       }
     }
   }
@@ -905,8 +987,11 @@ function extractPartiesAndBanks(lines) {
         if (b) recipientBank = b;
       }
       if (!recipientAccount && isMaskedAccountLine(lines[j])) {
-        recipientAccount = stripSlipArtifacts(lines[j]);
+        recipientAccount = formatMaskedAccount(lines[j]);
       }
+    }
+    if (!recipientBank && (recipient || lines[toIdx])) {
+      recipientBank = detectBankInText(recipient) || detectBankInText(lines[toIdx]);
     }
   }
 
@@ -927,7 +1012,7 @@ function extractPartiesAndBanks(lines) {
         const b = detectBankInText(lines[j]);
         if (b) { senderBank = senderBank || b; break; }
       }
-      senderAccount = senderAccount || stripSlipArtifacts(lines[maskedIndices[0]]);
+      senderAccount = senderAccount || formatMaskedAccount(lines[maskedIndices[0]]);
     }
     if (!recipient) {
       const secondAcctIdx = maskedIndices[1];
@@ -941,7 +1026,7 @@ function extractPartiesAndBanks(lines) {
         const b = detectBankInText(lines[j]);
         if (b) { recipientBank = recipientBank || b; break; }
       }
-      recipientAccount = recipientAccount || stripSlipArtifacts(lines[secondAcctIdx]);
+      recipientAccount = recipientAccount || formatMaskedAccount(lines[secondAcctIdx]);
     }
   }
 
@@ -977,19 +1062,25 @@ function extractNote(rawLines) {
     const match = lines[memoIdx].match(activeMemoRe);
     const afterLabel = match ? lines[memoIdx].slice(match.index + match[0].length) : '';
     const inline = stripSlipArtifacts(afterLabel);
-    if (inline && !SLIP_SKIP_LINE_RE.test(inline) && !SLIP_WATERMARK_RE.test(inline)) {
+    if (inline && !SLIP_SKIP_LINE_RE.test(inline) && !SLIP_WATERMARK_RE.test(inline) && !isLikelyQrOrArtifactNoise(inline)) {
       note = inline;
       const cont = lines[memoIdx + 1];
-      if (cont && isUsefulCandidateLine(cont) && !TO_LABEL_RE.test(cont) && !MEMO_LABEL_RE.test(cont)) {
+      if (
+        cont
+        && isUsefulCandidateLine(cont)
+        && !TO_LABEL_RE.test(cont)
+        && !MEMO_LABEL_RE.test(cont)
+        && !isLikelyQrOrArtifactNoise(cont)
+      ) {
         const cleanedCont = stripSlipArtifacts(cont);
-        if (cleanedCont && cleanedCont.length <= 60) {
+        if (cleanedCont && cleanedCont.length >= 3 && cleanedCont.length <= 60) {
           note = `${note} ${cleanedCont}`.trim();
         }
       }
     } else {
       for (let j = memoIdx + 1; j <= Math.min(lines.length - 1, memoIdx + 3); j++) {
         if (!isUsefulCandidateLine(lines[j])) continue;
-        if (TO_LABEL_RE.test(lines[j])) continue;
+        if (TO_LABEL_RE.test(lines[j]) || isLikelyQrOrArtifactNoise(lines[j])) continue;
         note = stripSlipArtifacts(lines[j]);
         break;
       }

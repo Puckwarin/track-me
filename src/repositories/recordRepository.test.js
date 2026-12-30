@@ -205,4 +205,68 @@ describe('V1 record repository', () => {
     const repository = createRecordRepository(store);
     await expect(repository.list('uid-1', 'food_records')).rejects.toMatchObject({ code: 'invalid_calendar_date:date' });
   });
+
+  it('deletes optional non-nullable fields when cleared with null in update/mutateMany patches while preserving strict required and nullable checks', async () => {
+    const workout = {
+      id: 'w-1',
+      schemaVersion: '1.0',
+      date: '2026-12-28',
+      type: 'strength',
+      status: 'done',
+      completionStatus: 'complete',
+      effortLevel: 'moderate',
+      sessionRpe: 6,
+      postSymptom: 'normal',
+      nextDayRecovery: 'good',
+      nextDayRecoveryDate: '2026-12-29'
+    };
+    const care = {
+      id: 'c-1',
+      schemaVersion: '1.0',
+      date: '2026-12-28',
+      type: 'วัคซีน',
+      dismissedFor: '2026-12-28'
+    };
+    const period = {
+      id: 'p-1',
+      schemaVersion: '1.0',
+      start: '2026-12-20',
+      end: '2026-12-25'
+    };
+    const store = makeStore([workout, care, period]);
+    const repository = createRecordRepository(store);
+
+    const updatedWorkout = await repository.update('uid-1', 'workout_records', 'w-1', {
+      status: 'planned',
+      completionStatus: null,
+      effortLevel: null,
+      sessionRpe: null,
+      postSymptom: null,
+      nextDayRecovery: null,
+      nextDayRecoveryDate: null
+    });
+    expect(updatedWorkout.status).toBe('planned');
+    expect(updatedWorkout).not.toHaveProperty('nextDayRecovery');
+    expect(updatedWorkout).not.toHaveProperty('nextDayRecoveryDate');
+    expect(updatedWorkout).not.toHaveProperty('completionStatus');
+    expect(updatedWorkout).not.toHaveProperty('effortLevel');
+    expect(updatedWorkout).not.toHaveProperty('sessionRpe');
+    expect(updatedWorkout).not.toHaveProperty('postSymptom');
+    expect(store.data.get('w-1')).not.toHaveProperty('nextDayRecovery');
+
+    await repository.mutateMany('uid-1', [
+      { type: 'update', collection: 'pet_care_records', id: 'c-1', patch: { dismissedFor: null, remindDays: 7 } }
+    ]);
+    expect(store.data.get('c-1')).not.toHaveProperty('dismissedFor');
+    expect(store.data.get('c-1').remindDays).toBe(7);
+
+    // Nullable optional field keeps explicit null
+    const updatedPeriod = await repository.update('uid-1', 'period_records', 'p-1', { end: null });
+    expect(updatedPeriod.end).toBeNull();
+
+    // Required field still rejects explicit null
+    await expect(repository.update('uid-1', 'workout_records', 'w-1', { date: null }))
+      .rejects.toMatchObject({ code: 'explicit_null_required_field:date' });
+  });
 });
+

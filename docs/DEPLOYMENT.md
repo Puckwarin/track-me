@@ -74,7 +74,7 @@ Vite PWA สร้าง manifest และ Service Worker ใน build; Workbox
 
 หลังเปิดใช้ Web Push ต้องให้ผู้ใช้กดอนุญาตจากหน้าแอป (ระบบจะไม่เด้งขอสิทธิ์อัตโนมัติ; ปุ่มหลักอยู่ที่ **ตั้งค่า → การแจ้งเตือน**); iOS/iPadOS ต้องเพิ่มแอปลง Home Screen ก่อนตามข้อจำกัด platform. **ขอบเขตจริงบน GitHub Pages:** ระบบ Daily Push ทำงานเฉพาะวันละครั้งเวลา **12:15 น. (ICT)** ผ่าน GitHub Actions schedule หากตั้งค่า secrets ครบและ workflow ทำงานสำเร็จ — **ไม่รองรับ real-time custom-time background push ขณะปิดเบราว์เซอร์** การแจ้งเตือนตามเวลาที่ตั้งเอง (`dueTime` / `preferredTime`) ทำงานผ่าน Browser Notification เมื่อเปิดแท็บแอปไว้เท่านั้น
 
-สำหรับ **v8.0.0 Beta** ไม่มีการเปลี่ยนแปลง `firestore.rules`, composite indexes หรือ data migration จาก v7.0.0; Rollback ยังคงใช้การ revert PR/commit บน `main` ตามขั้นตอนด้านล่าง
+สำหรับ **v8.2.0 Beta** ไม่มีการเปลี่ยนแปลง `firestore.rules`, composite indexes หรือ data migration จาก v7.0.0–v8.1.0; Rollback ยังคงใช้การ revert PR/commit บน `main` ตามขั้นตอนด้านล่าง
 
 ## Rollback และขอบเขต
 

@@ -176,13 +176,16 @@ export function mountFood(el) {
   <div class="md:col-span-2 space-y-4">
     <section class="space-y-3">
       <div class="card !p-3.5 sm:!p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="text-xs font-semibold text-slate-600 whitespace-nowrap">วันที่บันทึก</span>
-            <input type="date" id="f-date" class="input !w-auto min-h-[44px]" aria-label="เลือกวันที่">
-            <span id="f-month-label" class="hidden sm:inline text-xs font-medium text-slate-500 whitespace-nowrap"></span>
+        <div class="hx-cal-header">
+          <div class="min-w-0 flex-1">
+            <h2 class="hx-day-title">บันทึกอาหารรายวัน</h2>
+            <p id="f-date-subtitle" class="hx-day-subtitle"></p>
           </div>
-          <div id="f-week-nav-slot" class="ml-auto shrink-0">${weekNavBarHtml({ isToday: true, prevAttrs: 'id="f-wk-prev"', todayAttrs: 'id="f-wk-now"', nextAttrs: 'id="f-wk-next"', showArrows: true, ariaLabel: 'เลื่อนดูปฏิทินอาหาร' })}</div>
+          <div class="hx-cal-nav">
+            <input type="date" id="f-date" class="input !w-auto min-h-[44px] !py-1.5 !text-xs" aria-label="เลือกวันที่">
+            <span id="f-month-label" class="hidden text-xs font-medium text-slate-500 whitespace-nowrap"></span>
+            <div id="f-week-nav-slot" class="shrink-0">${weekNavBarHtml({ isToday: true, prevAttrs: 'id="f-wk-prev"', todayAttrs: 'id="f-wk-now"', nextAttrs: 'id="f-wk-next"', showArrows: true, ariaLabel: 'เลื่อนดูปฏิทินอาหาร' })}</div>
+          </div>
         </div>
         <div id="f-week-strip" class="tm-week-strip tabular-nums" role="group" aria-label="ปฏิทินประวัติอาหารแบบเลื่อนซ้ายขวา"></div>
       </div>
@@ -1744,8 +1747,21 @@ function renderDay() {
   const today = localDateStr(), date = $('#f-date', root).value, future = date > today;
   const monthLabelEl = $('#f-month-label', root);
   if (monthLabelEl) monthLabelEl.textContent = formatFoodMonthLabel(date);
+  const dateSubEl = $('#f-date-subtitle', root);
+  if (dateSubEl && date) {
+    const [yy, mm, dd] = date.split('-').map(Number);
+    const dtObj = yy && mm && dd ? new Date(yy, mm - 1, dd) : new Date();
+    const label = date === today
+      ? `วันนี้ · ${dtObj.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}`
+      : dtObj.toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' });
+    dateSubEl.textContent = items.length ? `${label} · ${items.length} รายการ` : label;
+  }
   const wkNowBtn = $('#f-wk-now', root);
-  if (wkNowBtn) wkNowBtn.classList.toggle('is-current', date === today);
+  if (wkNowBtn) {
+    const isCurrent = date === today;
+    wkNowBtn.classList.toggle('is-current', isCurrent);
+    wkNowBtn.classList.toggle('hidden', isCurrent);
+  }
   const stripEl = $('#f-week-strip', root);
   if (stripEl) {
     const prevScroll = stripEl.scrollLeft;

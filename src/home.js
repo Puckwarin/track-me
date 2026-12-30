@@ -1,7 +1,7 @@
-// หน้า Home: Weekly Planner และ Daily Overview
+// หน้า Home: ภาพรวมประจำวัน (รวมแผนงาน/กิจวัตร), สรุปพลังงาน และ Snapshot
 import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
-import { isPreviewMode } from './preview.js';
-import { $, esc, localDateStr, addDays, toast } from './util.js';
+import { isPreviewMode, guardPreviewWrite } from './preview.js';
+import { $, esc, localDateStr, addDays, mondayOf, toast } from './util.js';
 import { getTargets, getMeals } from './profile.js';
 import { buildMealDonutParts } from './donutChart.js';
 import { buildMealCaloriePieData, getMealPiePalette } from './foodCalculations.js';
@@ -9,16 +9,14 @@ import { CATEGORIES } from './categories.js';
 import { reportRuntimeError } from './runtimeErrorMonitor.js';
 import { iconSvg } from './icons.js';
 import { getHomeShortcuts, readNavigationPreferences } from './navigation.js';
-import { animateNumberTicker, bindChartInspector } from './ui.js';
+import { animateNumberTicker, bindChartInspector, openModal } from './ui.js';
 import { createSubmitLock } from './batch.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
-import { guardPreviewWrite } from './preview.js';
 
-export const HOME_WIDGET_IDS = ['shortcuts', 'daily-overview', 'planner', 'summary'];
+export const HOME_WIDGET_IDS = ['shortcuts', 'daily-overview', 'summary'];
 export const HOME_WIDGET_DEFS = [
   { id: 'shortcuts', label: 'ทางลัดที่ปักหมุด' },
   { id: 'daily-overview', label: 'สรุปภาพรวมวันนี้' },
-  { id: 'planner', label: 'Weekly Planner' },
   { id: 'summary', label: 'Health Snapshot · ภาพรวมสุขภาพ' }
 ];
 
@@ -57,8 +55,8 @@ export const DAILY_ENCOURAGEMENTS = [
 
 let go = () => {};
 let plannerFeature = null;
-let plannerMountPromise = null;
-let plannerExpanded = true;
+let plannerLoadPromise = null;
+let plannerSyncBound = false;
 let remindersFeature = null;
 let remindersLoadPromise = null;
 let selectedHomeDate = localDateStr();
@@ -197,6 +195,27 @@ function fallbackRemindersForDate(dateStr) {
   return rows;
 }
 
+function fallbackWeekCodeForDate(dateStr, altAnchor = '2026-01-05') {
+  const anchorMon = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(String(altAnchor || '')) ? altAnchor : '2026-01-05');
+  const targetMon = mondayOf(dateStr);
+  const [ay, am, ad] = anchorMon.split('-').map(Number);
+  const [ty, tm, td] = targetMon.split('-').map(Number);
+  const diffDays = Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(ay, am - 1, ad)) / 86400000);
+  const diffWeeks = Math.floor(diffDays / 7);
+  return ((diffWeeks % 2) + 2) % 2 === 0 ? 'A' : 'B';
+}
+
+function fallbackRoutineAppliesToDate(r, dateStr, altAnchor, dow) {
+  if (!r) return false;
+  if (r.weekPattern === 'once') return r.date === dateStr;
+  if (!Array.isArray(r.days) || !r.days.includes(dow)) return false;
+  if (typeof r.weekStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.weekStart)) {
+    return mondayOf(dateStr) === mondayOf(r.weekStart);
+  }
+  if (!r.weekPattern || r.weekPattern === 'every') return true;
+  return r.weekPattern === fallbackWeekCodeForDate(dateStr, altAnchor);
+}
+
 function fallbackPlannerItemsForDate(dateStr) {
   const workouts = (state.workouts || [])
     .filter(w => w.date === dateStr)
@@ -212,18 +231,40 @@ function fallbackPlannerItemsForDate(dateStr) {
   const planner = state.planner || {};
   const doneSet = new Set(Array.isArray(planner.doneMap?.[dateStr]) ? planner.doneMap[dateStr] : []);
   const routines = Array.isArray(planner.routines) ? planner.routines : [];
+  const moves = Array.isArray(planner.moves) ? planner.moves : [];
+  const skips = Array.isArray(planner.skips) ? planner.skips : [];
+  const skipSet = new Set(skips.filter(s => s?.date === dateStr).map(s => s.routineId));
+  const movedAwaySet = new Set(moves.filter(m => m?.from === dateStr).map(m => m.routineId));
+  const movedInMap = new Map(moves.filter(m => m?.to === dateStr).map(m => [m.routineId, m.from]));
   const dow = (parseIsoDay(dateStr).getDay() + 6) % 7;
-  const matched = routines
-    .filter(r => r && r.id && Array.isArray(r.days) && r.days.includes(dow))
-    .map(r => ({
+  const matched = [];
+  const seen = new Set();
+  for (const r of routines) {
+    if (!r?.id || seen.has(r.id) || skipSet.has(r.id)) continue;
+    const movedFrom = movedInMap.get(r.id) || '';
+    const nativeHere = fallbackRoutineAppliesToDate(r, dateStr, planner.altAnchor, dow) && !movedAwaySet.has(r.id);
+    if (!nativeHere && !movedFrom) continue;
+    seen.add(r.id);
+    matched.push({
       kind: 'routine',
       id: r.id,
       title: r.title || 'กิจกรรม',
       done: doneSet.has(r.id),
       time: r.time || '',
-      icon: r.icon || '✓',
-      sub: 'กิจวัตรประจำวัน'
-    }));
+      icon: r.icon || '✨',
+      sub: movedFrom
+        ? 'ย้ายวันมา'
+        : r.weekPattern === 'once'
+          ? 'เฉพาะวันนี้'
+          : r.weekStart
+            ? 'สัปดาห์นี้'
+            : r.weekPattern === 'A'
+              ? 'สลับสัปดาห์ (รอบ A)'
+              : r.weekPattern === 'B'
+                ? 'สลับสัปดาห์ (รอบ B)'
+                : 'ประจำสัปดาห์'
+    });
+  }
   return [...workouts, ...matched];
 }
 
@@ -249,7 +290,8 @@ export function buildHomeDayEntries(dateStr, { reminders = null, plannerItems = 
       done: Boolean(r.done),
       isRecurring: Boolean(r.isRecurring),
       canToggle: r.canToggle !== false && r.col !== 'period' && r.col !== 'tracked_products',
-      iconKey: r.iconKey || 'notifications'
+      iconKey: r.iconKey || 'notifications',
+      icon: ''
     });
   }
   for (const p of plList || []) {
@@ -265,7 +307,8 @@ export function buildHomeDayEntries(dateStr, { reminders = null, plannerItems = 
       done: Boolean(p.done),
       isRecurring: false,
       canToggle: true,
-      iconKey: p.kind === 'workout' ? 'workout' : 'planner'
+      iconKey: p.kind === 'workout' ? 'workout' : 'planner',
+      icon: p.icon || ''
     });
   }
 
@@ -347,54 +390,38 @@ export function resetHomePlannerToToday() {
 }
 
 export function resetHomePlannerState() {
-  plannerExpanded = true;
   const today = localDateStr();
   selectedHomeDate = today;
   calendarWindowStart = addDays(today, -2);
   homeTaskLock.clear();
-  const slot = typeof document !== 'undefined' ? $('#home-planner') : null;
-  if (slot) {
-    delete slot.dataset.plMounted;
-    if (!state.uid) slot.innerHTML = '';
-  }
 }
 
 registerAccountResetHook(resetHomePlannerState);
 
 export function ensureHomePlannerLoaded() {
-  plannerExpanded = true;
-  const container = $('#home-planner');
-  if (!container) return Promise.resolve();
+  if (plannerFeature) {
+    plannerFeature.setPlannerGo?.(go);
+    plannerFeature.setPlannerSelectedDate?.(selectedHomeDate);
+    return Promise.resolve(plannerFeature);
+  }
   const uid = state.uid;
   const epoch = getAuthEpoch();
-  if (!plannerMountPromise) {
-    renderPlannerLoading(container);
-    plannerMountPromise = import('./planner.js')
+  if (!plannerLoadPromise) {
+    plannerLoadPromise = import('./planner.js')
       .then(module => {
         plannerFeature = module;
-        if (!isAuthEpochCurrent(epoch, uid)) return;
-        if (plannerExpanded && container.isConnected) {
-          module.mountPlanner(container, go);
-          container.dataset.plMounted = '1';
-        }
+        module.setPlannerGo?.(go);
+        module.setPlannerSelectedDate?.(selectedHomeDate);
+        if (isAuthEpochCurrent(epoch, uid) && $('#home-day-section')) renderHomeDayOverview();
+        return module;
       })
       .catch(error => {
-        plannerMountPromise = null;
-        plannerExpanded = false;
+        plannerLoadPromise = null;
         reportRuntimeError(error, { category: 'chunk', source: 'feature-load' });
-        if (!isAuthEpochCurrent(epoch, uid)) return;
-        toast('เปิด Planner ไม่สำเร็จ: ' + (error?.message || 'โหลดโมดูลไม่ได้'), 'err');
-        renderHome();
+        return null;
       });
-  } else if (plannerFeature) {
-    if (container.dataset.plMounted !== '1') {
-      plannerFeature.mountPlanner(container, go);
-      container.dataset.plMounted = '1';
-    } else {
-      plannerFeature.renderPlanner();
-    }
   }
-  return plannerMountPromise;
+  return plannerLoadPromise;
 }
 
 const num = v => (Number.isFinite(+v) ? +v : 0);
@@ -512,66 +539,49 @@ function buildDailyOverviewHtml(today, foods, targets) {
     </section>`;
 }
 
-function renderPlannerLoading(host) {
-  if (!host) return;
-  host.innerHTML = `
-    <section class="hx-plan-compact" aria-label="Weekly Planner">
-      <div class="hx-plan-compact-main">
-        <span class="hx-plan-compact-ico" aria-hidden="true">${iconSvg('planner', { size: 18 })}</span>
-        <div class="min-w-0">
-          <p class="hx-plan-compact-title">Weekly Planner</p>
-          <p class="hx-plan-compact-sub">กำลังโหลดแผนประจำสัปดาห์...</p>
-        </div>
-      </div>
-      <span class="hx-plan-compact-spin" aria-hidden="true">${iconSvg('fa-spinner fa-spin', { size: 16 })}</span>
-    </section>`;
-}
-
-function renderPlannerTeaser(host, today) {
-  if (!host) return;
-  const routines = Array.isArray(state.planner?.routines) ? state.planner.routines : [];
-  const todayWorkouts = (state.workouts || []).filter(w => w.date === today);
-  const doneMapToday = Array.isArray(state.planner?.doneMap?.[today]) ? state.planner.doneMap[today].length : 0;
-  const desc = routines.length || todayWorkouts.length
-    ? `กิจกรรม ${routines.length} รายการ${doneMapToday ? ` · ทำแล้ว ${doneMapToday}` : ''}${todayWorkouts.length ? ` · ออกกำลังกาย ${todayWorkouts.length}` : ''}`
-    : 'วางแผนกิจกรรมและการออกกำลังกายประจำสัปดาห์';
-
-  host.innerHTML = `
-    <section class="hx-plan-compact" aria-labelledby="hx-plan-title">
-      <div class="hx-plan-compact-main">
-        <span class="hx-plan-compact-ico" aria-hidden="true">${iconSvg('planner', { size: 18 })}</span>
-        <div class="min-w-0">
-          <h2 id="hx-plan-title" class="hx-plan-compact-title">Weekly Planner</h2>
-          <p class="hx-plan-compact-sub">${esc(desc)}</p>
-        </div>
-      </div>
-      <button type="button" id="home-planner-open" class="pl-collapse-btn" aria-expanded="false" aria-label="กาง Weekly Planner" title="กาง">
-        ${iconSvg('chevron-down', { size: 16 })}
-      </button>
-    </section>`;
-}
-
 function renderHomeDayTaskRow(item) {
   const checked = item.done;
+  const isReminder = item.source === 'reminder';
   const timeBadge = item.dueTime
     ? `<span class="hx-task-time tabular-nums">${esc(item.dueTime)}</span>`
-    : (item.source === 'reminder' ? `<span class="hx-task-tag">ทั้งวัน</span>` : '');
+    : (isReminder ? `<span class="hx-task-tag">ทั้งวัน</span>` : '');
+  const sourceBadge = isReminder
+    ? `<span class="hx-task-tag is-reminder">แจ้งเตือน</span>`
+    : '';
   const recurBadge = item.isRecurring
     ? `<span class="hx-task-tag">ทำซ้ำ</span>`
     : '';
+  const iconLead = item.icon ? `<span class="hx-task-emoji" aria-hidden="true">${esc(item.icon)}</span> ` : '';
+  const reminderLead = isReminder
+    ? `<span class="hx-task-dot is-reminder" aria-hidden="true" title="แจ้งเตือน">${iconSvg(item.iconKey || 'notifications', { size: 14 })}</span>`
+    : '';
+  const taskActionKey = `${item.source}:${item.date}:${item.id}`;
+  const rowActions = item.source === 'routine'
+    ? `<div class="hx-task-actions">
+        <button type="button" class="hx-task-act-btn" data-home-task-edit="${esc(taskActionKey)}" aria-label="แก้ไข ${esc(item.title)}">${iconSvg('edit-square', { size: 14 })}<span>แก้ไข</span></button>
+        <button type="button" class="hx-task-act-btn" data-home-task-move="${esc(taskActionKey)}" aria-label="ย้ายวัน ${esc(item.title)}">${iconSvg('swap', { size: 14 })}<span>ย้ายวัน</span></button>
+        <button type="button" class="hx-task-act-btn is-del" data-home-task-del="${esc(taskActionKey)}" aria-label="ลบ ${esc(item.title)}">${iconSvg('trash', { size: 14 })}<span>ลบ</span></button>
+      </div>`
+    : item.source === 'workout'
+      ? `<div class="hx-task-actions">
+          <button type="button" class="hx-task-act-btn" data-home-task-edit="${esc(taskActionKey)}" aria-label="แก้ไข ${esc(item.title)}">${iconSvg('edit-square', { size: 14 })}<span>แก้ไข</span></button>
+          <button type="button" class="hx-task-act-btn" data-home-task-move="${esc(taskActionKey)}" aria-label="ย้ายวัน ${esc(item.title)}">${iconSvg('swap', { size: 14 })}<span>ย้ายวัน</span></button>
+        </div>`
+      : '';
+
   if (!item.canToggle) {
-    return `<li class="hx-task-row is-readonly">
-      <span class="hx-task-dot" aria-hidden="true">${iconSvg(item.iconKey || 'notifications', { size: 15 })}</span>
+    return `<li class="hx-task-row is-readonly${isReminder ? ' is-reminder' : ''}">
+      <span class="hx-task-dot${isReminder ? ' is-reminder' : ''}" aria-hidden="true">${iconSvg(item.iconKey || 'notifications', { size: 15 })}</span>
       <div class="hx-task-body">
         <div class="hx-task-title-line">
-          <span class="hx-task-title">${esc(item.title)}</span>
-          ${timeBadge}
+          <span class="hx-task-title">${iconLead}${esc(item.title)}</span>
+          ${sourceBadge}${timeBadge}${recurBadge}
         </div>
         ${item.subtitle ? `<p class="hx-task-sub">${esc(item.subtitle)}</p>` : ''}
       </div>
     </li>`;
   }
-  return `<li class="hx-task-row${checked ? ' is-done' : ''}">
+  return `<li class="hx-task-row${checked ? ' is-done' : ''}${isReminder && !checked ? ' is-reminder' : ''}">
     <label class="hx-task-check-wrap">
       <input
         type="checkbox"
@@ -585,14 +595,216 @@ function renderHomeDayTaskRow(item) {
         aria-label="${checked ? 'ยกเลิกทำเสร็จ' : 'ทำเครื่องหมายเสร็จ'}: ${esc(item.title)}"
       >
     </label>
+    ${reminderLead}
     <div class="hx-task-body">
       <div class="hx-task-title-line">
-        <span class="hx-task-title">${esc(item.title)}</span>
-        ${timeBadge}${recurBadge}
+        <span class="hx-task-title">${iconLead}${esc(item.title)}</span>
+        ${sourceBadge}${timeBadge}${recurBadge}
       </div>
       ${item.subtitle ? `<p class="hx-task-sub">${esc(item.subtitle)}</p>` : ''}
     </div>
+    ${rowActions}
   </li>`;
+}
+
+export function buildHomeDayMarks(info) {
+  const pending = info?.pending || [];
+  const completed = info?.completed || [];
+  const hasPendingReminder = pending.some(e => e.source === 'reminder');
+  const hasPendingTask = pending.some(e => e.source !== 'reminder');
+  const hasDoneOnly = pending.length === 0 && completed.length > 0;
+  return { hasPendingReminder, hasPendingTask, hasDoneOnly };
+}
+
+function renderHomeDayDots(info) {
+  const { hasPendingReminder, hasPendingTask, hasDoneOnly } = buildHomeDayMarks(info);
+  const dots = [];
+  if (hasPendingReminder) dots.push('<span class="hx-cal-dot is-reminder" aria-hidden="true"></span>');
+  if (hasPendingTask) dots.push('<span class="hx-cal-dot is-task" aria-hidden="true"></span>');
+  if (hasDoneOnly) dots.push('<span class="hx-cal-dot is-done" aria-hidden="true"></span>');
+  if (!dots.length) return '<span class="hx-cal-dots" aria-hidden="true"><span class="hx-cal-dot"></span></span>';
+  return `<span class="hx-cal-dots" aria-hidden="true">${dots.join('')}</span>`;
+}
+
+export function buildHomeCalendarMonth(year, month, today = localDateStr()) {
+  const first = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const days = [];
+  let pendingReminders = 0;
+  let pendingTasks = 0;
+  let completedCount = 0;
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const date = localDateStr(new Date(year, month, d));
+    const info = buildHomeDayEntries(date);
+    const marks = buildHomeDayMarks(info);
+    const remCount = info.pending.filter(e => e.source === 'reminder').length;
+    const taskCount = info.pending.filter(e => e.source !== 'reminder').length;
+    pendingReminders += remCount;
+    pendingTasks += taskCount;
+    completedCount += info.completed.length;
+    days.push({
+      date,
+      dayNum: d,
+      isToday: date === today,
+      info,
+      marks,
+      pendingReminders: remCount,
+      pendingTasks: taskCount
+    });
+  }
+  return {
+    year,
+    month,
+    firstWeekday: first.getDay(),
+    monthTitle: first.toLocaleDateString('th-TH', { month: 'long', year: 'numeric' }),
+    pendingReminders,
+    pendingTasks,
+    completedCount,
+    days
+  };
+}
+
+export function openHomeCalendarModal(initialDate = selectedHomeDate) {
+  const initObj = parseIsoDay(initialDate || localDateStr());
+  let viewYear = initObj.getFullYear();
+  let viewMonth = initObj.getMonth();
+  let previewDate = /^\d{4}-\d{2}-\d{2}$/.test(String(initialDate || '')) ? initialDate : localDateStr();
+  const today = localDateStr();
+
+  const m = openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('planner', { size: 18, className: 'text-brand' })}<span>ปฏิทินภาพรวม</span></h3>
+          <p class="text-xs text-slate-500 mt-0.5">ดูแจ้งเตือน งาน กิจวัตร และแผนออกกำลังกายทั้งเดือน</p>
+        </div>
+        <button type="button" data-home-mcal-close class="tm-modal-close shrink-0" aria-label="ปิดปฏิทิน">${iconSvg('close', { size: 18 })}</button>
+      </div>
+      <div id="home-mcal-stats" class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums"></div>
+      <div class="hx-cal-header">
+        <h4 id="home-mcal-title" class="font-bold text-slate-800 text-sm sm:text-base"></h4>
+        <div class="hx-cal-nav">
+          <button type="button" id="home-mcal-now" class="hx-cal-today">เดือนนี้</button>
+          <button type="button" id="home-mcal-prev" class="hx-cal-arrow" aria-label="เดือนก่อน">${iconSvg('chevron-left', { size: 15 })}</button>
+          <button type="button" id="home-mcal-next" class="hx-cal-arrow" aria-label="เดือนถัดไป">${iconSvg('chevron-right', { size: 15 })}</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-7 gap-1 text-center text-xs text-slate-500 font-medium">${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(d => `<div>${d}</div>`).join('')}</div>
+      <div id="home-mcal-grid" class="grid grid-cols-7 gap-1 tabular-nums" role="grid" aria-label="ปฏิทินภาพรวมรายเดือน"></div>
+      <div class="hx-cal-legend">
+        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-reminder" aria-hidden="true"></span>แจ้งเตือน</span>
+        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-task" aria-hidden="true"></span>งาน/ออกกำลัง</span>
+        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-done" aria-hidden="true"></span>เสร็จแล้ว</span>
+      </div>
+      <div id="home-mcal-preview" class="rounded-2xl border border-slate-200 bg-slate-50/90 p-3 space-y-2"></div>
+    </div>`, { size: 'md' });
+
+  const renderModalMonth = () => {
+    const data = buildHomeCalendarMonth(viewYear, viewMonth, today);
+    const titleEl = $('#home-mcal-title', m.el);
+    if (titleEl) titleEl.textContent = data.monthTitle;
+    const nowBtn = $('#home-mcal-now', m.el);
+    if (nowBtn) {
+      const now = new Date();
+      nowBtn.classList.toggle('hidden', data.year === now.getFullYear() && data.month === now.getMonth());
+    }
+    const statsEl = $('#home-mcal-stats', m.el);
+    if (statsEl) {
+      statsEl.innerHTML = [
+        `<span class="hx-mcal-stat is-reminder">แจ้งเตือนค้าง <b>${data.pendingReminders}</b></span>`,
+        `<span class="hx-mcal-stat is-task">งาน/ออกกำลังค้าง <b>${data.pendingTasks}</b></span>`,
+        `<span class="hx-mcal-stat is-done">เสร็จแล้ว <b>${data.completedCount}</b></span>`
+      ].join('');
+    }
+    const gridEl = $('#home-mcal-grid', m.el);
+    if (gridEl) {
+      const blanks = '<div></div>'.repeat(data.firstWeekday);
+      const cells = data.days.map(day => {
+        const isSel = day.date === previewDate;
+        const cls = ['hx-mcal-day', day.isToday ? 'is-today' : '', isSel ? 'is-selected' : ''].filter(Boolean).join(' ');
+        const descParts = [];
+        if (day.pendingReminders) descParts.push(`แจ้งเตือน ${day.pendingReminders}`);
+        if (day.pendingTasks) descParts.push(`งาน ${day.pendingTasks}`);
+        if (day.info.completed.length) descParts.push(`เสร็จ ${day.info.completed.length}`);
+        return `<button type="button" class="${cls}" data-home-mcal-day="${day.date}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="${esc(parseIsoDay(day.date).toLocaleDateString('th-TH', { day: 'numeric', month: 'long' }))}${descParts.length ? ` (${esc(descParts.join(', '))})` : ''}">
+          <span class="hx-mcal-num">${day.dayNum}</span>
+          ${renderHomeDayDots(day.info)}
+        </button>`;
+      }).join('');
+      gridEl.innerHTML = blanks + cells;
+    }
+
+    const previewEl = $('#home-mcal-preview', m.el);
+    if (previewEl) {
+      const dtLabel = previewDate === today
+        ? `วันนี้ · ${parseIsoDay(previewDate).toLocaleDateString('th-TH', { day: 'numeric', month: 'long' })}`
+        : parseIsoDay(previewDate).toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'long' });
+      const info = buildHomeDayEntries(previewDate);
+      const listHtml = info.entries.length
+        ? `<ul class="space-y-1.5 max-h-44 overflow-y-auto">${info.entries.map(item => `
+            <li class="flex items-center gap-2 text-xs rounded-xl bg-white border ${item.done ? 'border-emerald-200/80 opacity-80' : item.source === 'reminder' ? 'border-amber-200' : 'border-slate-200/90'} px-2.5 py-2">
+              <span class="hx-cal-dot shrink-0 ${item.done ? 'is-done' : item.source === 'reminder' ? 'is-reminder' : 'is-task'}" aria-hidden="true"></span>
+              <span class="min-w-0 flex-1 truncate font-medium ${item.done ? 'line-through text-slate-500' : 'text-slate-800'}">${item.icon ? `${esc(item.icon)} ` : ''}${esc(item.title)}</span>
+              ${item.source === 'reminder' ? '<span class="hx-task-tag is-reminder shrink-0">แจ้งเตือน</span>' : ''}
+              ${item.dueTime ? `<span class="hx-task-time shrink-0 tabular-nums">${esc(item.dueTime)}</span>` : ''}
+            </li>`).join('')}</ul>`
+        : `<p class="text-xs text-slate-500">ไม่มีงานหรือแจ้งเตือนในวันนี้</p>`;
+      previewEl.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-xs font-bold text-slate-800">${esc(dtLabel)}</p>
+            <p class="text-[11px] text-slate-500 tabular-nums">${info.entries.length ? `ค้าง ${info.pending.length} · เสร็จ ${info.completed.length}` : 'ว่าง'}</p>
+          </div>
+          <button type="button" data-home-mcal-jump="${esc(previewDate)}" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('arrow-right', { size: 14 })}<span>ดูวันนี้</span></button>
+        </div>
+        ${listHtml}`;
+    }
+  };
+
+  renderModalMonth();
+
+  m.el.addEventListener('click', e => {
+    if (e.target.closest('[data-home-mcal-close]')) {
+      m.close();
+      return;
+    }
+    if (e.target.closest('#home-mcal-prev')) {
+      const d = new Date(viewYear, viewMonth - 1, 1);
+      viewYear = d.getFullYear();
+      viewMonth = d.getMonth();
+      renderModalMonth();
+      return;
+    }
+    if (e.target.closest('#home-mcal-next')) {
+      const d = new Date(viewYear, viewMonth + 1, 1);
+      viewYear = d.getFullYear();
+      viewMonth = d.getMonth();
+      renderModalMonth();
+      return;
+    }
+    if (e.target.closest('#home-mcal-now')) {
+      const now = new Date();
+      viewYear = now.getFullYear();
+      viewMonth = now.getMonth();
+      previewDate = today;
+      renderModalMonth();
+      return;
+    }
+    const dayBtn = e.target.closest('[data-home-mcal-day]');
+    if (dayBtn) {
+      previewDate = dayBtn.dataset.homeMcalDay;
+      renderModalMonth();
+      return;
+    }
+    const jumpBtn = e.target.closest('[data-home-mcal-jump]');
+    if (jumpBtn) {
+      const target = jumpBtn.dataset.homeMcalJump;
+      setHomeSelectedDate(target, { shiftWindow: true });
+      plannerFeature?.setPlannerSelectedDate?.(target);
+      renderHomeDayOverview();
+      m.close();
+    }
+  });
 }
 
 export function renderHomeDayOverview() {
@@ -608,21 +820,24 @@ export function renderHomeDayOverview() {
   const { pending, completed, entries } = buildHomeDayEntries(selectedHomeDate);
   const dayPillsHtml = days.map(day => {
     const info = buildHomeDayEntries(day.date);
-    const hasPending = info.pending.length > 0;
-    const hasDoneOnly = !hasPending && info.completed.length > 0;
+    const remCount = info.pending.filter(e => e.source === 'reminder').length;
+    const taskCount = info.pending.filter(e => e.source !== 'reminder').length;
     const isActive = day.date === selectedHomeDate;
     const isToday = day.date === today;
-    const dotClass = hasPending ? 'is-pending' : (hasDoneOnly ? 'is-done' : '');
+    const ariaParts = [];
+    if (remCount) ariaParts.push(`แจ้งเตือน ${remCount}`);
+    if (taskCount) ariaParts.push(`งาน ${taskCount}`);
+    if (info.completed.length) ariaParts.push(`เสร็จ ${info.completed.length}`);
     return `<button
       type="button"
       class="tm-day-pill hx-cal-pill${isToday ? ' is-today' : ''}${isActive ? ' is-active' : ''}"
       data-home-cal-date="${day.date}"
       aria-pressed="${isActive ? 'true' : 'false'}"
-      aria-label="${esc(day.dowLabel)} ${day.dayNum} ${esc(day.monthShort)}${info.entries.length ? ` (${info.pending.length} รอดำเนินการ, ${info.completed.length} เสร็จแล้ว)` : ''}"
+      aria-label="${esc(day.dowLabel)} ${day.dayNum} ${esc(day.monthShort)}${ariaParts.length ? ` (${esc(ariaParts.join(', '))})` : ''}"
     >
       <span class="tm-day-dow">${esc(day.dowLabel)}</span>
       <span class="tm-day-num tabular-nums">${day.dayNum}</span>
-      <span class="hx-cal-dot${dotClass ? ` ${dotClass}` : ''}" aria-hidden="true"></span>
+      ${renderHomeDayDots(info)}
     </button>`;
   }).join('');
 
@@ -649,17 +864,18 @@ export function renderHomeDayOverview() {
   const emptyHtml = entries.length === 0
     ? `<div class="hx-day-empty">
         <span class="hx-day-empty-ico" aria-hidden="true">${iconSvg('check-circle', { size: 20 })}</span>
-        <div>
+        <div class="min-w-0 flex-1">
           <p class="hx-day-empty-title">ไม่มีงานหรือนัดหมายในวันนี้</p>
-          <p class="hx-day-empty-sub">เพิ่มแจ้งเตือนได้ที่หน้าแจ้งเตือน หรือวางแผนกิจกรรมใน Weekly Planner</p>
+          <p class="hx-day-empty-sub">เพิ่มงานหรือวางแผนกิจกรรมของวันนี้ได้ที่นี่</p>
         </div>
+        <button type="button" data-home-task-add="${esc(selectedHomeDate)}" class="hx-day-empty-add bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover shrink-0">${iconSvg('plus', { size: 14 })}<span>เพิ่มงาน</span></button>
       </div>`
     : '';
 
   el.innerHTML = `
     <div class="hx-day-card">
       <div class="hx-cal-header">
-        <div class="min-w-0">
+        <div class="min-w-0 flex-1">
           <h2 class="hx-day-title">ภาพรวมประจำวัน</h2>
           <p class="hx-day-subtitle">${esc(activeLabel)}${entries.length ? ` · ค้าง ${pending.length} / เสร็จ ${completed.length}` : ''}</p>
         </div>
@@ -667,9 +883,16 @@ export function renderHomeDayOverview() {
           ${selectedHomeDate !== today ? `<button type="button" class="hx-cal-today" data-home-cal-today>วันนี้</button>` : ''}
           <button type="button" class="hx-cal-arrow" data-home-cal-shift="-7" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 15 })}</button>
           <button type="button" class="hx-cal-arrow" data-home-cal-shift="7" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 15 })}</button>
+          <button type="button" id="home-day-cal-btn" data-home-cal-open="1" class="hx-cal-btn" aria-label="ดูปฏิทินภาพรวมรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
+          <button type="button" id="home-day-add-btn" data-home-task-add="${esc(selectedHomeDate)}" class="hx-cal-add bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })}<span>เพิ่มงาน</span></button>
         </div>
       </div>
       <div class="tm-week-strip hx-cal-strip" role="group" aria-label="ปฏิทินรายวัน">${dayPillsHtml}</div>
+      <div class="hx-cal-legend" aria-label="คำอธิบายสัญลักษณ์ปฏิทิน">
+        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-reminder" aria-hidden="true"></span>แจ้งเตือน</span>
+        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-task" aria-hidden="true"></span>งาน/ออกกำลัง</span>
+        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-done" aria-hidden="true"></span>เสร็จแล้ว</span>
+      </div>
       <div id="home-day-tasks" class="hx-day-tasks">
         ${pendingHtml}${completedHtml}${emptyHtml}
       </div>
@@ -685,7 +908,7 @@ async function handleHomeTaskToggle(input) {
   const nextDone = Boolean(input.checked);
   if (!key || !id) return;
 
-  if (guardPreviewWrite('การอัปเดตสถานะรายการ')) {
+  if (source === 'reminder' && guardPreviewWrite('การอัปเดตสถานะรายการ')) {
     input.checked = !nextDone;
     return;
   }
@@ -718,6 +941,11 @@ async function handleHomeTaskToggle(input) {
         const prevStatus = prev.status;
         state.workouts = (state.workouts || []).map(w => (w.id === id ? { ...w, status: nextDone ? 'done' : 'planned' } : w));
         renderHomeDayOverview();
+        if (isPreviewMode()) {
+          window.dispatchEvent(new Event('trackme:data-change'));
+          toast(nextDone ? 'บันทึกออกกำลังกายเสร็จแล้ว (โหมดดูตัวอย่าง)' : 'เปลี่ยนกลับเป็นวางแผนไว้ (โหมดดูตัวอย่าง)');
+          return;
+        }
         try {
           const homeRepo = await loadHomeRepo();
           if (!isAuthEpochCurrent(epoch, uid)) return;
@@ -735,7 +963,7 @@ async function handleHomeTaskToggle(input) {
       }
 
       if (source === 'routine') {
-        const plMod = plannerFeature || await import('./planner.js').catch(() => null);
+        const plMod = await ensureHomePlannerLoaded();
         if (!isAuthEpochCurrent(epoch, uid)) return;
         const prevPlanner = state.planner;
         const curPlanner = prevPlanner || { routines: [], doneMap: {}, recentDone: [], altAnchor: '', moves: [], skips: [] };
@@ -746,7 +974,30 @@ async function handleHomeTaskToggle(input) {
         const nextDoneMap = { ...prevDoneMap };
         if (curSet.size) nextDoneMap[dateStr] = [...curSet];
         else delete nextDoneMap[dateStr];
-        const nextPlannerRaw = { ...curPlanner, doneMap: nextDoneMap };
+
+        let recentDone = [...(curPlanner.recentDone || [])];
+        const matchedRoutine = (curPlanner.routines || []).find(r => r.id === id);
+        if (nextDone && matchedRoutine?.title) {
+          const cleanTitle = String(matchedRoutine.title || '').trim();
+          const icon = plMod?.inferRoutineEmoji ? plMod.inferRoutineEmoji(cleanTitle, matchedRoutine.icon) : (matchedRoutine.icon || '✨');
+          recentDone = [
+            { id: matchedRoutine.id, title: cleanTitle, icon, date: dateStr },
+            ...recentDone.filter(x => String(x?.title || '').trim().toLowerCase() !== cleanTitle.toLowerCase())
+          ].slice(0, 40);
+        } else if (!nextDone) {
+          recentDone = recentDone.filter(x => !(x?.id === id && x?.date === dateStr));
+        }
+        const nextPlannerRaw = { ...curPlanner, doneMap: nextDoneMap, recentDone };
+        if (isPreviewMode()) {
+          const payload = plMod?.buildPlannerPayload
+            ? plMod.buildPlannerPayload(nextPlannerRaw, curPlanner)
+            : buildHomePlannerFallbackPayload(nextPlannerRaw);
+          state.planner = { id: 'planner', ...payload };
+          renderHomeDayOverview();
+          window.dispatchEvent(new Event('trackme:data-change'));
+          toast(nextDone ? 'ทำกิจวัตรเสร็จแล้ว (โหมดดูตัวอย่าง)' : 'เปิดกิจวัตรกลับมาอีกครั้งแล้ว (โหมดดูตัวอย่าง)');
+          return;
+        }
         const result = await persistHomePlannerState({
           uid,
           epoch,
@@ -761,7 +1012,6 @@ async function handleHomeTaskToggle(input) {
           }
         });
         if (result.ok) {
-          plannerFeature?.renderPlanner?.();
           toast(nextDone ? 'ทำกิจวัตรเสร็จแล้ว' : 'เปิดกิจวัตรกลับมาอีกครั้งแล้ว');
         }
       }
@@ -781,11 +1031,21 @@ export function mountHome(navigate) {
     <section id="home-day-section" class="hx-day-section" aria-label="ปฏิทินและงานประจำวัน"></section>
     <div id="home-widgets" class="hx-widgets">
       <div id="home-slot-daily-overview"></div>
-      <div id="home-planner"></div>
     </div>`;
   const widgetsWrap = $('#home-widgets', el);
   if (widgetsWrap && existingShortcuts) widgetsWrap.prepend(existingShortcuts);
   if (widgetsWrap && existingSummary) widgetsWrap.appendChild(existingSummary);
+
+  if (!plannerSyncBound && typeof window !== 'undefined') {
+    plannerSyncBound = true;
+    window.addEventListener('trackme:planner-change', e => {
+      const nextSel = e?.detail?.selectedDate;
+      if (e?.detail?.moved && nextSel) {
+        setHomeSelectedDate(nextSel);
+      }
+      if (state.uid && $('#home-day-section')) renderHomeDayOverview();
+    });
+  }
 
   el.addEventListener('change', e => {
     const taskCheck = e.target.closest('[data-home-task-toggle]');
@@ -798,6 +1058,7 @@ export function mountHome(navigate) {
     const calDateBtn = e.target.closest('[data-home-cal-date]');
     if (calDateBtn) {
       setHomeSelectedDate(calDateBtn.dataset.homeCalDate, { shiftWindow: false });
+      plannerFeature?.setPlannerSelectedDate?.(selectedHomeDate);
       renderHomeDayOverview();
       return;
     }
@@ -808,24 +1069,76 @@ export function mountHome(navigate) {
       renderHomeDayOverview();
       return;
     }
+    if (e.target.closest('[data-home-cal-open]')) {
+      openHomeCalendarModal(selectedHomeDate);
+      return;
+    }
     if (e.target.closest('[data-home-cal-today]')) {
       const today = localDateStr();
       selectedHomeDate = today;
       calendarWindowStart = addDays(today, -2);
+      plannerFeature?.setPlannerSelectedDate?.(today);
       renderHomeDayOverview();
       return;
     }
-    const plannerBtn = e.target.closest('#home-planner-open');
-    if (plannerBtn) {
-      void ensureHomePlannerLoaded();
+    const addBtn = e.target.closest('[data-home-task-add]');
+    if (addBtn) {
+      const targetDate = addBtn.dataset.homeTaskAdd || selectedHomeDate;
+      const pl = await ensureHomePlannerLoaded();
+      if (!pl?.openRoutinesModal) {
+        toast('เปิดหน้าต่างเพิ่มงานไม่สำเร็จ โปรดลองอีกครั้ง', 'err');
+        return;
+      }
+      pl.openRoutinesModal({ initialDate: targetDate, go });
       return;
     }
-    const collapseBtn = e.target.closest('[data-pl-collapse]');
-    if (collapseBtn) {
-      plannerExpanded = false;
-      const slot = $('#home-planner', el);
-      if (slot) delete slot.dataset.plMounted;
-      renderPlannerTeaser(slot, localDateStr());
+    const editBtn = e.target.closest('[data-home-task-edit]');
+    if (editBtn) {
+      const [kind, d, id] = String(editBtn.dataset.homeTaskEdit || '').split(':');
+      if (kind === 'workout') {
+        go('workout', 'w-date');
+        return;
+      }
+      if (kind === 'routine') {
+        const pl = await ensureHomePlannerLoaded();
+        if (!pl?.openRoutinesModal) {
+          toast('เปิดหน้าต่างแก้ไขไม่สำเร็จ โปรดลองอีกครั้ง', 'err');
+          return;
+        }
+        pl.openRoutinesModal({ editId: id, initialDate: d || selectedHomeDate, go });
+      }
+      return;
+    }
+    const moveBtn = e.target.closest('[data-home-task-move]');
+    if (moveBtn) {
+      const [kind, d, id] = String(moveBtn.dataset.homeTaskMove || '').split(':');
+      const pl = await ensureHomePlannerLoaded();
+      if (!pl?.openRescheduleModal) {
+        toast('เปิดหน้าต่างย้ายวันไม่สำเร็จ โปรดลองอีกครั้ง', 'err');
+        return;
+      }
+      pl.openRescheduleModal(kind, d || selectedHomeDate, id, go);
+      return;
+    }
+    const delBtn = e.target.closest('[data-home-task-del]');
+    if (delBtn) {
+      const [kind, d, id] = String(delBtn.dataset.homeTaskDel || '').split(':');
+      if (kind !== 'routine' || !id) return;
+      const dateStr = d || selectedHomeDate;
+      await homeTaskLock.run(`home-del:${id}:${dateStr}`, async () => {
+        delBtn.disabled = true;
+        try {
+          const pl = await ensureHomePlannerLoaded();
+          if (!pl?.deleteOrSkipRoutineOccurrence) {
+            toast('ไม่สามารถลบรายการได้ในขณะนี้', 'err');
+            return;
+          }
+          await pl.deleteOrSkipRoutineOccurrence(id, dateStr);
+          renderHomeDayOverview();
+        } finally {
+          if (delBtn.isConnected) delBtn.disabled = false;
+        }
+      });
       return;
     }
     const b = e.target.closest('[data-go]');
@@ -850,6 +1163,7 @@ export function renderHome() {
   }
   renderHomeDayOverview();
   void ensureHomeRemindersLoaded();
+  void ensureHomePlannerLoaded();
 
   const config = getHomeWidgetConfig();
   const foods = state.todayFood || [];
@@ -857,7 +1171,6 @@ export function renderHome() {
 
   const slots = {
     shortcuts: $('#home-shortcuts'),
-    planner: $('#home-planner', el),
     'daily-overview': $('#home-slot-daily-overview', el),
     summary: $('#summary-section')
   };
@@ -876,22 +1189,6 @@ export function renderHome() {
     });
   }
 
-  if (slots.planner && !config.hidden.has('planner')) {
-    if (plannerExpanded && plannerFeature) {
-      if (slots.planner.dataset.plMounted !== '1') {
-        plannerFeature.mountPlanner(slots.planner, go);
-        slots.planner.dataset.plMounted = '1';
-      } else {
-        plannerFeature.renderPlanner();
-      }
-    } else if (plannerExpanded) {
-      if (!slots.planner.hasChildNodes()) renderPlannerLoading(slots.planner);
-      void ensureHomePlannerLoaded();
-    } else {
-      delete slots.planner.dataset.plMounted;
-      renderPlannerTeaser(slots.planner, today);
-    }
-  }
   if (slots['daily-overview'] && !config.hidden.has('daily-overview')) {
     slots['daily-overview'].innerHTML = buildDailyOverviewHtml(today, foods, targets);
     bindChartInspector(slots['daily-overview'], { showReadout: false });

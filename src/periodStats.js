@@ -17,6 +17,7 @@ export const REMIND_OPTIONS = [
 export const remindLabel = d => REMIND_OPTIONS.find(x => x[0] === Number(d))?.[1] || `ล่วงหน้า ${d} วัน`;
 
 export function getPeriodRemindDays() {
+  if (typeof localStorage === 'undefined') return -1;
   const v2 = localStorage.getItem('period_remind_days');
   if (v2 !== null) {
     const n = Number(v2);
@@ -30,10 +31,14 @@ export function getPeriodRemindDays() {
 export function setPeriodRemindDays(val) {
   const n = Number(val);
   const safe = Number.isFinite(n) ? n : -1;
-  localStorage.setItem('period_remind_days', String(safe));
-  localStorage.setItem('remind_days', safe > 0 ? String(safe) : '0');
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('period_remind_days', String(safe));
+    localStorage.setItem('remind_days', safe > 0 ? String(safe) : '0');
+  }
   clearScopedPeriodDismissed(state.uid);
-  window.dispatchEvent(new Event('trackme:reminders'));
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new Event('trackme:reminders'));
+  }
 }
 
 export function periodStats(items) {

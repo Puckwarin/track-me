@@ -2,7 +2,7 @@ import { CATEGORIES, GROUPS, SUBTABS, groupOf } from './categories.js';
 
 const DEFAULT_FAVORITES = ['food', 'workout', 'period'];
 export const MAX_BOTTOM_NAV_TABS = 4;
-export const DEFAULT_BOTTOM_NAV_TABS = ['home', 'food', 'expense'];
+export const DEFAULT_BOTTOM_NAV_TABS = ['home', 'food', 'expense', 'workout'];
 export const DEFAULT_MORE_MENU_ORDER = [
   'overview',
   'weekly',
