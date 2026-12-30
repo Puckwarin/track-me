@@ -150,6 +150,18 @@ class FakeElement {
 
   hasAttribute(k) { return Object.hasOwn(this.attrs, String(k).toLowerCase()); }
 
+  removeAttribute(k) {
+    const key = String(k).toLowerCase();
+    delete this.attrs[key];
+    if (key === 'class') this.className = '';
+    if (key === 'value') this._value = '';
+    if (key === 'checked') this._checked = false;
+    if (key === 'disabled') this._disabled = false;
+    if (key === 'selected') this._selected = false;
+    if (key === 'open') this._open = false;
+    if (key.startsWith('data-')) delete this.dataset[toCamelCase(key.slice(5))];
+  }
+
   appendChild(child) {
     child.parentNode = this;
     this.children.push(child);

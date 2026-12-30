@@ -81,7 +81,8 @@ describe('V1.1 Batch 3 — WP3.1 Food History Calendar', () => {
     expect(foodSrc).toContain('id="f-wk-prev"');
     expect(foodSrc).toContain('id="f-wk-next"');
     expect(foodSrc).toContain('id="f-month-label"');
-    expect(foodSrc).toContain('getFoodRecordsInRange(uid, wantFrom, wantTo)');
+    expect(foodSrc).toContain('createFoodHistoryController({');
+    expect(foodSrc).toMatch(/fetchRange:\s*\(uid,\s*\w+,\s*\w+\)\s*=>\s*getFoodRecordsInRange\(uid,\s*\w+,\s*\w+\)/);
     expect(foodSrc).toContain('tm-day-dot');
     expect(foodSrc).toContain('is-has-data');
   });
