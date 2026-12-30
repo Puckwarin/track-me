@@ -13,7 +13,11 @@ export const LEGACY_TO_V1_FOOD = Object.freeze({
       Object.entries(record).filter(([key]) => !known.has(key))
     );
     return {
-      ...Object.fromEntries([...known].filter(key => Object.hasOwn(record, key) && !['createdAt', 'updatedAt', 'timestamp'].includes(key)).map(key => [key, record[key]])),
+      ...Object.fromEntries(
+        [...known]
+          .filter(key => Object.hasOwn(record, key) && !['id', 'date', 'name', 'createdAt', 'updatedAt', 'timestamp'].includes(key) && record[key] !== null)
+          .map(key => [key, record[key]])
+      ),
       id: record.id,
       date: record.date,
       name: record.name,

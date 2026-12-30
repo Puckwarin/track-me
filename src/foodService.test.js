@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { store, stored, calls, syncWatch, previewState, previewAdd } = vi.hoisted(() => {
+const { store, stored, calls, syncWatch, previewState, previewAdd, reportRuntimeError } = vi.hoisted(() => {
   const stored = new Map();
   const calls = [];
   const store = {
@@ -40,7 +40,8 @@ const { store, stored, calls, syncWatch, previewState, previewAdd } = vi.hoisted
   };
   return {
     store, stored, calls, syncWatch: vi.fn(), previewState: { enabled: false },
-    previewAdd: vi.fn(async () => ({ id: 'preview-food-id' }))
+    previewAdd: vi.fn(async () => ({ id: 'preview-food-id' })),
+    reportRuntimeError: vi.fn()
   };
 });
 
@@ -53,6 +54,7 @@ vi.mock('./firestore.js', () => ({ userCol: (...args) => args, userDoc: (...args
 vi.mock('./repositories/firestoreRecordStore.js', () => ({ firestoreRecordStore: store }));
 vi.mock('./sync.js', () => ({ watch: (...args) => syncWatch(...args) }));
 vi.mock('./overviewLogic.js', () => ({ clearOverviewCacheForUid: vi.fn() }));
+vi.mock('./runtimeErrorMonitor.js', () => ({ reportRuntimeError: (...args) => reportRuntimeError(...args) }));
 vi.mock('./preview.js', () => ({
   getPreviewRecordsInRange: vi.fn(() => []),
   isPreviewMode: () => previewState.enabled,
@@ -128,6 +130,44 @@ describe('food service V1 repository integration', () => {
     expect(listener).toHaveBeenCalledWith([
       expect.objectContaining({ id: 'live-food', schemaVersion: '1.0', name: 'Synthetic live meal' })
     ]);
+  });
+
+  it('decodes legacy and V1 food_records with null optional fields without dropping records', async () => {
+    stored.set('legacy-nulls', {
+      id: 'legacy-nulls', date: '2026-12-20', name: 'Legacy meal with nulls',
+      meal: 'กลางวัน', mealId: null, gramsPerUnit: null, sugar: null, sodium: null,
+      edibleFractionSource: null, calories: 320, protein: 20, carbs: 35, fat: 10
+    });
+    stored.set('v1-nulls', {
+      id: 'v1-nulls', schemaVersion: '1.0', date: '2026-12-20', name: 'V1 meal with nulls',
+      meal: 'เย็น', mealId: null, gramsPerUnit: null, sugar: null, sodium: null,
+      edibleFractionSource: null, calories: 410, protein: 28, carbs: 40, fat: 14
+    });
+
+    const listed = await getFoodRecordsInRange('synthetic-user-c', '2026-12-20', '2026-12-20');
+    expect(listed.docs.map(item => item.data().id)).toEqual(['legacy-nulls', 'v1-nulls']);
+    expect(listed.docs[0].data()).not.toHaveProperty('mealId');
+    expect(listed.docs[0].data()).not.toHaveProperty('gramsPerUnit');
+    expect(listed.docs[1].data()).toMatchObject({ id: 'v1-nulls', mealId: null, gramsPerUnit: null });
+  });
+
+  it('still delivers valid snapshot records and reports error when one record fails decode', () => {
+    const listener = vi.fn();
+    syncWatch.mockReturnValue(vi.fn());
+    watchFoodRecords('synthetic-user-c', '2026-12-20', listener);
+    const snapshotCallback = syncWatch.mock.calls[0][2];
+    snapshotCallback([
+      { id: 'bad-food', date: 'not-a-date', name: 'Broken doc' },
+      { id: 'good-food', schemaVersion: '1.0', date: '2026-12-20', name: 'Valid meal', calories: 250, mealId: null, gramsPerUnit: null }
+    ]);
+    expect(listener).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'good-food', name: 'Valid meal', calories: 250 })
+    ]);
+    expect(reportRuntimeError).toHaveBeenCalledTimes(1);
+    expect(reportRuntimeError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ category: 'firebase', source: 'food_decode' })
+    );
   });
 
   it('routes custom food CRUD through the same V1 repository contract', async () => {

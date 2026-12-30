@@ -9,6 +9,7 @@ import {
   previewDeleteCustomFood, previewDeleteFood, previewUpdateCustomFood, previewUpdateFood,
   registerPreviewFoodWatcher
 } from './preview.js';
+import { reportRuntimeError } from './runtimeErrorMonitor.js';
 
 const recordRepository = createRecordRepository(firestoreRecordStore);
 const V1_SCHEMA_VERSION = '1.0';
@@ -27,6 +28,18 @@ function toV1Payload(id, record) {
   return payload;
 }
 
+function decodeFoodRecordsSafe(uid, records) {
+  const decoded = [];
+  for (const record of records) {
+    try {
+      decoded.push(recordRepository.decode(uid, 'food_records', record));
+    } catch (error) {
+      reportRuntimeError(error, { category: 'firebase', source: 'food_decode' });
+    }
+  }
+  return decoded;
+}
+
 export function watchFoodRecords(uid, date, onRecords) {
   if (isPreviewMode()) {
     return registerPreviewFoodWatcher(date, onRecords);
@@ -34,7 +47,7 @@ export function watchFoodRecords(uid, date, onRecords) {
   return watch(
     'food',
     query(userCol(uid, 'food_records'), where('date', '==', date)),
-    records => onRecords(records.map(record => recordRepository.decode(uid, 'food_records', record)))
+    records => onRecords(decodeFoodRecordsSafe(uid, records))
   );
 }
 

@@ -170,6 +170,21 @@ describe('migration foundation', () => {
 
     const unexpected = migrate('body_records', [{ id: 'body-unexpected', date: '2026-12-21', weight: 55, future: { safe: true } }]);
     expect(unexpected.records[0].legacyFields).toEqual({ future: { safe: true } });
+
+    const legacyFoodNulls = migrateFood([{
+      id: 'food-legacy-null', date: '2026-12-21', name: 'Synthetic meal',
+      meal: 'กลางวัน', mealId: null, gramsPerUnit: null, sugar: null, sodium: null, edibleFractionSource: null
+    }]);
+    expect(legacyFoodNulls.failures).toEqual([]);
+    expect(legacyFoodNulls.records).toHaveLength(1);
+    expect(legacyFoodNulls.records[0]).not.toHaveProperty('mealId');
+    expect(legacyFoodNulls.records[0]).not.toHaveProperty('gramsPerUnit');
+
+    const v1FoodNulls = validateRecordOutput({
+      id: 'food-v1-null', schemaVersion: '1.0', date: '2026-12-21', name: 'Synthetic meal',
+      mealId: null, gramsPerUnit: null, sugar: null, sodium: null, edibleFractionSource: null
+    }, 'food_records');
+    expect(v1FoodNulls).toEqual({ valid: true });
   });
 
   it('validates output shape and privacy-safe report contents', () => {

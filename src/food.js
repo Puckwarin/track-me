@@ -45,6 +45,7 @@ import {
   SessionTransitionError,
   planSafeImportWrites
 } from './batch.js';
+import { reportRuntimeError } from './runtimeErrorMonitor.js';
 export { guessFoodCategory };
 export { openFoodEditor, openFoodHistorySearch };
 export { getPresets } from './foodConstants.js';
@@ -125,7 +126,9 @@ async function ensureFoodHistoryLoaded(focusDate = localDateStr(), { force = fal
         renderDay();
       }
     })
-    .catch(() => {})
+    .catch(err => {
+      reportRuntimeError(err, { category: 'firebase', source: 'food_history' });
+    })
     .finally(() => {
       if (foodHistoryFetchPromise === p) foodHistoryFetchPromise = null;
     });
@@ -2172,7 +2175,7 @@ function openBatchFoodScanModal(results, errors, onCleanup = null) {
         name: foodLogName(name),
         quantity: qty,
         portionUnit: portionUnit.slice(0, 24),
-        gramsPerUnit: Number.isFinite(orig.gramsPerUnit) ? orig.gramsPerUnit : null,
+        ...(Number.isFinite(orig.gramsPerUnit) && { gramsPerUnit: orig.gramsPerUnit }),
         unitNutrition,
         calories: Math.round(cal * qty),
         protein: round1(pro * qty),
@@ -2473,7 +2476,7 @@ export function openLibrary(onPick) {
             name: foodLogName(p.name),
             quantity: qty,
             portionUnit: p.unit || 'หน่วย',
-            gramsPerUnit: Number.isFinite(p.gramsPerUnit) ? p.gramsPerUnit : null,
+            ...(Number.isFinite(p.gramsPerUnit) && { gramsPerUnit: p.gramsPerUnit }),
             unitNutrition,
             calories: Math.round(unitNutrition.calories * qty),
             protein: round1(unitNutrition.protein * qty),
