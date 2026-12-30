@@ -1,12 +1,24 @@
-# Release Notes — Track Me v8.2.0 (Beta)
+# Release Notes — Track Me v8.2.1 (Emergency Hotfix)
 
-- **Branch เป้าหมาย:** `feature/product-enhancement-v1-1` (เตรียมสำหรับ **PR #41** → `main`)
-- **ฐานเริ่มต้น:** `8365ca4` (ต่อยอดจาก `v7.0.0`, `v8.0.0 Beta` และ `v8.1.0 Beta`)
-- **ขอบเขต:** รวมงาน **V1.1 Batches 1–6**, **UX/UI, Settings, Notification & Slip OCR Refinement (WP7–WP13)** และ **รอบปรับปรุง v8.2.0** พร้อมซิงค์เวอร์ชันแอปเป็น **`8.2.0`**
+- **รุ่นฐาน:** `v8.2.0` (`a2ed78639fa890385fbacbc209f7bb67b82d95b8` — หมายเหตุ: Workspace นี้ไม่มี `.git` จึงไม่สามารถแยก branch/ตรวจ SHA จากเครื่องมือนี้ได้)
+- **ขอบเขต:** Emergency Hotfix เฉพาะ WP1–WP8 ของ **`v8.2.1`** เท่านั้น (ไม่เปลี่ยน Firestore Rules, Schema หรือโครงสร้างข้อมูลเดิม)
 
 ---
 
-## สรุปความสามารถใหม่หลัก (Highlights)
+## V8.2.1 — Emergency Hotfix Notes
+
+- **WP1 — Privacy (P0):** ลบภาพสลิปส่วนตัว `public/assets/aistudio/IMG_1863_0cf8e204.png` ออกจาก Public Assets และเปลี่ยนเลขอ้างอิง/ชื่อ/เลขบัญชีจริงในชุดทดสอบ OCR (`src/slipOcr.test.js`) ที่เพิ่มในรอบก่อนเป็นค่าสังเคราะห์; ตรวจสอบภาพอื่นใน `public/assets/aistudio/` แล้วไม่พบภาพสลิปหรือข้อมูลส่วนตัวอื่น
+- **WP2 — Onboarding Profile Write Integrity (High):** `src/onboarding.js` รอ `await recordRepository.upsert()` สำเร็จก่อนแก้ไข `state.profile`, เรียก `refreshProfile()` หรือเดินหน้า/บันทึกความคืบหน้า Step 3; เมื่อเขียนล้มเหลวจะ rollback `state.profile` คงอยู่ Step 2 ให้ Retry ได้ทันทีโดยไม่ต้องรีโหลด พร้อมป้องกันการกดซ้ำระหว่างบันทึก
+- **WP3 — Shared Legacy Payee Resolver (Medium):** เพิ่ม `resolveExpenseDetail()` ใน `src/expenseLogic.js` ลำดับ **`merchant → payee → title → note → category`** และใช้งานร่วมกันใน `src/reports.js`, `src/financeAnalytics.js` (สำหรับ `src/financeDashboard.js`) และ `src/expense.js` โดยคง HTML escaping และไม่แก้ไขข้อมูลต้นฉบับ
+- **WP4 — Expense CSV Export Consistency (Medium):** `src/expense.js` (`exportMonthCsv`) ใช้ `buildExpenseMonthCsvRows()` ร่วมกับ Shared Resolver แทนการใช้ `merchant` อย่างเดียว พร้อมคง RFC-4180 quoting และ formula-injection protection ผ่าน `toCsv()`
+- **WP5 — Runtime Telemetry Auth Epoch Binding (Medium):** ผูก session ของ `runtimeErrorMonitor` กับ `UID + Auth Epoch` และส่ง `getAuthEpoch()` จาก `src/auth.js` ทุกจุดเปลี่ยนสถานะ auth/unlock; เมื่อ Epoch เปลี่ยน (รวม Same-UID) จะล้าง queue/recent/seen และกัน queue เก่า flush หรือ requeue ข้ามเซสชัน
+- **WP6 — Home Calendar Label Consistency (Low):** ปุ่มกระโดดวันที่ในหน้าต่างปฏิทินภาพรวม (`src/home.js`) แสดง **`ดูวันนี้`** เมื่อเลือกวันนี้ และ **`ดูวันที่นี้`** เมื่อเลือกวันที่อื่น (อดีต/อนาคต)
+- **WP7 — Food Data Critical Check:** ปรับ `getFoodRecordsInRange()` (`src/foodService.js`) ให้ decode ทีละรายการไม่ให้เอกสารเสีย 1 รายการทำให้ทั้งช่วงโหลดไม่ได้ และ alias `food_decode` / `food_history` ไปยัง `sync` ใน `runtimeErrorMonitor.js` (ข้อจำกัด: ไม่สามารถเข้าถึงหรือตรวจสอบข้อมูล Production Firestore จริงจากสภาพแวดล้อมนี้ได้)
+- **WP8 — Version Sync:** อัปเดตเวอร์ชันเป็น **`8.2.1`** ใน `package.json`, `package-lock.json`, `src/version.js`, `vite.config.js`, `src/uiOverhaul.test.js` และเอกสารที่เกี่ยวข้อง
+
+---
+
+## ประวัติรุ่นก่อนหน้า (v8.2.0 Beta)
 
 0. **v8.2.0 Refinement — ปฏิทินภาพรวม, Bottom Nav ชิดขอบ, รวมศูนย์ตั้งค่าแจ้งเตือน, Slip OCR สลิปดิจิทัล & เสถียรภาพ Dev PWA**
    - **หน้าแรก & ปฏิทินภาพรวม:** แสดงจุดเตือน/ป้ายแจ้งเตือนบนปฏิทินรายวัน พร้อมปุ่ม **`ปฏิทิน`** (`#home-day-cal-btn`) เปิดหน้าต่าง **ปฏิทินภาพรวมรายเดือน** (`#home-mcal-grid`) ดูแจ้งเตือน งาน กิจวัตร และแผนออกกำลังกายทั้งเดือน

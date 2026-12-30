@@ -57,7 +57,7 @@ function clearLocalSessionToLogin({ emitAuthNull = true } = {}) {
   quarantineLegacyGlobalKeys();
   if (previousUid) clearSummaryCache(previousUid);
   resetCoreState();
-  setRuntimeErrorUser(null);
+  setRuntimeErrorUser(null, getAuthEpoch());
   signedInUser = null;
   state.isPreview = false;
   state.user = null;
@@ -79,6 +79,7 @@ async function resetPinWithGoogle(user) {
   if (!isAuthEpochCurrent(epoch, user.uid) || isPreviewMode()) return;
   removeDevicePin(user.uid);
   bumpAuthEpoch();
+  setRuntimeErrorUser(user.uid, getAuthEpoch());
   $('#app-lock')?.classList.add('hidden');
   $('#app-shell')?.classList.remove('hidden');
   emit('auth', user);
@@ -93,6 +94,7 @@ export function lockCurrentApp() {
     () => {
       if (!isAuthEpochCurrent(lockEpoch, user.uid) || isPreviewMode()) return;
       bumpAuthEpoch();
+      setRuntimeErrorUser(user.uid, getAuthEpoch());
       $('#app-shell')?.classList.remove('hidden');
       emit('auth', user);
     },
@@ -106,7 +108,7 @@ export function enterPreviewMode() {
   const hadSignedInUser = Boolean(signedInUser || (previousUid && previousUid !== PREVIEW_UID));
   bumpAuthEpoch();
   quarantineLegacyGlobalKeys();
-  setRuntimeErrorUser(null);
+  setRuntimeErrorUser(null, getAuthEpoch());
   clearSummaryCache(previousUid);
   resetCoreState();
   clearPreviewStorage();
@@ -136,7 +138,7 @@ export function exitPreviewMode() {
   state.isPreview = false;
   state.user = null;
   state.uid = null;
-  setRuntimeErrorUser(null);
+  setRuntimeErrorUser(null, getAuthEpoch());
   setLoginError('');
   $('#app-lock')?.classList.add('hidden');
   $('#app-shell')?.classList.add('hidden');
@@ -234,7 +236,7 @@ export function initAuth() {
       setLoginError('');
     }
     resetCoreState();
-    setRuntimeErrorUser(user?.uid || null);
+    setRuntimeErrorUser(user?.uid || null, getAuthEpoch());
     signedInUser = user;
     state.user = user;
     state.uid = user ? user.uid : null;
@@ -251,6 +253,7 @@ export function initAuth() {
       const unlock = () => {
         if (!isAuthEpochCurrent(lockEpoch, user.uid) || isPreviewMode()) return;
         bumpAuthEpoch();
+        setRuntimeErrorUser(user.uid, getAuthEpoch());
         $('#app-shell')?.classList.remove('hidden');
         emit('auth', user);
       };

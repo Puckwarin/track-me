@@ -210,7 +210,7 @@ describe('Google auth readiness & cross-account isolation', () => {
     expect(stateMod.state.uid).toBe('user-A');
     expect(nodes['#login-screen'].classList.contains('hidden')).toBe(true);
     expect(nodes['#app-shell'].classList.contains('hidden')).toBe(false);
-    expect(hoisted.setRuntimeErrorUser).toHaveBeenLastCalledWith('user-A');
+    expect(hoisted.setRuntimeErrorUser).toHaveBeenLastCalledWith('user-A', stateMod.getAuthEpoch());
     expect(authEvents).toEqual(['user-A']);
 
     // Re-init cleans up prior listener cleanly
@@ -221,7 +221,7 @@ describe('Google auth readiness & cross-account isolation', () => {
     expect(stateMod.state.uid).toBeNull();
     expect(nodes['#login-screen'].classList.contains('hidden')).toBe(false);
     expect(nodes['#app-shell'].classList.contains('hidden')).toBe(true);
-    expect(hoisted.setRuntimeErrorUser).toHaveBeenLastCalledWith(null);
+    expect(hoisted.setRuntimeErrorUser).toHaveBeenLastCalledWith(null, stateMod.getAuthEpoch());
     expect(authEvents).toEqual(['user-A', null]);
 
     cleanup1();
@@ -371,7 +371,7 @@ describe('Google auth readiness & cross-account isolation', () => {
     expect(stateMod.state.todayFood).toEqual([]);
     expect(stateMod.state.expenses).toEqual([]);
     expect(localStorage.getItem('summary_cache_user-A')).toBeNull();
-    expect(hoisted.setRuntimeErrorUser).toHaveBeenLastCalledWith('user-B');
+    expect(hoisted.setRuntimeErrorUser).toHaveBeenLastCalledWith('user-B', stateMod.getAuthEpoch());
 
     // Account B enters Preview mode -> clears B state and calls background signOut when Firebase currentUser exists
     hoisted.firebaseState.auth.currentUser = { uid: 'user-B' };

@@ -3,6 +3,32 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v8.2.1] - 2026-12-30 (Emergency Hotfix)
+
+Hotfix เร่งด่วนต่อยอดจาก **v8.2.0** เพื่อแก้ไขปัญหาความเป็นส่วนตัว ความถูกต้องของการเขียนข้อมูล และความสอดคล้องของรายงาน/Telemetry/UI โดย **ไม่เปลี่ยน Firestore Rules, Schema หรือโครงสร้างข้อมูลเดิม**
+
+### ความเป็นส่วนตัว (WP1 — P0)
+- ลบภาพสลิปส่วนตัว `public/assets/aistudio/IMG_1863_0cf8e204.png` ออกจาก Public Assets และเปลี่ยนเลขอ้างอิง/ชื่อ/เลขบัญชีจริงในชุดทดสอบ `src/slipOcr.test.js` (เคสสลิป Kept / LINE MAN ที่เพิ่มในรอบก่อน) เป็นค่าสังเคราะห์
+- หมายเหตุ: สภาพแวดล้อมนี้ไม่มี `.git` จึงไม่สามารถตรวจสอบหรือ rewrite Git History/Tag จากที่นี่ได้ (จัดทำแผนสำหรับดำเนินการบนเครื่องโลคัลแทน)
+
+### Onboarding Profile Write Integrity (WP2 — High)
+- **`src/onboarding.js`:** เปลี่ยน `handleNext()` เป็น `async` รอ `await recordRepository.upsert(...)` ให้สำเร็จก่อนแก้ไข `state.profile`, เรียก `refreshProfile()` หรือเดินหน้าไป Step 3 และบันทึกความคืบหน้าลง `progressStore`
+- ป้องกันการกด Next/Back/Skip/Escape ซ้ำระหว่างกำลังบันทึก (`isSavingProfile`), rollback `state.profile` และคงอยู่ Step 2 เมื่อเกิดข้อผิดพลาดเพื่อให้ Retry ได้ทันทีโดยไม่ต้องรีโหลดหน้า
+
+### Shared Legacy Payee Resolver & Expense CSV Consistency (WP3 & WP4 — Medium)
+- **`src/expenseLogic.js`:** เพิ่ม `resolveExpenseDetail(item)` ลำดับ **`merchant → payee → title → note → category`** และ `buildExpenseMonthCsvRows(rows)` แบบไม่แก้ไขข้อมูลต้นฉบับ
+- **`src/reports.js`, `src/financeAnalytics.js`, `src/expense.js`:** ใช้ Shared Resolver เดียวกันทั้งรายงาน HTML/CSV, Finance Dashboard (`getTransactionTitle`) และ Expense Month CSV (`exportMonthCsv`) โดยคง HTML escaping (`esc`), การ quote ตาม RFC-4180 และป้องกัน formula injection (`toCsv`)
+
+### Runtime Telemetry Auth Epoch Binding (WP5 — Medium)
+- **`src/runtimeErrorMonitor.js`, `src/auth.js`:** ผูก Session Identity กับ `UID + Auth Epoch` เมื่อ Epoch เปลี่ยน (รวมกรณี Same-UID reauth, PIN unlock หรือออกจากระบบแล้วเข้าใหม่) จะเริ่ม Session ใหม่ ล้าง queue/recent/seen และป้องกัน queue เก่า flush หรือ requeue ข้ามเซสชัน
+
+### Home Calendar Label Consistency (WP6 — Low)
+- **`src/home.js`:** เพิ่ม `formatHomeCalendarJumpLabel(previewDate, today)` ปรับป้ายปุ่มกระโดดวันที่ในหน้าต่างปฏิทินภาพรวมเป็น **`ดูวันนี้`** เมื่อเลือกวันนี้ และ **`ดูวันที่นี้`** เมื่อเลือกวันที่อื่น (อดีต/อนาคต)
+
+### Food Data Resilience & Telemetry Alias (WP7)
+- **`src/foodService.js`, `src/runtimeErrorMonitor.js`:** ปรับ `getFoodRecordsInRange()` ให้ decode รายการอาหารทีละรายการเพื่อไม่ให้เอกสาร legacy ที่เสียเพียงรายการเดียวทำให้ข้อมูลทั้งช่วงโหลดไม่ได้ และ alias `food_decode` / `food_history` ไปยัง allowlisted source `sync` (ไม่ต้องแก้ `firestore.rules`)
+
+---
 ## [v8.2.0] - 2026-12-30 (Beta)
 
 รุ่นปรับปรุง UX ปฏิทินและการนำทาง รวมศูนย์การจัดการแจ้งเตือนในตั้งค่า ยกระดับความแม่นยำ Slip OCR สำหรับสลิปดิจิทัลทรงสูง และเสริมความเสถียรของการโหลดโมดูลในโหมด dev ต่อยอดจาก **v8.1.0** โดยซิงค์เลขเวอร์ชันใน `package.json`, `package-lock.json`, `src/version.js` และ fallback ใน `vite.config.js` เป็น **`8.2.0`**

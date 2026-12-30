@@ -1,4 +1,5 @@
 import { addDays, daysBetween, fmtDate, isDateStr, localDateStr, mondayOf, monthEndDate, parseLocal, shiftMonth } from './util.js';
+import { resolveExpenseDetail } from './expenseLogic.js';
 
 export const FINANCE_PERIODS = [
   { key: 'today', label: 'วันนี้' },
@@ -71,10 +72,13 @@ export function getFinanceCategoryIcon(category) {
 }
 
 export function getTransactionTitle(tx) {
-  const merchant = String(tx?.merchant || '').trim();
-  if (merchant) return merchant;
-  const payee = String(tx?.payee || '').trim();
-  if (payee) return payee;
+  const detail = resolveExpenseDetail({
+    merchant: tx?.merchant,
+    payee: tx?.payee,
+    title: tx?.title,
+    note: tx?.note
+  });
+  if (detail) return detail;
   return normalizeFinanceCategoryLabel(tx?.category, tx?.type);
 }
 

@@ -56,7 +56,11 @@ export async function getFoodRecordsInRange(uid, from, to) {
     const rows = getPreviewRecordsInRange('food_records', from, to);
     return { docs: rows.map(r => ({ id: r.id, data: () => ({ ...r }) })) };
   }
-  const rows = await recordRepository.list(uid, 'food_records', { from, to });
+  if (typeof uid !== 'string' || !uid.trim()) {
+    throw new Error('auth_required');
+  }
+  const rawRows = await firestoreRecordStore.list(uid, 'food_records', { from, to });
+  const rows = decodeFoodRecordsSafe(uid, Array.isArray(rawRows) ? rawRows : []);
   return { docs: rows.map(record => ({ id: record.id, data: () => ({ ...record }) })) };
 }
 

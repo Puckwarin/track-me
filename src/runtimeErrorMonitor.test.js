@@ -380,4 +380,77 @@ describe('runtime error monitor', () => {
     vi.doUnmock('firebase/firestore');
     vi.doUnmock('./firestore.js');
   });
+
+  it('keeps dedupe/rate state for same UID and same epoch, and starts a clean session when auth epoch changes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-04-10T12:00:00Z'));
+    const sink = vi.fn().mockResolvedValue(undefined);
+    monitor = createRuntimeErrorMonitor({ sink, isOnline: () => true });
+
+    // Same UID / same epoch -> dedupe & rate state persist
+    monitor.setUser('alice', 1);
+    expect(monitor.report({ code: 'SAME_ERR' }, { category: 'firebase', source: 'sync' })).toBe(true);
+    monitor.setUser('alice', 1);
+    expect(monitor.report({ code: 'SAME_ERR' }, { category: 'firebase', source: 'sync' })).toBe(false);
+    for (let i = 0; i < 4; i++) {
+      expect(monitor.report({ code: `RATE_${i}` }, { category: 'firebase', source: 'sync' })).toBe(true);
+    }
+    expect(monitor.report({ code: 'RATE_OVER' }, { category: 'firebase', source: 'sync' })).toBe(false);
+
+    // Same UID / NEW epoch -> fresh session; old queue MUST NOT flush under epoch 2
+    monitor.setUser('alice', 2);
+    await expect(monitor.flush()).resolves.toBe(false);
+    expect(sink).not.toHaveBeenCalled();
+
+    // Old dedupe and rate-limit state are cleared in epoch 2
+    expect(monitor.report({ code: 'SAME_ERR' }, { category: 'firebase', source: 'sync' })).toBe(true);
+    await expect(monitor.flush()).resolves.toBe(true);
+    expect(sink).toHaveBeenCalledOnce();
+    expect(sink.mock.calls[0][0]).toBe('alice');
+    expect(sink.mock.calls[0][1].map(item => item.code)).toEqual(['SAME_ERR']);
+  });
+
+  it('isolates in-flight batches across same-UID epoch change, different UID change, and logout/re-login', async () => {
+    vi.useFakeTimers();
+    let rejectOld;
+    const sink = vi.fn()
+      .mockImplementationOnce(() => new Promise((_res, rej) => { rejectOld = rej; }))
+      .mockResolvedValue(undefined);
+    monitor = createRuntimeErrorMonitor({ sink, isOnline: () => true });
+
+    // Same UID, epoch 10 -> in-flight batch rejects after epoch moves to 11
+    monitor.setUser('alice', 10);
+    monitor.report({ code: 'EPOCH_10_ERR' }, { category: 'api', source: 'food-search' });
+    const inflight = monitor.flush();
+    await Promise.resolve();
+    monitor.setUser('alice', 11);
+    rejectOld(new Error('stale abort'));
+    await expect(inflight).resolves.toBe(false);
+    await expect(monitor.flush()).resolves.toBe(false);
+    expect(sink).toHaveBeenCalledTimes(1);
+
+    // Different UID / new epoch clears prior queued error
+    monitor.report({ code: 'ALICE_11' }, { category: 'firebase', source: 'sync' });
+    monitor.setUser('bob', 12);
+    await expect(monitor.flush()).resolves.toBe(false);
+    expect(sink).toHaveBeenCalledTimes(1);
+
+    // Logout then re-login same UID resets queue and dedupe
+    monitor.report({ code: 'BOB_12' }, { category: 'firebase', source: 'sync' });
+    monitor.setUser(null, 13);
+    monitor.setUser('bob', 14);
+    await expect(monitor.flush()).resolves.toBe(false);
+    expect(monitor.report({ code: 'BOB_12' }, { category: 'firebase', source: 'sync' })).toBe(true);
+    await expect(monitor.flush()).resolves.toBe(true);
+    expect(sink).toHaveBeenCalledTimes(2);
+    expect(sink.mock.calls[1][0]).toBe('bob');
+    expect(sink.mock.calls[1][1]).toEqual([
+      expect.objectContaining({ category: 'firebase', code: 'BOB_12', source: 'sync' })
+    ]);
+  });
+
+  it('normalizes food_decode and food_history aliases to allowlisted sync source', () => {
+    expect(normalizeRuntimeErrorSource('food_decode')).toBe('sync');
+    expect(normalizeRuntimeErrorSource('food_history')).toBe('sync');
+  });
 });

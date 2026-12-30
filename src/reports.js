@@ -30,16 +30,13 @@ import { iconSvg } from './icons.js';
 import { errorState, loadingState } from './ui.js';
 import { getMeals } from './profile.js';
 import { resolveRecordMealName } from './foodCalculations.js';
+import { resolveExpenseDetail } from './expenseLogic.js';
 
 const recordRepository = createRecordRepository(firestoreRecordStore);
 
 let root, data = null;
 
-export function resolveExpenseReportDetail(item) {
-  return [item?.merchant, item?.title, item?.note, item?.category]
-    .map(value => String(value ?? '').trim())
-    .find(Boolean) || '';
-}
+export const resolveExpenseReportDetail = resolveExpenseDetail;
 
 export function buildExpenseReportCsvRows(expenses = []) {
   const expExportRows = (expenses || [])

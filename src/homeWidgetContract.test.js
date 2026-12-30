@@ -7,6 +7,7 @@ import {
   HOME_WIDGET_IDS,
   buildHomeDayEntries,
   dailyEncouragementForDate,
+  formatHomeCalendarJumpLabel,
   getHomeWidgetConfig,
   saveHomeWidgetConfig
 } from './home.js';
@@ -186,5 +187,15 @@ describe('home widget customization contract', () => {
     expect(homeSrc).toContain('data-home-task-move=');
     expect(homeSrc).toContain('data-home-task-del=');
     expect(homeSrc).toContain("addEventListener('trackme:planner-change'");
+  });
+
+  it('aligns Home calendar modal jump button label with the selected preview date', () => {
+    const today = '2026-12-30';
+    expect(formatHomeCalendarJumpLabel(today, today)).toBe('ดูวันนี้');
+    expect(formatHomeCalendarJumpLabel('2026-12-25', today)).toBe('ดูวันที่นี้');
+    expect(formatHomeCalendarJumpLabel('2027-01-05', today)).toBe('ดูวันที่นี้');
+
+    const homeSrc = readFileSync(resolve(process.cwd(), 'src/home.js'), 'utf8');
+    expect(homeSrc).toContain('formatHomeCalendarJumpLabel(previewDate, today)');
   });
 });

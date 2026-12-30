@@ -8,7 +8,7 @@ import { bindSwipeRows, detailsToggleHtml, emptyState, errorState, loadingState,
 import { guardPreviewWrite, isPreviewMode } from './preview.js';
 import { parseStatementText } from './statementParser.js';
 import {
-  advanceRecurringDate, detectRecurringExpenses,
+  advanceRecurringDate, buildExpenseMonthCsvRows, detectRecurringExpenses,
   estimateMonthlyRecurringTotal, expenseSettingDocId, normalizeExpenseKeyword, suggestExpenseCategory
 } from './expenseLogic.js';
 import { getFrequentExpenses, readQuickDefaults, saveQuickDefaults } from './quickCapture.js';
@@ -3048,20 +3048,7 @@ function exportMonthCsv() {
   const curMonth = $r('#ex-month')?.value || selectedMonth;
   const rows = getFilteredMonthItems(curMonth);
   if (!rows.length) return toast('ไม่มีรายการในเดือน/ตัวกรองนี้สำหรับส่งออก', 'err');
-  const header = ['วันที่', 'เวลา', 'ประเภท', 'หมวดหมู่', 'ร้านค้า/รายการ', 'จำนวนเงิน (บาท)', 'ที่มา', 'หมายเหตุ'];
-  const csvRows = [
-    header,
-    ...rows.map(x => [
-      x.date || '',
-      x.time || '',
-      x.type === 'income' ? 'รายรับ' : x.type === 'transfer' ? 'โอนระหว่างบัญชี' : 'รายจ่าย',
-      x.category || '',
-      x.merchant || '',
-      x.amount ?? 0,
-      x.source === 'slip_ocr' ? 'สแกนสลิป' : x.source === 'statement' ? 'Statement' : x.source === 'recurring' ? 'รายการประจำ' : 'จดเอง',
-      x.note || ''
-    ])
-  ];
+  const csvRows = buildExpenseMonthCsvRows(rows);
   downloadFile(`trackme-expenses-${curMonth}.csv`, toCsv(csvRows), 'text/csv');
   toast(`ส่งออก CSV ${rows.length} รายการแล้ว`);
 }

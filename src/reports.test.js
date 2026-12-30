@@ -96,13 +96,27 @@ describe('expense health report detail resolution & export', () => {
     vi.restoreAllMocks();
   });
 
-  it('resolves detail in strict order merchant -> title -> note -> category', () => {
+  it('resolves detail in strict order merchant -> payee -> title -> note -> category', () => {
     expect(resolveExpenseReportDetail({
       merchant: 'ร้านกาแฟหน้าบ้าน',
+      payee: 'ผู้รับเงินเดิม',
       title: 'ชื่อเดิม',
       note: 'ลาเต้เย็น',
       category: 'อาหาร'
     })).toBe('ร้านกาแฟหน้าบ้าน');
+
+    expect(resolveExpenseReportDetail({
+      merchant: '   ',
+      payee: 'ผู้รับเงิน Legacy',
+      title: 'Legacy Title',
+      note: 'โน้ต',
+      category: 'ช้อปปิ้ง'
+    })).toBe('ผู้รับเงิน Legacy');
+
+    expect(resolveExpenseReportDetail({
+      payee: 'Payee Only',
+      category: 'เดินทาง'
+    })).toBe('Payee Only');
 
     expect(resolveExpenseReportDetail({
       merchant: '   ',
@@ -199,6 +213,16 @@ describe('expense health report detail resolution & export', () => {
         title: '',
         note: '',
         amount: 320
+      },
+      {
+        id: 'exp-4',
+        date: '2026-12-13',
+        type: 'expense',
+        category: 'เดินทาง',
+        merchant: '   ',
+        payee: 'Grab <img src=x onerror=alert(1)>',
+        note: 'ไปสนามบิน\nด่วน',
+        amount: 280
       }
     ];
 
@@ -212,6 +236,8 @@ describe('expense health report detail resolution & export', () => {
     const previewHtml = byId.get('report-preview').innerHTML;
     expect(previewHtml).toContain('ร้านก๋วยเตี๋ยว &lt;script&gt;alert(1)&lt;/script&gt;');
     expect(previewHtml).not.toContain('<script>alert(1)</script>');
+    expect(previewHtml).toContain('Grab &lt;img src=x onerror=alert(1)&gt;');
+    expect(previewHtml).not.toContain('<img src=x onerror=alert(1)>');
     expect(previewHtml).toContain('ค่าจ้างออกแบบ');
     expect(previewHtml).toContain('สุขภาพ');
     expect(previewHtml).toContain('-฿65');
@@ -232,6 +258,8 @@ describe('expense health report detail resolution & export', () => {
     expect(downloadedBlob).toBeTruthy();
     const csvText = await downloadedBlob.text();
     expect(csvText).toContain('ร้านก๋วยเตี๋ยว <script>alert(1)</script>');
+    expect(csvText).toContain('Grab <img src=x onerror=alert(1)>');
+    expect(csvText).toContain('"ไปสนามบิน\nด่วน"');
     expect(csvText).toContain('ค่าจ้างออกแบบ');
     expect(csvText).toContain('สุขภาพ');
   });

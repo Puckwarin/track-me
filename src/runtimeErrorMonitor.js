@@ -1,6 +1,10 @@
 const CATEGORIES = new Set(['global', 'unhandled_rejection', 'api', 'ai', 'firebase', 'chunk']);
 const SOURCES = new Set(['window', 'sync', 'auth', 'ai-service', 'food-search', 'exercise-media', 'chunk-recovery', 'feature-load']);
-const SOURCE_ALIASES = new Map([['onboarding-load', 'feature-load']]);
+const SOURCE_ALIASES = new Map([
+  ['onboarding-load', 'feature-load'],
+  ['food_decode', 'sync'],
+  ['food_history', 'sync']
+]);
 const DEDUPE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_WINDOW_MS = 60 * 1000;
 const MAX_REPORTS_PER_WINDOW = 5;
@@ -128,6 +132,7 @@ export function createRuntimeErrorMonitor({
     ? maxRetryAttempts
     : MAX_RETRY_ATTEMPTS;
   let userId = null;
+  let authEpoch = null;
   let sessionEpoch = 0;
   let timer = null;
   let flushPromise = null;
@@ -160,15 +165,17 @@ export function createRuntimeErrorMonitor({
     if (queue.length) scheduleFlush();
   };
 
-  const setUser = nextUserId => {
+  const setUser = (nextUserId, nextAuthEpoch = null) => {
     const next = typeof nextUserId === 'string' && nextUserId ? nextUserId : null;
-    if (next !== userId) {
+    const nextEpoch = next === null ? null : nextAuthEpoch;
+    if (next !== userId || nextEpoch !== authEpoch) {
       sessionEpoch += 1;
       clearTimer();
       queue.length = 0;
       recent.length = 0;
       seen.clear();
       userId = next;
+      authEpoch = nextEpoch;
     }
     if (queue.length) scheduleFlush();
   };
@@ -227,13 +234,14 @@ export function createRuntimeErrorMonitor({
 
     const batch = queue.splice(0, MAX_BATCH_SIZE);
     const batchUserId = userId;
+    const batchAuthEpoch = authEpoch;
     const batchEpoch = sessionEpoch;
     flushPromise = Promise.resolve()
       .then(() => sink(batchUserId, batch))
       .then(outcome => {
         const failedSet = extractFailedBatchReportSet(batch, outcome);
         if (failedSet.size) {
-          if (userId === batchUserId && sessionEpoch === batchEpoch) {
+          if (userId === batchUserId && authEpoch === batchAuthEpoch && sessionEpoch === batchEpoch) {
             requeueFailedBatch(batch.filter(item => failedSet.has(item)));
           }
           return false;
@@ -246,7 +254,7 @@ export function createRuntimeErrorMonitor({
         } catch {
           // Monitoring failures must never affect application behavior.
         }
-        if (userId === batchUserId && sessionEpoch === batchEpoch) {
+        if (userId === batchUserId && authEpoch === batchAuthEpoch && sessionEpoch === batchEpoch) {
           const failedSet = extractFailedBatchReportSet(batch, error);
           const toRequeue = failedSet.size ? batch.filter(item => failedSet.has(item)) : batch;
           requeueFailedBatch(toRequeue);
@@ -267,6 +275,7 @@ export function createRuntimeErrorMonitor({
     recent.length = 0;
     seen.clear();
     userId = null;
+    authEpoch = null;
   };
 
   return { report, setSink, setUser, flush, dispose };
@@ -282,7 +291,7 @@ const monitor = createRuntimeErrorMonitor({
 
 export const reportRuntimeError = (error, metadata) => monitor.report(error, metadata);
 export const setRuntimeErrorSink = sink => monitor.setSink(sink);
-export const setRuntimeErrorUser = userId => monitor.setUser(userId);
+export const setRuntimeErrorUser = (userId, authEpoch) => monitor.setUser(userId, authEpoch);
 
 let initialized = false;
 export function initRuntimeErrorMonitoring() {

@@ -62,6 +62,7 @@ let selectedAiProvider = 'gemini';
 let releaseFocusTrap = () => {};
 let escHandler = null;
 let triggerEl = null;
+let isSavingProfile = false;
 
 function isSessionCurrent(uid = activeUid, epoch = activeEpoch) {
   return Boolean(
@@ -88,6 +89,18 @@ function setStatus(element, message, kind = 'info') {
   element.textContent = message;
 }
 
+function setStepNavDisabled(disabled) {
+  const root = $('#onboarding-root');
+  if (!root) return;
+  for (const sel of ['#onb-next', '#onb-back', '#onb-skip']) {
+    const btn = $(sel, root);
+    if (btn && btn.isConnected !== false) {
+      if (sel === '#onb-back' && currentStep === 1) btn.disabled = true;
+      else btn.disabled = Boolean(disabled);
+    }
+  }
+}
+
 function persistStep(step) {
   if (!isSessionCurrent()) {
     unmountOnboarding();
@@ -101,6 +114,7 @@ function persistStep(step) {
 }
 
 function advance() {
+  if (isSavingProfile) return;
   if (!isSessionCurrent()) {
     unmountOnboarding();
     return;
@@ -199,9 +213,13 @@ function render() {
   </div>`;
 
   $('#onb-back', root).addEventListener('click', () => {
+    if (isSavingProfile) return;
     if (currentStep > 1) persistStep(currentStep - 1);
   });
-  $('#onb-skip', root)?.addEventListener('click', advance);
+  $('#onb-skip', root)?.addEventListener('click', () => {
+    if (isSavingProfile) return;
+    advance();
+  });
   $('#onb-next', root).addEventListener('click', handleNext);
 
   if (currentStep === 2) mountProfileFields(root);
@@ -215,6 +233,7 @@ function render() {
   escHandler = e => {
     if (e.key === 'Escape') {
       e.preventDefault();
+      if (isSavingProfile) return;
       if (!isSessionCurrent()) {
         unmountOnboarding();
         return;
@@ -330,14 +349,16 @@ function mountNotifications(root) {
   });
 }
 
-function handleNext() {
+async function handleNext() {
   const uid = activeUid;
   const epoch = activeEpoch;
   if (!isSessionCurrent(uid, epoch)) {
     unmountOnboarding();
     return;
   }
+  if (isSavingProfile) return;
   if (currentStep === 2) {
+    const statusEl = $('#onb-profile-status');
     const fields = {
       sex: $('#onb-sex').value,
       birthYear: $('#onb-birth').value,
@@ -348,13 +369,14 @@ function handleNext() {
     };
     const result = validateOnboardingProfile(fields);
     if (!result.ok) {
-      setStatus($('#onb-profile-status'), result.error, 'error');
+      setStatus(statusEl, result.error, 'error');
       return;
     }
     if (result.profile) {
+      const previousProfile = state.profile;
       const existingProfile =
-        state.profile && typeof state.profile === 'object' && !Array.isArray(state.profile)
-          ? { ...state.profile }
+        previousProfile && typeof previousProfile === 'object' && !Array.isArray(previousProfile)
+          ? { ...previousProfile }
           : {};
       delete existingProfile.id;
       delete existingProfile.schemaVersion;
@@ -369,12 +391,29 @@ function handleNext() {
         ...(existingQuickDefaults ? { quickDefaults: existingQuickDefaults } : {}),
         updatedAt: new Date()
       };
-      state.profile = { ...(state.profile || {}), ...profile };
-      refreshProfile();
-      recordRepository.upsert(uid, 'settings', 'profile', { profile, updatedAt: profile.updatedAt })
-        .catch(error => {
-          if (isSessionCurrent(uid, epoch)) toast('บันทึกโปรไฟล์ไม่สำเร็จ: ' + error.message, 'err');
-        });
+      isSavingProfile = true;
+      setStepNavDisabled(true);
+      setStatus(statusEl, 'กำลังบันทึกโปรไฟล์...');
+      try {
+        await recordRepository.upsert(uid, 'settings', 'profile', { profile, updatedAt: profile.updatedAt });
+        if (!isSessionCurrent(uid, epoch)) return;
+        state.profile = { ...(previousProfile || {}), ...profile };
+        refreshProfile();
+        isSavingProfile = false;
+        advance();
+      } catch (error) {
+        if (!isSessionCurrent(uid, epoch)) return;
+        state.profile = previousProfile;
+        const msg = 'บันทึกโปรไฟล์ไม่สำเร็จ: ' + (error?.message || 'เกิดข้อผิดพลาด');
+        if (statusEl?.isConnected) setStatus(statusEl, msg, 'error');
+        toast(msg, 'err');
+      } finally {
+        if (activeUid === uid && activeEpoch === epoch) {
+          isSavingProfile = false;
+          if (currentStep === 2) setStepNavDisabled(false);
+        }
+      }
+      return;
     }
     advance();
     return;
@@ -399,6 +438,7 @@ export function mountOnboarding(user, profile) {
   triggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   activeUid = uid;
   activeEpoch = epoch;
+  isSavingProfile = false;
   if (!progressStore.begin(uid)) {
     toast('เบราว์เซอร์ไม่อนุญาตให้บันทึกความคืบหน้า onboarding; หากปิดแอปอาจต้องเริ่มขั้นตอนใหม่', 'err');
   }
@@ -426,6 +466,7 @@ export function unmountOnboarding() {
   }
   activeUid = null;
   activeEpoch = null;
+  isSavingProfile = false;
   if (triggerEl?.isConnected) triggerEl.focus();
   triggerEl = null;
 }

@@ -200,17 +200,17 @@ Remarks: Iced Latte`);
   it('parses noisy Kept by Krungsri / LINE MAN OCR text cleanly without QR gibberish or truncated parentheses', () => {
     const noisyKept = parseSlipText(`Kept ทำรายการสำเร็จ
 1ออ! เลขอ้างอิง:
-PEE MIR0002612301411281789623
+PEE MIR000000000000000000123
 30 ธ.ค. 2569 - 11:28
-จาก dD Puckwarin Mongkolat...
+จาก dD Sample Sender Name...
 Krungsri
-0OXX-7-XXX29-4
+0OXX-1-XXX00-1
 ไปยัง ๐ LINE MAN (QR by ttb)
-= 0OXX-5-XXX00-9-22030
+= 0OXX-2-XXX00-9-00001
 เลขอ้างอิง 1
-DCQ8GJCF2DEC703UOHPO
+TESTREF1ABC000000P0
 เลขอ้างอิง 2
-261230539073280FO877
+261230000000000AA000
 จำนวน 111.00 บาท
 ค่าธรรมเนียม 0.00 บาท
 บันทึกช่วยจำ food
@@ -222,14 +222,14 @@ a.
     expect(noisyKept).toMatchObject({
       amount: 111,
       fee: 0,
-      transactionRef: 'MIR0002612301411281789623',
+      transactionRef: 'MIR000000000000000000123',
       bank: 'ธ.กรุงศรี (Krungsri)',
-      sender: 'Puckwarin Mongkolat...',
+      sender: 'Sample Sender Name...',
       senderBank: 'ธ.กรุงศรี (Krungsri)',
-      senderAccount: '0XX-7-XXX29-4',
+      senderAccount: '0XX-1-XXX00-1',
       recipient: 'LINE MAN (QR by ttb)',
       recipientBank: 'ทีทีบี (ttb)',
-      recipientAccount: '0XX-5-XXX00-9-22030',
+      recipientAccount: '0XX-2-XXX00-9-00001',
       merchant: 'LINE MAN (QR by ttb)',
       date: '2026-12-30',
       time: '11:28',

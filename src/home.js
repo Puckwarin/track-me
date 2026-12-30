@@ -664,6 +664,10 @@ export function buildHomeCalendarMonth(year, month, today = localDateStr()) {
   };
 }
 
+export function formatHomeCalendarJumpLabel(previewDate, today = localDateStr()) {
+  return previewDate === today ? 'ดูวันนี้' : 'ดูวันที่นี้';
+}
+
 export function openHomeCalendarModal(initialDate = selectedHomeDate) {
   const initObj = parseIsoDay(initialDate || localDateStr());
   let viewYear = initObj.getFullYear();
@@ -755,7 +759,7 @@ export function openHomeCalendarModal(initialDate = selectedHomeDate) {
             <p class="text-xs font-bold text-slate-800">${esc(dtLabel)}</p>
             <p class="text-[11px] text-slate-500 tabular-nums">${info.entries.length ? `ค้าง ${info.pending.length} · เสร็จ ${info.completed.length}` : 'ว่าง'}</p>
           </div>
-          <button type="button" data-home-mcal-jump="${esc(previewDate)}" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('arrow-right', { size: 14 })}<span>ดูวันนี้</span></button>
+          <button type="button" data-home-mcal-jump="${esc(previewDate)}" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('arrow-right', { size: 14 })}<span>${esc(formatHomeCalendarJumpLabel(previewDate, today))}</span></button>
         </div>
         ${listHtml}`;
     }

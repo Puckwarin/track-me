@@ -201,7 +201,23 @@ describe('financeAnalytics — calculations, breakdown, recent transactions, ins
     expect(normalizeFinanceCategoryLabel('salary', 'income')).toBe('เงินเดือน');
     expect(normalizeFinanceCategoryLabel('custom', 'transfer')).toBe('โอนระหว่างบัญชี');
     expect(getTransactionTitle({ payee: 'BTS', category: 'transport', type: 'expense' })).toBe('BTS');
+    expect(getTransactionTitle({ merchant: '   ', payee: 'ร้านข้าวแกง', title: 'Old', note: 'เที่ยง', category: 'food', type: 'expense' })).toBe('ร้านข้าวแกง');
     expect(getTransactionTitle({ merchant: '7-Eleven', payee: 'ignored', category: 'อาหาร', type: 'expense' })).toBe('7-Eleven');
+    expect(getTransactionTitle({ merchant: '', payee: '', title: 'ค่าเน็ตบ้าน', note: 'รายเดือน', category: 'bills', type: 'expense' })).toBe('ค่าเน็ตบ้าน');
+    expect(getTransactionTitle({ merchant: '', payee: '', title: '', note: 'จ่ายค่าจอดรถ', category: 'transport', type: 'expense' })).toBe('จ่ายค่าจอดรถ');
+    expect(getTransactionTitle({ category: 'transport', type: 'expense' })).toBe('เดินทาง');
+    expect(getTransactionTitle({ merchant: '=1+1', type: 'expense' })).toBe('=1+1');
+
+    const escapedHtml = buildFinanceDashboardHtml({
+      records: [
+        { id: 'xss', date: '2026-12-10', type: 'expense', amount: 100, category: 'อาหาร', payee: '<script>alert(1)</script>' }
+      ],
+      periodKey: 'month',
+      today: '2026-12-15',
+      selectedMonth: '2026-12'
+    });
+    expect(escapedHtml).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(escapedHtml).not.toContain('<script>alert(1)</script>');
   });
 });
 

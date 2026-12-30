@@ -10,6 +10,34 @@ export function normalizeExpenseKeyword(value) {
   return normalizeThaiText(value).trim().toLocaleLowerCase().replace(/\s+/g, ' ').slice(0, 80);
 }
 
+/**
+ * Shared expense/transaction detail resolver for legacy and current records.
+ * Fallback order: merchant -> payee -> title -> note -> category
+ * Does not mutate source records.
+ */
+export function resolveExpenseDetail(item) {
+  return [item?.merchant, item?.payee, item?.title, item?.note, item?.category]
+    .map(value => String(value ?? '').trim())
+    .find(Boolean) || '';
+}
+
+export function buildExpenseMonthCsvRows(rows = []) {
+  const header = ['วันที่', 'เวลา', 'ประเภท', 'หมวดหมู่', 'ร้านค้า/รายการ', 'จำนวนเงิน (บาท)', 'ที่มา', 'หมายเหตุ'];
+  return [
+    header,
+    ...(rows || []).map(x => [
+      x?.date || '',
+      x?.time || '',
+      x?.type === 'income' ? 'รายรับ' : x?.type === 'transfer' ? 'โอนระหว่างบัญชี' : 'รายจ่าย',
+      x?.category || '',
+      resolveExpenseDetail(x),
+      x?.amount ?? 0,
+      x?.source === 'slip_ocr' ? 'สแกนสลิป' : x?.source === 'statement' ? 'Statement' : x?.source === 'recurring' ? 'รายการประจำ' : 'จดเอง',
+      x?.note || ''
+    ])
+  ];
+}
+
 const EXPENSE_CATEGORY_CUES = [
   [
     'สัตว์เลี้ยง',

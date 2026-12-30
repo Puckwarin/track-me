@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { GROUPS } from './categories.js';
 import {
   advanceRecurringDate,
+  buildExpenseMonthCsvRows,
   calculateExpenseBudgets,
   detectRecurringExpenses,
   estimateMonthlyRecurringTotal,
+  resolveExpenseDetail,
   suggestExpenseCategory
 } from './expenseLogic.js';
+import { toCsv } from './util.js';
 
 const expenseCategories = ['อาหาร', 'เครื่องดื่ม/คาเฟ่', 'เดินทาง', 'รถยนต์/ภาษี', 'บิล/ค่าใช้จ่ายประจำ', 'ค่าโทรศัพท์', 'อื่น ๆ'];
 const incomeCategories = ['เงินเดือน', 'อื่น ๆ'];
@@ -148,5 +151,45 @@ describe('expense logic', () => {
       merchant: 'Transfer',
       note: 'Iced Latte'
     }, [], expenseCategories, incomeCategories)).toBe('เครื่องดื่ม/คาเฟ่');
+  });
+
+  it('resolves legacy expense details in strict order merchant -> payee -> title -> note -> category without mutating source', () => {
+    const merchantBlankPayeePresent = { merchant: '   ', payee: 'ร้านข้าวมันไก่', title: 'Legacy', note: 'เที่ยง', category: 'อาหาร' };
+    expect(resolveExpenseDetail(merchantBlankPayeePresent)).toBe('ร้านข้าวมันไก่');
+    expect(resolveExpenseDetail({ payee: 'BTS', category: 'เดินทาง' })).toBe('BTS');
+    expect(resolveExpenseDetail({ merchant: '', payee: ' ', title: 'ค่าเน็ตบ้าน', note: 'รายเดือน', category: 'บิล' })).toBe('ค่าเน็ตบ้าน');
+    expect(resolveExpenseDetail({ merchant: '', payee: '', title: '', note: 'จ่ายค่าจอดรถ', category: 'เดินทาง' })).toBe('จ่ายค่าจอดรถ');
+    expect(resolveExpenseDetail({ merchant: '', payee: '', title: '', note: '', category: 'สุขภาพ' })).toBe('สุขภาพ');
+    expect(resolveExpenseDetail({ merchant: '<b>ร้าน</b>' })).toBe('<b>ร้าน</b>');
+    expect(merchantBlankPayeePresent.merchant).toBe('   ');
+  });
+
+  it('exports expense month CSV using shared fallback order, RFC-4180 escaping, and formula neutralization without altering source records', () => {
+    const sourceRows = [
+      { date: '2026-12-01', time: '09:00', type: 'expense', category: 'เดินทาง', merchant: '', payee: 'MRT, "สายสีน้ำเงิน"', amount: 42, source: 'manual', note: 'บรรทัด1\nบรรทัด2' },
+      { date: '2026-12-02', time: '12:00', type: 'expense', category: 'อาหาร', title: '=SUM(A1:A2)', amount: 95, source: 'slip_ocr', note: '' },
+      { date: '2026-12-03', time: '13:00', type: 'expense', category: 'สุขภาพ', merchant: '   ', payee: 'คลินิก ABC', amount: 350, source: 'statement', note: '@note' },
+      { date: '2026-12-04', time: '18:00', type: 'expense', category: 'ของใช้ในบ้าน', note: 'ซื้อทิชชู่', amount: 65, source: 'manual' },
+      { date: '2026-12-05', time: '20:00', type: 'income', category: 'เงินเดือน', amount: 25000, source: 'manual', note: '' }
+    ];
+
+    const csvRows = buildExpenseMonthCsvRows(sourceRows);
+    expect(csvRows.slice(1).map(row => row[4])).toEqual([
+      'MRT, "สายสีน้ำเงิน"',
+      '=SUM(A1:A2)',
+      'คลินิก ABC',
+      'ซื้อทิชชู่',
+      'เงินเดือน'
+    ]);
+    // Source records remain unmodified
+    expect(sourceRows[1].title).toBe('=SUM(A1:A2)');
+    expect(sourceRows[2].note).toBe('@note');
+
+    const csv = toCsv(csvRows);
+    expect(csv.startsWith('\ufeff')).toBe(true);
+    expect(csv).toContain('"MRT, ""สายสีน้ำเงิน"""');
+    expect(csv).toContain('"บรรทัด1\nบรรทัด2"');
+    expect(csv).toContain(",'=SUM(A1:A2),95,");
+    expect(csv).toContain(",'@note");
   });
 });

@@ -612,7 +612,8 @@ describe('onboarding UI & async session safety', () => {
     fakeDom.onboardingRoot.querySelector('#onb-birth').value = '1995';
     fakeDom.onboardingRoot.querySelector('#onb-height').value = '165';
     fakeDom.onboardingRoot.querySelector('#onb-weight').value = '60';
-    await fakeDom.onboardingRoot.querySelector('#onb-next').click();
+    const aliceSaveClick = fakeDom.onboardingRoot.querySelector('#onb-next').click();
+    await flushMicrotasks();
 
     expect(mocks.upsert).toHaveBeenCalledOnce();
     expect(mocks.upsert.mock.calls[0][0]).toBe('alice');
@@ -626,10 +627,11 @@ describe('onboarding UI & async session safety', () => {
     stateModule.runAccountResetHooks({ nextUid: 'bob' });
 
     staleUpsert.reject(new Error('permission-denied'));
+    await aliceSaveClick;
     await flushMicrotasks();
     expect(fakeDom.doc.body.querySelectorAll('[data-tm-toast]')).toHaveLength(0);
 
-    // Case 2: Same-session upsert rejection on Bob DOES show error toast
+    // Case 2: Same-session upsert rejection on Bob DOES show error toast and stays on Step 2
     const sameSessionUpsert = deferred();
     mocks.upsert.mockReturnValueOnce(sameSessionUpsert.promise);
     onboardingModule.mountOnboarding(stateModule.state.user, null);
@@ -638,13 +640,16 @@ describe('onboarding UI & async session safety', () => {
     fakeDom.onboardingRoot.querySelector('#onb-birth').value = '1994';
     fakeDom.onboardingRoot.querySelector('#onb-height').value = '175';
     fakeDom.onboardingRoot.querySelector('#onb-weight').value = '70';
-    await fakeDom.onboardingRoot.querySelector('#onb-next').click();
+    const bobSaveClick = fakeDom.onboardingRoot.querySelector('#onb-next').click();
+    await flushMicrotasks();
 
     sameSessionUpsert.reject(new Error('network-offline'));
+    await bobSaveClick;
     await flushMicrotasks();
     const toasts = fakeDom.doc.body.querySelectorAll('[data-tm-toast]');
     expect(toasts).toHaveLength(1);
     expect(toasts[0].textContent).toContain('บันทึกโปรไฟล์ไม่สำเร็จ: network-offline');
+    expect(fakeDom.onboardingRoot.querySelector('#onb-sex')).toBeTruthy();
   });
 
   it('aborts pending async UI updates if the user skips/escapes or unmounts mid-flight', async () => {
@@ -727,5 +732,85 @@ describe('onboarding UI & async session safety', () => {
     expect(payload.profile).not.toHaveProperty('schemaVersion');
     expect(payload.profile.quickDefaults).not.toBe(existingProfile.quickDefaults);
     expect(payload.updatedAt).toBe(payload.profile.updatedAt);
+  });
+
+  it('waits for profile upsert before advancing, rolls back on reject without persisting step 3, supports retry, and prevents duplicate submission', async () => {
+    const initialProfile = {
+      heightCm: 160,
+      weightKg: 55,
+      kcalOverride: 1500
+    };
+    stateModule.bumpAuthEpoch();
+    stateModule.state.uid = 'alice';
+    stateModule.state.user = { uid: 'alice', metadata: NEW_USER_META };
+    stateModule.state.profile = initialProfile;
+    globalThis.localStorage.setItem('trackme:onboarding:v1:alice', JSON.stringify({
+      version: 1,
+      status: 'in_progress',
+      step: 1
+    }));
+
+    onboardingModule.mountOnboarding(stateModule.state.user, initialProfile);
+    await fakeDom.onboardingRoot.querySelector('#onb-next').click();
+
+    fakeDom.onboardingRoot.querySelector('#onb-sex').value = 'female';
+    fakeDom.onboardingRoot.querySelector('#onb-birth').value = '1995';
+    fakeDom.onboardingRoot.querySelector('#onb-height').value = '168';
+    fakeDom.onboardingRoot.querySelector('#onb-weight').value = '62';
+
+    // 1) Pending write blocks advancement, does not mutate state.profile, and blocks duplicate Next clicks
+    const firstAttempt = deferred();
+    mocks.upsert.mockReturnValueOnce(firstAttempt.promise);
+
+    const nextBtn = fakeDom.onboardingRoot.querySelector('#onb-next');
+    const firstClick = nextBtn.click();
+    const duplicateClick = nextBtn.click();
+    await flushMicrotasks();
+
+    expect(mocks.upsert).toHaveBeenCalledTimes(1);
+    expect(nextBtn.disabled).toBe(true);
+    expect(fakeDom.onboardingRoot.querySelector('#onb-ai-provider')).toBeNull();
+    expect(fakeDom.onboardingRoot.querySelector('#onb-sex')).toBeTruthy();
+    expect(stateModule.state.profile).toBe(initialProfile);
+    expect(mocks.refreshProfile).not.toHaveBeenCalled();
+    expect(JSON.parse(globalThis.localStorage.getItem('trackme:onboarding:v1:alice')).step).toBe(2);
+
+    // 2) Write reject stays on Step 2, keeps progress at Step 2, rolls back profile state, and re-enables retry
+    firstAttempt.reject(new Error('offline-write'));
+    await Promise.all([firstClick, duplicateClick]);
+    await flushMicrotasks();
+
+    expect(fakeDom.onboardingRoot.querySelector('#onb-sex')).toBeTruthy();
+    expect(fakeDom.onboardingRoot.querySelector('#onb-ai-provider')).toBeNull();
+    expect(JSON.parse(globalThis.localStorage.getItem('trackme:onboarding:v1:alice')).step).toBe(2);
+    expect(stateModule.state.profile).toBe(initialProfile);
+    expect(stateModule.state.profile.weightKg).toBe(55);
+    expect(mocks.refreshProfile).not.toHaveBeenCalled();
+    expect(fakeDom.onboardingRoot.querySelector('#onb-profile-status').textContent).toContain('บันทึกโปรไฟล์ไม่สำเร็จ: offline-write');
+    expect(fakeDom.onboardingRoot.querySelector('#onb-next').disabled).toBe(false);
+
+    // 3) Retry after reject without reload succeeds, commits profile, persists Step 3, and advances
+    const retryAttempt = deferred();
+    mocks.upsert.mockReturnValueOnce(retryAttempt.promise);
+
+    const retryClick = fakeDom.onboardingRoot.querySelector('#onb-next').click();
+    await flushMicrotasks();
+    expect(mocks.upsert).toHaveBeenCalledTimes(2);
+    expect(stateModule.state.profile).toBe(initialProfile);
+
+    retryAttempt.resolve(undefined);
+    await retryClick;
+    await flushMicrotasks();
+
+    expect(fakeDom.onboardingRoot.querySelector('#onb-ai-provider')).toBeTruthy();
+    expect(JSON.parse(globalThis.localStorage.getItem('trackme:onboarding:v1:alice')).step).toBe(3);
+    expect(stateModule.state.profile).toMatchObject({
+      sex: 'female',
+      birthYear: 1995,
+      heightCm: 168,
+      weightKg: 62,
+      kcalOverride: 1500
+    });
+    expect(mocks.refreshProfile).toHaveBeenCalledTimes(1);
   });
 });

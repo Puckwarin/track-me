@@ -170,6 +170,20 @@ describe('food service V1 repository integration', () => {
     );
   });
 
+  it('preserves valid food records in getFoodRecordsInRange when one legacy doc fails decode', async () => {
+    stored.set('bad-range-food', { id: 'bad-range-food', date: '2026-12-20', name: '' });
+    stored.set('good-range-food', {
+      id: 'good-range-food', schemaVersion: '1.0', date: '2026-12-20', name: 'Valid ranged meal', calories: 310
+    });
+    const listed = await getFoodRecordsInRange('synthetic-user-c', '2026-12-01', '2026-12-31');
+    expect(listed.docs.map(item => item.data().id)).toEqual(['good-range-food']);
+    expect(reportRuntimeError).toHaveBeenCalledTimes(1);
+    expect(reportRuntimeError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ category: 'firebase', source: 'food_decode' })
+    );
+  });
+
   it('routes custom food CRUD through the same V1 repository contract', async () => {
     const added = await addCustomFood('synthetic-user-d', {
       name: 'Synthetic yogurt', unit: 'cup', calories: 90, protein: 8, carbs: 10, fat: 2
