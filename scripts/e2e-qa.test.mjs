@@ -434,14 +434,29 @@ test('Track Me — Functional V1 Browser E2E, Responsive QA & Accessibility Suit
         await enterPreview(page, server.baseUrl);
         await openAppPage(page, 'settings');
 
+        // Accordions start collapsed by default (WP8) — expand each section before testing its controls
+        const apiKeysToggle = page.locator('[data-st-collapse="api-keys"]');
+        assert.equal(await apiKeysToggle.getAttribute('aria-expanded'), 'false', 'API Keys accordion should start collapsed');
+        await apiKeysToggle.click();
+        assert.equal(await apiKeysToggle.getAttribute('aria-expanded'), 'true', 'API Keys accordion should expand on click');
+
         // Password masking & Backup UI preview guards
         for (const id of ['#st-key', '#st-groq', '#st-openrouter', '#st-usda', '#st-pin', '#st-pin-confirm']) {
           assert.equal(await page.locator(id).getAttribute('type'), 'password', `${id} must remain masked`);
         }
+
+        const backupToggle = page.locator('[data-st-collapse="backup"]');
+        assert.equal(await backupToggle.getAttribute('aria-expanded'), 'false', 'Backup accordion should start collapsed');
+        await backupToggle.click();
+        assert.equal(await backupToggle.getAttribute('aria-expanded'), 'true', 'Backup accordion should expand on click');
         await page.locator('#bk-export').click();
         assert.match(await page.locator('.toast').last().textContent(), /โหมดดูตัวอย่าง/);
 
         // Sync log filter tablist keyboard test
+        const syncToggle = page.locator('[data-st-collapse="sync-log"]');
+        assert.equal(await syncToggle.getAttribute('aria-expanded'), 'false', 'Sync Log accordion should start collapsed');
+        await syncToggle.click();
+        assert.equal(await syncToggle.getAttribute('aria-expanded'), 'true', 'Sync Log accordion should expand on click');
         const syncFirstTab = page.locator('#st-sync-log-card [role="tablist"] [role="tab"]').first();
         await syncFirstTab.focus();
         await page.keyboard.press('ArrowRight');
