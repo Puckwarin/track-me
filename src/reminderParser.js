@@ -147,6 +147,19 @@ export function findLinkedItem(ruleOrQuery, existingItems = []) {
   return bestScore >= 15 ? best : null;
 }
 
+// วันที่ตามปฏิทินของรอบถัดไป: เดือนที่สั้นกว่าใช้วันสิ้นเดือน แต่ยังจำวันที่ตั้งต้นไว้
+function nextDayOfMonth(fromYmd, day, months, inclusive) {
+  const inMonth = offset => {
+    const first = addMonthsSafe(`${fromYmd.slice(0, 8)}01`, offset);
+    const [y, m] = first.split('-').map(Number);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return `${first.slice(0, 8)}${pad2(Math.min(day, last))}`;
+  };
+  const current = inMonth(0);
+  if (inclusive) return current >= fromYmd ? current : inMonth(1);
+  return months === 1 && current > fromYmd ? current : inMonth(months);
+}
+
 export function dateMatchesRuleInMonth(dateYmd, rule) {
   if (!rule || !dateYmd) return false;
   const [y, m] = dateYmd.split('-').map(Number);
@@ -172,6 +185,7 @@ export function resolveRuleNextDate(rule, existingItems = [], fromYmd = localDat
   }
   if (rule.kind === 'monthly') {
     const months = rule.repeatMonths > 0 ? rule.repeatMonths : 1;
+    if (rule.dayOfMonth) return nextDayOfMonth(fromYmd, rule.dayOfMonth, months, inclusive);
     return inclusive ? fromYmd : addMonthsSafe(fromYmd, months);
   }
   if (rule.kind === 'yearly') {
@@ -460,6 +474,32 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
     }
   }
 
+  // 3.5) ทุกเดือนตามวันที่ เช่น "ทุกวันที่ 5", "ทุกเดือนวันที่ 5", "วันที่ 5 ของทุก 3 เดือน"
+  if (rule.kind === 'once') {
+    const day = '(3[01]|[12]\\d|0?[1-9])(?!\\d)';
+    const count = `(${numWordAlt}|\\d+)?`;
+    const patterns = [
+      { re: `ทุก(?:ๆ)?\\s*${count}\\s*เดือน\\s*(?:ใน|ทุก)?\\s*วันที่\\s*${day}`, n: 1, d: 2 },
+      { re: `(?:ทุก(?:ๆ)?\\s*)?วันที่\\s*${day}\\s*(?:ของ)?\\s*ทุก(?:ๆ)?\\s*${count}\\s*เดือน`, n: 2, d: 1 },
+      { re: `ทุก(?:ๆ)?\\s*วันที่\\s*${day}(?:\\s*ของเดือน)?`, n: null, d: 1 }
+    ];
+    for (const p of patterns) {
+      const m = s.match(new RegExp(p.re));
+      if (!m) continue;
+      const n = p.n && m[p.n] ? (parseThaiNumberToken(m[p.n]) || 1) : 1;
+      const dayOfMonth = Number(m[p.d]);
+      repeatMonths = n;
+      rule = {
+        kind: 'monthly',
+        repeatMonths: n,
+        dayOfMonth,
+        summary: n === 1 ? `ทุกเดือน วันที่ ${dayOfMonth}` : `ทุก ${n} เดือน วันที่ ${dayOfMonth}`
+      };
+      snippetsToStrip.push(m[0]);
+      break;
+    }
+  }
+
   // 4) ทำซ้ำพื้นฐาน เช่น "ทุกวันเสาร์", "ทุก 3 เดือน", "ทุก 14 วัน", "ทุกปี"
   if (rule.kind === 'once') {
     const everyWd = s.match(/ทุก\s*(?:วัน)?(จันทร์|อังคาร|พุธ|พฤหัสบดี|พฤหัส|ศุกร์|เสาร์|อาทิตย์)/i);
@@ -497,6 +537,7 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
   if (dateMatch) snippetsToStrip.push(dateMatch);
   if (!nextDate) {
     if (explicitDate) nextDate = explicitDate;
+    else if (rule.dayOfMonth) nextDate = resolveRuleNextDate(rule, existingItems, today, true);
     else if (intervalDays) nextDate = addDays(today, intervalDays);
     else if (repeatMonths) nextDate = addMonthsSafe(today, repeatMonths);
     else {

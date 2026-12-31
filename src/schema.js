@@ -17,6 +17,7 @@ const sanitizeReminderRule = r => ({
   ...(Number.isInteger(r.nth) && r.nth >= 1 && r.nth <= 5 && { nth: r.nth }),
   ...(Number.isInteger(r.intervalDays) && r.intervalDays > 0 && { intervalDays: r.intervalDays }),
   ...(Number.isInteger(r.repeatMonths) && r.repeatMonths > 0 && { repeatMonths: r.repeatMonths }),
+  ...(Number.isInteger(r.dayOfMonth) && r.dayOfMonth >= 1 && r.dayOfMonth <= 31 && { dayOfMonth: r.dayOfMonth }),
   ...(str(r.linkedId, 80) && { linkedId: str(r.linkedId, 80) }),
   ...(str(r.linkedCol, 40) && { linkedCol: str(r.linkedCol, 40) }),
   ...(str(r.linkedQuery, 120) && { linkedQuery: str(r.linkedQuery, 120) }),

@@ -4616,3 +4616,11 @@ html.tm-keyboard-open .ai-chat-drawer {
   .fi-ask-chip,
   .fin-drill-back-btn { transition: none; }
 }
+
+/* ---- QA fixes: hidden buttons, narrow headers, touch targets ---- */
+/* .btn และ .pl-week-nav-* อยู่นอก @layer จึงชนะ utility .hidden ของ Tailwind */
+.btn.hidden, .pl-week-nav-btn.hidden, .pl-week-nav-label.hidden { display: none; }
+/* ให้แถบปุ่มตกบรรทัดแทนการบีบหัวข้อจนอ่านไม่ได้ */
+.hx-cal-header > .min-w-0 { flex: 1 1 12rem; }
+.hx-cal-nav { max-width: 100%; }
+#btn-logo, [data-hs-mode], .hs-series-btn { min-height: 2.75rem; }

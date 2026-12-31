@@ -91,7 +91,7 @@ export function mountSettings(el) {
         <span class="tm-badge tm-badge-neutral">อุปกรณ์นี้</span>
       </div>
       <p class="tm-helper">ใช้ PIN 4 หลักล็อกหน้าจอเมื่อให้คนอื่นยืมมือถือ · PIN เก็บเฉพาะอุปกรณ์นี้ และไม่ได้เข้ารหัสข้อมูลในบัญชี</p>
-      <div class="grid grid-cols-2 gap-2"><input id="st-pin" type="password" inputmode="numeric" maxlength="4" class="input min-h-[44px] text-center tracking-[.4em]" aria-label="PIN 4 หลัก" placeholder="PIN 4 หลัก"><input id="st-pin-confirm" type="password" inputmode="numeric" maxlength="4" class="input min-h-[44px] text-center tracking-[.4em]" aria-label="ยืนยัน PIN 4 หลัก" placeholder="ยืนยัน PIN"></div>
+      <div class="grid grid-cols-2 gap-2"><input id="st-pin" type="password" inputmode="numeric" maxlength="4" class="input min-h-[44px] text-center tracking-[.4em] placeholder:tracking-normal" aria-label="PIN 4 หลัก" placeholder="PIN 4 หลัก"><input id="st-pin-confirm" type="password" inputmode="numeric" maxlength="4" class="input min-h-[44px] text-center tracking-[.4em] placeholder:tracking-normal" aria-label="ยืนยัน PIN 4 หลัก" placeholder="ยืนยัน PIN"></div>
       <div class="flex flex-wrap gap-2"><button id="st-pin-save" class="btn btn-primary">${iconSvg('save', { size: 15 })} ตั้ง / เปลี่ยน PIN</button><button id="st-lock-now" class="btn btn-soft">${iconSvg('lock', { size: 15 })} ล็อกตอนนี้</button><button id="st-pin-remove" class="btn btn-ghost">${iconSvg('close', { size: 15 })} ปิด PIN</button></div>
       <p id="st-pin-state" class="tm-helper"></p>
     </div>

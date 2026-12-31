@@ -925,11 +925,11 @@ export function renderReminders() {
     }
 
     return `<article class="rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2.5 tabular-nums ${isOverdue ? 'border-rose-200 bg-rose-50/50' : isTodayOrDue ? 'border-amber-200 bg-amber-50/45' : meta.status === 'done' || meta.completedRecently ? 'border-emerald-200/80 bg-emerald-50/35' : 'bg-slate-50 border-slate-200/70'}">
-      <div class="flex gap-3 items-center min-w-0 flex-1">
+      <div class="flex gap-3 items-center min-w-0 flex-[1_1_14rem]">
         ${iconBubble(x.iconKey || 'notifications', { small: true })}
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-1.5">
-            <b class="text-sm truncate text-slate-800">${esc(x.label)}</b>
+            <b class="text-sm break-words min-w-0 text-slate-800">${esc(x.label)}</b>
             ${meta.isRecurring ? `<span class="text-[11px] text-brand-dark font-medium inline-flex items-center gap-0.5">${iconSvg('repeat', { size: 12 })}<span>${esc(x.cadence || 'ทำซ้ำ')}</span></span>` : ''}
           </div>
           <p class="text-xs text-slate-600 inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
@@ -976,14 +976,14 @@ export function renderReminders() {
   root.innerHTML = `<div class="lg:col-span-3 space-y-5">
     <section class="card space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('notifications', { size: 19, className: 'text-brand' })}<span>สรุปยอดและกำหนดการสำคัญ (${active.length} แจ้งเตือน)</span></h2>
+        <h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('notifications', { size: 19, className: 'text-brand' })}<span>สรุปยอดและกำหนดการสำคัญ (ถึงเกณฑ์เตือน ${active.length} รายการ)</span></h2>
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" data-page-go="remind" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('plus', { size: 14 })}<span>เพิ่ม/จัดการรายการเตือน</span></button>
         </div>
       </div>
 
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        ${kpiCard('all', 'ทั้งหมด', stats.all, '', monthlyEstimate ? `ประจำ ~${monthlyEstimate.totalMonthly.toLocaleString('th-TH')} ฿/ด.` : `รอบทำซ้ำ ${stats.recurring} รายการ`)}
+        ${kpiCard('all', 'ติดตามทั้งหมด', stats.all, '', monthlyEstimate ? `ประจำ ~${monthlyEstimate.totalMonthly.toLocaleString('th-TH')} ฿/ด.` : `รอบทำซ้ำ ${stats.recurring} รายการ`)}
         ${kpiCard('due_soon', 'ใกล้ถึง', stats.dueSoon, '', 'อยู่ในช่วงเตือน / วันนี้')}
         ${kpiCard('overdue', 'เลยกำหนด', stats.overdue, '', stats.overdue > 0 ? 'ควรจัดการทันที' : 'ไม่มีรายการค้าง')}
         ${kpiCard('done', 'เสร็จแล้ว', stats.done, '', 'เสร็จสิ้น / บันทึกรอบแล้ว')}

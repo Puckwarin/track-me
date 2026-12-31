@@ -652,6 +652,35 @@ test('Track Me — Functional V1 Browser E2E, Responsive QA & Accessibility Suit
         await context.close();
       }
     });
+    await t.test('9. Narrow screens keep titles readable and hidden buttons hidden', async () => {
+      const context = await browser.newContext({ viewport: { width: 320, height: 640 } });
+      try {
+        const page = await context.newPage();
+        const diag = attachDiagnostics(page, server.baseUrl);
+        await enterPreview(page, server.baseUrl);
+
+        for (const tabName of ['home', 'food', 'workout', 'care', 'remind', 'notifications']) {
+          await openAppPage(page, tabName);
+          const result = await page.evaluate(() => {
+            const shown = el => el.getClientRects().length > 0;
+            return {
+              leaked: [...document.querySelectorAll('.btn.hidden, .pl-week-nav-label.hidden')].filter(shown).map(el => el.id),
+              squeezed: [...document.querySelectorAll('main:not(.hidden) .hx-day-title, main:not(.hidden) [data-nt-dismiss], main:not(.hidden) [data-nt-complete]')]
+                .filter(shown)
+                .map(el => el.matches('.hx-day-title') ? el : el.closest('article')?.querySelector('b')?.parentElement?.parentElement)
+                .filter(el => el && el.getBoundingClientRect().width < 120)
+                .map(el => el.textContent.trim().slice(0, 30))
+            };
+          });
+          assert.deepEqual(result.leaked, [], `Hidden buttons visible on ${tabName}`);
+          assert.deepEqual(result.squeezed, [], `Squeezed titles on ${tabName}`);
+        }
+
+        diag.assertClean('narrow-layout');
+      } finally {
+        await context.close();
+      }
+    });
   } finally {
     await browser?.close().catch(() => {});
     server.stop();

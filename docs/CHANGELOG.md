@@ -3,6 +3,14 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## แก้จากผลทดสอบ QA บน V8.3.0 (ยังไม่เปลี่ยนเลขเวอร์ชัน)
+
+- `src/reminderParser.js`, `src/schema.js`: "ทุกวันที่ N" และ "ทุกเดือนวันที่ N" เป็นรอบรายเดือนตามวันที่ (เก็บ `rule.dayOfMonth`, เดือนสั้นใช้วันสิ้นเดือน) รายการเดิมที่บันทึกเป็น "ทุกวัน" ไม่ถูกแก้อัตโนมัติ
+- `src/reminders.js`: ชื่อรายการแจ้งเตือนไม่ถูกบีบบนจอแคบ และปรับป้ายตัวเลขให้แยกว่า "ถึงเกณฑ์เตือน" กับ "ติดตามทั้งหมด"
+- `src/style.css`: หัวการ์ดให้ปุ่มตกบรรทัดบนจอแคบ, ปุ่ม `.hidden` ถูกซ่อนจริง, เพิ่มความสูงปุ่มโลโก้และปุ่มกราฟเป็น 44px
+- `src/settings.js`: ข้อความตัวอย่างในช่อง PIN ไม่เว้นระยะตัวอักษร
+- เทสต์: `src/reminderMonthlyDay.test.js` และ E2E ข้อ 9 (จอ 320px)
+
 ## [v8.3.0] - 2026-12-30 (Reliable Data + Better Daily Experience — ยังไม่ push/merge/deploy)
 
 ต่อยอดจาก baseline **`v8.2.1` (`41107dbff75b8520cd243d57174b0ec6c9ca439c`)** บน branch `feature/v8.3.0-reliable-data-daily-experience` โดย **ไม่เปลี่ยน Firestore Rules, Schema หรือ Production Data**
