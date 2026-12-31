@@ -52,6 +52,7 @@ describe('home widget customization contract', () => {
 
   it('exposes stable widget IDs and definitions matching all slots (with Weekly Planner merged into Daily Overview)', () => {
     expect(HOME_WIDGET_IDS).toEqual([
+      'day-calendar',
       'shortcuts',
       'daily-overview',
       'summary'
@@ -76,6 +77,7 @@ describe('home widget customization contract', () => {
     const cfg = getHomeWidgetConfig();
     expect(cfg.order).toEqual([
       'daily-overview',
+      'day-calendar',
       'shortcuts',
       'summary'
     ]);
@@ -114,7 +116,7 @@ describe('home widget customization contract', () => {
     })).toBe(true);
 
     expect(JSON.parse(values.get('trackme_home_widgets:v1:user-a'))).toEqual({
-      order: ['daily-overview', 'shortcuts', 'summary'],
+      order: ['daily-overview', 'day-calendar', 'shortcuts', 'summary'],
       hidden: ['summary'],
       pinnedShortcuts: ['food']
     });
@@ -132,7 +134,8 @@ describe('home widget customization contract', () => {
     expect(getHomeWidgetConfig().order).toEqual([
       'summary',
       'daily-overview',
-      'shortcuts'
+      'shortcuts',
+      'day-calendar'
     ]);
   });
 

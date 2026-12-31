@@ -44,6 +44,7 @@ import { createOnboardingProgressStore, shouldShowOnboarding } from './onboardin
 import { refreshProfile } from './profile.js';
 import { renderSummary, copySummary } from './summary.js';
 import { getFrequentExpenses, getFrequentFoods } from './quickCapture.js';
+import { applyCloudHomeWidgetConfig, applyCloudNavigationPreferences } from './uiPreferencesSync.js';
 
 let firestoreRuntimePromise = null;
 let firestoreRuntime = null;
@@ -1089,6 +1090,8 @@ async function startData() {
     state.profile = unwrapProfileSetting(list.find(x => x.id === 'profile'));
     state.planner = list.find(x => x.id === 'planner') || null;
     state.pushSettings = list.find(x => x.id === 'push') || null;
+    applyCloudNavigationPreferences(uid, list.find(x => x.id === 'navigation') || null);
+    applyCloudHomeWidgetConfig(uid, list.find(x => x.id === 'home_widgets') || null);
     state.assistantNotes = list
       .filter(x => x.kind === 'assistant_note' || String(x.id || '').startsWith('note_'))
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
@@ -1317,6 +1320,9 @@ window.addEventListener('trackme:navigation-change', () => {
   renderBottomNav(page);
   renderSubnav(groupOf(page), lastSub[groupOf(page)] || page);
   syncChatFabVisibility();
+});
+window.addEventListener('trackme:home-widgets-change', () => {
+  renderHome();
 });
 window.addEventListener('trackme:reminders', updateBell);
 window.addEventListener('trackme:push-change', () => renderHome());

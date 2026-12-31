@@ -911,24 +911,35 @@ function parseTimeFromChunk(chunk) {
 function extractDateTime(lines) {
   const arr = Array.isArray(lines) ? lines : String(lines || '').split(/\r?\n/);
   const txDateHint = /วันที่ทำรายการ|วันเวลาที่ทำรายการ|โอนสำเร็จ|ทำรายการสำเร็จ|ชำระเงินสำเร็จ|date|time|สำเร็จ/i;
-  const secondaryHint = /ครบกำหนด|exp|valid\s*until|หมดอายุ/i;
+  const secondaryHint = /ครบกำหนด|\bdue(?:\s*date)?\b|\bexp(?:ir(?:y|es|ed|ation))?\b|valid\s*(?:until|thru)|หมดอายุ/i;
+
+  const isSecondaryLine = (line, i) => {
+    if (secondaryHint.test(line)) return true;
+    if (i > 0 && secondaryHint.test(arr[i - 1]) && !parseDateFromChunk(arr[i - 1]) && !txDateHint.test(line)) {
+      return true;
+    }
+    return false;
+  };
 
   let date = null;
   let time = null;
+  const primaryLines = [];
 
   // Priority pass: header/labeled transaction lines first
   for (let i = 0; i < arr.length; i++) {
     const line = arr[i];
-    if (secondaryHint.test(line)) continue;
+    if (isSecondaryLine(line, i)) continue;
+    primaryLines.push(line);
     if (i < 6 || txDateHint.test(line) || (i > 0 && txDateHint.test(arr[i - 1]))) {
       if (!date) date = parseDateFromChunk(line);
       if (!time) time = parseTimeFromChunk(line);
     }
   }
 
-  const joined = arr.join('\n');
-  if (!date) date = parseDateFromChunk(joined);
-  if (!time) time = parseTimeFromChunk(joined);
+  // Fallback pass: only scan non-due/non-expiry lines so a due/expiry date is never misread as tx date
+  const fallbackJoined = primaryLines.join('\n');
+  if (!date) date = parseDateFromChunk(fallbackJoined);
+  if (!time) time = parseTimeFromChunk(fallbackJoined);
 
   const now = new Date();
   return {

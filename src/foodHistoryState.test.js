@@ -246,4 +246,64 @@ describe('WP3 — Stale Food Items day guard', () => {
     expect(t2.resolveSnapshot()).toBe(true);
     expect(guard.canMutate()).toBe(true);
   });
+
+  it('notifies onChange on real applyDaySnapshot updates without firing on identical snapshots', () => {
+    const onChange = vi.fn();
+    const ctrl = createFoodHistoryController({
+      fetchRange: async () => makeSnap([]),
+      getSession: () => ({ uid: 'u1', epoch: 1 }),
+      isSessionCurrent: (e, u) => u === 'u1' && e === 1,
+      onChange
+    });
+
+    // Initial add from another tab notifies listeners with source: 'day-snapshot'
+    const changed1 = ctrl.applyDaySnapshot(
+      '2026-12-15',
+      [{ id: 'f1', date: '2026-12-15', name: 'ข้าวมันไก่', calories: 520 }],
+      { uid: 'u1', epoch: 1 }
+    );
+    expect(changed1).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      from: '2026-12-15',
+      to: '2026-12-15',
+      source: 'day-snapshot'
+    }));
+    expect(ctrl.getSummaryMap().get('2026-12-15')?.calories).toBe(520);
+
+    // Identical snapshot MUST NOT trigger redundant onChange
+    const changed2 = ctrl.applyDaySnapshot(
+      '2026-12-15',
+      [{ id: 'f1', date: '2026-12-15', name: 'ข้าวมันไก่', calories: 520 }],
+      { uid: 'u1', epoch: 1 }
+    );
+    expect(changed2).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    // Cross-tab edit notifies listeners and updates summary
+    const changed3 = ctrl.applyDaySnapshot(
+      '2026-12-15',
+      [{ id: 'f1', date: '2026-12-15', name: 'ข้าวมันไก่', calories: 600 }],
+      { uid: 'u1', epoch: 1 }
+    );
+    expect(changed3).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(ctrl.getSummaryMap().get('2026-12-15')?.calories).toBe(600);
+
+    // Deleting all items on that day notifies listeners and clears summary
+    const changed4 = ctrl.applyDaySnapshot('2026-12-15', [], { uid: 'u1', epoch: 1 });
+    expect(changed4).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(ctrl.getSummaryMap().has('2026-12-15')).toBe(false);
+
+    // Stale session/epoch is ignored
+    const changedStale = ctrl.applyDaySnapshot(
+      '2026-12-15',
+      [{ id: 'bad', date: '2026-12-15', name: 'Leak', calories: 100 }],
+      { uid: 'u2', epoch: 2 }
+    );
+    expect(changedStale).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(3);
+  });
 });
+

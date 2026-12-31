@@ -537,35 +537,100 @@
 }
 .hx-cal-arrow:hover { background: var(--hx-soft); }
 .hx-cal-strip { padding-bottom: .15rem; }
-.hx-cal-pill { position: relative; min-height: 3.55rem; gap: .12rem; }
+.hx-cal-pill { position: relative; min-height: 3.65rem; gap: .12rem; }
+.hx-cal-corner-dot {
+  --dot-color: #EA580C;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--dot-color);
+  box-shadow: 0 0 0 1.5px #FFFFFF;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.hx-cal-corner-dot.is-dashed {
+  background: #FFFFFF;
+  border: 2px dashed var(--dot-color);
+  box-shadow: none;
+}
+.hx-cal-pill.is-all-done:not(.is-active) .hx-cal-corner-dot.is-dashed,
+.hx-mcal-day.is-all-done:not(.is-selected) .hx-cal-corner-dot.is-dashed {
+  background: #E6F9EE;
+}
+.hx-cal-pill.is-active .hx-cal-corner-dot,
+.hx-mcal-day.is-selected .hx-cal-corner-dot {
+  --dot-color: #FDBA74;
+  background: var(--dot-color);
+  box-shadow: 0 0 0 1.5px #FFFFFF;
+}
+.hx-cal-pill.is-active .hx-cal-corner-dot.is-dashed,
+.hx-mcal-day.is-selected .hx-cal-corner-dot.is-dashed {
+  background: transparent;
+  border-color: var(--dot-color);
+  box-shadow: none;
+}
 .hx-cal-dots {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: .2rem;
-  min-height: .42rem;
-  margin-top: .1rem;
+  gap: .28rem;
+  min-height: .65rem;
+  margin-top: .12rem;
 }
 .hx-cal-dot {
-  width: .38rem;
-  height: .38rem;
+  --dot-color: transparent;
+  width: .625rem;
+  height: .625rem;
   border-radius: 999px;
-  background: transparent;
+  background: var(--dot-color);
   flex: none;
+  box-sizing: border-box;
+}
+.hx-cal-dot.is-dashed {
+  background: transparent;
+  border: 2px dashed var(--dot-color);
+}
+.hx-cal-dot.is-solid {
+  background: var(--dot-color);
+  border: 0;
 }
 .hx-cal-dot.is-reminder,
-.hx-cal-dot.is-pending { background: #D97706; }
-.hx-cal-dot.is-task { background: #287DBF; }
-.hx-cal-dot.is-done { background: #16A34A; }
+.hx-cal-dot.is-pending { --dot-color: #EA580C; }
+.hx-cal-dot.is-task { --dot-color: #2563EB; }
+.hx-cal-dot.is-workout { --dot-color: #0D9488; }
+.hx-cal-dot.is-period { --dot-color: #DB2777; }
+.hx-cal-dot.is-done { --dot-color: #16A34A; }
+.hx-cal-dot.is-neutral { --dot-color: #475569; }
+.hx-cal-pill.is-all-done:not(.is-active) {
+  background: #E6F9EE;
+  border-color: #4ADE80;
+  color: #065F46;
+}
+.hx-cal-pill.is-all-done:not(.is-active) .tm-day-dow { color: #047857; }
+.hx-cal-pill.is-all-done.is-today:not(.is-active) {
+  box-shadow: inset 0 0 0 1px #16A34A;
+}
+.hx-cal-pill.is-active .hx-cal-dot.is-solid.is-task,
+.hx-cal-pill.is-active .hx-cal-dot.is-solid.is-workout,
+.hx-cal-pill.is-active .hx-cal-dot.is-solid.is-period,
+.hx-cal-pill.is-active .hx-cal-dot.is-solid.is-done,
+.hx-cal-pill.is-active .hx-cal-dot.is-solid.is-reminder {
+  box-shadow: 0 0 0 1.5px rgb(255 255 255 / .9);
+}
 .hx-cal-pill.is-active .hx-cal-dot.is-reminder,
-.hx-cal-pill.is-active .hx-cal-dot.is-pending { background: #FDE68A; }
-.hx-cal-pill.is-active .hx-cal-dot.is-task { background: #BAE6FD; }
-.hx-cal-pill.is-active .hx-cal-dot.is-done { background: #86EFAC; }
+.hx-cal-pill.is-active .hx-cal-dot.is-pending { --dot-color: #FDBA74; }
+.hx-cal-pill.is-active .hx-cal-dot.is-task { --dot-color: #DBEAFE; }
+.hx-cal-pill.is-active .hx-cal-dot.is-workout { --dot-color: #5EEAD4; }
+.hx-cal-pill.is-active .hx-cal-dot.is-period { --dot-color: #FBCFE8; }
+.hx-cal-pill.is-active .hx-cal-dot.is-done { --dot-color: #4ADE80; }
 .hx-cal-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .35rem .8rem;
+  gap: .4rem .85rem;
   padding-inline: .15rem;
   font-size: .72rem;
   color: var(--hx-muted);
@@ -573,8 +638,24 @@
 .hx-cal-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: .32rem;
+  gap: .35rem;
   white-space: nowrap;
+}
+.hx-cal-legend-corner {
+  position: relative;
+  width: .92rem;
+  height: .92rem;
+  border-radius: .3rem;
+  border: 1px solid var(--hx-line);
+  background: #FFFFFF;
+  flex: none;
+}
+.hx-cal-legend-corner .hx-cal-corner-dot {
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  box-shadow: 0 0 0 1.5px #FFFFFF;
 }
 .hx-mcal-stat {
   display: inline-flex;
@@ -586,11 +667,14 @@
   font-size: .72rem;
   font-weight: 600;
 }
-.hx-mcal-stat.is-reminder { background: #FFFBEB; border-color: #FDE68A; color: #92400E; }
-.hx-mcal-stat.is-task { background: #EFF6FF; border-color: #BFDBFE; color: #1E40AF; }
-.hx-mcal-stat.is-done { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }
+.hx-mcal-stat.is-reminder { background: #FFF7ED; border-color: #FDBA74; color: #9A3412; }
+.hx-mcal-stat.is-task { background: #EFF6FF; border-color: #93C5FD; color: #1E40AF; }
+.hx-mcal-stat.is-workout { background: #F0FDFA; border-color: #5EEAD4; color: #115E59; }
+.hx-mcal-stat.is-period { background: #FDF2F8; border-color: #F9A8D4; color: #9D174D; }
+.hx-mcal-stat.is-done { background: #E6F9EE; border-color: #4ADE80; color: #065F46; }
 .hx-mcal-day {
-  min-height: 44px;
+  position: relative;
+  min-height: 46px;
   padding: .3rem .15rem;
   border-radius: .75rem;
   border: 1px solid transparent;
@@ -605,16 +689,35 @@
   transition: background-color .15s, border-color .15s, color .15s;
 }
 .hx-mcal-day:hover { background: var(--hx-soft); border-color: var(--hx-line); }
+.hx-mcal-day.is-all-done:not(.is-selected) {
+  background: #E6F9EE;
+  border-color: #4ADE80;
+  color: #065F46;
+}
+.hx-mcal-day.is-all-done:not(.is-selected):hover {
+  background: #D1FAE5;
+  border-color: #22C55E;
+}
 .hx-mcal-day.is-today { border-color: var(--hx-brand); font-weight: 700; }
+.hx-mcal-day.is-all-done.is-today:not(.is-selected) { border-color: #16A34A; }
 .hx-mcal-day.is-selected {
   background: var(--color-brand-fill, #287DBF);
   border-color: var(--color-brand-fill, #287DBF);
   color: #FFFFFF;
 }
+.hx-mcal-day.is-selected .hx-cal-dot.is-solid.is-task,
+.hx-mcal-day.is-selected .hx-cal-dot.is-solid.is-workout,
+.hx-mcal-day.is-selected .hx-cal-dot.is-solid.is-period,
+.hx-mcal-day.is-selected .hx-cal-dot.is-solid.is-done,
+.hx-mcal-day.is-selected .hx-cal-dot.is-solid.is-reminder {
+  box-shadow: 0 0 0 1.5px rgb(255 255 255 / .9);
+}
 .hx-mcal-day.is-selected .hx-cal-dot.is-reminder,
-.hx-mcal-day.is-selected .hx-cal-dot.is-pending { background: #FDE68A; }
-.hx-mcal-day.is-selected .hx-cal-dot.is-task { background: #BAE6FD; }
-.hx-mcal-day.is-selected .hx-cal-dot.is-done { background: #86EFAC; }
+.hx-mcal-day.is-selected .hx-cal-dot.is-pending { --dot-color: #FDBA74; }
+.hx-mcal-day.is-selected .hx-cal-dot.is-task { --dot-color: #DBEAFE; }
+.hx-mcal-day.is-selected .hx-cal-dot.is-workout { --dot-color: #5EEAD4; }
+.hx-mcal-day.is-selected .hx-cal-dot.is-period { --dot-color: #FBCFE8; }
+.hx-mcal-day.is-selected .hx-cal-dot.is-done { --dot-color: #4ADE80; }
 .hx-mcal-num { font-size: .82rem; line-height: 1.1; }
 .hx-day-tasks { display: flex; flex-direction: column; gap: .7rem; }
 .hx-task-group { display: flex; flex-direction: column; gap: .4rem; }

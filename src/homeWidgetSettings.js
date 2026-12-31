@@ -4,18 +4,14 @@ import { bindSortableList, moveIdByDirection, reorderIdList } from './dragReorde
 import { state } from './state.js';
 import { esc, toast, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
+import { resetHomeWidgetConfigInCloud, syncHomeWidgetConfigToCloud } from './uiPreferencesSync.js';
 
 function render(root, config) {
   const shortcutCount = getHomeShortcuts(readNavigationPreferences(state.uid)).length;
   const visibleCount = config.order.filter(id => HOME_WIDGET_DEFS.some(w => w.id === id) && !config.hidden.has(id)).length;
   root.innerHTML = `
     <div class="space-y-3">
-      <div class="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h4 class="text-sm font-semibold text-slate-700">ส่วนประกอบหน้าแรก</h4>
-          <p class="tm-helper mt-0.5">เลือกเปิด/ปิด และลากสลับลำดับการ์ดบนหน้าแรก (แสดง ${visibleCount}/${HOME_WIDGET_DEFS.length} ส่วน)</p>
-        </div>
-      </div>
+      <p class="tm-helper">เลือกเปิด/ปิด และลากสลับลำดับการ์ดบนหน้าแรก (แสดง ${visibleCount}/${HOME_WIDGET_DEFS.length} ส่วน)</p>
       <div class="nav-pref-list" data-hw-list="1">
         ${config.order.map((id, index) => {
           const widget = HOME_WIDGET_DEFS.find(item => item.id === id);
@@ -46,7 +42,7 @@ export function mountHomeWidgetSettings(root) {
   if (!root) return;
   let config = getHomeWidgetConfig();
 
-  const persist = message => {
+  const persist = (message, { isReset = false } = {}) => {
     const active = document.activeElement;
     const focusTarget = active?.matches?.('[data-widget-visible]')
       ? `[data-widget-visible="${active.dataset.widgetVisible}"]`
@@ -62,6 +58,15 @@ export function mountHomeWidgetSettings(root) {
     window.dispatchEvent(new Event('trackme:settings-summary'));
     if (focusTarget) root.querySelector(focusTarget)?.focus?.({ preventScroll: true });
     if (message) toast(message);
+    if (isReset) {
+      void resetHomeWidgetConfigInCloud(state.uid, {
+        onError: () => toast('รีเซ็ตในเครื่องแล้ว แต่ล้างค่าซิงค์บนคลาวด์ไม่สำเร็จ', 'warn')
+      });
+    } else {
+      void syncHomeWidgetConfigToCloud(state.uid, config, {
+        onError: () => toast('บันทึกในเครื่องแล้ว แต่ซิงค์หน้าแรกข้ามอุปกรณ์ไม่สำเร็จ', 'warn')
+      });
+    }
   };
 
   const refresh = () => {
@@ -104,7 +109,7 @@ export function mountHomeWidgetSettings(root) {
         hidden: new Set(),
         pinnedShortcuts: config.pinnedShortcuts || []
       };
-      persist('รีเซ็ตหน้าแรกเป็นค่าเริ่มต้นแล้ว');
+      persist('รีเซ็ตหน้าแรกเป็นค่าเริ่มต้นแล้ว', { isReset: true });
     }
   });
 
@@ -124,5 +129,6 @@ export function mountHomeWidgetSettings(root) {
 
   window.addEventListener('trackme:auth-change', refresh);
   window.addEventListener('trackme:navigation-change', refresh);
+  window.addEventListener('trackme:home-widgets-change', refresh);
   render(root, config);
 }

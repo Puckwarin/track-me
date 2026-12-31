@@ -398,5 +398,24 @@ a.
     expect(exactFields / totalFields).toBe(1);
     expect(falseAccepts).toBe(0);
   });
-});
 
+  it('never uses due/expiry dates as transaction dates when fallback scanning finds no primary date', () => {
+    const dueOnly = parseSlipText('ชำระบิลสำเร็จ\nจำนวนเงิน 1,250.00 บาท\nวันครบกำหนดชำระ 15/12/2026');
+    expect(dueOnly.detectedDate).toBe(false);
+    expect(dueOnly.confidence.date).toBe('none');
+    expect(dueOnly.date).not.toBe('2026-12-15');
+
+    const wrappedDue = parseSlipText('ชำระบิลสำเร็จ\nจำนวนเงิน 500.00 บาท\nวันครบกำหนดชำระ\n15/12/2026');
+    expect(wrappedDue.detectedDate).toBe(false);
+    expect(wrappedDue.confidence.date).toBe('none');
+
+    const expiryOnly = parseSlipText('บัตรสมาชิก\nยอดชำระ 399.00 บาท\nDue date: 20/12/2026\nExpiry: 31/12/2027');
+    expect(expiryOnly.detectedDate).toBe(false);
+    expect(expiryOnly.confidence.date).toBe('none');
+
+    // A real transaction date on a non-due line right after a complete due-date line is still detected
+    const realAfterDue = parseSlipText('วันครบกำหนดชำระ 15/12/2026\n12/12/2026\nจำนวนเงิน 100.00 บาท');
+    expect(realAfterDue.detectedDate).toBe(true);
+    expect(realAfterDue.date).toBe('2026-12-12');
+  });
+});

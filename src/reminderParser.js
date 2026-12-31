@@ -260,12 +260,12 @@ function extractTime(text) {
   let m = s.match(/(?:เวลา\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)\s*(?:น\.?|นาฬิกา)?/i);
   if (m) return { time: `${pad2(Number(m[1]))}:${m[2]}`, matched: m[0] };
 
-  m = s.match(/บ่าย\s*(\d{1,2})\s*(?:โมง)?/i);
+  m = s.match(/(?:เวลา\s*)?บ่าย\s*(\d{1,2})\s*(?:โมง)?/i);
   if (m) {
     const h = Number(m[1]);
     return { time: `${pad2(h < 12 ? h + 12 : h)}:00`, matched: m[0] };
   }
-  m = s.match(/(\d{1,2})\s*(?:โมงเช้า|โมงเย็น|โมง|ทุ่ม)/i);
+  m = s.match(/(?:เวลา\s*)?(\d{1,2})\s*(?:โมงเช้า|โมงเย็น|โมง|ทุ่ม)/i);
   if (m) {
     let h = Number(m[1]);
     if (/ทุ่ม/.test(m[0]) && h < 12) h += 18;
@@ -289,13 +289,13 @@ function extractExplicitDate(text, today) {
   }
 
   // DD/MM/YYYY หรือ YYYY-MM-DD
-  let m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  let m = s.match(/(?:วันที่\s*)?(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (m) {
     const y = parseCeYear(m[1]), mo = Number(m[2]), d = Number(m[3]);
     const cand = `${y}-${pad2(mo)}-${pad2(d)}`;
     if (isDateStr(cand)) return { date: cand, matched: m[0] };
   }
-  m = s.match(/(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?/);
+  m = s.match(/(?:วันที่\s*)?(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?/);
   if (m) {
     const d = Number(m[1]), mo = Number(m[2]);
     const y = m[3] ? parseCeYear(m[3]) : Number(today.slice(0, 4));
@@ -305,9 +305,9 @@ function extractExplicitDate(text, today) {
     }
   }
 
-  // 15 พ.ย. 69 / 15 พฤศจิกายน / 15 พ.ย.
+  // 15 พ.ย. 69 / 15 พฤศจิกายน / วันที่ 15 พ.ย.
   const thMonthNames = Object.keys(TH_MONTHS).sort((a, b) => b.length - a.length).map(k => k.replace(/\./g, '\\.?')).join('|');
-  m = s.match(new RegExp(`(\\d{1,2})\\s*(${thMonthNames})(?:\\s*(\\d{2,4}))?`, 'i'));
+  m = s.match(new RegExp(`(?:วันที่\\s*)?(\\d{1,2})\\s*(${thMonthNames})(?:\\s*(\\d{2,4}))?`, 'i'));
   if (m) {
     const d = Number(m[1]);
     const rawM = m[2].replace(/\s+/g, '').replace(/\./g, '');
@@ -370,6 +370,13 @@ function extractExplicitDate(text, today) {
     return { date, matched: m[0] };
   }
 
+  // วันที่ X (ไม่ระบุเดือน) -> หากเลยแล้วในเดือนนี้ให้เลื่อนเป็นเดือนถัดไป
+  m = s.match(/วันที่\s*(3[01]|[12]\d|0?[1-9])(?!\d|\s*(?:[:.]|โมง|ทุ่ม|น\.?|นาฬิกา|บาท|฿))/);
+  if (m) {
+    const day = Number(m[1]);
+    return { date: nextDayOfMonth(today, day, 1, true), matched: m[0] };
+  }
+
   return { date: null, matched: '' };
 }
 
@@ -401,6 +408,7 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
   let repeatMonths = null;
   let intervalDays = null;
   let nextDate = null;
+  const warnings = [];
 
   const numWordAlt = THAI_NUM_WORDS.map(([w]) => w).join('|');
 
@@ -474,29 +482,95 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
     }
   }
 
-  // 3.5) ทุกเดือนตามวันที่ เช่น "ทุกวันที่ 5", "ทุกเดือนวันที่ 5", "วันที่ 5 ของทุก 3 เดือน"
+  // 3.5) ทุกเดือนตามวันที่ หรือวันสิ้นเดือน (รวมเตือนเมื่อพบหลายวันต่อเดือนที่ยังไม่รองรับ)
   if (rule.kind === 'once') {
-    const day = '(3[01]|[12]\\d|0?[1-9])(?!\\d)';
+    const day = '(3[01]|[12]\\d|0?[1-9])';
+    const dayNonCap = '(?:3[01]|[12]\\d|0?[1-9])';
     const count = `(${numWordAlt}|\\d+)?`;
-    const patterns = [
-      { re: `ทุก(?:ๆ)?\\s*${count}\\s*เดือน\\s*(?:ใน|ทุก)?\\s*วันที่\\s*${day}`, n: 1, d: 2 },
-      { re: `(?:ทุก(?:ๆ)?\\s*)?วันที่\\s*${day}\\s*(?:ของ)?\\s*ทุก(?:ๆ)?\\s*${count}\\s*เดือน`, n: 2, d: 1 },
-      { re: `ทุก(?:ๆ)?\\s*วันที่\\s*${day}(?:\\s*ของเดือน)?`, n: null, d: 1 }
+    const notTimeOrUnit = '(?!\\d|\\s*(?:[:.]|โมง|ทุ่ม|น\\.?|นาฬิกา|บาท|฿|วัน|สัปดาห์|อาทิตย์|วีค|เดือน|ปี|ครั้ง|รอบ|เม็ด|ขวด|ชิ้น|อัน|กิโล|กก|กรัม))';
+    const sep = '\\s*(?:,|\\/|และ|กับ|หรือ)\\s*(?:วันที่\\s*)?';
+    const multiDay = `${dayNonCap}${notTimeOrUnit}(?:${sep}${dayNonCap}${notTimeOrUnit})+`;
+
+    // ก) วันสิ้นเดือน/วันสุดท้ายของทุกเดือน -> ใช้ dayOfMonth: 31 เพื่อให้เดือนสั้นตัดเป็นวันสุดท้ายอัตโนมัติ
+    const eomPatterns = [
+      { re: `ทุก(?:ๆ)?\\s*${count}\\s*เดือน\\s*(?:ใน)?(?:วัน)?(?:สิ้นเดือน|ปลายเดือน|วันสุดท้าย(?:ของเดือน)?)`, n: 1 },
+      { re: `(?:ทุก(?:ๆ)?\\s*)?(?:วัน)?(?:สิ้นเดือน|ปลายเดือน|วันสุดท้าย)\\s*(?:ของ)?\\s*ทุก(?:ๆ)?\\s*${count}\\s*เดือน`, n: 1 },
+      { re: `ทุก(?:ๆ)?\\s*(?:วัน)?(?:สิ้นเดือน|ปลายเดือน|วันสุดท้าย(?:ของเดือน)?)`, n: null }
     ];
-    for (const p of patterns) {
+    for (const p of eomPatterns) {
       const m = s.match(new RegExp(p.re));
       if (!m) continue;
       const n = p.n && m[p.n] ? (parseThaiNumberToken(m[p.n]) || 1) : 1;
-      const dayOfMonth = Number(m[p.d]);
       repeatMonths = n;
       rule = {
         kind: 'monthly',
         repeatMonths: n,
-        dayOfMonth,
-        summary: n === 1 ? `ทุกเดือน วันที่ ${dayOfMonth}` : `ทุก ${n} เดือน วันที่ ${dayOfMonth}`
+        dayOfMonth: 31,
+        summary: n === 1 ? 'ทุกเดือน วันสิ้นเดือน' : `ทุก ${n} เดือน วันสิ้นเดือน`
       };
       snippetsToStrip.push(m[0]);
       break;
+    }
+
+    // ข) หลายวันต่อเดือน เช่น "ทุกวันที่ 5 และ 20" -> แจ้งเตือนชัดเจนและเลือกวันถัดไปที่ใกล้ที่สุด
+    if (rule.kind === 'once') {
+      const multiPatterns = [
+        { re: `ทุก(?:ๆ)?\\s*${count}\\s*เดือน\\s*(?:ใน|ทุก|ที่)?\\s*(?:วันที่\\s*)?(${multiDay})`, n: 1, list: 2 },
+        { re: `(?:ทุก(?:ๆ)?\\s*)?วันที่\\s*(${multiDay})\\s*(?:ของ)?\\s*ทุก(?:ๆ)?\\s*${count}\\s*เดือน`, n: 2, list: 1 },
+        { re: `ทุก(?:ๆ)?\\s*วันที่\\s*(${multiDay})(?:\\s*ของเดือน)?`, n: null, list: 1 }
+      ];
+      for (const p of multiPatterns) {
+        const m = s.match(new RegExp(p.re));
+        if (!m) continue;
+        const n = p.n && m[p.n] ? (parseThaiNumberToken(m[p.n]) || 1) : 1;
+        const rawDays = [...new Set((m[p.list].match(/\d{1,2}/g) || []).map(Number).filter(d => d >= 1 && d <= 31))].sort((a, b) => a - b);
+        if (rawDays.length >= 2) {
+          const withDates = rawDays.map(d => ({ d, date: nextDayOfMonth(today, d, n, true) }));
+          withDates.sort((a, b) => a.date.localeCompare(b.date));
+          const chosen = withDates[0];
+          repeatMonths = n;
+          rule = {
+            kind: 'monthly',
+            repeatMonths: n,
+            dayOfMonth: chosen.d,
+            summary: n === 1
+              ? `ทุกเดือน วันที่ ${chosen.d} (พบหลายวัน: ${rawDays.join(', ')})`
+              : `ทุก ${n} เดือน วันที่ ${chosen.d} (พบหลายวัน: ${rawDays.join(', ')})`
+          };
+          warnings.push({
+            code: 'multi_day_of_month',
+            days: rawDays,
+            chosenDay: chosen.d,
+            message: `ยังไม่รองรับหลายวันต่อเดือน (พบวันที่ ${rawDays.join(', ')}) — ระบบเลือกแค่วันที่ ${chosen.d} ที่ใกล้ที่สุด แนะนำแยกบันทึกเป็น ${rawDays.length} รายการ`
+          });
+          snippetsToStrip.push(m[0]);
+          break;
+        }
+      }
+    }
+
+    // ค) วันเดียวของเดือน เช่น "ทุกวันที่ 5", "ทุกเดือนวันที่ 5", "ทุกเดือน 5", "วันที่ 5 ของทุก 3 เดือน"
+    if (rule.kind === 'once') {
+      const patterns = [
+        { re: `ทุก(?:ๆ)?\\s*${count}\\s*เดือน\\s*(?:ใน|ทุก|ที่)?\\s*(?:วันที่\\s*)?${day}${notTimeOrUnit}`, n: 1, d: 2 },
+        { re: `(?:ทุก(?:ๆ)?\\s*)?วันที่\\s*${day}\\s*(?:ของ)?\\s*ทุก(?:ๆ)?\\s*${count}\\s*เดือน`, n: 2, d: 1 },
+        { re: `ทุก(?:ๆ)?\\s*วันที่\\s*${day}(?:\\s*ของเดือน)?`, n: null, d: 1 }
+      ];
+      for (const p of patterns) {
+        const m = s.match(new RegExp(p.re));
+        if (!m) continue;
+        const n = p.n && m[p.n] ? (parseThaiNumberToken(m[p.n]) || 1) : 1;
+        const dayOfMonth = Number(m[p.d]);
+        repeatMonths = n;
+        rule = {
+          kind: 'monthly',
+          repeatMonths: n,
+          dayOfMonth,
+          summary: n === 1 ? `ทุกเดือน วันที่ ${dayOfMonth}` : `ทุก ${n} เดือน วันที่ ${dayOfMonth}`
+        };
+        snippetsToStrip.push(m[0]);
+        break;
+      }
     }
   }
 
@@ -533,7 +607,12 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
   }
 
   // 5) วันครบกำหนดที่ระบุตรงๆ หรือเทียบปีหน้า/พรุ่งนี้
-  const { date: explicitDate, matched: dateMatch } = extractExplicitDate(s, today);
+  let dateSearchText = s;
+  for (const sn of snippetsToStrip) {
+    if (!sn) continue;
+    dateSearchText = dateSearchText.replace(sn, ' ');
+  }
+  const { date: explicitDate, matched: dateMatch } = extractExplicitDate(dateSearchText, today);
   if (dateMatch) snippetsToStrip.push(dateMatch);
   if (!nextDate) {
     if (explicitDate) nextDate = explicitDate;
@@ -542,7 +621,7 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
     else if (repeatMonths) nextDate = addMonthsSafe(today, repeatMonths);
     else {
       // เช็กคำว่า "วันเสาร์หน้า / วันจันทร์นี้"
-      const oneWd = s.match(/(?:วัน)?(จันทร์|อังคาร|พุธ|พฤหัสบดี|พฤหัส|ศุกร์|เสาร์|อาทิตย์)(หน้า|นี้)?/i);
+      const oneWd = dateSearchText.match(/(?:วัน)?(จันทร์|อังคาร|พุธ|พฤหัสบดี|พฤหัส|ศุกร์|เสาร์|อาทิตย์)(หน้า|นี้)?/i);
       if (oneWd) {
         const wd = findWeekday(oneWd[1]);
         nextDate = nextWeekdayDate(today, wd.weekday, oneWd[2] !== 'หน้า');
@@ -554,16 +633,19 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
     }
   }
 
-  // 6) สร้างชื่อเรื่องที่สะอาด โดยตัดส่วนวันที่/เงื่อนไข/คำเตือนออก
+  // 6) สร้างชื่อเรื่องที่สะอาด โดยตัดส่วนวันที่/เงื่อนไข/คำเตือนและคำค้างท้ายชื่อออก
   let title = input;
   for (const sn of snippetsToStrip) {
     if (!sn) continue;
     title = title.replace(sn, ' ');
   }
-  title = title
-    .replace(/\s+(?:ทุก|ใน|ที่|และ|พร้อม)\s*$/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+  title = title.replace(/\s{2,}/g, ' ').trim();
+  const trailingRe = /(?:^|\s)(?:ทุกๆ?|ใน|ที่|และ|พร้อม|เวลา|วันที่|ของ|ตอน|เมื่อ|เมื่อวันที่)\s*$/;
+  while (trailingRe.test(title)) {
+    const cleaned = title.replace(trailingRe, ' ').trim();
+    if (!cleaned) break;
+    title = cleaned;
+  }
   if (!title) title = input.slice(0, 60);
 
   return {
@@ -575,7 +657,8 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
     remindDays: defaultRemindDays,
     repeatMonths,
     intervalDays,
-    rule
+    rule,
+    ...(warnings.length ? { warnings } : {})
   };
 }
 

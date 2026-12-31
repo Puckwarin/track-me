@@ -232,6 +232,39 @@ export const SANITIZERS = {
       // โครงสร้างรายจ่ายแบบเก่า (expense_month) จะถูกแตกเป็น expense_records แทนใน backup.js
       return null;
     }
+    if (o?.kind === 'navigation' || o?.id === 'navigation') {
+      const strArr = (arr, limit = 40) => (Array.isArray(arr) ? [...new Set(arr.filter(x => typeof x === 'string' && x.length <= 40))].slice(0, limit) : []);
+      const subnavOrder = o?.subnavOrder && typeof o.subnavOrder === 'object' && !Array.isArray(o.subnavOrder)
+        ? Object.fromEntries(
+          Object.entries(o.subnavOrder)
+            .slice(0, 12)
+            .filter(([k, v]) => /^[\w-]{1,30}$/.test(k) && Array.isArray(v))
+            .map(([k, v]) => [k, strArr(v, 30)])
+        )
+        : {};
+      return {
+        kind: 'navigation',
+        favorites: strArr(o.favorites, 8),
+        hiddenTabs: strArr(o.hiddenTabs, 40),
+        hiddenModules: strArr(o.hiddenModules ?? o.hiddenTabs, 40),
+        bottomNavTabs: strArr(o.bottomNavTabs, 4),
+        moreMenuOrder: strArr(o.moreMenuOrder, 40),
+        showChatEntry: typeof o.showChatEntry === 'boolean' ? o.showChatEntry : true,
+        landingPage: typeof o.landingPage === 'string' && /^[\w-]{1,40}$/.test(o.landingPage) ? o.landingPage : 'home',
+        subnavOrder,
+        updatedAt: ts(o.updatedAt)
+      };
+    }
+    if (o?.kind === 'home_widgets' || o?.id === 'home_widgets') {
+      const strArr = (arr, limit = 30) => (Array.isArray(arr) ? [...new Set(arr.filter(x => typeof x === 'string' && x.length <= 40))].slice(0, limit) : []);
+      return {
+        kind: 'home_widgets',
+        order: strArr(o.order, 30),
+        hidden: strArr(o.hidden, 30),
+        pinnedShortcuts: strArr(o.pinnedShortcuts, 20),
+        updatedAt: ts(o.updatedAt)
+      };
+    }
     if (o?.kind === 'expense_budget') {
       const category = str(o.category, 60), amount = moneyNum(o.amount);
       return category && amount !== null ? { kind: 'expense_budget', category, amount, updatedAt: ts(o.updatedAt) } : null;
@@ -403,6 +436,8 @@ export const docIdFor = (col, o, fallback) => {
   if (col === 'expense_records') return /^[\w-]{1,80}$/.test(o?.id || '') ? o.id : fallback;
   if (col !== 'settings') return fallback;
   if (o?.id === 'planner' || Array.isArray(o?.routines) || o?.doneMap || Array.isArray(o?.moves) || Array.isArray(o?.skips)) return 'planner';
+  if (o?.id === 'navigation' || o?.kind === 'navigation') return 'navigation';
+  if (o?.id === 'home_widgets' || o?.kind === 'home_widgets') return 'home_widgets';
   const prefix = o?.kind === 'expense_budget_month' ? /^expense_budget_month_/
     : o?.kind === 'expense_budget' ? /^expense_budget_/
       : o?.kind === 'savings_goal' ? /^goal_/

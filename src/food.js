@@ -3,7 +3,7 @@ import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
 import { state, on, emit, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { $, addDays, esc, isValidCalendarDate, localDateStr, numField, round1, toast, openModal, toNum, confirmDialog } from './util.js';
 import { iconSvg } from './icons.js';
-import { animateNumberTicker, bindChartInspector, buildWeekStripRange, centerStripPill, renderScanProgressStatus, weekNavBarHtml } from './ui.js';
+import { animateNumberTicker, bindChartInspector, buildWeekStripRange, centerStripPill, renderScanProgressStatus } from './ui.js';
 import { buildMealDonutParts } from './donutChart.js';
 import { readNutritionLabel, explainGeminiError, runImageBatch, formatImageProgress } from './nutrition.js';
 import { openFoodSearch, detectBarcode, barcodeOff } from './foodsearch.js';
@@ -83,8 +83,8 @@ const foodHistoryController = createFoodHistoryController({
   fetchRange: (uid, from, to) => getFoodRecordsInRange(uid, from, to),
   getSession: () => ({ uid: state.uid, epoch: getAuthEpoch() }),
   isSessionCurrent: (epoch, uid) => isAuthEpochCurrent(epoch, uid),
-  onChange: () => {
-    if (root?.isConnected) renderDay();
+  onChange: (info = {}) => {
+    if (root?.isConnected && info.source !== 'day-snapshot') renderDay();
     foodHistoryChangeListeners.forEach(fn => { try { fn(); } catch { /* ignore listener errors */ } });
   },
   onError: err => {
@@ -168,20 +168,23 @@ export function mountFood(el) {
   root.innerHTML = `
   <div class="md:col-span-2 space-y-4">
     <section class="space-y-3">
-      <div class="card !p-3.5 sm:!p-4 space-y-3">
+      <div class="hx-day-card">
         <div class="hx-cal-header">
           <div class="min-w-0 flex-1">
             <h2 class="hx-day-title">บันทึกอาหารรายวัน</h2>
             <p id="f-date-subtitle" class="hx-day-subtitle"></p>
           </div>
           <div class="hx-cal-nav">
-            <input type="date" id="f-date" class="input !w-auto min-h-[44px] !py-1.5 !text-xs" aria-label="เลือกวันที่">
-            <span id="f-month-label" class="hidden text-xs font-medium text-slate-500 whitespace-nowrap"></span>
-            <div id="f-week-nav-slot" class="shrink-0">${weekNavBarHtml({ isToday: true, prevAttrs: 'id="f-wk-prev"', todayAttrs: 'id="f-wk-now"', nextAttrs: 'id="f-wk-next"', showArrows: true, ariaLabel: 'เลื่อนดูปฏิทินอาหาร' })}</div>
+            <input type="date" id="f-date" class="sr-only" tabindex="-1" aria-hidden="true">
+            <span id="f-month-label" class="hidden" aria-hidden="true"></span>
+            <button type="button" id="f-wk-now" class="hx-cal-today hidden" aria-label="กลับไปวันนี้">วันนี้</button>
+            <button type="button" id="f-wk-prev" class="hx-cal-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 15 })}</button>
+            <button type="button" id="f-wk-next" class="hx-cal-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 15 })}</button>
             <button type="button" id="f-open-cal" class="hx-cal-btn" aria-label="ดูปฏิทินอาหารรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
+            <button type="button" id="f-day-add-btn" class="hx-cal-add bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })}<span>เพิ่มอาหาร</span></button>
           </div>
         </div>
-        <div id="f-week-strip" class="tm-week-strip tabular-nums" role="group" aria-label="ปฏิทินประวัติอาหารแบบเลื่อนซ้ายขวา"></div>
+        <div id="f-week-strip" class="tm-week-strip hx-cal-strip tabular-nums" role="group" aria-label="ปฏิทินประวัติอาหารแบบเลื่อนซ้ายขวา"></div>
       </div>
 
       <section id="f-summary-hero" class="hx-hero" aria-label="สรุปโภชนาการประจำวัน">
@@ -288,8 +291,8 @@ export function mountFood(el) {
             <button id="f-sel-clear" type="button" class="btn btn-ghost min-h-[40px] px-2.5 py-1 text-xs" disabled>ล้างที่เลือก</button>
             <div class="flex flex-wrap items-center gap-1.5 ml-auto">
               <select id="f-bulk-meal" class="input !w-auto min-h-[44px] !px-2.5 text-xs" aria-label="มื้อปลายทาง"></select>
-              <button id="f-bulk-move" type="button" class="btn btn-secondary min-h-[44px] px-3 py-1.5 text-xs font-semibold" disabled>${iconSvg('swap', { size: 14 })} ย้ายไปมื้อนี้</button>
-              <button id="f-bulk-del" type="button" class="btn btn-danger-soft min-h-[44px] px-3 py-1.5 text-xs font-semibold" disabled>${iconSvg('trash', { size: 14 })} ลบที่เลือก</button>
+              <button id="f-bulk-move" type="button" class="btn btn-secondary !min-h-[34px] !px-2.5 !py-1 !text-xs !font-normal !gap-1" disabled>${iconSvg('swap', { size: 13 })} ย้ายไปมื้อนี้</button>
+              <button id="f-bulk-del" type="button" class="btn btn-danger-soft !min-h-[34px] !px-2.5 !py-1 !text-xs !font-normal !gap-1" disabled>${iconSvg('trash', { size: 13 })} ลบที่เลือก</button>
             </div>
           </div>
           <div id="f-drag-targets" class="tm-drag-drop-bar hidden" aria-label="วางเพื่อย้ายไปมื้ออื่น"></div>
@@ -339,6 +342,11 @@ export function mountFood(el) {
   });
   $('#f-open-cal', root)?.addEventListener('click', () => {
     openFoodCalendarModal($('#f-date', root)?.value || localDateStr());
+  });
+  $('#f-day-add-btn', root)?.addEventListener('click', () => {
+    const target = $('#f-log-panel', root);
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#f-name', root)?.focus({ preventScroll: true });
   });
   $('#f-week-strip', root).addEventListener('click', e => {
     const b = e.target.closest('[data-strip-day]');
@@ -787,15 +795,25 @@ export function openFoodCalendarModal(initialDate = ($('#f-date', root)?.value |
   let closed = false;
   let monthError = '';
   let monthLoading = false;
+  let monthReqSeq = 0;
 
   const loadMonthCoverage = async (force = false) => {
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
+    if (!uid) {
+      monthReqSeq += 1;
+      monthLoading = false;
+      monthError = '';
+      renderModalMonth();
+      return;
+    }
+    const reqId = ++monthReqSeq;
     const info = buildFoodCalendarMonth(viewYear, viewMonth, getFoodHistoryDateSummary(), today);
-    if (!state.uid) return;
     monthLoading = true;
     monthError = '';
     renderModalMonth();
     const res = await ensureFoodHistoryLoaded(info.from, { force, from: info.from, to: info.to });
-    if (closed) return;
+    if (closed || reqId !== monthReqSeq || res?.status === 'stale-session' || !isAuthEpochCurrent(epoch, uid)) return;
     monthLoading = false;
     if (res?.status === 'error') {
       monthError = describeSyncError(res.error).detail;
@@ -891,6 +909,7 @@ export function openFoodCalendarModal(initialDate = ($('#f-date', root)?.value |
   const origClose = m.close.bind(m);
   m.close = () => {
     closed = true;
+    monthReqSeq += 1;
     foodHistoryChangeListeners.delete(onHistoryChange);
     origClose();
   };
@@ -911,7 +930,6 @@ export function openFoodCalendarModal(initialDate = ($('#f-date', root)?.value |
       const d = new Date(viewYear, viewMonth - 1, 1);
       viewYear = d.getFullYear();
       viewMonth = d.getMonth();
-      renderModalMonth();
       void loadMonthCoverage(false);
       return;
     }
@@ -919,7 +937,6 @@ export function openFoodCalendarModal(initialDate = ($('#f-date', root)?.value |
       const d = new Date(viewYear, viewMonth + 1, 1);
       viewYear = d.getFullYear();
       viewMonth = d.getMonth();
-      renderModalMonth();
       void loadMonthCoverage(false);
       return;
     }
@@ -928,7 +945,6 @@ export function openFoodCalendarModal(initialDate = ($('#f-date', root)?.value |
       viewYear = nowObj.getFullYear();
       viewMonth = nowObj.getMonth();
       previewDate = localDateStr(nowObj);
-      renderModalMonth();
       void loadMonthCoverage(false);
       return;
     }

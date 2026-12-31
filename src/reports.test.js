@@ -287,4 +287,33 @@ describe('expense health report detail resolution & export', () => {
     expect(csv).toContain(",'@refund,");
     expect(csv).toContain(",'   =1+1");
   });
+
+  it('displays the generated report date range badge and warns when date inputs change after generation', async () => {
+    const { root, byId } = createReportDomHarness();
+    mountReport(root);
+    byId.get('r-from').value = '2026-11-01';
+    byId.get('r-to').value = '2026-11-30';
+
+    await byId.get('r-gen').click();
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    expect(byId.get('r-from').disabled).toBe(false);
+    expect(byId.get('r-to').disabled).toBe(false);
+    expect(byId.get('report-preview').innerHTML).toContain('id="r-preview-range"');
+    expect(byId.get('r-range-stale-note').classList.contains('hidden')).toBe(true);
+
+    byId.get('r-from').value = '2026-10-01';
+    for (const fn of byId.get('r-from').listeners.get('change') || []) {
+      fn({ currentTarget: byId.get('r-from'), target: byId.get('r-from') });
+    }
+    expect(byId.get('r-range-stale-note').classList.contains('hidden')).toBe(false);
+    expect(byId.get('r-range-stale-note').textContent).toContain('กด "สร้างรายงาน" เพื่ออัปเดต');
+
+    byId.get('r-from').value = '2026-11-01';
+    for (const fn of byId.get('r-from').listeners.get('change') || []) {
+      fn({ currentTarget: byId.get('r-from'), target: byId.get('r-from') });
+    }
+    expect(byId.get('r-range-stale-note').classList.contains('hidden')).toBe(true);
+  });
 });
+

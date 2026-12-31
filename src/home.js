@@ -13,8 +13,9 @@ import { animateNumberTicker, bindChartInspector, openModal } from './ui.js';
 import { createSubmitLock } from './batch.js';
 import { createRecordRepository } from './repositories/recordRepository.js';
 
-export const HOME_WIDGET_IDS = ['shortcuts', 'daily-overview', 'summary'];
+export const HOME_WIDGET_IDS = ['day-calendar', 'shortcuts', 'daily-overview', 'summary'];
 export const HOME_WIDGET_DEFS = [
+  { id: 'day-calendar', label: 'ปฏิทินและงานประจำวัน' },
   { id: 'shortcuts', label: 'ทางลัดที่ปักหมุด' },
   { id: 'daily-overview', label: 'สรุปภาพรวมวันนี้' },
   { id: 'summary', label: 'Health Snapshot · ภาพรวมสุขภาพ' }
@@ -616,12 +617,76 @@ export function buildHomeDayMarks(info) {
   return { hasPendingReminder, hasPendingTask, hasDoneOnly };
 }
 
-function renderHomeDayDots(info) {
-  const { hasPendingReminder, hasPendingTask, hasDoneOnly } = buildHomeDayMarks(info);
+function hasRecordedPeriodOnDate(dateStr, periodRecords = state.period) {
+  if (!dateStr || !Array.isArray(periodRecords)) return false;
+  return periodRecords.some(p => {
+    if (!p?.start) return false;
+    const end = p.end && p.end >= p.start ? p.end : p.start;
+    return dateStr >= p.start && dateStr <= end;
+  });
+}
+
+export function buildHomeDayCategoryMarks(info, dateStr = '', periodRecords = state.period) {
+  const pending = info?.pending || [];
+  const completed = info?.completed || [];
+  const entries = info?.entries || [...pending, ...completed];
+  const isRem = e => e.source === 'reminder' && e.col !== 'period';
+  const isWorkout = e => e.source === 'workout';
+  const isPeriodEntry = e => e.col === 'period';
+  const isTask = e => !isRem(e) && !isWorkout(e) && !isPeriodEntry(e);
+
+  const hasPendingReminder = pending.some(isRem);
+  const hasDoneReminder = completed.some(isRem);
+  const hasPendingTask = pending.some(isTask);
+  const hasDoneTask = completed.some(isTask);
+  const hasPendingWorkout = pending.some(isWorkout);
+  const hasDoneWorkout = completed.some(isWorkout);
+
+  const hasReminder = hasPendingReminder;
+  const hasTask = hasPendingTask;
+  const hasWorkout = hasPendingWorkout;
+  const hasPeriod = entries.some(isPeriodEntry) || (Boolean(dateStr) && hasRecordedPeriodOnDate(dateStr, periodRecords));
+  const isAllDone = pending.length === 0 && completed.length > 0;
+
+  const reminderState = hasPendingReminder ? 'pending' : (hasDoneReminder ? 'done' : null);
+  const taskState = hasPendingTask ? 'pending' : (hasDoneTask ? 'done' : null);
+  const workoutState = hasPendingWorkout ? 'pending' : (hasDoneWorkout ? 'done' : null);
+
+  return {
+    hasReminder,
+    hasTask,
+    hasWorkout,
+    hasPeriod,
+    isAllDone,
+    reminderState,
+    taskState,
+    workoutState
+  };
+}
+
+function entryDotClass(item) {
+  if (item?.done) return 'is-done is-solid';
+  if (item?.col === 'period') return 'is-period is-solid';
+  if (item?.source === 'reminder') return 'is-reminder is-dashed';
+  if (item?.source === 'workout') return 'is-workout is-dashed';
+  return 'is-task is-dashed';
+}
+
+function renderHomeCalendarLegend() {
+  return `<div class="hx-cal-legend" aria-label="คำอธิบายสัญลักษณ์ปฏิทิน">
+    <span class="hx-cal-legend-item"><span class="hx-cal-legend-corner" aria-hidden="true"><span class="hx-cal-corner-dot is-solid"></span></span>แจ้งเตือน</span>
+    <span class="hx-cal-legend-item"><span class="hx-cal-dot is-task is-solid" aria-hidden="true"></span>งาน</span>
+    <span class="hx-cal-legend-item"><span class="hx-cal-dot is-workout is-solid" aria-hidden="true"></span>ออกกำลัง</span>
+    <span class="hx-cal-legend-item"><span class="hx-cal-dot is-period is-solid" aria-hidden="true"></span>ประจำเดือน</span>
+  </div>`;
+}
+
+function renderHomeDayDots(info, dateStr = '') {
+  const { taskState, workoutState, hasPeriod } = buildHomeDayCategoryMarks(info, dateStr);
   const dots = [];
-  if (hasPendingReminder) dots.push('<span class="hx-cal-dot is-reminder" aria-hidden="true"></span>');
-  if (hasPendingTask) dots.push('<span class="hx-cal-dot is-task" aria-hidden="true"></span>');
-  if (hasDoneOnly) dots.push('<span class="hx-cal-dot is-done" aria-hidden="true"></span>');
+  if (taskState) dots.push(`<span class="hx-cal-dot is-task ${taskState === 'pending' ? 'is-dashed' : 'is-solid'}" aria-hidden="true"></span>`);
+  if (workoutState) dots.push(`<span class="hx-cal-dot is-workout ${workoutState === 'pending' ? 'is-dashed' : 'is-solid'}" aria-hidden="true"></span>`);
+  if (hasPeriod) dots.push('<span class="hx-cal-dot is-period is-solid" aria-hidden="true"></span>');
   if (!dots.length) return '<span class="hx-cal-dots" aria-hidden="true"><span class="hx-cal-dot"></span></span>';
   return `<span class="hx-cal-dots" aria-hidden="true">${dots.join('')}</span>`;
 }
@@ -695,11 +760,7 @@ export function openHomeCalendarModal(initialDate = selectedHomeDate) {
       </div>
       <div class="grid grid-cols-7 gap-1 text-center text-xs text-slate-500 font-medium">${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(d => `<div>${d}</div>`).join('')}</div>
       <div id="home-mcal-grid" class="grid grid-cols-7 gap-1 tabular-nums" role="grid" aria-label="ปฏิทินภาพรวมรายเดือน"></div>
-      <div class="hx-cal-legend">
-        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-reminder" aria-hidden="true"></span>แจ้งเตือน</span>
-        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-task" aria-hidden="true"></span>งาน/ออกกำลัง</span>
-        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-done" aria-hidden="true"></span>เสร็จแล้ว</span>
-      </div>
+      ${renderHomeCalendarLegend()}
       <div id="home-mcal-preview" class="rounded-2xl border border-slate-200 bg-slate-50/90 p-3 space-y-2"></div>
     </div>`, { size: 'md' });
 
@@ -714,25 +775,42 @@ export function openHomeCalendarModal(initialDate = selectedHomeDate) {
     }
     const statsEl = $('#home-mcal-stats', m.el);
     if (statsEl) {
-      statsEl.innerHTML = [
-        `<span class="hx-mcal-stat is-reminder">แจ้งเตือนค้าง <b>${data.pendingReminders}</b></span>`,
-        `<span class="hx-mcal-stat is-task">งาน/ออกกำลังค้าง <b>${data.pendingTasks}</b></span>`,
-        `<span class="hx-mcal-stat is-done">เสร็จแล้ว <b>${data.completedCount}</b></span>`
-      ].join('');
+      let pendingWorkouts = 0;
+      let pendingPlainTasks = 0;
+      let pendingPlainRem = 0;
+      let periodDays = 0;
+      for (const day of data.days) {
+        pendingPlainRem += day.info.pending.filter(e => e.source === 'reminder' && e.col !== 'period').length;
+        pendingPlainTasks += day.info.pending.filter(e => e.source !== 'reminder' && e.source !== 'workout' && e.col !== 'period').length;
+        pendingWorkouts += day.info.pending.filter(e => e.source === 'workout').length;
+        if (buildHomeDayCategoryMarks(day.info, day.date).hasPeriod) periodDays += 1;
+      }
+      const statChips = [
+        `<span class="hx-mcal-stat is-reminder">แจ้งเตือน <b>${pendingPlainRem}</b></span>`,
+        `<span class="hx-mcal-stat is-task">งาน <b>${pendingPlainTasks}</b></span>`,
+        `<span class="hx-mcal-stat is-workout">ออกกำลัง <b>${pendingWorkouts}</b></span>`
+      ];
+      if (periodDays) statChips.push(`<span class="hx-mcal-stat is-period">ประจำเดือน <b>${periodDays} วัน</b></span>`);
+      statChips.push(`<span class="hx-mcal-stat is-done">เสร็จแล้ว <b>${data.completedCount}</b></span>`);
+      statsEl.innerHTML = statChips.join('');
     }
     const gridEl = $('#home-mcal-grid', m.el);
     if (gridEl) {
       const blanks = '<div></div>'.repeat(data.firstWeekday);
       const cells = data.days.map(day => {
         const isSel = day.date === previewDate;
-        const cls = ['hx-mcal-day', day.isToday ? 'is-today' : '', isSel ? 'is-selected' : ''].filter(Boolean).join(' ');
+        const catMarks = buildHomeDayCategoryMarks(day.info, day.date);
+        const cls = ['hx-mcal-day', day.isToday ? 'is-today' : '', catMarks.isAllDone ? 'is-all-done' : '', isSel ? 'is-selected' : ''].filter(Boolean).join(' ');
         const descParts = [];
-        if (day.pendingReminders) descParts.push(`แจ้งเตือน ${day.pendingReminders}`);
-        if (day.pendingTasks) descParts.push(`งาน ${day.pendingTasks}`);
+        if (catMarks.hasReminder) descParts.push(`แจ้งเตือน ${day.info.pending.filter(e => e.source === 'reminder' && e.col !== 'period').length}`);
+        if (catMarks.hasTask) descParts.push(`งาน ${day.info.pending.filter(e => e.source !== 'reminder' && e.source !== 'workout' && e.col !== 'period').length}`);
+        if (catMarks.hasWorkout) descParts.push(`ออกกำลัง ${day.info.pending.filter(e => e.source === 'workout').length}`);
+        if (catMarks.hasPeriod) descParts.push('ประจำเดือน');
         if (day.info.completed.length) descParts.push(`เสร็จ ${day.info.completed.length}`);
         return `<button type="button" class="${cls}" data-home-mcal-day="${day.date}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="${esc(parseIsoDay(day.date).toLocaleDateString('th-TH', { day: 'numeric', month: 'long' }))}${descParts.length ? ` (${esc(descParts.join(', '))})` : ''}">
+          ${catMarks.reminderState ? `<span class="hx-cal-corner-dot ${catMarks.reminderState === 'pending' ? 'is-dashed' : 'is-solid'}" aria-hidden="true"></span>` : ''}
           <span class="hx-mcal-num">${day.dayNum}</span>
-          ${renderHomeDayDots(day.info)}
+          ${renderHomeDayDots(day.info, day.date)}
         </button>`;
       }).join('');
       gridEl.innerHTML = blanks + cells;
@@ -746,10 +824,10 @@ export function openHomeCalendarModal(initialDate = selectedHomeDate) {
       const info = buildHomeDayEntries(previewDate);
       const listHtml = info.entries.length
         ? `<ul class="space-y-1.5 max-h-44 overflow-y-auto">${info.entries.map(item => `
-            <li class="flex items-center gap-2 text-xs rounded-xl bg-white border ${item.done ? 'border-emerald-200/80 opacity-80' : item.source === 'reminder' ? 'border-amber-200' : 'border-slate-200/90'} px-2.5 py-2">
-              <span class="hx-cal-dot shrink-0 ${item.done ? 'is-done' : item.source === 'reminder' ? 'is-reminder' : 'is-task'}" aria-hidden="true"></span>
+            <li class="flex items-center gap-2 text-xs rounded-xl bg-white border ${item.done ? 'border-emerald-200/80 opacity-80' : item.col === 'period' ? 'border-pink-200' : item.source === 'reminder' ? 'border-orange-200' : item.source === 'workout' ? 'border-teal-200' : 'border-slate-200/90'} px-2.5 py-2">
+              <span class="hx-cal-dot shrink-0 ${entryDotClass(item)}" aria-hidden="true"></span>
               <span class="min-w-0 flex-1 truncate font-medium ${item.done ? 'line-through text-slate-500' : 'text-slate-800'}">${item.icon ? `${esc(item.icon)} ` : ''}${esc(item.title)}</span>
-              ${item.source === 'reminder' ? '<span class="hx-task-tag is-reminder shrink-0">แจ้งเตือน</span>' : ''}
+              ${item.source === 'reminder' && item.col !== 'period' ? '<span class="hx-task-tag is-reminder shrink-0">แจ้งเตือน</span>' : ''}
               ${item.dueTime ? `<span class="hx-task-time shrink-0 tabular-nums">${esc(item.dueTime)}</span>` : ''}
             </li>`).join('')}</ul>`
         : `<p class="text-xs text-slate-500">ไม่มีงานหรือแจ้งเตือนในวันนี้</p>`;
@@ -824,24 +902,29 @@ export function renderHomeDayOverview() {
   const { pending, completed, entries } = buildHomeDayEntries(selectedHomeDate);
   const dayPillsHtml = days.map(day => {
     const info = buildHomeDayEntries(day.date);
-    const remCount = info.pending.filter(e => e.source === 'reminder').length;
-    const taskCount = info.pending.filter(e => e.source !== 'reminder').length;
+    const catMarks = buildHomeDayCategoryMarks(info, day.date);
+    const remCount = info.pending.filter(e => e.source === 'reminder' && e.col !== 'period').length;
+    const taskCount = info.pending.filter(e => e.source !== 'reminder' && e.source !== 'workout' && e.col !== 'period').length;
+    const workoutCount = info.pending.filter(e => e.source === 'workout').length;
     const isActive = day.date === selectedHomeDate;
     const isToday = day.date === today;
     const ariaParts = [];
     if (remCount) ariaParts.push(`แจ้งเตือน ${remCount}`);
     if (taskCount) ariaParts.push(`งาน ${taskCount}`);
+    if (workoutCount) ariaParts.push(`ออกกำลัง ${workoutCount}`);
+    if (catMarks.hasPeriod) ariaParts.push('ประจำเดือน');
     if (info.completed.length) ariaParts.push(`เสร็จ ${info.completed.length}`);
     return `<button
       type="button"
-      class="tm-day-pill hx-cal-pill${isToday ? ' is-today' : ''}${isActive ? ' is-active' : ''}"
+      class="tm-day-pill hx-cal-pill${isToday ? ' is-today' : ''}${catMarks.isAllDone ? ' is-all-done' : ''}${isActive ? ' is-active' : ''}"
       data-home-cal-date="${day.date}"
       aria-pressed="${isActive ? 'true' : 'false'}"
       aria-label="${esc(day.dowLabel)} ${day.dayNum} ${esc(day.monthShort)}${ariaParts.length ? ` (${esc(ariaParts.join(', '))})` : ''}"
     >
+      ${catMarks.reminderState ? `<span class="hx-cal-corner-dot ${catMarks.reminderState === 'pending' ? 'is-dashed' : 'is-solid'}" aria-hidden="true"></span>` : ''}
       <span class="tm-day-dow">${esc(day.dowLabel)}</span>
       <span class="tm-day-num tabular-nums">${day.dayNum}</span>
-      ${renderHomeDayDots(info)}
+      ${renderHomeDayDots(info, day.date)}
     </button>`;
   }).join('');
 
@@ -892,11 +975,7 @@ export function renderHomeDayOverview() {
         </div>
       </div>
       <div class="tm-week-strip hx-cal-strip" role="group" aria-label="ปฏิทินรายวัน">${dayPillsHtml}</div>
-      <div class="hx-cal-legend" aria-label="คำอธิบายสัญลักษณ์ปฏิทิน">
-        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-reminder" aria-hidden="true"></span>แจ้งเตือน</span>
-        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-task" aria-hidden="true"></span>งาน/ออกกำลัง</span>
-        <span class="hx-cal-legend-item"><span class="hx-cal-dot is-done" aria-hidden="true"></span>เสร็จแล้ว</span>
-      </div>
+      ${renderHomeCalendarLegend()}
       <div id="home-day-tasks" class="hx-day-tasks">
         ${pendingHtml}${completedHtml}${emptyHtml}
       </div>
@@ -1174,6 +1253,7 @@ export function renderHome() {
   const targets = getTargets();
 
   const slots = {
+    'day-calendar': $('#home-day-section', el),
     shortcuts: $('#home-shortcuts'),
     'daily-overview': $('#home-slot-daily-overview', el),
     summary: $('#summary-section')

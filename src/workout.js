@@ -53,7 +53,7 @@ import {
 import { $, $$, esc, fmtDate, isValidCalendarDate, localDateStr, addDays, toNum, toast, openModal, confirmDialog, mondayOf } from './util.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
-import { bindSwipeRows, buildWeekStripRange, centerStripPill, detailsToggleHtml, weekNavBarHtml } from './ui.js';
+import { bindSwipeRows, buildWeekStripRange, centerStripPill, detailsToggleHtml } from './ui.js';
 import { readQuickDefaults, saveQuickDefaults } from './quickCapture.js';
 
 export { TYPES, SECTIONS, repLabel, INTENSITY } from './workoutConstants.js';
@@ -715,20 +715,21 @@ export function mountWorkout(el) {
         <span id="w-edit-badge" class="hidden text-xs font-medium px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800">กำลังแก้ไขบันทึกเดิม</span>
       </div>
 
-      <div class="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5">
+      <div class="hx-day-card">
         <div class="hx-cal-header">
           <div class="min-w-0 flex-1">
-            <h3 class="hx-day-title inline-flex items-center gap-1.5">${iconSvg('weekly', { size: 17, className: 'text-brand' })}<span>วางแผนรายสัปดาห์</span></h3>
+            <h3 class="hx-day-title">วางแผนรายสัปดาห์</h3>
             <p id="w-plan-date-label" class="hx-day-subtitle"></p>
           </div>
           <div class="hx-cal-nav">
-            ${weekNavBarHtml({ isToday: true, todayAttrs: 'id="w-wk-now"', showArrows: false })}
+            <button type="button" id="w-wk-now" class="hx-cal-today hidden" aria-label="กลับไปวันนี้">วันนี้</button>
             <button type="button" id="w-plan-wk-prev" class="hx-cal-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 15 })}</button>
             <button type="button" id="w-plan-wk-next" class="hx-cal-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 15 })}</button>
             <button type="button" id="w-open-cal" class="hx-cal-btn" aria-label="ดูปฏิทินรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
+            <button type="button" id="w-day-add-btn" class="hx-cal-add bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })}<span>เพิ่มการฝึก</span></button>
           </div>
         </div>
-        <div id="w-week-strip" class="tm-week-strip tabular-nums" role="group" aria-label="เลือกวันที่แบบเลื่อนซ้ายขวา"></div>
+        <div id="w-week-strip" class="tm-week-strip hx-cal-strip tabular-nums" role="group" aria-label="เลือกวันที่แบบเลื่อนซ้ายขวา"></div>
         <div id="w-day-plans" class="space-y-1.5"></div>
         <div id="w-nextday-recovery" class="space-y-2"></div>
       </div>
@@ -1190,6 +1191,11 @@ export function mountWorkout(el) {
     setWorkoutTab('history', { reset: false });
     renderWorkoutCalendar();
     $('#w-cal-card', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('#w-day-add-btn', root)?.addEventListener('click', () => {
+    const form = $('#w-form-core', root);
+    form?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#w-type', root)?.focus({ preventScroll: true });
   });
   $('#w-cal-prev', root)?.addEventListener('click', () => shiftHistCalendarMonth(-1));
   $('#w-cal-next', root)?.addEventListener('click', () => shiftHistCalendarMonth(1));

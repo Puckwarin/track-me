@@ -128,79 +128,89 @@ export function mountSettings(el) {
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h3 id="st-home-widget-title" class="font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('compass', { size: 18, className: 'text-brand' })}<span>ปรับแต่งหน้าแรก เมนู และทางลัด</span></h3>
-            <span class="tm-badge tm-badge-neutral">อุปกรณ์นี้</span>
+            <span class="tm-badge tm-badge-info">บัญชีนี้</span>
             <span id="st-home-nav-summary" class="tm-badge tm-badge-info"></span>
           </div>
           <p class="tm-helper mt-1">จัดการการ์ดหน้าแรก แถบเมนูด้านล่าง เมนูเพิ่มเติม และทางลัดในหน้าเดียว</p>
         </div>
         <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="home-widgets" aria-expanded="false" aria-controls="st-home-and-nav-body" aria-label="กางปรับแต่งหน้าแรก เมนู และทางลัด" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
       </header>
-      <div id="st-home-and-nav-body" class="space-y-5 hidden">
-        <div id="st-home-widget-controls"></div>
-        <hr class="border-slate-200">
-        <div id="st-nav-customize" class="space-y-5">
-          <section class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5" aria-labelledby="st-nav-bottom-title">
-            <div>
-              <h4 id="st-nav-bottom-title" class="text-sm font-semibold text-slate-700">ตัวอย่าง &amp; แถบเมนูด้านล่าง (มือถือ)</h4>
-              <p class="tm-helper">เลือกสูงสุด 4 เมนู และลากสลับลำดับได้ · ปุ่มบันทึกด่วน (+) อยู่ตรงกลางแบบคงที่</p>
-            </div>
-            <div id="st-nav-bottom-preview" class="nav-preview-bar" aria-label="ตัวอย่างแถบเมนูด้านล่าง"></div>
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <p id="st-nav-dirty-note" class="text-xs text-slate-500">บันทึกเป็นปัจจุบันแล้ว (เก็บเฉพาะอุปกรณ์นี้)</p>
-              <div class="flex flex-wrap items-center gap-2">
-                <button type="button" id="st-nav-discard" class="btn btn-ghost btn-sm min-h-[44px] hidden">ยกเลิก</button>
-                <button type="button" id="st-nav-save" class="btn btn-primary btn-sm min-h-[44px]" disabled>${iconSvg('save', { size: 14 })} บันทึกการตั้งค่าเมนู</button>
+      <div id="st-home-and-nav-body" class="space-y-3 hidden">
+        <details id="st-acc-hw" class="tm-details rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
+          <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center justify-between gap-2 select-none">
+            <span class="flex flex-wrap items-center gap-2 min-w-0">
+              <span class="text-sm font-semibold text-slate-800">ส่วนประกอบหน้าแรก</span>
+              <span id="st-hw-sub-summary" class="tm-badge tm-badge-info"></span>
+            </span>
+            ${detailsToggleHtml({ compact: true })}
+          </summary>
+          <div id="st-home-widget-controls" class="pt-3 border-t border-slate-100 mt-2"></div>
+        </details>
+
+        <div id="st-nav-customize" class="space-y-3">
+          <details id="st-acc-bottom" class="tm-details rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
+            <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center justify-between gap-2 select-none">
+              <span class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="text-sm font-semibold text-slate-800">แถบเมนูด้านล่าง (มือถือ)</span>
+                <span id="st-nav-bottom-summary" class="tm-badge tm-badge-info"></span>
+              </span>
+              ${detailsToggleHtml({ compact: true })}
+            </summary>
+            <div class="pt-3 border-t border-slate-100 mt-2 space-y-3">
+              <p class="tm-helper">เลือกสูงสุด 4 เมนูผ่าน Dropdown · ปุ่มบันทึกด่วน (+) อยู่ตรงกลางแบบคงที่</p>
+              <div id="st-nav-bottom-preview" class="nav-preview-bar" aria-label="ตัวอย่างแถบเมนูด้านล่าง"></div>
+              <div id="st-nav-bottom-list" class="space-y-2"></div>
+              <div>
+                <label class="lbl" for="st-nav-landing">หน้าเริ่มต้นเมื่อเปิดแอป</label>
+                <select id="st-nav-landing" class="input min-h-[44px]"></select>
               </div>
             </div>
-          </section>
+          </details>
 
-          <div><label class="lbl" for="st-nav-landing">หน้าเริ่มต้นเมื่อเปิดแอป</label><select id="st-nav-landing" class="input"></select></div>
-
-          <section class="space-y-2" aria-label="เลือกรายการแถบเมนูด้านล่าง">
-            <h4 class="text-sm font-semibold text-slate-700">จัดลำดับแถบเมนูด้านล่าง (มือถือ)</h4>
-            <div id="st-nav-bottom-list" class="nav-pref-list"></div>
-          </section>
-
-          <section class="space-y-2" aria-labelledby="st-nav-modules-title">
-            <div>
-              <h4 id="st-nav-modules-title" class="text-sm font-semibold text-slate-700">การเปิด/ปิดแสดงผลโมดูล</h4>
-              <p class="tm-helper">กำหนดการแสดงผลของแต่ละโมดูลในจุดเดียว (แถบด้านข้าง, เมนูเพิ่มเติม, ปุ่ม +) ข้อมูลเดิมไม่ถูกลบ</p>
+          <details id="st-acc-favs" class="tm-details rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
+            <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center justify-between gap-2 select-none">
+              <span class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="text-sm font-semibold text-slate-800">ทางลัดบนหน้าหลัก</span>
+                <span id="st-nav-fav-summary" class="tm-badge tm-badge-info"></span>
+              </span>
+              ${detailsToggleHtml({ compact: true })}
+            </summary>
+            <div class="pt-3 border-t border-slate-100 mt-2 space-y-3">
+              <p class="tm-helper">เลือกผ่าน Dropdown เพิ่มทางลัดได้สูงสุด 8 รายการ และสลับลำดับได้</p>
+              <div id="st-nav-fav-add-wrap"></div>
+              <div id="st-nav-favorites" class="nav-pref-list"></div>
             </div>
-            <div id="st-nav-modules-list" class="nav-pref-list"></div>
-          </section>
+          </details>
 
-          <section class="space-y-2" aria-labelledby="st-nav-more-title">
-            <div>
-              <h4 id="st-nav-more-title" class="text-sm font-semibold text-slate-700">ลำดับเมนูเพิ่มเติม (More Menu)</h4>
-              <p class="tm-helper">ลากไอคอนจุดจับหรือกดลูกศรเพื่อเรียงลำดับ · เมนูจำเป็นจะแสดงเสมอ</p>
+          <details id="st-acc-more" class="tm-details rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
+            <summary class="tm-details-summary cursor-pointer min-h-[44px] flex items-center justify-between gap-2 select-none">
+              <span class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="text-sm font-semibold text-slate-800">ลำดับเมนู &amp; เปิด/ปิดโมดูล</span>
+                <span id="st-nav-more-summary" class="tm-badge tm-badge-info"></span>
+              </span>
+              ${detailsToggleHtml({ compact: true })}
+            </summary>
+            <div class="pt-3 border-t border-slate-100 mt-2 space-y-2.5">
+              <p class="tm-helper">จัดลำดับครั้งเดียวใช้ร่วมกันทั้ง <b>เว็บ (แถบด้านข้าง)</b>, <b>ปุ่ม + บนมือถือ</b> และ <b>แถบเมนูย่อย</b> · ติ๊กเปิด/ปิดและลากเรียงในแถวเดียว (ข้อมูลเดิมไม่ถูกลบ)</p>
+              <div id="st-nav-more-list" class="nav-pref-list"></div>
+              <div class="pt-2 border-t border-slate-100">
+                <div id="st-nav-chat-control"></div>
+              </div>
             </div>
-            <div id="st-nav-more-list" class="nav-pref-list"></div>
-          </section>
+          </details>
 
-          <section class="space-y-2" aria-labelledby="st-nav-chat-title">
-            <h4 id="st-nav-chat-title" class="text-sm font-semibold text-slate-700">ปุ่มผู้ช่วยแชท (AI Assistant)</h4>
-            <div id="st-nav-chat-control"></div>
-          </section>
-
-          <section class="space-y-2">
-            <div>
-              <h4 class="text-sm font-semibold text-slate-700">ทางลัดบนหน้าหลัก</h4>
-              <p class="tm-helper">เลือกสูงสุด 8 รายการ และลากสลับลำดับได้</p>
+          <div class="rounded-2xl border border-slate-200 bg-slate-50/80 px-3.5 py-3 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p id="st-nav-dirty-note" class="text-xs text-slate-500">บันทึกเป็นปัจจุบันแล้ว (ซิงค์ข้ามอุปกรณ์เมื่อล็อกอิน)</p>
+              <p class="tm-helper" id="st-nav-storage-note">การปรับแต่งเมนูจะไม่เปลี่ยนข้อมูลสุขภาพหรือบัญชี</p>
             </div>
-            <div id="st-nav-favorites" class="nav-pref-list"></div>
-          </section>
-
-          <section class="space-y-2">
-            <div>
-              <h4 class="text-sm font-semibold text-slate-700">ลำดับเมนูย่อยตามหมวด</h4>
-              <p class="tm-helper">จัดลำดับเมนูย่อยของแต่ละกลุ่มบนแถบด้านข้าง (การเปิด/ปิดดูได้ที่หัวข้อด้านบน)</p>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
+              <button type="button" id="st-nav-reset" class="btn btn-danger-soft btn-sm min-h-[40px]">${iconSvg('cycle', { size: 14 })} รีเซ็ตเมนูเป็นค่าเริ่มต้น</button>
+              <div class="flex flex-wrap items-center gap-2 ml-auto">
+                <button type="button" id="st-nav-discard" class="btn btn-ghost btn-sm min-h-[40px] hidden">ยกเลิก</button>
+                <button type="button" id="st-nav-save" class="btn btn-primary btn-sm min-h-[40px]" disabled>${iconSvg('save', { size: 14 })} บันทึกการตั้งค่าเมนู</button>
+              </div>
             </div>
-            <div id="st-nav-submenus" class="space-y-4"></div>
-          </section>
-
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-            <button type="button" id="st-nav-reset" class="btn btn-danger-soft btn-sm min-h-[44px]">${iconSvg('cycle', { size: 14 })} รีเซ็ตเมนูเป็นค่าเริ่มต้น</button>
-            <p class="tm-helper" id="st-nav-storage-note">การปรับแต่งเมนูจะไม่เปลี่ยนข้อมูลสุขภาพหรือบัญชี</p>
           </div>
         </div>
       </div>
@@ -570,14 +580,16 @@ export function mountSettings(el) {
         : wt > 0 ? `น้ำหนัก ${wt} กก.` : 'ยังไม่ได้ตั้งเป้าหมาย';
     }
     const navSum = $('#st-home-nav-summary', el);
+    const hw = getHomeWidgetConfig();
+    const shownWidgets = hw.order.filter(id => HOME_WIDGET_DEFS.some(w => w.id === id) && !hw.hidden.has(id)).length;
+    const prefs = readNavigationPreferences(state.uid);
+    const bottomCount = getBottomNavItems(prefs).length;
+    const hiddenCount = Array.isArray(prefs.hiddenModules) ? prefs.hiddenModules.length : 0;
     if (navSum) {
-      const prefs = readNavigationPreferences(state.uid);
-      const hw = getHomeWidgetConfig();
-      const shownWidgets = hw.order.filter(id => HOME_WIDGET_DEFS.some(w => w.id === id) && !hw.hidden.has(id)).length;
-      const bottomCount = getBottomNavItems(prefs).length;
-      const hiddenCount = Array.isArray(prefs.hiddenModules) ? prefs.hiddenModules.length : 0;
       navSum.textContent = `หน้าแรก ${shownWidgets}/${HOME_WIDGET_DEFS.length} · แถบล่าง ${bottomCount}${hiddenCount ? ` · ซ่อน ${hiddenCount}` : ''}`;
     }
+    const hwSub = $('#st-hw-sub-summary', el);
+    if (hwSub) hwSub.textContent = `${shownWidgets}/${HOME_WIDGET_DEFS.length} ส่วน`;
   };
   updateAccordionSummaries();
   window.addEventListener('trackme:settings-summary', updateAccordionSummaries);

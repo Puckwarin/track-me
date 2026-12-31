@@ -1,6 +1,6 @@
 import { createRecordRepository } from './repositories/recordRepository.js';
 import { firestoreRecordStore } from './repositories/firestoreRecordStore.js';
-import { state } from './state.js';
+import { state, getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook } from './state.js';
 import { isPreviewMode } from './preview.js';
 
 const recordRepository = createRecordRepository(firestoreRecordStore);
@@ -36,6 +36,33 @@ let feedbackClearTimer = 0;
 let flashDayPanel = false;
 const boundContainers = new WeakSet();
 const busyTargets = new WeakSet();
+
+// Concurrency guards for Planner & Workout optimistic mutations
+let plannerWriteChain = Promise.resolve();
+let pendingPlannerOps = [];
+let confirmedPlannerRaw = undefined;
+let confirmedPlannerUid = null;
+let plannerOpSeq = 0;
+
+const workoutWriteChainById = new Map();
+const workoutStatusSeqById = new Map();
+const workoutDateSeqById = new Map();
+const workoutConfirmedStatusById = new Map();
+const workoutConfirmedDateById = new Map();
+
+function resetPlannerConcurrency() {
+  pendingPlannerOps = [];
+  confirmedPlannerRaw = undefined;
+  confirmedPlannerUid = null;
+  plannerOpSeq += 1;
+  workoutWriteChainById.clear();
+  workoutStatusSeqById.clear();
+  workoutDateSeqById.clear();
+  workoutConfirmedStatusById.clear();
+  workoutConfirmedDateById.clear();
+}
+
+registerAccountResetHook(resetPlannerConcurrency);
 
 function weekdayIdx(dateStr) {
   return (parseLocal(dateStr).getDay() + 6) % 7; // 0 = จ ... 6 = อา
@@ -460,28 +487,85 @@ export function buildPlannerPayload(next = {}, curInput = null, today = localDat
   };
 }
 
-async function savePlanner(next) {
+function applyPlannerOps(baseRaw, ops) {
+  let cur = normalizePlannerState(baseRaw);
+  let lastPayload = null;
+  for (const op of ops) {
+    const next = typeof op.apply === 'function' ? op.apply(cur) : op.apply;
+    if (!next) continue;
+    lastPayload = buildPlannerPayload(next, cur);
+    cur = normalizePlannerState(lastPayload);
+  }
+  return lastPayload ? { id: 'planner', ...lastPayload } : baseRaw;
+}
+
+async function savePlanner(nextOrUpdater) {
   if (!state.uid) return false;
-  const prevRaw = state.planner;
-  const cur = getPlanner();
-  const payload = buildPlannerPayload(next, cur);
-  state.planner = { id: 'planner', ...payload };
-  renderPlanner();
-  emitPlannerChange({ selectedDate });
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const applyFn = typeof nextOrUpdater === 'function' ? nextOrUpdater : () => nextOrUpdater;
+
   if (isPreviewMode()) {
+    const cur = getPlanner();
+    const next = applyFn(cur);
+    if (!next) return false;
+    const payload = buildPlannerPayload(next, cur);
+    state.planner = { id: 'planner', ...payload };
+    renderPlanner();
+    emitPlannerChange({ selectedDate });
     window.dispatchEvent(new Event('trackme:data-change'));
     return true;
   }
-  try {
-    await recordRepository.replace(state.uid, 'settings', { ...payload, id: 'planner', schemaVersion: '1.0' });
-    return true;
-  } catch (e) {
-    state.planner = prevRaw;
-    renderPlanner();
-    emitPlannerChange({ selectedDate });
-    toast('บันทึก Planner ไม่สำเร็จ: ' + e.message, 'err');
-    return false;
+
+  if (pendingPlannerOps.length === 0 || confirmedPlannerUid !== uid) {
+    confirmedPlannerRaw = state.planner;
+    confirmedPlannerUid = uid;
+    pendingPlannerOps = [];
   }
+
+  const previewNext = applyFn(getPlanner());
+  if (!previewNext) return false;
+
+  const op = { id: ++plannerOpSeq, uid, epoch, apply: applyFn };
+  pendingPlannerOps.push(op);
+  state.planner = applyPlannerOps(confirmedPlannerRaw, pendingPlannerOps);
+  renderPlanner();
+  emitPlannerChange({ selectedDate });
+
+  const runWrite = async () => {
+    if (!isAuthEpochCurrent(epoch, uid) || state.uid !== uid) {
+      pendingPlannerOps = pendingPlannerOps.filter(x => x.id !== op.id);
+      return false;
+    }
+    const curConfirmed = normalizePlannerState(confirmedPlannerRaw);
+    const nextForWrite = op.apply(curConfirmed);
+    if (!nextForWrite) {
+      pendingPlannerOps = pendingPlannerOps.filter(x => x.id !== op.id);
+      return false;
+    }
+    const payload = buildPlannerPayload(nextForWrite, curConfirmed);
+    try {
+      await recordRepository.replace(uid, 'settings', { ...payload, id: 'planner', schemaVersion: '1.0' });
+      if (!isAuthEpochCurrent(epoch, uid) || state.uid !== uid) return false;
+      confirmedPlannerRaw = { id: 'planner', ...payload };
+      pendingPlannerOps = pendingPlannerOps.filter(x => x.id !== op.id);
+      return true;
+    } catch (e) {
+      if (!isAuthEpochCurrent(epoch, uid) || state.uid !== uid) return false;
+      pendingPlannerOps = pendingPlannerOps.filter(x => x.id !== op.id);
+      state.planner = pendingPlannerOps.length
+        ? applyPlannerOps(confirmedPlannerRaw, pendingPlannerOps)
+        : confirmedPlannerRaw;
+      renderPlanner();
+      emitPlannerChange({ selectedDate });
+      toast('บันทึก Planner ไม่สำเร็จ: ' + e.message, 'err');
+      return false;
+    }
+  };
+
+  const task = plannerWriteChain.then(runWrite, runWrite);
+  plannerWriteChain = task.then(() => undefined, () => undefined);
+  return task;
 }
 
 // Planner รวมเฉพาะ 2 กลุ่มงาน:
@@ -581,66 +665,100 @@ function renderDayReminderBanner(dateStr) {
     </div>`;
 }
 
+function applyRoutineToggle(p, { id, d, checked }) {
+  const cur = new Set(p.doneMap[d] || []);
+  if (checked) cur.add(id);
+  else cur.delete(id);
+  const doneMap = { ...p.doneMap };
+  if (cur.size) doneMap[d] = [...cur];
+  else delete doneMap[d];
+
+  let recentDone = [...(p.recentDone || [])];
+  const matchedRoutine = p.routines.find(r => r.id === id);
+  if (checked && matchedRoutine) {
+    const cleanTitle = String(matchedRoutine.title || '').trim();
+    recentDone = [
+      {
+        id: matchedRoutine.id,
+        title: cleanTitle,
+        icon: inferRoutineEmoji(cleanTitle, matchedRoutine.icon),
+        date: d
+      },
+      ...recentDone.filter(x => String(x?.title || '').trim().toLowerCase() !== cleanTitle.toLowerCase())
+    ].slice(0, 40);
+  } else if (!checked) {
+    recentDone = recentDone.filter(x => !(x?.id === id && x?.date === d));
+  }
+  return { ...p, doneMap, recentDone };
+}
+
 async function toggleTaskStatus(kind, d, id, checked) {
   if (kind === 'workout') {
+    if (!state.uid) return false;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
     const prevWorkouts = state.workouts || [];
     const target = prevWorkouts.find(w => w.id === id);
     if (!target) return false;
-    const prevStatus = target.status;
-    state.workouts = prevWorkouts.map(w => w.id === id ? { ...w, status: checked ? 'done' : 'planned' } : w);
+    if (!workoutConfirmedStatusById.has(id)) {
+      workoutConfirmedStatusById.set(id, target.status);
+    }
+    const nextStatus = checked ? 'done' : 'planned';
+    const opSeq = (workoutStatusSeqById.get(id) || 0) + 1;
+    workoutStatusSeqById.set(id, opSeq);
+    state.workouts = prevWorkouts.map(w => w.id === id ? { ...w, status: nextStatus } : w);
     setPlannerFeedback(formatPlannerToast('toggle', { kind: 'workout', checked }), { pulse: false });
     renderPlanner();
     emitPlannerChange({ selectedDate: d });
     if (isPreviewMode()) {
+      workoutConfirmedStatusById.set(id, nextStatus);
       window.dispatchEvent(new Event('trackme:data-change'));
       toast(checked ? 'เช็กออกกำลังกายเสร็จแล้ว (โหมดดูตัวอย่าง)' : 'เปลี่ยนกลับเป็นวางแผนไว้');
       return true;
     }
-    try {
-      await recordRepository.update(state.uid, 'workout_records', id, {
-        status: checked ? 'done' : 'planned',
-        updatedAt: new Date()
-      });
-      toast(formatPlannerToast('toggle', { kind: 'workout', checked }));
-      return true;
-    } catch (err) {
-      state.workouts = (state.workouts || []).map(w => w.id === id ? { ...w, status: prevStatus } : w);
-      setPlannerFeedback('');
-      renderPlanner();
-      emitPlannerChange({ selectedDate: d });
-      toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
-      return false;
-    }
+    const prevChain = workoutWriteChainById.get(id) || Promise.resolve();
+    const runUpdate = async () => {
+      if (!isAuthEpochCurrent(epoch, uid) || state.uid !== uid) return false;
+      try {
+        await recordRepository.update(uid, 'workout_records', id, {
+          status: nextStatus,
+          updatedAt: new Date()
+        });
+        if (!isAuthEpochCurrent(epoch, uid) || state.uid !== uid) return false;
+        workoutConfirmedStatusById.set(id, nextStatus);
+        if (workoutStatusSeqById.get(id) === opSeq) {
+          toast(formatPlannerToast('toggle', { kind: 'workout', checked }));
+        }
+        return true;
+      } catch (err) {
+        if (!isAuthEpochCurrent(epoch, uid) || state.uid !== uid) return false;
+        // Roll back only if no newer status toggle is queued for this workout
+        if (workoutStatusSeqById.get(id) === opSeq) {
+          const rollbackStatus = workoutConfirmedStatusById.get(id);
+          state.workouts = (state.workouts || []).map(w => w.id === id ? { ...w, status: rollbackStatus } : w);
+          setPlannerFeedback('');
+          renderPlanner();
+          emitPlannerChange({ selectedDate: d });
+        }
+        toast('อัปเดตไม่สำเร็จ: ' + err.message, 'err');
+        return false;
+      } finally {
+        if (workoutStatusSeqById.get(id) === opSeq) {
+          workoutConfirmedStatusById.delete(id);
+          if (!workoutConfirmedDateById.has(id)) workoutWriteChainById.delete(id);
+        }
+      }
+    };
+    const task = prevChain.then(runUpdate, runUpdate);
+    workoutWriteChainById.set(id, task.then(() => undefined, () => undefined));
+    return task;
   }
 
   if (kind === 'routine') {
-    const p = getPlanner();
-    const cur = new Set(p.doneMap[d] || []);
-    if (checked) cur.add(id);
-    else cur.delete(id);
-    const doneMap = { ...p.doneMap };
-    if (cur.size) doneMap[d] = [...cur];
-    else delete doneMap[d];
-
-    let recentDone = [...(p.recentDone || [])];
-    const matchedRoutine = p.routines.find(r => r.id === id);
-    if (checked && matchedRoutine) {
-      const cleanTitle = String(matchedRoutine.title || '').trim();
-      recentDone = [
-        {
-          id: matchedRoutine.id,
-          title: cleanTitle,
-          icon: inferRoutineEmoji(cleanTitle, matchedRoutine.icon),
-          date: d
-        },
-        ...recentDone.filter(x => String(x?.title || '').trim().toLowerCase() !== cleanTitle.toLowerCase())
-      ].slice(0, 40);
-    } else if (!checked) {
-      recentDone = recentDone.filter(x => !(x?.id === id && x?.date === d));
-    }
+    const matchedRoutine = getPlanner().routines.find(r => r.id === id);
     const okMsg = formatPlannerToast('toggle', { kind: 'routine', title: matchedRoutine?.title, checked });
     setPlannerFeedback(okMsg, { pulse: false });
-    const saved = await savePlanner({ ...p, doneMap, recentDone });
+    const saved = await savePlanner(p => applyRoutineToggle(p, { id, d, checked }));
     if (saved) {
       toast(isPreviewMode() ? `${okMsg} (โหมดดูตัวอย่าง)` : okMsg);
     }
@@ -657,35 +775,65 @@ async function rescheduleTask(kind, fromDate, id, toDate) {
   }
 
   if (kind === 'workout') {
+    if (!state.uid) return false;
+    const uid = state.uid;
+    const epoch = getAuthEpoch();
     const target = (state.workouts || []).find(w => w.id === id);
     if (!target) return false;
-    const prevDate = target.date;
+    if (!workoutConfirmedDateById.has(id)) {
+      workoutConfirmedDateById.set(id, target.date);
+    }
+    const opSeq = (workoutDateSeqById.get(id) || 0) + 1;
+    workoutDateSeqById.set(id, opSeq);
     state.workouts = (state.workouts || []).map(w => w.id === id ? { ...w, date: toDate } : w);
     selectedDate = toDate;
     stripScrollMode = 'smooth';
     renderPlanner();
     emitPlannerChange({ selectedDate: toDate, moved: true });
     if (isPreviewMode()) {
+      workoutConfirmedDateById.set(id, toDate);
       window.dispatchEvent(new Event('trackme:data-change'));
       toast(`ย้ายแผนออกกำลังกายไป ${fmtDate(toDate)} แล้ว (โหมดดูตัวอย่าง)`);
       return true;
     }
-    try {
-      await recordRepository.update(state.uid, 'workout_records', id, {
-        date: toDate,
-        updatedAt: new Date()
-      });
-      toast(`ย้ายแผนออกกำลังกายไป ${fmtDate(toDate)} แล้ว`);
-      return true;
-    } catch (err) {
-      state.workouts = (state.workouts || []).map(w => w.id === id ? { ...w, date: prevDate } : w);
-      selectedDate = prevDate;
-      stripScrollMode = 'smooth';
-      renderPlanner();
-      emitPlannerChange({ selectedDate: prevDate });
-      toast('ย้ายวันไม่สำเร็จ: ' + err.message, 'err');
-      return false;
-    }
+    const prevChain = workoutWriteChainById.get(id) || Promise.resolve();
+    const runMove = async () => {
+      if (!isAuthEpochCurrent(epoch, uid) || state.uid !== uid) return false;
+      try {
+        await recordRepository.update(uid, 'workout_records', id, {
+          date: toDate,
+          updatedAt: new Date()
+        });
+        if (!isAuthEpochCurrent(epoch, uid) || state.uid !== uid) return false;
+        workoutConfirmedDateById.set(id, toDate);
+        if (workoutDateSeqById.get(id) === opSeq) {
+          toast(`ย้ายแผนออกกำลังกายไป ${fmtDate(toDate)} แล้ว`);
+        }
+        return true;
+      } catch (err) {
+        if (!isAuthEpochCurrent(epoch, uid) || state.uid !== uid) return false;
+        if (workoutDateSeqById.get(id) === opSeq) {
+          const rollbackDate = workoutConfirmedDateById.get(id);
+          state.workouts = (state.workouts || []).map(w => w.id === id ? { ...w, date: rollbackDate } : w);
+          if (selectedDate === toDate) {
+            selectedDate = rollbackDate;
+            stripScrollMode = 'smooth';
+          }
+          renderPlanner();
+          emitPlannerChange({ selectedDate });
+        }
+        toast('ย้ายวันไม่สำเร็จ: ' + err.message, 'err');
+        return false;
+      } finally {
+        if (workoutDateSeqById.get(id) === opSeq) {
+          workoutConfirmedDateById.delete(id);
+          if (!workoutConfirmedStatusById.has(id)) workoutWriteChainById.delete(id);
+        }
+      }
+    };
+    const task = prevChain.then(runMove, runMove);
+    workoutWriteChainById.set(id, task.then(() => undefined, () => undefined));
+    return task;
   }
 
   if (kind === 'routine') {
@@ -699,7 +847,10 @@ async function rescheduleTask(kind, fromDate, id, toDate) {
     const movedRoutine = getPlanner().routines.find(r => r.id === id);
     const msg = formatPlannerToast('move', { title: movedRoutine?.title, dateStr: toDate });
     setPlannerFeedback(msg);
-    const saved = await savePlanner(res.planner);
+    const saved = await savePlanner(p => {
+      const moved = moveRoutineOccurrence(p, { routineId: id, fromDate, toDate });
+      return moved.ok ? moved.planner : null;
+    });
     if (saved) toast(isPreviewMode() ? `${msg} (โหมดดูตัวอย่าง)` : msg);
     return saved;
   }
@@ -723,7 +874,10 @@ export async function deleteOrSkipRoutineOccurrence(routineId, dateStr) {
     scopedToWeek: item?.weekPattern === 'once'
   });
   setPlannerFeedback(msg);
-  const saved = await savePlanner(res.planner);
+  const saved = await savePlanner(p => {
+    const skipped = skipRoutineOccurrence(p, { routineId, dateStr });
+    return skipped.ok ? skipped.planner : null;
+  });
   if (saved) {
     const baseMsg = item?.weekPattern === 'once'
       ? 'ลบงานแล้ว'
@@ -822,7 +976,10 @@ export function mountPlanner(el, navigate) {
               scopedToWeek: item?.weekPattern === 'once'
             });
             setPlannerFeedback(msg);
-            const saved = await savePlanner(res.planner);
+            const saved = await savePlanner(p => {
+              const skipped = skipRoutineOccurrence(p, { routineId: id, dateStr: d });
+              return skipped.ok ? skipped.planner : null;
+            });
             if (saved) toast(msg);
           });
         }
@@ -1222,7 +1379,10 @@ export function openRescheduleModal(kind, fromDate, id, navigate = null) {
         scopedToWeek: item.weekPattern === 'once'
       });
       setPlannerFeedback(msg);
-      const saved = await savePlanner(res.planner);
+      const saved = await savePlanner(p => {
+        const skipped = skipRoutineOccurrence(p, { routineId: id, dateStr: fromDate });
+        return skipped.ok ? skipped.planner : null;
+      });
       if (saved) {
         toast(item.weekPattern === 'once' ? 'ลบงานแล้ว' : `นำ "${item.title}" ออกจาก ${fmtDate(fromDate)} แล้ว (สัปดาห์อื่นคงเดิม)`);
         m.close();
@@ -1433,40 +1593,41 @@ export function openRoutinesModal(opts = {}) {
     const delBtn = e.target.closest('[data-rt-del]');
     if (delBtn) {
       const targetId = delBtn.dataset.rtDel;
-      const p = getPlanner();
-      const orig = p.routines.find(x => x.id === targetId);
-      let routines = p.routines;
-      let moves = p.moves.filter(mv => !(mv.routineId === targetId && (weekDateSet.has(mv.from) || weekDateSet.has(mv.to))));
-      let skips = [...p.skips];
-      const doneMap = { ...p.doneMap };
-
-      for (const wd of weekDates) {
-        if (doneMap[wd]) {
-          const rest = doneMap[wd].filter(id => id !== targetId);
-          if (rest.length) doneMap[wd] = rest;
-          else delete doneMap[wd];
-        }
-      }
-
-      if (!orig || isScopedToThisWeek(orig)) {
-        routines = p.routines.filter(x => x.id !== targetId);
-        moves = moves.filter(mv => mv.routineId !== targetId);
-        skips = skips.filter(sk => sk.routineId !== targetId);
-      } else {
-        for (const wd of weekDates) {
-          if (routineAppliesToDate(orig, wd, p.altAnchor) && !skips.some(sk => sk.routineId === targetId && sk.date === wd)) {
-            skips.push({ routineId: targetId, date: wd });
-          }
-        }
-      }
-
+      const initialOrig = getPlanner().routines.find(x => x.id === targetId);
       await withBusyLock(delBtn, async () => {
         if (editingId === targetId) resetEdit();
-        const msg = !orig || isScopedToThisWeek(orig)
+        const msg = !initialOrig || isScopedToThisWeek(initialOrig)
           ? 'ลบงานในสัปดาห์นี้แล้ว'
           : 'นำงานออกจากสัปดาห์นี้แล้ว (สัปดาห์อื่นคงเดิม)';
         setPlannerFeedback(msg);
-        const saved = await savePlanner({ ...p, routines, moves, skips, doneMap });
+        const saved = await savePlanner(p => {
+          const orig = p.routines.find(x => x.id === targetId);
+          let routines = p.routines;
+          let moves = p.moves.filter(mv => !(mv.routineId === targetId && (weekDateSet.has(mv.from) || weekDateSet.has(mv.to))));
+          let skips = [...p.skips];
+          const doneMap = { ...p.doneMap };
+
+          for (const wd of weekDates) {
+            if (doneMap[wd]) {
+              const rest = doneMap[wd].filter(id => id !== targetId);
+              if (rest.length) doneMap[wd] = rest;
+              else delete doneMap[wd];
+            }
+          }
+
+          if (!orig || isScopedToThisWeek(orig)) {
+            routines = p.routines.filter(x => x.id !== targetId);
+            moves = moves.filter(mv => mv.routineId !== targetId);
+            skips = skips.filter(sk => sk.routineId !== targetId);
+          } else {
+            for (const wd of weekDates) {
+              if (routineAppliesToDate(orig, wd, p.altAnchor) && !skips.some(sk => sk.routineId === targetId && sk.date === wd)) {
+                skips.push({ routineId: targetId, date: wd });
+              }
+            }
+          }
+          return { ...p, routines, moves, skips, doneMap };
+        });
         if (saved) toast(msg);
         renderList();
       });
@@ -1484,54 +1645,56 @@ export function openRoutinesModal(opts = {}) {
     if (!draft.ok) return toast(draft.message, 'err');
     const { title, days } = draft;
 
-    const p = getPlanner();
+    const targetEditingId = editingId;
     const icon = inferRoutineEmoji(title, pickedIcon);
-    let routines = p.routines;
-    let moves = p.moves;
-    let skips = p.skips;
-    const doneMap = { ...p.doneMap };
-
-    if (editingId) {
-      const orig = p.routines.find(x => x.id === editingId);
-      if (!orig || isScopedToThisWeek(orig)) {
-        const rec = { id: editingId, title, days, icon, weekStart: weekMonday };
-        routines = p.routines.map(x => (x.id === editingId ? rec : x));
-        moves = p.moves.filter(mv => !(mv.routineId === editingId && (weekDateSet.has(mv.from) || weekDateSet.has(mv.to))));
-        skips = p.skips.filter(sk => !(sk.routineId === editingId && weekDateSet.has(sk.date)));
-      } else {
-        // งานเดิมเป็นแบบต่อเนื่อง: แยกบันทึกเฉพาะสัปดาห์นี้เพื่อไม่กระทบสัปดาห์อื่น
-        const newId = 'r' + Date.now().toString(36);
-        const rec = { id: newId, title, days, icon, weekStart: weekMonday };
-        moves = p.moves.filter(mv => !(mv.routineId === orig.id && (weekDateSet.has(mv.from) || weekDateSet.has(mv.to))));
-        skips = [...p.skips];
-        for (const wd of weekDates) {
-          if (routineAppliesToDate(orig, wd, p.altAnchor) && !skips.some(sk => sk.routineId === orig.id && sk.date === wd)) {
-            skips.push({ routineId: orig.id, date: wd });
-          }
-          if (doneMap[wd]?.includes(orig.id)) {
-            const rest = doneMap[wd].filter(id => id !== orig.id);
-            if (days.includes(weekdayIdx(wd))) rest.push(newId);
-            if (rest.length) doneMap[wd] = [...new Set(rest)];
-            else delete doneMap[wd];
-          }
-        }
-        routines = [...p.routines, rec];
-      }
-    } else {
-      const rec = {
-        id: 'r' + Date.now().toString(36),
-        title,
-        days,
-        icon,
-        weekStart: weekMonday
-      };
-      routines = [...p.routines, rec];
-    }
+    const createdId = 'r' + Date.now().toString(36);
 
     await withBusyLock(saveBtn, async () => {
-      const msg = formatPlannerToast(editingId ? 'save-edit' : 'save-new');
+      const msg = formatPlannerToast(targetEditingId ? 'save-edit' : 'save-new');
       setPlannerFeedback(msg);
-      const saved = await savePlanner({ ...p, routines, moves, skips, doneMap });
+      const saved = await savePlanner(p => {
+        let routines = p.routines;
+        let moves = p.moves;
+        let skips = p.skips;
+        const doneMap = { ...p.doneMap };
+
+        if (targetEditingId) {
+          const orig = p.routines.find(x => x.id === targetEditingId);
+          if (!orig || isScopedToThisWeek(orig)) {
+            const rec = { id: targetEditingId, title, days, icon, weekStart: weekMonday };
+            routines = p.routines.map(x => (x.id === targetEditingId ? rec : x));
+            moves = p.moves.filter(mv => !(mv.routineId === targetEditingId && (weekDateSet.has(mv.from) || weekDateSet.has(mv.to))));
+            skips = p.skips.filter(sk => !(sk.routineId === targetEditingId && weekDateSet.has(sk.date)));
+          } else {
+            // งานเดิมเป็นแบบต่อเนื่อง: แยกบันทึกเฉพาะสัปดาห์นี้เพื่อไม่กระทบสัปดาห์อื่น
+            const rec = { id: createdId, title, days, icon, weekStart: weekMonday };
+            moves = p.moves.filter(mv => !(mv.routineId === orig.id && (weekDateSet.has(mv.from) || weekDateSet.has(mv.to))));
+            skips = [...p.skips];
+            for (const wd of weekDates) {
+              if (routineAppliesToDate(orig, wd, p.altAnchor) && !skips.some(sk => sk.routineId === orig.id && sk.date === wd)) {
+                skips.push({ routineId: orig.id, date: wd });
+              }
+              if (doneMap[wd]?.includes(orig.id)) {
+                const rest = doneMap[wd].filter(id => id !== orig.id);
+                if (days.includes(weekdayIdx(wd))) rest.push(createdId);
+                if (rest.length) doneMap[wd] = [...new Set(rest)];
+                else delete doneMap[wd];
+              }
+            }
+            routines = [...p.routines, rec];
+          }
+        } else {
+          const rec = {
+            id: createdId,
+            title,
+            days,
+            icon,
+            weekStart: weekMonday
+          };
+          routines = [...p.routines, rec];
+        }
+        return { ...p, routines, moves, skips, doneMap };
+      });
       if (!saved) return;
       toast(isPreviewMode() ? `${msg} (โหมดดูตัวอย่าง)` : msg);
       resetEdit();

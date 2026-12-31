@@ -7,6 +7,17 @@ function isIsoDate(value) {
   return ISO_DATE_RE.test(String(value || ''));
 }
 
+function dayEntriesFingerprint(entries) {
+  const sorted = entries
+    .map(r => [String(r?.id || ''), r])
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  try {
+    return JSON.stringify(sorted, (_k, v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : v));
+  } catch {
+    return null;
+  }
+}
+
 export function mergeDateRanges(ranges = []) {
   const valid = ranges
     .filter(r => r && isIsoDate(r.from) && isIsoDate(r.to) && r.from <= r.to)
@@ -209,11 +220,18 @@ export function createFoodHistoryController({
     return promise;
   }
 
-  function applyDaySnapshot(date, list, { uid, epoch } = {}) {
-    if (!isIsoDate(date)) return;
-    if (uid !== undefined && epoch !== undefined && !isSessionCurrent?.(epoch, uid)) return;
+  function applyDaySnapshot(date, list, { uid, epoch, notify = true } = {}) {
+    if (!isIsoDate(date)) return false;
+    if (uid !== undefined && epoch !== undefined && !isSessionCurrent?.(epoch, uid)) return false;
     syncSessionBoundary();
-    if (uid && uid !== activeUid) return;
+    if (uid && uid !== activeUid) return false;
+    const prevDayRows = [];
+    for (const rec of recordsById.values()) {
+      if (rec?.date === date) prevDayRows.push(rec);
+    }
+    const prevSum = summary.get(date) || null;
+    const prevFp = dayEntriesFingerprint(prevDayRows);
+
     const snapSeq = ++seq;
     // Remove previous records for this exact day that are not newer than snapSeq
     for (const [id, rec] of recordsById.entries()) {
@@ -228,9 +246,21 @@ export function createFoodHistoryController({
       recordsById.set(id, { ...row, id, date: row.date || date });
       recordSeqById.set(id, snapSeq);
     }
-    const daySum = buildFoodHistoryDateSummary(list || []).get(date);
-    if (daySum) summary.set(date, daySum);
+    const nextDayRows = [];
+    for (const rec of recordsById.values()) {
+      if (rec?.date === date) nextDayRows.push(rec);
+    }
+    const nextSum = buildFoodHistoryDateSummary(list || []).get(date) || null;
+    if (nextSum) summary.set(date, nextSum);
     else summary.delete(date);
+
+    const nextFp = dayEntriesFingerprint(nextDayRows);
+    const sumChanged = JSON.stringify(prevSum) !== JSON.stringify(nextSum);
+    const changed = prevFp === null || nextFp === null || prevFp !== nextFp || sumChanged;
+    if (changed && notify) {
+      onChange({ rows: getRecords(), summary, from: date, to: date, source: 'day-snapshot' });
+    }
+    return changed;
   }
 
   function invalidate({ date = '' } = {}) {

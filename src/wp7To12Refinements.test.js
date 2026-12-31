@@ -158,12 +158,10 @@ describe('WP7–WP11 Refinements: dragReorder, Settings, Push clearing & Quick M
     expect(navSetSrc).toContain("'#st-nav-bottom-preview'");
     expect(navSetSrc).toContain("'#st-nav-save'");
     expect(navSetSrc).toContain("'#st-nav-discard'");
-    // Verify submenu rows do not render duplicate module visibility checkboxes
-    const subIdx = navSetSrc.indexOf("const subHost = $('#st-nav-submenus', root);");
-    expect(subIdx).toBeGreaterThan(-1);
-    const subSection = navSetSrc.slice(subIdx, navSetSrc.indexOf('renderSaveBar(root, hasPending);', subIdx));
-    expect(subSection).not.toContain('data-nav-module-visible');
-    expect(subSection).not.toContain('data-nav-visible');
+    // Verify single unified menu ordering syncs web subnavOrder with mobile moreMenuOrder (no duplicate submenu list)
+    expect(navSetSrc).toContain('function syncSubnavOrderFromMore');
+    expect(navSetSrc).toContain('data-nav-module-visible=');
+    expect(navSetSrc).not.toContain("'#st-nav-submenus'");
 
     const homeSetSrc = readSrc('src/homeWidgetSettings.js');
     expect(homeSetSrc).toContain("from './dragReorder.js'");

@@ -354,6 +354,9 @@ function updateSmartPreview(reparse = true) {
   const unlinkedWarn = (effective.rule?.kind === 'same_as' || effective.rule?.kind === 'weekly_except_linked') && !effective.rule?.linkedId
     ? `<p class="text-[11px] text-amber-800">⚠️ ยังไม่พบรายการ "${esc(effective.rule.linkedQuery || '')}" ที่บันทึกไว้ — บันทึกได้ และระบบจะเชื่อมวันให้อัตโนมัติทันทีที่สร้างรายการนั้น</p>`
     : '';
+  const parserWarns = Array.isArray(effective.warnings) && effective.warnings.length
+    ? effective.warnings.map(w => `<p class="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">⚠️ ${esc(w.message)}</p>`).join('')
+    : '';
 
   box.classList.remove('hidden');
   box.innerHTML = `
@@ -368,6 +371,7 @@ function updateSmartPreview(reparse = true) {
       <span class="rounded-lg bg-white px-2 py-1 text-brand-dark inline-flex items-center gap-1">${iconSvg('repeat', { size: 13 })}${esc(ruleText)}</span>
       <span class="rounded-lg bg-white px-2 py-1 text-slate-700 inline-flex items-center gap-1">${iconSvg('notifications', { size: 13, className: 'text-brand' })}${esc(remindLabel(effective.remindDays))}</span>
     </div>
+    ${parserWarns}
     ${unlinkedWarn}`;
 }
 
@@ -440,6 +444,16 @@ async function saveForm() {
   if (!rawText) return toast('พิมพ์ข้อความแจ้งเตือนก่อนค่ะ', 'err');
   if (!currentDraft) updateSmartPreview(true);
   const d = currentDraft;
+  if (Array.isArray(d?.warnings) && d.warnings.length && !editing) {
+    const warnText = d.warnings.map(w => w.message).join('\n');
+    const proceed = await confirmDialog({
+      title: 'ตรวจสอบก่อนบันทึก',
+      message: `${warnText}\nต้องการบันทึกเฉพาะวันที่ระบบรองรับตอนนี้หรือไม่?`,
+      confirmText: 'บันทึกเฉพาะวันแรก',
+      cancelText: 'กลับไปแก้ไข'
+    });
+    if (!proceed) return;
+  }
   const kind = manualOverrides['rm-ov-kind'] || d.kind || 'นัดหมาย/อื่น ๆ';
   const title = (manualOverrides['rm-ov-title'] || '').trim() || d.title || rawText.slice(0, 80);
   const today = localDateStr();

@@ -35,6 +35,10 @@ import { resolveExpenseDetail } from './expenseLogic.js';
 const recordRepository = createRecordRepository(firestoreRecordStore);
 
 let root, data = null;
+let isGenerating = false;
+let isExportingCsv = false;
+let genSeq = 0;
+let csvSeq = 0;
 
 export const resolveExpenseReportDetail = resolveExpenseDetail;
 
@@ -56,9 +60,45 @@ export function buildExpenseReportCsvRows(expenses = []) {
   ];
 }
 
+function setRangeControlsDisabled(disabled) {
+  if (!root) return;
+  const fromEl = $('#r-from', root);
+  const toEl = $('#r-to', root);
+  if (fromEl) fromEl.disabled = Boolean(disabled);
+  if (toEl) toEl.disabled = Boolean(disabled);
+  const presets = $('#r-presets', root);
+  if (presets) {
+    presets.classList.toggle('opacity-60', Boolean(disabled));
+    presets.classList.toggle('pointer-events-none', Boolean(disabled));
+    if (typeof presets.querySelectorAll === 'function') {
+      presets.querySelectorAll('button').forEach(b => { b.disabled = Boolean(disabled); });
+    }
+  }
+}
+
+function syncRangeStaleNotice() {
+  if (!root) return;
+  const noteEl = $('#r-range-stale-note', root);
+  if (!noteEl) return;
+  const curFrom = $('#r-from', root)?.value || '';
+  const curTo = $('#r-to', root)?.value || '';
+  if (data && data.from && data.to && (curFrom !== data.from || curTo !== data.to)) {
+    noteEl.textContent = `รายงานที่แสดงเป็นช่วง ${fmtDate(data.from)} – ${fmtDate(data.to)} — กด "สร้างรายงาน" เพื่ออัปเดตตามช่วงวันที่ใหม่`;
+    noteEl.classList.remove('hidden');
+  } else {
+    noteEl.textContent = '';
+    noteEl.classList.add('hidden');
+  }
+}
+
 export function resetReportState() {
   data = null;
+  isGenerating = false;
+  isExportingCsv = false;
+  genSeq += 1;
+  csvSeq += 1;
   if (!root) return;
+  setRangeControlsDisabled(false);
   const nameEl = $('#r-name', root);
   if (nameEl) {
     nameEl.value = isPreviewMode()
@@ -71,6 +111,7 @@ export function resetReportState() {
   }
   const printBtn = $('#r-print', root);
   if (printBtn) printBtn.disabled = true;
+  syncRangeStaleNotice();
   syncOverviewPresetBtn();
 }
 
@@ -92,7 +133,7 @@ function syncOverviewPresetBtn() {
 }
 
 function applyPresetRange(from, to) {
-  if (!root || !from || !to) return;
+  if (!root || !from || !to || isGenerating || isExportingCsv) return;
   const fromEl = $('#r-from', root);
   const toEl = $('#r-to', root);
   if (fromEl) fromEl.value = from;
@@ -160,6 +201,7 @@ export function mountReport(el) {
         </div>
       </div>
       <p class="text-xs text-slate-500">PDF: กด "สร้างรายงาน" แล้วเลือก "พิมพ์ / บันทึกเป็น PDF" · CSV ดึงข้อมูลตามช่วงวันที่ที่เลือกด้านบนและเปิดด้วย Excel ได้ทันที</p>
+      <p id="r-range-stale-note" class="hidden text-xs rounded-xl border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2" role="status"></p>
     </div>
     <div id="report-preview" class="card"><p class="text-sm text-slate-500">เลือกช่วงวันที่ (หรือกดปุ่มลัดด้านบน) แล้วกด "สร้างรายงาน"</p></div>
   </div>`;
@@ -187,6 +229,9 @@ export function mountReport(el) {
     }
   });
 
+  $('#r-from', root)?.addEventListener('change', syncRangeStaleNotice);
+  $('#r-to', root)?.addEventListener('change', syncRangeStaleNotice);
+
   $('#r-inc-group', root).addEventListener('change', () => {
     const curFrom = $('#r-from', root)?.value;
     const curTo = $('#r-to', root)?.value;
@@ -201,6 +246,7 @@ export function resetReportToToday() {
   const today = localDateStr();
   if ($('#r-from', root)) $('#r-from', root).value = addDays(today, -90);
   if ($('#r-to', root)) $('#r-to', root).value = today;
+  syncRangeStaleNotice();
   syncOverviewPresetBtn();
 }
 
@@ -262,8 +308,8 @@ function renderReportPreview(d) {
     inc('lab') ? `ผลตรวจ ${labsInRange.length}` : ''
   ].filter(Boolean).join(' · ');
 
-  let h = `<div><h2 class="text-xl font-bold text-brand-dark">รายงานสุขภาพ Track Me</h2>
-    <p class="text-sm text-slate-600 tabular-nums">${name ? 'ชื่อ: ' + esc(name) + ' · ' : ''}ช่วงข้อมูล: ${esc(fmtDate(d.from))} – ${esc(fmtDate(d.to))}</p>
+  let h = `<div><div class="flex flex-wrap items-center justify-between gap-2"><h2 class="text-xl font-bold text-brand-dark">รายงานสุขภาพ Track Me</h2><span id="r-preview-range" class="text-xs font-semibold rounded-lg border border-sky-200 bg-sky-50 text-sky-900 px-2.5 py-1 tabular-nums">ช่วงข้อมูล: ${esc(fmtDate(d.from))} – ${esc(fmtDate(d.to))}</span></div>
+    <p class="text-sm text-slate-600 tabular-nums mt-0.5">${name ? 'ชื่อ: ' + esc(name) + ' · ' : ''}ช่วงข้อมูล: ${esc(fmtDate(d.from))} – ${esc(fmtDate(d.to))}</p>
     <p class="text-xs text-slate-500 tabular-nums">ออกรายงานเมื่อ ${esc(fmtDateTime(Date.now()))} · ${esc(syncLineText())}</p>
     ${countsSummary ? `<p class="text-xs text-slate-600 mt-1.5 no-print tabular-nums"><b>ข้อมูลที่พบ:</b> ${esc(countsSummary)}</p>` : ''}</div>`;
 
@@ -414,11 +460,15 @@ function renderReportPreview(d) {
 
 async function generate() {
   if (!root || (!state.uid && !isPreviewMode())) return;
+  if (isGenerating || isExportingCsv) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
+  const reqId = ++genSeq;
+  isGenerating = true;
   const btn = $('#r-gen', root);
   const preview = $('#report-preview', root);
   const prevHtml = btn?.innerHTML;
+  setRangeControlsDisabled(true);
   if (btn) {
     btn.disabled = true;
     btn.innerHTML = `${iconSvg('fa-spinner fa-spin', { size: 15 })} กำลังสร้างรายงาน...`;
@@ -428,28 +478,39 @@ async function generate() {
   }
   try {
     const loaded = await load({ uid, epoch });
-    if (!isAuthEpochCurrent(epoch, uid)) return;
+    if (reqId !== genSeq || !isAuthEpochCurrent(epoch, uid)) return;
     data = loaded;
     renderReportPreview(data);
+    syncRangeStaleNotice();
   } catch (e) {
-    if (isSessionTransitionError(e)) return;
+    if (reqId !== genSeq || isSessionTransitionError(e)) return;
     if (preview) preview.innerHTML = errorState({ message: `โหลดข้อมูลไม่สำเร็จ: ${e.message}` });
     toast(e.message, 'err');
     return;
   } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = prevHtml;
+    if (reqId === genSeq) {
+      isGenerating = false;
+      setRangeControlsDisabled(false);
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
+      }
     }
   }
 }
 
 async function csv() {
   if (!root || (!state.uid && !isPreviewMode())) return;
+  if (isGenerating || isExportingCsv) return;
   const uid = state.uid;
   const epoch = getAuthEpoch();
+  const reqId = ++csvSeq;
+  isExportingCsv = true;
   const btn = $('#r-csv', root);
+  const genBtn = $('#r-gen', root);
   const prevHtml = btn?.innerHTML;
+  setRangeControlsDisabled(true);
+  if (genBtn) genBtn.disabled = true;
   if (btn) {
     btn.disabled = true;
     btn.innerHTML = `${iconSvg('fa-spinner fa-spin', { size: 15 })} กำลังเตรียม CSV...`;
@@ -457,15 +518,20 @@ async function csv() {
   let d;
   try {
     d = await load({ uid, epoch });
-    if (!isAuthEpochCurrent(epoch, uid)) return;
+    if (reqId !== csvSeq || !isAuthEpochCurrent(epoch, uid)) return;
   } catch (e) {
-    if (isSessionTransitionError(e)) return;
+    if (reqId !== csvSeq || isSessionTransitionError(e)) return;
     toast(e.message, 'err');
     return;
   } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = prevHtml;
+    if (reqId === csvSeq) {
+      isExportingCsv = false;
+      setRangeControlsDisabled(false);
+      if (genBtn) genBtn.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
+      }
     }
   }
   const kind = $('#r-csv-kind', root).value;

@@ -14,9 +14,23 @@ import { bindSortableList, moveIdByDirection, reorderIdList } from './dragReorde
 import { $, esc, toast, confirmDialog } from './util.js';
 import { state } from './state.js';
 import { iconSvg } from './icons.js';
+import { resetNavigationPreferencesInCloud, syncNavigationPreferencesToCloud } from './uiPreferencesSync.js';
 
 const GROUP_LABELS = { home: 'หน้าหลัก', overview: 'ประวัติ & รายงาน', food: 'อาหาร', health: 'สุขภาพ', expense: 'การเงิน', care: 'ดูแล', more: 'เพิ่มเติม' };
+const OVERVIEW_SUB_TABS = new Set(['weekly', 'report']);
 const ITEMS = [{ tab: 'home', label: 'หน้าหลัก', compactLabel: 'หน้าหลัก', emoji: '⌂', group: 'home', icon: 'home' }, ...getAllNavigationTabs()];
+
+function withHiddenSubTabsPreserved(visibleOrder) {
+  const result = [];
+  for (const tab of visibleOrder) {
+    result.push(tab);
+    if (tab === 'overview') result.push('weekly', 'report');
+  }
+  for (const sub of OVERVIEW_SUB_TABS) {
+    if (!result.includes(sub)) result.push(sub);
+  }
+  return result;
+}
 
 function renderNavItemIcon(tab, icon) {
   return iconSvg(tab === 'home' ? 'home' : (icon || tab), { size: 18 });
@@ -28,6 +42,18 @@ function itemLabel(tab) {
 
 function clonePreferences(pref) {
   return JSON.parse(JSON.stringify(pref));
+}
+
+function syncSubnavOrderFromMore(preferences) {
+  const moreOrder = Array.isArray(preferences?.moreMenuOrder) ? preferences.moreMenuOrder : [];
+  const nextSubnav = {};
+  for (const [group, tabs] of Object.entries(GROUPS)) {
+    nextSubnav[group] = [
+      ...moreOrder.filter(tab => tabs.includes(tab)),
+      ...tabs.filter(tab => !moreOrder.includes(tab))
+    ];
+  }
+  preferences.subnavOrder = nextSubnav;
 }
 
 function sanitizeDraft(preferences) {
@@ -43,6 +69,7 @@ function sanitizeDraft(preferences) {
   if (hiddenSet.has(preferences.landingPage)) {
     preferences.landingPage = 'home';
   }
+  syncSubnavOrderFromMore(preferences);
   return preferences;
 }
 
@@ -67,7 +94,7 @@ function renderSaveBar(root, hasPending) {
   if (statusEl) {
     statusEl.textContent = hasPending
       ? 'มีการปรับแต่งที่ยังไม่บันทึก — ตรวจสอบในตัวอย่างด้านบนแล้วกดบันทึก'
-      : 'บันทึกเป็นปัจจุบันแล้ว (เก็บเฉพาะอุปกรณ์นี้)';
+      : 'บันทึกเป็นปัจจุบันแล้ว (ซิงค์ข้ามอุปกรณ์เมื่อล็อกอิน)';
     statusEl.className = hasPending ? 'text-xs font-semibold text-amber-800' : 'text-xs text-slate-500';
   }
   if (saveBtn) saveBtn.disabled = !hasPending;
@@ -77,59 +104,70 @@ function renderSaveBar(root, hasPending) {
 function render(root, preferences, hasPending) {
   const landing = $('#st-nav-landing', root);
   if (landing) {
-    landing.innerHTML = ITEMS.filter(item => !isModuleHidden(item.tab, preferences)).map(item => {
-      const groupLabel = GROUP_LABELS[item.group];
-      const displayLabel = !groupLabel || groupLabel === item.label ? item.label : `${groupLabel} · ${item.label}`;
-      return `<option value="${esc(item.tab)}">${esc(displayLabel)}</option>`;
-    }).join('');
-    landing.value = isModuleHidden(preferences.landingPage, preferences) ? 'home' : preferences.landingPage;
+    const activeLanding = isModuleHidden(preferences.landingPage, preferences) ? 'home' : preferences.landingPage;
+    landing.innerHTML = ITEMS
+      .filter(item => !isModuleHidden(item.tab, preferences) && (!OVERVIEW_SUB_TABS.has(item.tab) || item.tab === activeLanding))
+      .map(item => {
+        const groupLabel = GROUP_LABELS[item.group];
+        const displayLabel = !groupLabel || groupLabel === item.label ? item.label : `${groupLabel} · ${item.label}`;
+        return `<option value="${esc(item.tab)}">${esc(displayLabel)}</option>`;
+      }).join('');
+    landing.value = activeLanding;
   }
 
-  // 1. Live Bottom Navigation Preview + Unified Visibility/Ordering
+  // 1. Live Bottom Navigation Preview + Compact 4-Slot Dropdowns
   renderBottomNavPreview(root, preferences);
+  const selectedOrder = Array.isArray(preferences.bottomNavTabs) ? preferences.bottomNavTabs : [];
+  const bottomCount = getBottomNavItems(preferences).length;
+  const bottomSumEl = $('#st-nav-bottom-summary', root);
+  if (bottomSumEl) bottomSumEl.textContent = `${bottomCount}/${MAX_BOTTOM_NAV_TABS} เมนู`;
+
   const bottomHost = $('#st-nav-bottom-list', root);
   if (bottomHost) {
-    const selectedOrder = Array.isArray(preferences.bottomNavTabs) ? preferences.bottomNavTabs : [];
-    const orderedItems = [
-      ...selectedOrder.map(tab => ITEMS.find(item => item.tab === tab)).filter(Boolean),
-      ...ITEMS.filter(item => !selectedOrder.includes(item.tab))
-    ];
-    bottomHost.innerHTML = orderedItems.map(item => {
-      const index = selectedOrder.indexOf(item.tab);
-      const selected = index >= 0;
-      const hidden = isModuleHidden(item.tab, preferences);
-      const canDrag = selected && !hidden;
-      return `<div class="nav-pref-row${hidden ? ' is-hidden-mod' : ''}" data-bottom-row="${esc(item.tab)}" data-drag-list="bottom">
-        <div class="flex items-center gap-1.5 min-w-0 flex-1">
-          ${canDrag
-            ? `<span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" draggable="true" title="ลากเพื่อสลับลำดับ" aria-label="ลาก ${esc(item.label)} เพื่อจัดลำดับแถบด้านล่าง">${iconSvg('drag', { size: 15 })}</span>`
-            : `<span class="w-8 min-h-[44px] inline-flex items-center justify-center text-slate-300" aria-hidden="true">·</span>`}
-          <label class="nav-pref-label flex-1 min-w-0 cursor-pointer">
-            <input type="checkbox" data-nav-bottom="${esc(item.tab)}" ${selected ? 'checked' : ''} ${hidden ? 'disabled' : ''}>
-            <span class="inline-flex items-center shrink-0" aria-hidden="true">${renderNavItemIcon(item.tab, item.icon)}</span>
-            <span class="truncate">${esc(item.label)}</span>
-            ${hidden ? '<small class="text-slate-400">ซ่อนอยู่</small>' : ''}
-          </label>
-        </div>
-        <div class="nav-pref-actions">
-          <button type="button" class="nav-pref-move" data-nav-move="bottom" data-tab="${esc(item.tab)}" data-direction="-1" aria-label="ย้าย ${esc(item.label)} ขึ้น" ${!canDrag || index === 0 ? 'disabled' : ''}>${iconSvg('chevron-up', { size: 13 })}</button>
-          <button type="button" class="nav-pref-move" data-nav-move="bottom" data-tab="${esc(item.tab)}" data-direction="1" aria-label="ย้าย ${esc(item.label)} ลง" ${!canDrag || index === selectedOrder.length - 1 ? 'disabled' : ''}>${iconSvg('chevron-down', { size: 13 })}</button>
+    const visibleTabs = ITEMS.filter(item => !isModuleHidden(item.tab, preferences));
+    bottomHost.innerHTML = Array.from({ length: MAX_BOTTOM_NAV_TABS }, (_, slotIdx) => {
+      const currentTab = selectedOrder[slotIdx] || '';
+      const otherPicked = new Set(selectedOrder.filter((tab, idx) => idx !== slotIdx && tab));
+      const options = visibleTabs
+        .filter(item => item.tab === currentTab || (!otherPicked.has(item.tab) && !OVERVIEW_SUB_TABS.has(item.tab)))
+        .map(item => `<option value="${esc(item.tab)}" ${item.tab === currentTab ? 'selected' : ''}>${esc(item.label)}</option>`)
+        .join('');
+      const hasItem = Boolean(currentTab);
+      return `<div class="flex items-center gap-2">
+        <label class="text-xs font-medium text-slate-600 w-14 shrink-0" for="st-nav-bottom-slot-${slotIdx}">ช่องที่ ${slotIdx + 1}</label>
+        <select id="st-nav-bottom-slot-${slotIdx}" data-nav-bottom-slot="${slotIdx}" class="input flex-1 min-w-0 min-h-[44px] !py-1.5 text-xs">
+          <option value="" ${!currentTab ? 'selected' : ''}>— ว่าง —</option>
+          ${options}
+        </select>
+        <div class="nav-pref-actions shrink-0">
+          <button type="button" class="nav-pref-move" data-nav-move="bottom" data-tab="${esc(currentTab)}" data-direction="-1" aria-label="ย้ายช่องที่ ${slotIdx + 1} ขึ้น" ${!hasItem || slotIdx === 0 ? 'disabled' : ''}>${iconSvg('chevron-up', { size: 13 })}</button>
+          <button type="button" class="nav-pref-move" data-nav-move="bottom" data-tab="${esc(currentTab)}" data-direction="1" aria-label="ย้ายช่องที่ ${slotIdx + 1} ลง" ${!hasItem || slotIdx >= selectedOrder.length - 1 ? 'disabled' : ''}>${iconSvg('chevron-down', { size: 13 })}</button>
         </div>
       </div>`;
     }).join('');
   }
 
-  // 2. Fixed More Menu Order (Unified Handle Drag + Up/Down)
+  // 2. Unified Module Visibility + Menu Ordering (Mobile +, Health/Care subnav, More Menu)
+  // Hide internal overview sub-tabs (weekly, report) so users only manage the parent ประวัติ & รายงาน entry
+  const moreItems = getMoreMenuItems(preferences, { includeHidden: true })
+    .filter(item => !OVERVIEW_SUB_TABS.has(item.tab));
+  const hiddenMoreCount = moreItems.filter(item => item.hidden).length;
+  const moreSumEl = $('#st-nav-more-summary', root);
+  if (moreSumEl) {
+    moreSumEl.textContent = hiddenMoreCount ? `ซ่อน ${hiddenMoreCount} โมดูล` : `เปิดครบ ${moreItems.length}`;
+  }
   const moreHost = $('#st-nav-more-list', root);
   if (moreHost) {
-    const moreItems = getMoreMenuItems(preferences, { includeHidden: true });
     moreHost.innerHTML = moreItems.map((item, index) => `
       <div class="nav-pref-row${item.hidden ? ' is-hidden-mod' : ''}" data-more-drag-tab="${esc(item.tab)}" data-drag-list="more">
         <div class="flex items-center gap-1.5 min-w-0 flex-1">
           <span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" draggable="true" title="ลากเพื่อจัดลำดับ" aria-label="ลาก ${esc(item.label)} เพื่อจัดลำดับ">${iconSvg('drag', { size: 15 })}</span>
-          <span class="inline-flex items-center shrink-0 text-slate-600" aria-hidden="true">${renderNavItemIcon(item.tab, item.icon)}</span>
-          <span class="truncate text-[0.82rem] text-slate-800">${esc(item.label)}</span>
-          ${item.protected ? '<small class="text-slate-500 bg-slate-100 rounded-md px-1.5 py-0.5 text-[10px] shrink-0">จำเป็น</small>' : (item.hidden ? '<small class="text-slate-400 shrink-0">ซ่อนอยู่</small>' : '')}
+          <label class="nav-pref-label flex-1 min-w-0 cursor-pointer">
+            <input type="checkbox" data-nav-module-visible="${esc(item.tab)}" ${!item.hidden ? 'checked' : ''} ${item.protected ? 'disabled' : ''}>
+            <span class="inline-flex items-center shrink-0 text-slate-600" aria-hidden="true">${renderNavItemIcon(item.tab, item.icon)}</span>
+            <span class="truncate text-[0.82rem] text-slate-800">${esc(item.label)}</span>
+            ${item.protected ? '<small class="text-slate-500 bg-slate-100 rounded-md px-1.5 py-0.5 text-[10px] shrink-0">จำเป็น</small>' : (item.hidden ? '<small class="text-slate-400 shrink-0">ซ่อน</small>' : '')}
+          </label>
         </div>
         <div class="nav-pref-actions">
           <button type="button" class="nav-pref-move" data-nav-move="more" data-tab="${esc(item.tab)}" data-direction="-1" aria-label="ย้าย ${esc(item.label)} ขึ้น" ${index === 0 ? 'disabled' : ''}>${iconSvg('chevron-up', { size: 13 })}</button>
@@ -138,28 +176,10 @@ function render(root, preferences, hasPending) {
       </div>`).join('');
   }
 
-  // 3. Single Source of Truth for Module Visibility (never duplicated in submenu list)
-  const modulesHost = $('#st-nav-modules-list', root);
-  if (modulesHost) {
-    modulesHost.innerHTML = ITEMS.map(item => {
-      const protectedTab = isProtectedNavigationTab(item.tab);
-      const hidden = isModuleHidden(item.tab, preferences);
-      return `<div class="nav-pref-row${hidden ? ' is-hidden-mod' : ''}">
-        <label class="nav-pref-label flex-1 min-w-0 cursor-pointer">
-          <input type="checkbox" data-nav-module-visible="${esc(item.tab)}" ${!hidden ? 'checked' : ''} ${protectedTab ? 'disabled' : ''}>
-          <span class="inline-flex items-center shrink-0" aria-hidden="true">${renderNavItemIcon(item.tab, item.icon)}</span>
-          <span class="truncate">${esc(item.label)}</span>
-          ${protectedTab ? '<small class="text-slate-500 bg-slate-100 rounded-md px-1.5 py-0.5 text-[10px] shrink-0">จำเป็น</small>' : ''}
-        </label>
-        <span class="nav-pref-status ${hidden ? 'is-off' : 'is-on'}">${hidden ? 'ซ่อน' : 'เปิด'}</span>
-      </div>`;
-    }).join('');
-  }
-
-  // 4. AI Chat Entry Point toggle
+  // 3. AI Chat Entry Point toggle
+  const showChat = isChatEntryVisible(preferences);
   const chatHost = $('#st-nav-chat-control', root);
   if (chatHost) {
-    const showChat = isChatEntryVisible(preferences);
     chatHost.innerHTML = `<div class="nav-pref-row">
       <label class="nav-pref-label flex-1 min-w-0 cursor-pointer">
         <input type="checkbox" id="st-nav-show-chat" ${showChat ? 'checked' : ''}>
@@ -170,65 +190,47 @@ function render(root, preferences, hasPending) {
     </div>`;
   }
 
-  // 5. Home Shortcuts (unified drag & drop for pinned items + visibility check)
-  const favHost = $('#st-nav-favorites', root);
-  if (favHost) {
-    const selectedFavs = Array.isArray(preferences.favorites) ? preferences.favorites : [];
-    const orderedFavItems = [
-      ...selectedFavs.map(tab => ITEMS.find(item => item.tab === tab)).filter(Boolean),
-      ...ITEMS.filter(item => item.tab !== 'home' && !selectedFavs.includes(item.tab))
-    ];
-    favHost.innerHTML = orderedFavItems.map(item => {
-      const index = selectedFavs.indexOf(item.tab);
-      const selected = index >= 0;
-      const hidden = isModuleHidden(item.tab, preferences);
-      const canDrag = selected && !hidden;
-      return `<div class="nav-pref-row${hidden ? ' is-hidden-mod' : ''}" data-fav-row="${esc(item.tab)}" data-drag-list="favorite">
-        <div class="flex items-center gap-1.5 min-w-0 flex-1">
-          ${canDrag
-            ? `<span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" draggable="true" title="ลากเพื่อจัดลำดับทางลัด" aria-label="ลาก ${esc(item.label)} เพื่อจัดลำดับทางลัด">${iconSvg('drag', { size: 15 })}</span>`
-            : `<span class="w-8 min-h-[44px] inline-flex items-center justify-center text-slate-300" aria-hidden="true">·</span>`}
-          <label class="nav-pref-label flex-1 min-w-0 cursor-pointer">
-            <input type="checkbox" data-nav-favorite="${esc(item.tab)}" ${selected ? 'checked' : ''} ${hidden ? 'disabled' : ''}>
-            <span class="inline-flex items-center shrink-0" aria-hidden="true">${renderNavItemIcon(item.tab, item.icon)}</span>
-            <span class="truncate">${esc(item.label)}</span>
-            ${hidden ? '<small class="text-slate-400">ซ่อนอยู่</small>' : ''}
-          </label>
-        </div>
-        <div class="nav-pref-actions">
-          <button type="button" class="nav-pref-move" data-nav-move="favorite" data-tab="${esc(item.tab)}" data-direction="-1" aria-label="ย้าย ${esc(item.label)} ขึ้น" ${!selected || index === 0 ? 'disabled' : ''}>${iconSvg('chevron-up', { size: 13 })}</button>
-          <button type="button" class="nav-pref-move" data-nav-move="favorite" data-tab="${esc(item.tab)}" data-direction="1" aria-label="ย้าย ${esc(item.label)} ลง" ${!selected || index === selectedFavs.length - 1 ? 'disabled' : ''}>${iconSvg('chevron-down', { size: 13 })}</button>
-        </div>
-      </div>`;
-    }).join('');
+  // 4. Home Shortcuts (Dropdown add picker + compact pinned list)
+  const selectedFavs = Array.isArray(preferences.favorites) ? preferences.favorites : [];
+  const favSumEl = $('#st-nav-fav-summary', root);
+  if (favSumEl) favSumEl.textContent = `${selectedFavs.length}/8 รายการ`;
+
+  const favAddWrap = $('#st-nav-fav-add-wrap', root);
+  if (favAddWrap) {
+    const availableFavs = ITEMS.filter(item => item.tab !== 'home' && !OVERVIEW_SUB_TABS.has(item.tab) && !selectedFavs.includes(item.tab) && !isModuleHidden(item.tab, preferences));
+    const atLimit = selectedFavs.length >= 8;
+    favAddWrap.innerHTML = `<div class="flex items-center gap-2">
+      <select id="st-nav-fav-add" class="input flex-1 min-w-0 min-h-[44px] !py-1.5 text-xs" aria-label="เลือกทางลัดบนหน้าหลัก" ${atLimit || !availableFavs.length ? 'disabled' : ''}>
+        <option value="">${atLimit ? 'เลือกครบสูงสุด 8 รายการแล้ว' : (!availableFavs.length ? 'เพิ่มเมนูครบทุกรายการแล้ว' : '+ เลือกทางลัดที่ต้องการเพิ่ม…')}</option>
+        ${availableFavs.map(item => `<option value="${esc(item.tab)}">${esc(item.label)}</option>`).join('')}
+      </select>
+    </div>`;
   }
 
-  // 6. Desktop Submenu Ordering ONLY (visibility stays unified in section 3 to avoid duplicate controls)
-  const subHost = $('#st-nav-submenus', root);
-  if (subHost) {
-    subHost.innerHTML = Object.entries(GROUPS).filter(([, tabs]) => tabs.length > 1).map(([group, tabs]) => {
-      const order = preferences.subnavOrder?.[group] || tabs;
-      return `<section class="nav-pref-group" data-subnav-group="${esc(group)}">
-        <h5 class="text-xs font-semibold uppercase tracking-wide text-slate-500">${esc(GROUP_LABELS[group] || group)}</h5>
-        ${order.map((tab, index) => {
-          const item = ITEMS.find(candidate => candidate.tab === tab);
-          const protectedTab = isProtectedNavigationTab(tab);
-          const hidden = isModuleHidden(tab, preferences);
-          return `<div class="nav-pref-row${hidden ? ' is-hidden-mod' : ''}" data-sub-row="${esc(tab)}" data-drag-list="sub:${esc(group)}">
-            <div class="flex items-center gap-1.5 min-w-0 flex-1">
-              <span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" draggable="true" title="ลากเพื่อจัดลำดับ" aria-label="ลาก ${esc(item?.label || tab)} เพื่อจัดลำดับ">${iconSvg('drag', { size: 15 })}</span>
-              <span class="inline-flex items-center shrink-0 text-slate-600" aria-hidden="true">${renderNavItemIcon(tab, item?.icon)}</span>
-              <span class="truncate text-[0.82rem] text-slate-800">${esc(item?.label || tab)}</span>
-              ${protectedTab ? '<small class="text-slate-500 bg-slate-100 rounded-md px-1.5 py-0.5 text-[10px] shrink-0">จำเป็น</small>' : (hidden ? '<small class="text-slate-400 shrink-0">ซ่อนอยู่</small>' : '')}
-            </div>
-            <div class="nav-pref-actions">
-              <button type="button" class="nav-pref-move" data-nav-move="${esc(group)}" data-tab="${esc(tab)}" data-direction="-1" aria-label="ย้าย ${esc(item?.label || tab)} ขึ้น" ${index === 0 ? 'disabled' : ''}>${iconSvg('chevron-up', { size: 13 })}</button>
-              <button type="button" class="nav-pref-move" data-nav-move="${esc(group)}" data-tab="${esc(tab)}" data-direction="1" aria-label="ย้าย ${esc(item?.label || tab)} ลง" ${index === order.length - 1 ? 'disabled' : ''}>${iconSvg('chevron-down', { size: 13 })}</button>
-            </div>
-          </div>`;
-        }).join('')}
-      </section>`;
-    }).join('');
+  const favHost = $('#st-nav-favorites', root);
+  if (favHost) {
+    if (!selectedFavs.length) {
+      favHost.innerHTML = '<p class="text-xs text-slate-500 px-1 py-2">ยังไม่ได้เลือกทางลัด — เลือกจาก Dropdown ด้านบนได้เลย</p>';
+    } else {
+      favHost.innerHTML = selectedFavs.map((tab, index) => {
+        const item = ITEMS.find(candidate => candidate.tab === tab);
+        if (!item) return '';
+        const hidden = isModuleHidden(item.tab, preferences);
+        return `<div class="nav-pref-row${hidden ? ' is-hidden-mod' : ''}" data-fav-row="${esc(item.tab)}" data-drag-list="favorite">
+          <div class="flex items-center gap-1.5 min-w-0 flex-1">
+            <span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" draggable="true" title="ลากเพื่อจัดลำดับทางลัด" aria-label="ลาก ${esc(item.label)} เพื่อจัดลำดับทางลัด">${iconSvg('drag', { size: 15 })}</span>
+            <span class="inline-flex items-center shrink-0 text-slate-600" aria-hidden="true">${renderNavItemIcon(item.tab, item.icon)}</span>
+            <span class="truncate text-[0.82rem] text-slate-800">${esc(item.label)}</span>
+            ${hidden ? '<small class="text-slate-400 shrink-0">ซ่อนอยู่</small>' : ''}
+          </div>
+          <div class="nav-pref-actions">
+            <button type="button" class="nav-pref-move" data-nav-move="favorite" data-tab="${esc(item.tab)}" data-direction="-1" aria-label="ย้าย ${esc(item.label)} ขึ้น" ${index === 0 ? 'disabled' : ''}>${iconSvg('chevron-up', { size: 13 })}</button>
+            <button type="button" class="nav-pref-move" data-nav-move="favorite" data-tab="${esc(item.tab)}" data-direction="1" aria-label="ย้าย ${esc(item.label)} ลง" ${index === selectedFavs.length - 1 ? 'disabled' : ''}>${iconSvg('chevron-down', { size: 13 })}</button>
+            <button type="button" class="nav-pref-move text-rose-600" data-nav-fav-remove="${esc(item.tab)}" aria-label="เอา ${esc(item.label)} ออกจากทางลัด" title="เอาออก">${iconSvg('close', { size: 13 })}</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
   }
 
   renderSaveBar(root, hasPending);
@@ -251,6 +253,13 @@ export function mountNavigationSettings(root) {
     window.dispatchEvent(new Event('trackme:settings-summary'));
   };
   window.addEventListener('trackme:auth-change', refreshForUser);
+  window.addEventListener('trackme:navigation-change', () => {
+    if (hasPending) return;
+    currentUid = state.uid;
+    savedPreferences = readNavigationPreferences(currentUid);
+    draftPreferences = clonePreferences(savedPreferences);
+    render(root, draftPreferences, hasPending);
+  });
 
   const stageDraft = () => {
     sanitizeDraft(draftPreferences);
@@ -271,6 +280,9 @@ export function mountNavigationSettings(root) {
     render(root, draftPreferences, hasPending);
     window.dispatchEvent(new Event('trackme:settings-summary'));
     if (message) toast(message);
+    void syncNavigationPreferencesToCloud(state.uid, savedPreferences, {
+      onError: () => toast('บันทึกในเครื่องแล้ว แต่ซิงค์เมนูข้ามอุปกรณ์ไม่สำเร็จ', 'warn')
+    });
     return true;
   };
 
@@ -286,20 +298,12 @@ export function mountNavigationSettings(root) {
       stageDraft();
       return;
     }
-    if (target.matches('[data-nav-bottom]')) {
-      const tab = target.dataset.navBottom;
-      const current = Array.isArray(draftPreferences.bottomNavTabs) ? [...draftPreferences.bottomNavTabs] : [];
-      if (target.checked) {
-        if (current.includes(tab)) return;
-        if (current.length >= MAX_BOTTOM_NAV_TABS) {
-          target.checked = false;
-          toast(`เลือกแถบเมนูด้านล่างได้สูงสุด ${MAX_BOTTOM_NAV_TABS} เมนู`, 'err');
-          return;
-        }
-        draftPreferences.bottomNavTabs = [...current, tab];
-      } else {
-        draftPreferences.bottomNavTabs = current.filter(item => item !== tab);
-      }
+    if (target.matches('[data-nav-bottom-slot]')) {
+      const slotIdx = Number(target.dataset.navBottomSlot);
+      const nextTab = target.value;
+      const slots = Array.from({ length: MAX_BOTTOM_NAV_TABS }, (_, i) => (draftPreferences.bottomNavTabs || [])[i] || '');
+      slots[slotIdx] = nextTab;
+      draftPreferences.bottomNavTabs = slots.filter((tab, idx, arr) => tab && arr.indexOf(tab) === idx);
       stageDraft();
       return;
     }
@@ -316,35 +320,22 @@ export function mountNavigationSettings(root) {
       stageDraft();
       return;
     }
-    if (target.matches('[data-nav-favorite]')) {
-      const tab = target.dataset.navFavorite;
-      if (target.checked && draftPreferences.favorites.length >= 8) {
-        target.checked = false;
+    if (target.id === 'st-nav-fav-add') {
+      const tab = target.value;
+      if (!tab) return;
+      const curFavs = Array.isArray(draftPreferences.favorites) ? [...draftPreferences.favorites] : [];
+      if (curFavs.length >= 8) {
+        target.value = '';
         return toast('เลือกทางลัดได้สูงสุด 8 รายการ', 'err');
       }
-      draftPreferences.favorites = target.checked
-        ? [...draftPreferences.favorites.filter(item => item !== tab), tab]
-        : draftPreferences.favorites.filter(item => item !== tab);
-      stageDraft();
+      if (!curFavs.includes(tab)) {
+        draftPreferences.favorites = [...curFavs, tab];
+        stageDraft();
+      }
     }
   });
 
-  // Unified Drag & Drop + Touch Drag for Bottom Nav, More Menu, Favorites, and Submenus
-  bindSortableList({
-    container: root,
-    rowSelector: '[data-bottom-row]',
-    idAttr: 'data-bottom-row',
-    listKey: 'bottom',
-    getLabel: tab => itemLabel(tab),
-    isFixed: tab => !(draftPreferences.bottomNavTabs || []).includes(tab),
-    onReorder: (fromTab, toTab) => {
-      const next = reorderIdList(draftPreferences.bottomNavTabs, fromTab, toTab);
-      if (!next) return;
-      draftPreferences.bottomNavTabs = next;
-      stageDraft();
-    }
-  });
-
+  // Unified Drag & Drop + Touch Drag for More Menu (drives both web & mobile) and Favorites
   bindSortableList({
     container: root,
     rowSelector: '[data-more-drag-tab]',
@@ -352,9 +343,10 @@ export function mountNavigationSettings(root) {
     listKey: 'more',
     getLabel: tab => itemLabel(tab),
     onReorder: (fromTab, toTab) => {
-      const next = reorderIdList(draftPreferences.moreMenuOrder, fromTab, toTab);
+      const visibleMore = (draftPreferences.moreMenuOrder || []).filter(t => !OVERVIEW_SUB_TABS.has(t));
+      const next = reorderIdList(visibleMore, fromTab, toTab);
       if (!next) return;
-      draftPreferences.moreMenuOrder = next;
+      draftPreferences.moreMenuOrder = withHiddenSubTabsPreserved(next);
       stageDraft();
     }
   });
@@ -374,25 +366,14 @@ export function mountNavigationSettings(root) {
     }
   });
 
-  for (const [group, tabs] of Object.entries(GROUPS)) {
-    if (tabs.length <= 1) continue;
-    bindSortableList({
-      container: root,
-      rowSelector: '[data-sub-row]',
-      idAttr: 'data-sub-row',
-      listKey: `sub:${group}`,
-      getLabel: tab => itemLabel(tab),
-      onReorder: (fromTab, toTab) => {
-        const current = draftPreferences.subnavOrder?.[group] || tabs;
-        const next = reorderIdList(current, fromTab, toTab);
-        if (!next) return;
-        draftPreferences.subnavOrder = { ...(draftPreferences.subnavOrder || {}), [group]: next };
-        stageDraft();
-      }
-    });
-  }
-
   root.addEventListener('click', async event => {
+    const removeFav = event.target.closest('[data-nav-fav-remove]');
+    if (removeFav) {
+      const tab = removeFav.dataset.navFavRemove;
+      draftPreferences.favorites = (draftPreferences.favorites || []).filter(item => item !== tab);
+      stageDraft();
+      return;
+    }
     const move = event.target.closest('[data-nav-move]');
     if (move) {
       const { navMove, tab, direction } = move.dataset;
@@ -404,11 +385,9 @@ export function mountNavigationSettings(root) {
         next = moveIdByDirection(draftPreferences.bottomNavTabs, tab, direction);
         if (next) draftPreferences.bottomNavTabs = next;
       } else if (navMove === 'more') {
-        next = moveIdByDirection(draftPreferences.moreMenuOrder, tab, direction);
-        if (next) draftPreferences.moreMenuOrder = next;
-      } else if (draftPreferences.subnavOrder?.[navMove]) {
-        next = moveIdByDirection(draftPreferences.subnavOrder[navMove], tab, direction);
-        if (next) draftPreferences.subnavOrder[navMove] = next;
+        const visibleMore = (draftPreferences.moreMenuOrder || []).filter(t => !OVERVIEW_SUB_TABS.has(t));
+        next = moveIdByDirection(visibleMore, tab, direction);
+        if (next) draftPreferences.moreMenuOrder = withHiddenSubTabsPreserved(next);
       }
       if (next) stageDraft();
       return;
@@ -448,6 +427,9 @@ export function mountNavigationSettings(root) {
         window.dispatchEvent(new Event('trackme:settings-summary'));
         render(root, draftPreferences, hasPending);
         toast('รีเซ็ตเมนูเป็นค่าเริ่มต้นแล้ว');
+        void resetNavigationPreferencesInCloud(state.uid, {
+          onError: () => toast('รีเซ็ตในเครื่องแล้ว แต่ล้างค่าซิงค์บนคลาวด์ไม่สำเร็จ', 'warn')
+        });
       } catch {
         toast('รีเซ็ตเมนูไม่สำเร็จ', 'err');
       }
