@@ -1,10 +1,30 @@
-# Release Notes — Track Me v8.3.0 (Reliable Data + Better Daily Experience)
+# Release Notes — Track Me v8.4.0 (Smart Reminder Accuracy, Cross-Device UI Sync & Reliability)
 
-- **รุ่นฐาน:** `v8.2.1` (`41107dbff75b8520cd243d57174b0ec6c9ca439c`)
-- **Branch เป้าหมาย:** `feature/v8.3.0-reliable-data-daily-experience`
-- **สถานะ:** **ยังไม่ push, merge หรือ deploy** (รอตรวจรับก่อนส่งขึ้น GitHub; ไม่เปลี่ยน Firestore Rules, Schema หรือ Production Data)
+- **รุ่นฐาน:** `v8.3.0`
+- **สถานะ:** **ยังไม่ push, merge หรือ deploy** (ไม่เปลี่ยน Firestore Rules, Composite Indexes หรือ Production Data)
 
 ---
+
+## V8.4.0 Summary
+
+### Features & UX/UI Improvements
+- **Smart Reminder Parser (`src/reminderParser.js`, `src/remindLog.js`):** รองรับ `"ทุกวันที่ N"`, `"ทุกเดือนวันที่ N"`, `"ทุกเดือน N"` (กันพลาดหน่วยเงิน/เวลา), `"ทุกสิ้นเดือน"` / `"วันสุดท้ายของทุกเดือน"` (`dayOfMonth: 31`), `"วันที่ N"` แบบไม่ระบุเดือน (เลื่อนเป็นเดือนถัดไปเมื่อเลยแล้ว), แจ้งเตือนชัดเจน + ถามยืนยันเมื่อพบหลายวันต่อเดือนที่ยังไม่รองรับ (เช่น `"ทุกวันที่ 5 และ 20"`), และล้างคำค้างท้ายชื่อ (`"เวลา"`, `"วันที่"`)
+- **Cross-Device UI Preferences Sync (`src/uiPreferencesSync.js`, `src/navigationSettings.js`, `src/homeWidgetSettings.js`, `src/settings.js`, `src/app.js`):** ซิงค์การตั้งค่าเมนู (`navigation`) และวิดเจ็ตหน้าแรก (`home_widgets`) ข้ามอุปกรณ์ผ่าน Firestore (`users/{uid}/settings/...`) แบบ local-first พร้อมคิวเขียน กัน echo และย้ายค่าที่เคยตั้งบนเครื่องขึ้นบัญชีให้อัตโนมัติครั้งเดียว; อัปเดตป้ายขอบเขตในตั้งค่าเป็น **`บัญชีนี้`** และย้ายปุ่มบันทึก/ยกเลิกของ `#st-nav-customize` ลงแถวเดียวกับปุ่มรีเซตเมนู
+- **Home Weekly Calendar & Narrow-Screen QA (`src/home.js`, `src/home.css`, `src/reminders.js`, `src/style.css`, `src/settings.js`):** เปลี่ยนตัวบ่งชี้เป็นจุดวงกลมเส้นประ/ทึบ (คงพื้นหลังเขียวอ่อนเมื่อเสร็จครบทั้งวัน), ตัด legend เหลือ 4 หมวดหลัก, ลบคลาส `.hx-cal-legend-swatch` ที่ไม่ได้ใช้, และเก็บงาน QA จอ 320px (ชื่อแจ้งเตือนไม่ถูกบีบ, ป้าย `"ถึงเกณฑ์เตือน"`/`"ติดตามทั้งหมด"`, หัวการ์ดตกบรรทัด, ซ่อน `.hidden` จริง, ปุ่มโลโก้/กราฟ 44px, ช่อง PIN)
+
+### Bug Fixes & Reliability Improvements
+- **Food Calendar & Day Snapshot (`src/food.js`, `src/foodHistoryState.js`):** เพิ่ม `monthReqSeq` + auth-epoch guard กันคำขอเดือนเก่ามาทับ loading/error ของเดือนใหม่ และให้ `applyDaySnapshot()` แจ้ง Calendar listener เฉพาะเมื่อข้อมูลเปลี่ยนจริง
+- **Planner & Workout Concurrency (`src/planner.js`):** เรียงคิวเขียน `savePlanner()` พร้อม rebase เมื่อ error, ใช้ functional updater (`p => ...`) ครบทั้ง 7 จุด (รวม modals) และเรียงคิวแยกตาม ID ของ workout status/date
+- **Slip OCR & Reports Consistency (`src/slipOcr.js`, `src/reports.js`):** กรองบรรทัดวันครบกำหนด/วันหมดอายุใน date fallback และล็อกช่วงวันที่พร้อมกันคำขอซ้อนทั้ง `generate()` และ `csv()` ในหน้า Reports
+
+### Testing & Known Limitations
+- Unit & regression tests ที่ไม่ใช้ Firestore Emulator: **88 ไฟล์ / 713 เทสต์ ผ่านทั้งหมด** (`npm run lock:check`, `eslint src` และ `vite build` ผ่านเรียบร้อย)
+- **ข้อจำกัดที่ยังค้าง:** ชุดทดสอบ `src/firestoreRules.test.js` และ `src/persistenceIntegration.test.js` ต้องรันบน CI หรือเครื่องที่มี Java 21 (สภาพแวดล้อมนี้รันไม่ได้) และยังไม่ได้ commit/push/merge/deploy
+- รายการเดิมที่บันทึกเป็น `"ทุกวัน"` ในระบบแจ้งเตือนไม่ถูกแก้อัตโนมัติ และชื่อเทมเพลตออกกำลังกายยาว ๆ บนจอ 320px ยังถูกตัดด้วย `…` (ยังใช้งานได้)
+
+---
+
+## ประวัติรุ่นก่อนหน้า (v8.3.0)
 
 ## V8.3.0 Summary
 
