@@ -88,7 +88,10 @@ describe('Health Snapshot model & unified chart', () => {
     ], { days: 7, today: '2026-11-29' });
 
     const fullSvg = renderHealthSnapshotChartSvg(model);
-    expect(fullSvg).toContain('role="img"');
+    expect(fullSvg).toContain('role="group"');
+    expect(fullSvg).not.toContain('role="img"');
+    expect(fullSvg).toContain('<g aria-hidden="true">');
+    expect(fullSvg).toContain('tabindex="0" role="button"');
     expect(fullSvg).toContain('class="hs-step-bar"');
     expect(fullSvg).toContain('class="hs-dot hs-dot-sleep"');
     expect(fullSvg).toContain('class="hs-dot hs-dot-weight"');

@@ -38,6 +38,7 @@ import {
 import { iconSvg, iconBubble } from './icons.js';
 import { getHomeWidgetConfig, mountHome, renderHome, resetHomePlannerState, resetHomePlannerToToday } from './home.js';
 import { bindGlobalTablistKeyboard, ensureFocusedElementAboveBottomNav, measureBottomNavClearance } from './ui.js';
+import { closeOverlaysForNavigation, handleOverlayPopState, hasOverlayHistoryState, pushOverlay, removeOverlay } from './overlayStack.js';
 import { isFormToolbarTarget, mountInputToolbar } from './inputToolbar.js';
 import { getPeriodRemindDays } from './periodStats.js';
 import { createOnboardingProgressStore, shouldShowOnboarding } from './onboardingState.js';
@@ -540,6 +541,10 @@ function syncTabBrowserHistory(name, fromPopState = false) {
       historySeeded = true;
       return;
     }
+    if (hasOverlayHistoryState()) {
+      window.history.replaceState({ trackmeTab: name }, '');
+      return;
+    }
     if (currentStateTab !== name) {
       window.history.pushState({ trackmeTab: name }, '');
     }
@@ -550,6 +555,7 @@ function syncTabBrowserHistory(name, fromPopState = false) {
 
 export function showTab(name, { preserveDate = false, fromPopState = false } = {}) {
   if (!TABS.includes(name)) name = 'home';
+  if (!fromPopState) closeOverlaysForNavigation();
   const visibleTab = name === 'weekly' ? 'overview' : name;
   TABS.forEach(t => { const panel = $('#tab-' + t); if (panel) panel.classList.toggle('hidden', t !== visibleTab); });
   window.dispatchEvent(new CustomEvent('trackme:tab-change', { detail: { tab: name } }));
@@ -658,6 +664,8 @@ function updateBell() {
 
 let quickTrigger = null;
 let releaseQuickTrap = () => {};
+let quickOverlayId = '';
+let quickHideTimer = 0;
 let quickExpensePresets = [];
 let quickFoodPresets = [];
 function renderQuickFrequentSection() {
@@ -704,6 +712,8 @@ function renderQuickFrequentSection() {
 function openQuick(event, triggerEl = null) {
   const sheet = $('#quick-sheet');
   const panel = $('#quick-sheet .sheet-panel') || sheet;
+  if (!sheet) return;
+  if (quickHideTimer) { window.clearTimeout(quickHideTimer); quickHideTimer = 0; }
   const preferences = readNavigationPreferences(state.uid);
   const candidate = triggerEl
     || (event?.target instanceof Element ? event.target.closest('#btn-quick-add') : null)
@@ -719,27 +729,46 @@ function openQuick(event, triggerEl = null) {
   sheet.classList.remove('hidden');
   requestAnimationFrame(() => sheet.classList.add('is-open'));
   $('#btn-quick-add')?.setAttribute('aria-expanded', 'true');
+  if (!quickOverlayId) {
+    quickOverlayId = pushOverlay({
+      id: 'quick-sheet',
+      close: opts => closeQuick(opts)
+    });
+  }
   releaseQuickTrap();
   releaseQuickTrap = trapFocus(panel, { autoFocus: false });
   ($('#quick-frequent button') || $('#quick-grid button'))?.focus({ preventScroll: true });
 }
-function closeQuick() {
+function closeQuick(opts = {}) {
   const sheet = $('#quick-sheet');
+  const isPlainOpts = Boolean(opts && typeof opts === 'object' && !('preventDefault' in opts) && !('target' in opts));
+  const fromPopState = isPlainOpts ? Boolean(opts.fromPopState) : false;
+  const skipHistoryBack = isPlainOpts ? Boolean(opts.skipHistoryBack) : false;
+  if (quickOverlayId) {
+    const id = quickOverlayId;
+    quickOverlayId = '';
+    removeOverlay(id, { fromPopState, skipHistoryBack });
+  }
   releaseQuickTrap();
   releaseQuickTrap = () => {};
+  if (!sheet) return;
   sheet.classList.remove('is-open');
   $('#btn-quick-add')?.setAttribute('aria-expanded', 'false');
-  setTimeout(() => sheet.classList.add('hidden'), 200);
-  if (quickTrigger?.isConnected) quickTrigger.focus({ preventScroll: true });
+  if (quickHideTimer) window.clearTimeout(quickHideTimer);
+  quickHideTimer = window.setTimeout(() => { sheet.classList.add('hidden'); quickHideTimer = 0; }, 200);
+  if (!skipHistoryBack && quickTrigger?.isConnected) quickTrigger.focus({ preventScroll: true });
   quickTrigger = null;
 }
 
 let moreTrigger = null;
 let releaseMoreTrap = () => {};
+let moreOverlayId = '';
+let moreHideTimer = 0;
 function openMoreMenu(event, triggerEl = null) {
   const sheet = $('#more-sheet');
   const grid = $('#more-sheet-grid');
   if (!sheet || !grid) return;
+  if (moreHideTimer) { window.clearTimeout(moreHideTimer); moreHideTimer = 0; }
   const panel = $('#more-sheet .sheet-panel') || sheet;
   const candidate = triggerEl
     || (event?.target instanceof Element ? event.target.closest('[data-more-open]') : null)
@@ -758,19 +787,34 @@ function openMoreMenu(event, triggerEl = null) {
   sheet.classList.remove('hidden');
   requestAnimationFrame(() => sheet.classList.add('is-open'));
   document.querySelector('[data-more-open]')?.setAttribute('aria-expanded', 'true');
+  if (!moreOverlayId) {
+    moreOverlayId = pushOverlay({
+      id: 'more-sheet',
+      close: opts => closeMoreMenu(opts)
+    });
+  }
   releaseMoreTrap();
   releaseMoreTrap = trapFocus(panel, { autoFocus: false });
   grid.querySelector('button')?.focus({ preventScroll: true });
 }
-function closeMoreMenu() {
+function closeMoreMenu(opts = {}) {
   const sheet = $('#more-sheet');
-  if (!sheet) return;
+  const isPlainOpts = Boolean(opts && typeof opts === 'object' && !('preventDefault' in opts) && !('target' in opts));
+  const fromPopState = isPlainOpts ? Boolean(opts.fromPopState) : false;
+  const skipHistoryBack = isPlainOpts ? Boolean(opts.skipHistoryBack) : false;
+  if (moreOverlayId) {
+    const id = moreOverlayId;
+    moreOverlayId = '';
+    removeOverlay(id, { fromPopState, skipHistoryBack });
+  }
   releaseMoreTrap();
   releaseMoreTrap = () => {};
+  if (!sheet) return;
   sheet.classList.remove('is-open');
   document.querySelector('[data-more-open]')?.setAttribute('aria-expanded', 'false');
-  setTimeout(() => sheet.classList.add('hidden'), 200);
-  if (moreTrigger?.isConnected) moreTrigger.focus({ preventScroll: true });
+  if (moreHideTimer) window.clearTimeout(moreHideTimer);
+  moreHideTimer = window.setTimeout(() => { sheet.classList.add('hidden'); moreHideTimer = 0; }, 200);
+  if (!skipHistoryBack && moreTrigger?.isConnected) moreTrigger.focus({ preventScroll: true });
   moreTrigger = null;
 }
 
@@ -1236,6 +1280,7 @@ $('#desktop-nav')?.addEventListener('toggle', e => {
 }, true);
 $('#subnav').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b) goTo(b.dataset.sub); });
 window.addEventListener('popstate', e => {
+  if (handleOverlayPopState(e)) return;
   const nextTab = e.state?.trackmeTab;
   if (nextTab && TABS.includes(nextTab)) {
     void showTab(nextTab, { preserveDate: true, fromPopState: true });
@@ -1259,19 +1304,19 @@ $('#fab-scroll')?.addEventListener('mouseleave', () => {
 });
 window.addEventListener('scroll', () => updateScrollFab({ reveal: true }), { passive: true });
 window.addEventListener('resize', () => updateScrollFab({ reveal: false }), { passive: true });
-$('#quick-close').addEventListener('click', closeQuick);
-$('#more-sheet-close')?.addEventListener('click', closeMoreMenu);
+$('#quick-close').addEventListener('click', () => closeQuick());
+$('#more-sheet-close')?.addEventListener('click', () => closeMoreMenu());
 $('#more-sheet')?.addEventListener('click', e => {
   if (e.target.id === 'more-sheet') return closeMoreMenu();
   const b = e.target.closest('[data-more-tab]');
-  if (b) { closeMoreMenu(); void goTo(b.dataset.moreTab); }
+  if (b) { closeMoreMenu({ skipHistoryBack: true }); void goTo(b.dataset.moreTab); }
 });
 $('#quick-sheet').addEventListener('click', async e => {
   if (e.target.id === 'quick-sheet') return closeQuick();
   const quickExpenseBtn = e.target.closest('[data-quick-expense]');
   if (quickExpenseBtn) {
     const preset = quickExpensePresets[Number(quickExpenseBtn.dataset.quickExpense)];
-    closeQuick();
+    closeQuick({ skipHistoryBack: true });
     await goTo('expense', 'ex-amount');
     if (preset) expenseLoader.get()?.prefillExpenseForm?.(preset);
     return;
@@ -1279,13 +1324,13 @@ $('#quick-sheet').addEventListener('click', async e => {
   const quickFoodBtn = e.target.closest('[data-quick-food]');
   if (quickFoodBtn) {
     const preset = quickFoodPresets[Number(quickFoodBtn.dataset.quickFood)];
-    closeQuick();
+    closeQuick({ skipHistoryBack: true });
     await goTo('food', 'f-qty');
     if (preset) foodLoader.get()?.prefillFoodPreset?.(preset);
     return;
   }
   const b = e.target.closest('[data-quick]');
-  if (b) { closeQuick(); goTo(b.dataset.quick, b.dataset.focus || null); }
+  if (b) { closeQuick({ skipHistoryBack: true }); goTo(b.dataset.quick, b.dataset.focus || null); }
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;

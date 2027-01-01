@@ -5,6 +5,7 @@
 
 import { esc, trapFocus, addDays, isDateStr, localDateStr, mondayOf, toast as sharedToast } from './util.js';
 import { iconSvg } from './icons.js';
+import { pushOverlay, removeOverlay } from './overlayStack.js';
 
 function renderIcon(icon, size = 16) {
   if (!icon) return '';
@@ -535,7 +536,7 @@ export function renderScanProgressStatus(el, {
 }
 
 /* ---- Modal (programmatic) ---- */
-export function openModal(innerHtml, { size = '', flush = false, staticBackdrop = false, closeOnEscape = !staticBackdrop, boxClass = '' } = {}) {
+export function openModal(innerHtml, { size = '', flush = false, staticBackdrop = false, closeOnEscape = !staticBackdrop, allowBackClose = true, boxClass = '' } = {}) {
   const sizeClass = size === 'xl' ? 'tm-modal-xl' : (size === 'lg' ? 'tm-modal-lg' : '');
   const flushClass = flush ? 'tm-modal-flush' : '';
   const extraClass = boxClass ? ` ${boxClass}` : '';
@@ -555,6 +556,7 @@ export function openModal(innerHtml, { size = '', flush = false, staticBackdrop 
   document.body.appendChild(el);
   const releaseTrap = trapFocus(box);
   let closed = false;
+  let overlayId = '';
   const onKey = e => {
     if (e.key === 'Escape' && closeOnEscape) {
       const modals = document.querySelectorAll('.modal-backdrop, .tm-modal-backdrop');
@@ -564,24 +566,30 @@ export function openModal(innerHtml, { size = '', flush = false, staticBackdrop 
       close();
     }
   };
-  const close = () => {
+  const close = (opts = {}) => {
     if (closed) return;
     closed = true;
+    const isPlainOpts = Boolean(opts && typeof opts === 'object' && !('preventDefault' in opts) && !('target' in opts));
+    removeOverlay(overlayId, {
+      fromPopState: isPlainOpts ? Boolean(opts.fromPopState) : false,
+      skipHistoryBack: isPlainOpts ? Boolean(opts.skipHistoryBack) : false
+    });
     releaseTrap();
     document.removeEventListener('keydown', onKey);
     el.remove();
     if (trigger?.isConnected) trigger.focus();
   };
+  overlayId = pushOverlay({ close, allowBackClose });
   document.addEventListener('keydown', onKey);
   if (!staticBackdrop) {
     el.addEventListener('mousedown', e => { if (e.target === el) close(); });
   }
-  el.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
+  el.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => close()));
   return { el, close, box: el.firstElementChild };
 }
 
 /* ---- Bottom Sheet ---- */
-export function openBottomSheet(innerHtml) {
+export function openBottomSheet(innerHtml, { allowBackClose = true } = {}) {
   const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const el = document.createElement('div');
   el.className = 'tm-sheet-backdrop';
@@ -599,15 +607,21 @@ export function openBottomSheet(innerHtml) {
   requestAnimationFrame(() => el.classList.add('is-open'));
   const releaseTrap = trapFocus(panel);
   let closed = false;
+  let overlayId = '';
   const onKey = e => {
     if (e.key === 'Escape') {
       e.preventDefault();
       close();
     }
   };
-  const close = () => {
+  const close = (opts = {}) => {
     if (closed) return;
     closed = true;
+    const isPlainOpts = Boolean(opts && typeof opts === 'object' && !('preventDefault' in opts) && !('target' in opts));
+    removeOverlay(overlayId, {
+      fromPopState: isPlainOpts ? Boolean(opts.fromPopState) : false,
+      skipHistoryBack: isPlainOpts ? Boolean(opts.skipHistoryBack) : false
+    });
     releaseTrap();
     document.removeEventListener('keydown', onKey);
     el.classList.remove('is-open');
@@ -616,9 +630,10 @@ export function openBottomSheet(innerHtml) {
       if (trigger?.isConnected) trigger.focus();
     }, 220);
   };
+  overlayId = pushOverlay({ close, allowBackClose });
   document.addEventListener('keydown', onKey);
   el.addEventListener('mousedown', e => { if (e.target === el) close(); });
-  el.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
+  el.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => close()));
   return { el, close, panel };
 }
 

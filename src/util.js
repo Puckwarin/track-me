@@ -1,4 +1,5 @@
 import { getAuthEpoch, isAuthEpochCurrent, registerAccountResetHook, state } from './state.js';
+import { pushOverlay, removeOverlay } from './overlayStack.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -240,7 +241,7 @@ function closeSessionModals() {
 
 registerAccountResetHook(closeSessionModals);
 
-export function openModal(innerHtml, { wide = false, size = '', flush = false, staticBackdrop = false, closeOnEscape = !staticBackdrop, onClose = null, boxClass = '' } = {}) {
+export function openModal(innerHtml, { wide = false, size = '', flush = false, staticBackdrop = false, closeOnEscape = !staticBackdrop, allowBackClose = true, onClose = null, boxClass = '' } = {}) {
   const sessionUid = state.uid;
   const sessionEpoch = getAuthEpoch();
   const widthClass = size === 'xl' ? 'max-w-5xl' : (size === 'lg' || wide ? 'max-w-2xl' : 'max-w-lg');
@@ -262,6 +263,7 @@ export function openModal(innerHtml, { wide = false, size = '', flush = false, s
   document.body.appendChild(el);
   const releaseTrap = trapFocus(box);
   let closed = false;
+  let overlayId = '';
   const onKey = e => {
     if (e.key === 'Escape' && closeOnEscape) {
       const modals = document.querySelectorAll('.modal-backdrop, .tm-modal-backdrop');
@@ -271,10 +273,15 @@ export function openModal(innerHtml, { wide = false, size = '', flush = false, s
       close();
     }
   };
-  const close = (restoreFocus = true) => {
+  const close = (arg = true) => {
     if (closed) return;
     closed = true;
+    const isPlainOpts = Boolean(arg && typeof arg === 'object' && !('preventDefault' in arg) && !('target' in arg));
+    const restoreFocus = arg === false ? false : (isPlainOpts && arg.restoreFocus === false ? false : true);
+    const fromPopState = isPlainOpts ? Boolean(arg.fromPopState) : false;
+    const skipHistoryBack = isPlainOpts ? Boolean(arg.skipHistoryBack) : (arg === false);
     openModals.delete(close);
+    removeOverlay(overlayId, { fromPopState, skipHistoryBack });
     releaseTrap();
     document.removeEventListener('keydown', onKey);
     el.remove();
@@ -283,6 +290,10 @@ export function openModal(innerHtml, { wide = false, size = '', flush = false, s
     }
     if (restoreFocus && trigger?.isConnected) trigger.focus();
   };
+  overlayId = pushOverlay({
+    close: opts => close({ ...opts, restoreFocus: true }),
+    allowBackClose
+  });
   openModals.add(close);
   const blockStaleInteraction = event => {
     if (!isAuthEpochCurrent(sessionEpoch, sessionUid) || closed) {
@@ -298,7 +309,7 @@ export function openModal(innerHtml, { wide = false, size = '', flush = false, s
   if (!staticBackdrop) {
     el.addEventListener('mousedown', e => { if (e.target === el) close(); });
   }
-  $$('[data-close]', el).forEach(b => b.addEventListener('click', close));
+  $$('[data-close]', el).forEach(b => b.addEventListener('click', () => close()));
   return {
     el,
     close,

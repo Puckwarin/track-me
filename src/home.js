@@ -667,13 +667,16 @@ export function buildHomeDayCategoryMarks(info, dateStr = '', periodRecords = st
 function entryDotClass(item) {
   if (item?.done) return 'is-done is-solid';
   if (item?.col === 'period') return 'is-period is-solid';
-  if (item?.source === 'reminder') return 'is-reminder is-dashed';
-  if (item?.source === 'workout') return 'is-workout is-dashed';
-  return 'is-task is-dashed';
+  if (item?.source === 'reminder') return 'is-reminder is-pending-ring';
+  if (item?.source === 'workout') return 'is-workout is-pending-ring';
+  return 'is-task is-pending-ring';
 }
 
 function renderHomeCalendarLegend() {
   return `<div class="hx-cal-legend" aria-label="คำอธิบายสัญลักษณ์ปฏิทิน">
+    <span class="hx-cal-legend-item"><span class="hx-cal-dot is-neutral is-pending-ring" aria-hidden="true"></span>ยังค้าง</span>
+    <span class="hx-cal-legend-item"><span class="hx-cal-dot is-neutral is-solid" aria-hidden="true"></span>เสร็จแล้ว</span>
+    <span class="hx-cal-legend-sep" aria-hidden="true"></span>
     <span class="hx-cal-legend-item"><span class="hx-cal-legend-corner" aria-hidden="true"><span class="hx-cal-corner-dot is-solid"></span></span>แจ้งเตือน</span>
     <span class="hx-cal-legend-item"><span class="hx-cal-dot is-task is-solid" aria-hidden="true"></span>งาน</span>
     <span class="hx-cal-legend-item"><span class="hx-cal-dot is-workout is-solid" aria-hidden="true"></span>ออกกำลัง</span>
@@ -684,8 +687,8 @@ function renderHomeCalendarLegend() {
 function renderHomeDayDots(info, dateStr = '') {
   const { taskState, workoutState, hasPeriod } = buildHomeDayCategoryMarks(info, dateStr);
   const dots = [];
-  if (taskState) dots.push(`<span class="hx-cal-dot is-task ${taskState === 'pending' ? 'is-dashed' : 'is-solid'}" aria-hidden="true"></span>`);
-  if (workoutState) dots.push(`<span class="hx-cal-dot is-workout ${workoutState === 'pending' ? 'is-dashed' : 'is-solid'}" aria-hidden="true"></span>`);
+  if (taskState) dots.push(`<span class="hx-cal-dot is-task ${taskState === 'pending' ? 'is-pending-ring' : 'is-solid'}" aria-hidden="true"></span>`);
+  if (workoutState) dots.push(`<span class="hx-cal-dot is-workout ${workoutState === 'pending' ? 'is-pending-ring' : 'is-solid'}" aria-hidden="true"></span>`);
   if (hasPeriod) dots.push('<span class="hx-cal-dot is-period is-solid" aria-hidden="true"></span>');
   if (!dots.length) return '<span class="hx-cal-dots" aria-hidden="true"><span class="hx-cal-dot"></span></span>';
   return `<span class="hx-cal-dots" aria-hidden="true">${dots.join('')}</span>`;
@@ -808,7 +811,7 @@ export function openHomeCalendarModal(initialDate = selectedHomeDate) {
         if (catMarks.hasPeriod) descParts.push('ประจำเดือน');
         if (day.info.completed.length) descParts.push(`เสร็จ ${day.info.completed.length}`);
         return `<button type="button" class="${cls}" data-home-mcal-day="${day.date}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="${esc(parseIsoDay(day.date).toLocaleDateString('th-TH', { day: 'numeric', month: 'long' }))}${descParts.length ? ` (${esc(descParts.join(', '))})` : ''}">
-          ${catMarks.reminderState ? `<span class="hx-cal-corner-dot ${catMarks.reminderState === 'pending' ? 'is-dashed' : 'is-solid'}" aria-hidden="true"></span>` : ''}
+          ${catMarks.reminderState ? `<span class="hx-cal-corner-dot ${catMarks.reminderState === 'pending' ? 'is-pending-ring' : 'is-solid'}" aria-hidden="true"></span>` : ''}
           <span class="hx-mcal-num">${day.dayNum}</span>
           ${renderHomeDayDots(day.info, day.date)}
         </button>`;
@@ -921,7 +924,7 @@ export function renderHomeDayOverview() {
       aria-pressed="${isActive ? 'true' : 'false'}"
       aria-label="${esc(day.dowLabel)} ${day.dayNum} ${esc(day.monthShort)}${ariaParts.length ? ` (${esc(ariaParts.join(', '))})` : ''}"
     >
-      ${catMarks.reminderState ? `<span class="hx-cal-corner-dot ${catMarks.reminderState === 'pending' ? 'is-dashed' : 'is-solid'}" aria-hidden="true"></span>` : ''}
+      ${catMarks.reminderState ? `<span class="hx-cal-corner-dot ${catMarks.reminderState === 'pending' ? 'is-pending-ring' : 'is-solid'}" aria-hidden="true"></span>` : ''}
       <span class="tm-day-dow">${esc(day.dowLabel)}</span>
       <span class="tm-day-num tabular-nums">${day.dayNum}</span>
       ${renderHomeDayDots(info, day.date)}
@@ -968,13 +971,15 @@ export function renderHomeDayOverview() {
         </div>
         <div class="hx-cal-nav">
           ${selectedHomeDate !== today ? `<button type="button" class="hx-cal-today" data-home-cal-today>วันนี้</button>` : ''}
-          <button type="button" class="hx-cal-arrow" data-home-cal-shift="-7" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 15 })}</button>
-          <button type="button" class="hx-cal-arrow" data-home-cal-shift="7" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 15 })}</button>
           <button type="button" id="home-day-cal-btn" data-home-cal-open="1" class="hx-cal-btn" aria-label="ดูปฏิทินภาพรวมรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
           <button type="button" id="home-day-add-btn" data-home-task-add="${esc(selectedHomeDate)}" class="hx-cal-add bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })}<span>เพิ่มงาน</span></button>
         </div>
       </div>
-      <div class="tm-week-strip hx-cal-strip" role="group" aria-label="ปฏิทินรายวัน">${dayPillsHtml}</div>
+      <div class="hx-cal-strip-row">
+        <button type="button" class="hx-cal-arrow hx-cal-strip-arrow" data-home-cal-shift="-7" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 16 })}</button>
+        <div class="tm-week-strip hx-cal-strip" role="group" aria-label="ปฏิทินรายวัน">${dayPillsHtml}</div>
+        <button type="button" class="hx-cal-arrow hx-cal-strip-arrow" data-home-cal-shift="7" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 16 })}</button>
+      </div>
       ${renderHomeCalendarLegend()}
       <div id="home-day-tasks" class="hx-day-tasks">
         ${pendingHtml}${completedHtml}${emptyHtml}

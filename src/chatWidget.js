@@ -8,6 +8,7 @@ const recordRepository = createRecordRepository(firestoreRecordStore);
 import { CHAT_ROLES, LOCAL_ROLE, LOCAL_HELP_TEXT, getAnyChatRole } from './services/chatRoles.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
+import { pushOverlay, removeOverlay } from './overlayStack.js';
 
 const STORAGE_KEYS = {
   history: 'trackme_ai_chat_history',
@@ -24,6 +25,7 @@ let activeRequestController = null;
 let goToFn = () => {};
 let drawerTrigger = null;
 let releaseDrawerTrap = () => {};
+let drawerOverlayId = '';
 let activeChatUid = state.uid || null;
 let activeRoleId = loadStoredString(STORAGE_KEYS.role, 'general');
 let customInstruction = loadStoredString(STORAGE_KEYS.customRole, '');
@@ -575,13 +577,21 @@ function attachReceiptSyncWatcher(receipt, action = null, uid = state.uid, epoch
   });
 }
 
-function setOpen(next) {
-  isOpen = next;
-  if (!next) activeRequestController?.abort();
+function setOpen(next, { fromPopState = false, skipHistoryBack = false } = {}) {
+  const wasOpen = isOpen;
+  isOpen = Boolean(next);
+  if (!isOpen) activeRequestController?.abort();
   const drawer = $('#ai-chat-drawer');
   const fab = $('#ai-chat-fab');
-  if (!drawer || !fab) return;
-  if (isOpen) {
+  if (!drawer || !fab) {
+    if (!isOpen && drawerOverlayId) {
+      const id = drawerOverlayId;
+      drawerOverlayId = '';
+      removeOverlay(id, { fromPopState, skipHistoryBack });
+    }
+    return;
+  }
+  if (isOpen && !wasOpen) {
     const active = document.activeElement;
     drawerTrigger = active instanceof HTMLElement && active !== document.body && active !== document.documentElement
       ? active
@@ -593,6 +603,12 @@ function setOpen(next) {
   releaseDrawerTrap();
   releaseDrawerTrap = () => {};
   if (isOpen) {
+    if (!wasOpen) {
+      drawerOverlayId = pushOverlay({
+        id: 'ai-chat-drawer',
+        close: opts => setOpen(false, opts)
+      });
+    }
     renderKeyBanner();
     renderRolesBar();
     renderMessages();
@@ -604,6 +620,11 @@ function setOpen(next) {
       drawer.focus({ preventScroll: true });
     }
   } else {
+    if (drawerOverlayId) {
+      const id = drawerOverlayId;
+      drawerOverlayId = '';
+      removeOverlay(id, { fromPopState, skipHistoryBack });
+    }
     const restoreTarget = drawerTrigger?.isConnected ? drawerTrigger : fab;
     if (restoreTarget?.isConnected) {
       if ('disabled' in restoreTarget) restoreTarget.disabled = false;

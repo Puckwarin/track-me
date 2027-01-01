@@ -148,7 +148,7 @@ export function findLinkedItem(ruleOrQuery, existingItems = []) {
 }
 
 // วันที่ตามปฏิทินของรอบถัดไป: เดือนที่สั้นกว่าใช้วันสิ้นเดือน แต่ยังจำวันที่ตั้งต้นไว้
-function nextDayOfMonth(fromYmd, day, months, inclusive) {
+export function nextDayOfMonth(fromYmd, day, months, inclusive) {
   const inMonth = offset => {
     const first = addMonthsSafe(`${fromYmd.slice(0, 8)}01`, offset);
     const [y, m] = first.split('-').map(Number);
@@ -534,8 +534,8 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
             repeatMonths: n,
             dayOfMonth: chosen.d,
             summary: n === 1
-              ? `ทุกเดือน วันที่ ${chosen.d} (พบหลายวัน: ${rawDays.join(', ')})`
-              : `ทุก ${n} เดือน วันที่ ${chosen.d} (พบหลายวัน: ${rawDays.join(', ')})`
+              ? `ทุกเดือน วันที่ ${chosen.d}`
+              : `ทุก ${n} เดือน วันที่ ${chosen.d}`
           };
           warnings.push({
             code: 'multi_day_of_month',

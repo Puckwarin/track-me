@@ -96,10 +96,15 @@ export function buildDonutRing({
   }).join('');
 
   const ringClass = `hx-ring${segments.length > 1 ? ' hx-ring--multi' : ''}`;
+  const outerAttrs = interactive
+    ? `role="group" aria-label="${esc(ariaLabel)}"`
+    : `role="img" aria-label="${esc(ariaLabel)}"`;
+  const svgAria = interactive ? '' : ' aria-hidden="true"';
+  const trackAria = interactive ? ' aria-hidden="true"' : '';
   return `
-  <div class="${ringClass}" role="img" aria-label="${esc(ariaLabel)}">
-    <svg viewBox="0 0 120 120" aria-hidden="true">
-      <circle class="hx-ring-track" cx="60" cy="60" r="${R}" />
+  <div class="${ringClass}" ${outerAttrs}>
+    <svg viewBox="0 0 120 120"${svgAria}>
+      <circle class="hx-ring-track" cx="60" cy="60" r="${R}"${trackAria} />
       ${bars}
       ${hitTargets.join('')}
     </svg>

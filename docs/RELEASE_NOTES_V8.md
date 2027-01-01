@@ -1,9 +1,47 @@
-# Release Notes — Track Me v8.4.0 (Smart Reminder Accuracy, Cross-Device UI Sync & Reliability)
+# Release Notes — Track Me v8.4.1 (UX, UI & Accessibility Polish)
 
-- **รุ่นฐาน:** `v8.3.0`
-- **สถานะ:** **ยังไม่ push, merge หรือ deploy** (ไม่เปลี่ยน Firestore Rules, Composite Indexes หรือ Production Data)
+- **รุ่นฐาน:** `v8.4.0`
+- **สถานะ:** **ยังไม่ commit, push, merge หรือ deploy** (ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data)
 
 ---
+
+## V8.4.1 Summary
+
+### WP1 — Navigation & Popup Lifecycle
+- เพิ่ม LIFO `src/overlayStack.js` เชื่อมกับ Modal (`src/util.js`, `src/ui.js`), Bottom Sheet (`src/ui.js`), เมนู `+` (`#quick-sheet`), เมนูเพิ่มเติม (`#more-sheet`) และลิ้นชักแชท (`#ai-chat-drawer`) ให้ปุ่ม Back ปิด Popup บนสุดก่อนเปลี่ยนหน้า
+- ปิด Overlay อัตโนมัติเมื่อนำทางใน `showTab()` และใช้ `replaceState` เมื่อนำทางออกจาก Sheet เพื่อกันประวัติค้างและ race condition
+
+### WP2 — Calendar, Multi-day Reminders & Thai Copy
+- เปลี่ยนจุดสถานะยังค้างในปฏิทินหน้าหลักจากเส้นประเป็นวงแหวนกลวงขอบทึบ (`○`) คู่จุดทึบ (`●`) พร้อมคำอธิบาย `○ ยังค้าง` / `● เสร็จแล้ว`
+- ย้ายปุ่มลูกศรเลื่อนสัปดาห์ (`data-home-cal-shift`) ไปประกบซ้าย–ขวาของแถบวัน `.hx-cal-strip`
+- ตัดข้อความ `(พบหลายวัน: ...)` ซ้ำใน `rule.summary` และเพิ่มปุ่มสร้างหลายรายการในคลิกเดียวใน `#rm-preview` (`recordRepository.mutateMany()` + `remindSubmitLock`)
+- ปรับข้อความ UI `"วีค"` เป็น `"สัปดาห์"` ใน `src/reminders.js` และ `src/periodStats.js` (คง alias ในตัวแปลภาษา)
+
+### WP3 — Responsive, Landscape & Touch Targets
+- ชื่อเทมเพลตออกกำลังกาย (`data-tuse`) ตัดบรรทัดได้ครบไม่ถูกตัดด้วย `…` บนจอ 320px
+- เพิ่ม `@media (orientation: landscape) and (max-height: 500px)` ปรับ header, demo/preview banner, bottom nav และ sheet panel ให้กระชับในแนวนอนมือถือ
+- ขยาย touch target เป็นอย่างน้อย `44×44px` ในปุ่มซ่อนวอร์มอัพสั้น, `.ov-cat-reset-btn`, `.fin-drill-back-btn` และปุ่มสลับของ Health Snapshot บนมือถือ
+
+### WP4 — Accessibility & Contrast
+- ลบ `aria-pressed` ที่ไม่ถูกต้องออกจาก `role="tab"` ใน `src/dashboard.js` และ `src/reports.js`
+- ปรับ `buildDonutRing()` (`src/donutChart.js`) เมื่อ `interactive: true` ไม่ให้ focusable element ซ้อนใน `role="img"` หรือ `aria-hidden="true"`
+- แก้ Health Snapshot SVG (`src/healthSnapshot.js`, `src/healthSnapshot.test.js`): เปลี่ยน `<svg>` จาก `role="img"` เป็น `role="group"` เมื่อมี interactive hitboxes, ครอบเลเยอร์ตกแต่งด้วย `<g aria-hidden="true">`, ใส่ `aria-hidden="true"` ให้ `.hs-guide` และอัปเดต `src/healthSnapshot.test.js` ให้ตรวจพฤติกรรมที่ถูกต้อง
+- ปรับ `.preview-badge` เป็น `var(--color-brand-fill-hover, #216CA6)` คู่ตัวอักษรขาว (`5.58:1`, ผ่าน WCAG 2.2 AA `>= 4.5:1`)
+
+### ผลตรวจรับ Final Acceptance (Chromium 155 + `axe-core`)
+- **Back Button & Overlay Lifecycle:** ผ่าน **7/7 กรณี** (เปิด `+` → Back, เปิด Add Task → Back, Popup ซ้อน → Back 2 ครั้ง, ปิดด้วย `×` → Back, เปลี่ยนหน้าขณะ Popup เปิด, Forward หลังปิดด้วย Back และ Forward หลังปิดด้วย `×` + Back) โดย `console error = 0`
+- **Responsive & ภาพหน้าจอจริง:** `320×568`, `390×844`, `768×1024`, `844×390` (landscape) — `overflowX: false` ทุกขนาด; Health Snapshot SVG และ Donut Ring **0 violations** จาก `axe-core`
+
+### ข้อจำกัดและ Follow-up ที่ยังค้าง
+- `src/firestoreRules.test.js` และ `src/persistenceIntegration.test.js` ต้องรันบน CI หรือเครื่องที่มี Java 21 และยังไม่ได้ทดสอบด้วย screen reader จริง
+- **ผล `axe-core` เดิมนอกขอบเขต V8.4.1 (Follow-up):**
+  - กราฟอื่นที่ยังใช้ `role="img"` + `tabindex="0" role="button"` (`nested-interactive`): `src/overviewCharts.js`, `src/body.js`, `src/chartPrimitives.js`, `src/financeReports.js`, `src/financeDashboard.js`
+  - Contrast: `#FFFFFF` บน `--color-brand-fill: #287DBF` (`4.39:1` — คง token เดิมไว้เพราะชุดทดสอบเดิมบังคับ), `.is-done .hx-task-time` (`3.92:1`), `.text-rose-600` (`4.27:1`)
+  - อื่น ๆ: `.tm-drag-handle` ในหน้า Food (`aria-prohibited-attr`), `.tm-donut-legend-item` (`aria-allowed-role`), `label-content-name-mismatch` และ `page-has-heading-one`
+
+---
+
+## ประวัติรุ่นก่อนหน้า (v8.4.0)
 
 ## V8.4.0 Summary
 

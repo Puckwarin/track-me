@@ -2974,7 +2974,7 @@ function renderSections() {
       </div>
     </div>`;
   }).join('');
-  const routineToggleHtml = `<div class="flex justify-end"><button type="button" data-toggle-short-routines class="text-[11px] text-slate-500 hover:text-brand-dark underline py-1">${hideShortRoutines ? 'แสดงปุ่มชุดวอร์มอัพ/คูลดาวน์สั้นอีกครั้ง' : 'ซ่อนปุ่มชุดวอร์มอัพ/คูลดาวน์สั้น'}</button></div>`;
+  const routineToggleHtml = `<div class="flex justify-end"><button type="button" data-toggle-short-routines class="text-[11px] text-slate-500 hover:text-brand-dark underline min-h-[44px] min-w-[44px] inline-flex items-center px-2">${hideShortRoutines ? 'แสดงปุ่มชุดวอร์มอัพ/คูลดาวน์สั้นอีกครั้ง' : 'ซ่อนปุ่มชุดวอร์มอัพ/คูลดาวน์สั้น'}</button></div>`;
   $('#w-sections', root).innerHTML = sectionsHtml + routineToggleHtml;
 }
 
@@ -3436,7 +3436,7 @@ export function render() {
           <button type="button" data-tdel="${esc(t.id)}" class="tm-swipe-action-btn is-del" aria-label="ลบ ${esc(t.name)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
         </div>
         <div class="tm-swipe-card !flex-row justify-between items-center gap-2 text-sm !px-3 !py-2">
-          <button type="button" data-tuse="${esc(t.id)}" class="text-left text-slate-700 hover:text-brand-dark truncate min-w-0 flex-1 min-h-[44px]">${esc(t.name)} <span class="text-xs text-slate-500">(${esc(formatWorkoutTypeLabel(t.type))}${t.muscleGroup ? ' · ' + esc(t.muscleGroup) : ''})</span></button>
+          <button type="button" data-tuse="${esc(t.id)}" class="text-left text-slate-700 hover:text-brand-dark break-words whitespace-normal leading-snug py-1 min-w-0 flex-1 min-h-[44px]">${esc(t.name)} <span class="text-xs text-slate-500 whitespace-nowrap">(${esc(formatWorkoutTypeLabel(t.type))}${t.muscleGroup ? ' · ' + esc(t.muscleGroup) : ''})</span></button>
           <div class="flex items-center gap-2 shrink-0 text-xs">
             <button type="button" data-tstart="${esc(t.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่ม</button>
             <div class="tm-row-actions">

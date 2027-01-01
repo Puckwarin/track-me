@@ -419,7 +419,7 @@ export function renderHealthSnapshotChartSvg(model, {
     const cx = cxNum.toFixed(1);
 
     return `<g>
-      <line class="hs-guide" data-chart-idx="${i}" x1="${cx}" x2="${cx}" y1="${padT}" y2="${zeroY}" stroke="${palette.brand}" stroke-width="1" stroke-dasharray="2 2"/>
+      <line class="hs-guide" data-chart-idx="${i}" x1="${cx}" x2="${cx}" y1="${padT}" y2="${zeroY}" stroke="${palette.brand}" stroke-width="1" stroke-dasharray="2 2" aria-hidden="true"/>
       <rect x="${hx}" y="${padT}" width="${hw}" height="${plotH}" fill="transparent" tabindex="0" role="button" data-chart-idx="${i}" data-chart-tip="${esc(tipText)}" data-chart-sub="${esc(p.fullDate)}" data-chart-rows="${esc(JSON.stringify(tipRows))}" data-chart-color="${esc(tipColor)}" aria-label="${esc(tipText)}"><title>${esc(tipText)}</title></rect>
     </g>`;
   }).join('');
@@ -430,13 +430,17 @@ export function renderHealthSnapshotChartSvg(model, {
     showSteps ? 'ก้าวเดิน' : ''
   ].filter(Boolean).join(' ');
   const modeLabel = mode === 'line' ? 'กราฟเส้น' : (mode === 'bar' ? 'กราฟแท่ง' : 'กราฟผสม');
+  const svgRole = activeIndices.length > 0 ? 'group' : 'img';
+  const decorativeOpen = activeIndices.length > 0 ? '<g aria-hidden="true">' : '<g>';
 
-  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto hs-svg hs-svg--${mode}" data-hs-chart-mode="${mode}" role="img" aria-label="${esc(`กราฟภาพรวมสุขภาพ ${model.days} วัน (${modeLabel}): ${activeNames}`)}">
-    ${gridHtml}
-    ${seriesHtml}
-    ${leftAxisHtml}
-    ${rightAxisHtml}
-    ${xLabelsHtml}
+  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto hs-svg hs-svg--${mode}" data-hs-chart-mode="${mode}" role="${svgRole}" aria-label="${esc(`กราฟภาพรวมสุขภาพ ${model.days} วัน (${modeLabel}): ${activeNames}`)}">
+    ${decorativeOpen}
+      ${gridHtml}
+      ${seriesHtml}
+      ${leftAxisHtml}
+      ${rightAxisHtml}
+      ${xLabelsHtml}
+    </g>
     ${guidesAndHitsHtml}
   </svg>`;
 }

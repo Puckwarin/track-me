@@ -3,7 +3,37 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
-## [v8.4.0] - 2026-12-31 (Smart Reminder Accuracy, Cross-Device UI Sync & Reliability — ยังไม่ push/merge/deploy)
+## [v8.4.1] - 2026-12-31 (UX, UI & Accessibility Polish — ยังไม่ commit/push/merge/deploy)
+
+ต่อยอดจาก **`v8.4.0`** โดย **ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data** และซิงค์เลขเวอร์ชันเป็น **`8.4.1`**
+
+### WP1 — Navigation & Popup Lifecycle (`src/overlayStack.js`, `src/util.js`, `src/ui.js`, `src/app.js`, `src/chatWidget.js`)
+- **Back Button ปิด Popup ก่อนเปลี่ยนหน้า:** เพิ่มโมดูล LIFO `src/overlayStack.js` เชื่อมต่อกับ `openModal()` (`src/util.js`, `src/ui.js`), `openBottomSheet()` (`src/ui.js`), เมนูบันทึกด่วน (`#quick-sheet`), เมนูเพิ่มเติม (`#more-sheet`) และลิ้นชักแชท (`#ai-chat-drawer`) ให้ปุ่ม Back ของ Browser/Android ปิด Overlay บนสุดทีละชั้นก่อนเปลี่ยนแท็บ
+- **Lifecycle สะอาดไม่ค้าง:** ปิด Overlay ที่เปิดอยู่เมื่อมีการเรียก `showTab()` เพื่อเปลี่ยนหน้า, ใช้ `skipHistoryBack` + `replaceState` ตอนนำทางออกจาก Sheet เพื่อกัน orphan history และกัน race condition จาก `history.back()`, และยกเลิก hide timer เมื่อเปิดซ้ำอย่างรวดเร็ว
+
+### WP2 — Calendar, Multi-day Reminders & Thai Copy (`src/home.js`, `src/home.css`, `src/reminderParser.js`, `src/remindLog.js`, `src/reminders.js`, `src/periodStats.js`)
+- **สัญลักษณ์ปฏิทินหน้าหลัก:** เปลี่ยนจุดสถานะ "ยังค้าง" จากวงกลมเส้นประ (`.is-dashed`) เป็นวงแหวนกลวงขอบทึบ (`.is-pending-ring`, `○`) เทียบกับจุดทึบ (`.is-solid`, `●`) เพื่อไม่ให้สับสนกับ loading indicator พร้อมเพิ่มคำอธิบาย `○ ยังค้าง` / `● เสร็จแล้ว` คู่กับ 4 หมวดสี
+- **สร้างแจ้งเตือนหลายวันต่อเดือนในคลิกเดียว:** ตัดข้อความ `(พบหลายวัน: ...)` ที่ซ้ำออกจาก `rule.summary` ใน `src/reminderParser.js` และเพิ่มปุ่ม `สร้าง N รายการ (วันที่ ...)` ใน `#rm-preview` (`src/remindLog.js`) ที่สร้างเอกสารแยกตามวันผ่าน `recordRepository.mutateMany()` ภายใต้ `remindSubmitLock` พร้อมแสดง error จริงเมื่อล้มเหลว
+- **ภาษาไทยและหัวปฏิทิน:** เปลี่ยนคำแสดงผล `1 วีค` / `2 วีค` ใน `src/reminders.js` และ `src/periodStats.js` เป็น `1 สัปดาห์` / `2 สัปดาห์` (คง regex alias ในตัวแปลภาษาเดิมไว้); ย้ายปุ่มลูกศร `←` / `→` (`data-home-cal-shift`) ไปประกบซ้าย–ขวาของแถบวัน `.hx-cal-strip` (`.hx-cal-strip-row`)
+
+### WP3 — Responsive, Landscape & Touch Targets (`src/workout.js`, `src/style.css`, `src/home.css`)
+- **ชื่อเทมเพลตออกกำลังกายไม่ถูกตัด:** เปลี่ยนปุ่ม `data-tuse` ใน `src/workout.js` จาก `truncate` เป็น `break-words whitespace-normal leading-snug` เพื่ออ่านครบทุกคำบนจอ 320px
+- **Landscape Mobile Layout:** เพิ่ม `@media (orientation: landscape) and (max-height: 500px)` ใน `src/style.css` ปรับความสูงแถบหัวหน้าจอ, `#demo-banner`, `.preview-banner`, `#bottom-nav` และ `.sheet-panel` ให้กระชับในแนวนอนโดยไม่กระทบแนวตั้ง
+- **Touch Targets >= 44×44px:** ขยายปุ่มสลับซ่อน/แสดงชุดวอร์มอัพสั้น (`data-toggle-short-routines`), `.ov-cat-reset-btn` (ปุ่มช่วงเวลา 30/90/180 วัน/ปีนี้ใน Reports), `.fin-drill-back-btn`, และปุ่มสลับซีรีส์/ช่วงเวลาของ Health Snapshot บนมือถือ (`.hs-series-btn`, `.hs-mode-seg .tm-seg-btn`, `.hs-range-seg .tm-seg-btn`)
+
+### WP4 — Accessibility & Contrast (`src/dashboard.js`, `src/reports.js`, `src/donutChart.js`, `src/healthSnapshot.js`, `src/healthSnapshot.test.js`, `src/style.css`)
+- **แก้ ARIA ไม่ถูกต้อง:** ลบ `aria-pressed` ออกจากปุ่ม `role="tab"` ใน `src/dashboard.js` (ทั้ง markup และ `syncScopeUI()`) และ `src/reports.js`
+- **แก้วงแหวนแคลอรีแบบโต้ตอบ:** ใน `src/donutChart.js` เมื่อ `interactive === true` เปลี่ยน container นอกเป็น `role="group"`, ถอด `aria-hidden="true"` จาก `<svg>` และใส่ `aria-hidden="true"` เฉพาะวง `.hx-ring-track` ที่ตกแต่ง เพื่อไม่ให้ focusable `<circle role="button">` ซ้อนใน `aria-hidden` หรือ `role="img"`
+- **แก้ Health Snapshot SVG Accessibility (`src/healthSnapshot.js`, `src/healthSnapshot.test.js`):** เปลี่ยน `<svg>` จาก `role="img"` เป็น `role="group"` เมื่อมี interactive hitboxes (`activeIndices.length > 0`), ครอบเลเยอร์ตกแต่ง (`gridHtml`, `seriesHtml`, `leftAxisHtml`, `rightAxisHtml`, `xLabelsHtml`) ด้วย `<g aria-hidden="true">`, ใส่ `aria-hidden="true"` ให้ `.hs-guide`, และอัปเดต `src/healthSnapshot.test.js` ให้ตรวจสอบ `role="group"`, `not.toContain('role="img"')`, `<g aria-hidden="true">` และ `tabindex="0" role="button"`
+- **ปรับ Contrast ป้าย `.preview-badge`:** เปลี่ยนพื้นหลังและขอบเป็น `var(--color-brand-fill-hover, #216CA6)` คู่ตัวอักษรขาว `#FFFFFF` (Contrast `5.58:1` ผ่าน WCAG 2.2 AA `>= 4.5:1`) โดยคง token `--color-brand-fill: #287DBF` เดิมไว้ตามข้อกำหนดชุดทดสอบ A3
+
+### ผลตรวจรับ Final Acceptance (Chromium จริง + `axe-core`)
+- **Back Button & Overlay Lifecycle (7/7 ผ่าน):** ทดสอบจริงใน Chromium 155 (Preview Mode, console errors = 0) ครบทั้งเปิด `+` → Back, เปิด Add Task → Back, เปิด Popup ซ้อน → Back 2 ครั้ง, ปิด Popup ด้วย `×` → Back, เปลี่ยนหน้าขณะ Popup เปิดอยู่, Forward หลังปิดด้วย Back และ Forward หลังปิดด้วย `×` + Back ไม่พบ Popup ค้างหรือ orphan history
+- **Responsive & ภาพจริง (0 horizontal overflow):** ตรวจจอ `320×568`, `390×844`, `768×1024` และ `844×390` (landscape) — `overflowX: false` ทุกขนาด, Health Snapshot SVG (`role="group"`, `hitCount: 6`, `hitInsideAriaHidden: 0`) และ Donut Ring (`role="group"`, `buttonCount: 3`, `buttonInsideAriaHidden: 0`) ไม่พบ violation จาก `axe-core`
+- **ประเด็น `axe-core` เดิมที่ยังค้าง (นอกขอบเขต V8.4.1 / รายงานเป็น Follow-up):** รูปแบบ `role="img"` + `tabindex="0" role="button"` ในไฟล์กราฟอื่น (`src/overviewCharts.js`, `src/body.js`, `src/chartPrimitives.js`, `src/financeReports.js`, `src/financeDashboard.js`), Contrast `#FFFFFF` บน `--color-brand-fill: #287DBF` (`4.39:1`) / `.is-done .hx-task-time` (`3.92:1`) / `.text-rose-600` (`4.27:1`), `.tm-drag-handle` ในหน้า Food (`aria-prohibited-attr`), `.tm-donut-legend-item` (`aria-allowed-role`), `label-content-name-mismatch` และ `page-has-heading-one` (และยังไม่ได้ทดสอบ screen reader จริง / Firestore Emulator ต้องใช้ Java 21)
+
+---
+## [v8.4.0] - 2026-12-31 (Smart Reminder Accuracy, Cross-Device UI Sync & Reliability — บันทึกฐานก่อน V8.4.1 / ยังไม่ push/merge/deploy)
 
 ต่อยอดจาก **`v8.3.0`** โดย **ไม่เปลี่ยน Firestore Rules, Composite Indexes หรือ Production Data** และซิงค์เลขเวอร์ชันเป็น **`8.4.0`**
 

@@ -1821,9 +1821,9 @@ img, video, canvas, svg { max-width: 100%; }
   font-weight: 700;
   white-space: nowrap;
   flex-shrink: 0;
-  background: var(--color-brand-fill, #287DBF);
+  background: var(--color-brand-fill-hover, #216CA6);
   color: #FFFFFF;
-  border: 1px solid var(--color-brand-fill, #287DBF);
+  border: 1px solid var(--color-brand-fill-hover, #216CA6);
 }
 
 /* ---------- หน้าอาหาร: แถบรายการโปรดแบบตัดคำไม่ล้นขอบ ---------- */
@@ -2458,7 +2458,9 @@ img, video, canvas, svg { max-width: 100%; }
 .ov-cat-reset-btn {
   display: inline-flex;
   align-items: center;
-  min-height: 2.25rem;
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
   padding: .35rem .65rem;
   border-radius: .75rem;
   border: 1px solid var(--color-border);
@@ -4591,7 +4593,8 @@ html.tm-keyboard-open .ai-chat-drawer {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  min-height: 36px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0.25rem 0.65rem;
   border-radius: 999px;
   border: 1px solid var(--color-primary-300);
@@ -4624,3 +4627,42 @@ html.tm-keyboard-open .ai-chat-drawer {
 .hx-cal-header > .min-w-0 { flex: 1 1 12rem; }
 .hx-cal-nav { max-width: 100%; }
 #btn-logo, [data-hs-mode], .hs-series-btn { min-height: 2.75rem; }
+
+/* ---- Landscape mobile compact layout (V8.4.1) ---- */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --nav-h: 3.15rem;
+  }
+  .app-header .mx-auto,
+  .app-header > div {
+    padding-top: .25rem;
+    padding-bottom: .25rem;
+  }
+  #demo-banner {
+    padding-top: .25rem;
+    padding-bottom: .25rem;
+  }
+  .preview-banner-inner {
+    padding: .2rem .75rem;
+  }
+  .preview-login-btn {
+    min-height: 44px;
+    padding: .25rem .65rem;
+  }
+  #bottom-nav .nav-item {
+    gap: .08rem;
+    font-size: .62rem;
+  }
+  #bottom-nav .nav-item :is(i, .nav-ico) {
+    height: 1.4rem;
+    width: 2rem;
+  }
+  #bottom-nav .nav-plus {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .sheet-panel {
+    max-height: calc(100dvh - 1.5rem);
+    overflow-y: auto;
+  }
+}

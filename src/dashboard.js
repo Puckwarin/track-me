@@ -47,7 +47,6 @@ function syncScopeUI() {
     const b = $(sel, root);
     if (!b) continue;
     b.classList.toggle('is-active', on);
-    b.setAttribute('aria-pressed', String(on));
     b.setAttribute('aria-selected', String(on));
   }
 
@@ -101,16 +100,16 @@ export function mountDashboard(el) {
       </div>
       <div class="db-controls">
         <div class="tm-seg tm-seg--2" role="tablist" aria-label="สลับมุมมองประวัติและรายงาน">
-          <button type="button" role="tab" id="db-view-overview" data-page-go="overview" aria-pressed="true" aria-selected="true" class="tm-seg-btn is-active">ภาพรวม &amp; สรุป</button>
-          <button type="button" role="tab" id="db-view-report" data-page-go="report" aria-pressed="false" aria-selected="false" class="tm-seg-btn">${iconSvg('report', { size: 14 })}<span>รายงาน (PDF / CSV)</span></button>
+          <button type="button" role="tab" id="db-view-overview" data-page-go="overview" aria-selected="true" class="tm-seg-btn is-active">ภาพรวม &amp; สรุป</button>
+          <button type="button" role="tab" id="db-view-report" data-page-go="report" aria-selected="false" class="tm-seg-btn">${iconSvg('report', { size: 14 })}<span>รายงาน (PDF / CSV)</span></button>
         </div>
       </div>
     </header>
 
     <section class="db-toolbar" aria-label="เลือกช่วงเวลาดูประวัติสุขภาพ">
       <div class="tm-seg tm-seg--2 db-scope-seg" role="tablist" aria-label="ช่วงเวลาสรุปและแนวโน้ม">
-        <button type="button" id="sum-week" role="tab" aria-selected="true" aria-pressed="true" class="tm-seg-btn is-active">รายสัปดาห์</button>
-        <button type="button" id="sum-month" role="tab" aria-selected="false" aria-pressed="false" class="tm-seg-btn">รายเดือน</button>
+        <button type="button" id="sum-week" role="tab" aria-selected="true" class="tm-seg-btn is-active">รายสัปดาห์</button>
+        <button type="button" id="sum-month" role="tab" aria-selected="false" class="tm-seg-btn">รายเดือน</button>
       </div>
       <div class="db-period-bar">
         <select id="db-month-span" class="input db-month-select hidden shrink-0" aria-label="เลือกระยะเวลารายเดือน">

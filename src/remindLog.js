@@ -9,6 +9,7 @@ import {
   addMonthsSafe,
   classifyScheduleStatus,
   matchesScheduleFilter,
+  nextDayOfMonth,
   parseSmartReminder,
   resolveRuleNextDate,
   summarizeScheduleItems
@@ -263,6 +264,11 @@ export function mountRemind(el) {
       manualOverrides = {};
       updateSmartPreview();
       inp.focus();
+      return;
+    }
+    const multiBtn = e.target.closest('[data-rm-create-multi]');
+    if (multiBtn) {
+      void saveMultiDayReminders(multiBtn);
     }
   });
   ['rm-ov-title', 'rm-ov-kind', 'rm-ov-remind', 'rm-ov-next', 'rm-ov-time', 'rm-ov-note'].forEach(id => {
@@ -354,8 +360,21 @@ function updateSmartPreview(reparse = true) {
   const unlinkedWarn = (effective.rule?.kind === 'same_as' || effective.rule?.kind === 'weekly_except_linked') && !effective.rule?.linkedId
     ? `<p class="text-[11px] text-amber-800">⚠️ ยังไม่พบรายการ "${esc(effective.rule.linkedQuery || '')}" ที่บันทึกไว้ — บันทึกได้ และระบบจะเชื่อมวันให้อัตโนมัติทันทีที่สร้างรายการนั้น</p>`
     : '';
+  const multiWarn = !editing && Array.isArray(effective.warnings)
+    ? effective.warnings.find(w => w.code === 'multi_day_of_month' && Array.isArray(w.days) && w.days.length >= 2)
+    : null;
+  const formatDayList = days => (days.length <= 2 ? days.join(' และ ') : `${days.slice(0, -1).join(', ')} และ ${days[days.length - 1]}`);
   const parserWarns = Array.isArray(effective.warnings) && effective.warnings.length
-    ? effective.warnings.map(w => `<p class="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">⚠️ ${esc(w.message)}</p>`).join('')
+    ? effective.warnings.map(w => {
+        if (w === multiWarn) {
+          const dayLabel = formatDayList(w.days);
+          return `<div class="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 space-y-2">
+            <p>⚠️ ${esc(w.message)}</p>
+            <button type="button" data-rm-create-multi="1" class="btn btn-primary btn-sm min-h-[44px] w-full sm:w-auto justify-center">${iconSvg('plus', { size: 14 })}<span>สร้าง ${w.days.length} รายการ (วันที่ ${esc(dayLabel)})</span></button>
+          </div>`;
+        }
+        return `<p class="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">⚠️ ${esc(w.message)}</p>`;
+      }).join('')
     : '';
 
   box.classList.remove('hidden');
@@ -565,6 +584,92 @@ async function saveForm() {
       if (isSessionTransitionError(e) || !isAuthEpochCurrent(epoch, uid)) return;
       toast('บันทึกไม่สำเร็จ: ' + e.message, 'err');
     } finally {
+      if (saveBtn?.isConnected) saveBtn.disabled = false;
+    }
+  });
+}
+
+async function saveMultiDayReminders(triggerBtn = null) {
+  if (guardPreviewWrite('การบันทึกรายการแจ้งเตือน')) return;
+  if (!state.uid) return toast('กรุณาเข้าสู่ระบบก่อน', 'err');
+  if (editing) return toast('กรุณายกเลิกโหมดแก้ไขก่อนสร้างหลายรายการพร้อมกัน', 'err');
+  const rawText = $r('#rm-smart').value.trim();
+  if (!rawText) return toast('พิมพ์ข้อความแจ้งเตือนก่อนค่ะ', 'err');
+  if (!currentDraft) updateSmartPreview(true);
+  const d = currentDraft;
+  const multiWarn = Array.isArray(d?.warnings)
+    ? d.warnings.find(w => w.code === 'multi_day_of_month' && Array.isArray(w.days) && w.days.length >= 2)
+    : null;
+  if (!multiWarn) return;
+
+  const days = [...new Set(multiWarn.days.map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 31))].sort((a, b) => a - b);
+  if (days.length < 2) return;
+
+  const kind = manualOverrides['rm-ov-kind'] || d.kind || 'นัดหมาย/อื่น ๆ';
+  const title = (manualOverrides['rm-ov-title'] || '').trim() || d.title || rawText.slice(0, 80);
+  const today = localDateStr();
+  const dueTime = (manualOverrides['rm-ov-time'] || d.dueTime || '').trim() || null;
+  if (dueTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(dueTime)) return toast('กรุณาระบุเวลาแจ้งเตือนในรูปแบบ HH:MM', 'err');
+  const remindDays = (manualOverrides['rm-ov-remind'] !== undefined && manualOverrides['rm-ov-remind'] !== '')
+    ? Number(manualOverrides['rm-ov-remind'])
+    : (d.remindDays ?? 7);
+  if (!Number.isFinite(remindDays) || remindDays < -1 || remindDays > 365) return toast('จำนวนวันแจ้งเตือนล่วงหน้าไม่ถูกต้อง', 'err');
+  const note = (manualOverrides['rm-ov-note'] !== undefined ? manualOverrides['rm-ov-note'] : (d.note || '')).trim();
+  const repeatMonths = Number(d.repeatMonths) >= 1 ? Number(d.repeatMonths) : 1;
+
+  const isPet = kind === 'สัตว์เลี้ยง';
+  const targetCol = isPet ? 'pet_care_records' : 'replacement_records';
+  const petId = (state.petProfiles || [])[0]?.id || '';
+  const now = new Date();
+  const ops = days.map(day => {
+    const nextDate = nextDayOfMonth(today, day, repeatMonths, true);
+    const rule = {
+      kind: 'monthly',
+      repeatMonths,
+      dayOfMonth: day,
+      summary: repeatMonths === 1 ? `ทุกเดือน วันที่ ${day}` : `ทุก ${repeatMonths} เดือน วันที่ ${day}`
+    };
+    const payload = buildReminderRecordPayload({
+      kind,
+      petId,
+      title,
+      today,
+      nextDate,
+      dueTime,
+      repeatMonths,
+      intervalDays: null,
+      remindDays,
+      rawText,
+      rule,
+      note,
+      includeNullDismissed: true
+    });
+    const id = doc(userCol(state.uid, targetCol)).id;
+    return {
+      type: 'create',
+      collection: targetCol,
+      record: { ...payload, id, schemaVersion: '1.0', createdAt: now }
+    };
+  });
+
+  const uid = state.uid;
+  const epoch = getAuthEpoch();
+  const saveBtn = $r('#rm-save');
+  await remindSubmitLock.run('rm-save', async () => {
+    if (triggerBtn) triggerBtn.disabled = true;
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await recordRepository.mutateMany(uid, ops);
+      if (!isAuthEpochCurrent(epoch, uid)) return;
+      const dayLabel = days.length <= 2 ? days.join(' และ ') : `${days.slice(0, -1).join(', ')} และ ${days[days.length - 1]}`;
+      toast(`สร้างแจ้งเตือน ${days.length} รายการ (วันที่ ${dayLabel}) แล้ว ✓`);
+      saveQuickDefaults(uid, { remindKind: kind, remindDays });
+      resetForm();
+    } catch (e) {
+      if (isSessionTransitionError(e) || !isAuthEpochCurrent(epoch, uid)) return;
+      toast('สร้างรายการไม่สำเร็จ: ' + e.message, 'err');
+    } finally {
+      if (triggerBtn?.isConnected) triggerBtn.disabled = false;
       if (saveBtn?.isConnected) saveBtn.disabled = false;
     }
   });

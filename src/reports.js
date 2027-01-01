@@ -152,8 +152,8 @@ export function mountReport(el) {
       </div>
       <div class="db-controls">
         <div class="tm-seg tm-seg--2" role="tablist" aria-label="สลับมุมมองประวัติและรายงาน">
-          <button type="button" role="tab" data-page-go="overview" aria-pressed="false" aria-selected="false" class="tm-seg-btn">ภาพรวม &amp; สรุป</button>
-          <button type="button" role="tab" data-page-go="report" aria-pressed="true" aria-selected="true" class="tm-seg-btn is-active">${iconSvg('report', { size: 14 })}<span>รายงาน (PDF / CSV)</span></button>
+          <button type="button" role="tab" data-page-go="overview" aria-selected="false" class="tm-seg-btn">ภาพรวม &amp; สรุป</button>
+          <button type="button" role="tab" data-page-go="report" aria-selected="true" class="tm-seg-btn is-active">${iconSvg('report', { size: 14 })}<span>รายงาน (PDF / CSV)</span></button>
         </div>
       </div>
     </header>
