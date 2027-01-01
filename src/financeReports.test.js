@@ -441,6 +441,8 @@ describe('Reports tab DOM integration, drill-down, and Account A/B isolation', (
   let root;
 
   beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-04-15T12:00:00Z'));
     vi.resetModules();
     const doc = {
       documentElement: new MiniElement('html'),
@@ -469,9 +471,9 @@ describe('Reports tab DOM integration, drill-down, and Account A/B isolation', (
     stateMod.state.uid = 'user-a';
     stateMod.state.loaded = { expenses: true };
     stateMod.state.expenses = [
-      { id: 'a1', type: 'income', amount: 20000, category: 'เงินเดือน', date: new Date().toISOString().slice(0, 7) + '-01', merchant: 'บริษัท A' },
-      { id: 'a2', type: 'expense', amount: 1500, category: 'อาหาร', date: new Date().toISOString().slice(0, 7) + '-02', merchant: 'ร้านอาหาร A' },
-      { id: 'a3', type: 'transfer', amount: 5000, category: 'โอนระหว่างบัญชี', date: new Date().toISOString().slice(0, 7) + '-03', merchant: 'โอน A' }
+      { id: 'a1', type: 'income', amount: 20000, category: 'เงินเดือน', date: '2026-04-01', merchant: 'บริษัท A' },
+      { id: 'a2', type: 'expense', amount: 1500, category: 'อาหาร', date: '2026-04-02', merchant: 'ร้านอาหาร A' },
+      { id: 'a3', type: 'transfer', amount: 5000, category: 'โอนระหว่างบัญชี', date: '2026-04-03', merchant: 'โอน A' }
     ];
     stateMod.state.expenseSettings = [];
     root = new MiniElement('div', doc);
@@ -481,6 +483,7 @@ describe('Reports tab DOM integration, drill-down, and Account A/B isolation', (
 
   afterEach(() => {
     expenseMod?.resetExpenseState?.();
+    vi.useRealTimers();
     delete globalThis.Element;
     delete globalThis.document;
     delete globalThis.window;
@@ -529,7 +532,7 @@ describe('Reports tab DOM integration, drill-down, and Account A/B isolation', (
     // Switch Account A -> Account B via resetExpenseState()
     stateMod.state.uid = 'user-b';
     stateMod.state.expenses = [
-      { id: 'b1', type: 'expense', amount: 300, category: 'เดินทาง', date: new Date().toISOString().slice(0, 7) + '-02', merchant: 'รถไฟฟ้า B' }
+      { id: 'b1', type: 'expense', amount: 300, category: 'เดินทาง', date: '2026-04-02', merchant: 'รถไฟฟ้า B' }
     ];
     expenseMod.resetExpenseState();
     expenseMod.renderExpense();
