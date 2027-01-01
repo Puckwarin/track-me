@@ -431,11 +431,13 @@ export function sleepCandlestickSvg(items) {
   }).join('');
 
   return `
-    <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="กราฟแท่งเทียนการนอนและระยะหลับลึกตื้น">
-      <line x1="${PL}" x2="${W - PR}" y1="${targetY.toFixed(1)}" y2="${targetY.toFixed(1)}" stroke="${palette.brand}" stroke-dasharray="4 3" stroke-width="1.1" opacity="0.75"/>
-      <text x="${W - PR}" y="${Math.max(11, targetY - 3).toFixed(1)}" font-size="8.5" text-anchor="end" fill="${palette.brandDark}">เป้า 7 ชม.</text>
-      <text x="4" y="${PT + 6}" font-size="9" fill="${palette.axis}">${Math.round(maxHours)}ชม.</text>
-      <text x="4" y="${yOf(0) + 3}" font-size="9" fill="${palette.axis}">0</text>
+    <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="group" aria-label="กราฟแท่งเทียนการนอนและระยะหลับลึกตื้น">
+      <g aria-hidden="true">
+        <line x1="${PL}" x2="${W - PR}" y1="${targetY.toFixed(1)}" y2="${targetY.toFixed(1)}" stroke="${palette.brand}" stroke-dasharray="4 3" stroke-width="1.1" opacity="0.75"/>
+        <text x="${W - PR}" y="${Math.max(11, targetY - 3).toFixed(1)}" font-size="8.5" text-anchor="end" fill="${palette.brandDark}">เป้า 7 ชม.</text>
+        <text x="4" y="${PT + 6}" font-size="9" fill="${palette.axis}">${Math.round(maxHours)}ชม.</text>
+        <text x="4" y="${yOf(0) + 3}" font-size="9" fill="${palette.axis}">0</text>
+      </g>
       ${candles}
     </svg>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500 mt-1">
@@ -496,11 +498,13 @@ export function stepsCandlestickSvg(items) {
   }).join('');
 
   return `
-    <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="กราฟแท่งเทียนก้าวเดินรายวัน">
-      <line x1="${PL}" x2="${W - PR}" y1="${targetY.toFixed(1)}" y2="${targetY.toFixed(1)}" stroke="${palette.success}" stroke-dasharray="4 3" stroke-width="1.1" opacity="0.7"/>
-      <text x="${W - PR}" y="${Math.max(11, targetY - 3).toFixed(1)}" font-size="8.5" text-anchor="end" fill="${palette.successFg}">เป้า 8,000 ก้าว</text>
-      <text x="4" y="${PT + 6}" font-size="9" fill="${palette.axis}">${Math.round(maxSteps / 1000)}k</text>
-      <text x="4" y="${yOf(0) + 3}" font-size="9" fill="${palette.axis}">0</text>
+    <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="group" aria-label="กราฟแท่งเทียนก้าวเดินรายวัน">
+      <g aria-hidden="true">
+        <line x1="${PL}" x2="${W - PR}" y1="${targetY.toFixed(1)}" y2="${targetY.toFixed(1)}" stroke="${palette.success}" stroke-dasharray="4 3" stroke-width="1.1" opacity="0.7"/>
+        <text x="${W - PR}" y="${Math.max(11, targetY - 3).toFixed(1)}" font-size="8.5" text-anchor="end" fill="${palette.successFg}">เป้า 8,000 ก้าว</text>
+        <text x="4" y="${PT + 6}" font-size="9" fill="${palette.axis}">${Math.round(maxSteps / 1000)}k</text>
+        <text x="4" y="${yOf(0) + 3}" font-size="9" fill="${palette.axis}">0</text>
+      </g>
       ${candles}
     </svg>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500 mt-1">

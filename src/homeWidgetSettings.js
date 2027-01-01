@@ -22,7 +22,7 @@ function render(root, config) {
             : '';
           return `<div class="nav-pref-row${hidden ? ' is-hidden-mod' : ''}" data-widget-row="${esc(id)}" data-drag-list="home-widgets">
             <div class="flex items-center gap-1.5 min-w-0 flex-1">
-              <span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" data-widget-drag="${esc(id)}" draggable="true" title="ลากเพื่อสลับลำดับ" aria-label="ลาก ${esc(widget.label)} เพื่อสลับลำดับ">${iconSvg('drag', { size: 15 })}</span>
+              <span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" data-widget-drag="${esc(id)}" draggable="true" title="ลากเพื่อสลับลำดับ" aria-hidden="true">${iconSvg('drag', { size: 15 })}</span>
               <label class="nav-pref-label flex-1 cursor-pointer"><input type="checkbox" data-widget-visible="${esc(id)}" ${hidden ? '' : 'checked'}><span class="min-w-0">${esc(widget.label)}${subNote}</span></label>
             </div>
             <div class="nav-pref-actions">

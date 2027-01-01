@@ -436,11 +436,13 @@ export function renderMultiCategoryOverlaySvg(rows = [], {
     return `<text x="${xAt(idx).toFixed(1)}" y="${height - 7}" font-size="9.5" fill="${palette.axisSubtle}" text-anchor="middle">${esc(xLabel)}</text>`;
   }).join('');
 
-  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto" role="img" aria-label="กราฟเปรียบเทียบแนวโน้มหลายหมวดหมู่">
-    ${gridLines}
-    ${pathsHtml}
+  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto" role="group" aria-label="กราฟเปรียบเทียบแนวโน้มหลายหมวดหมู่">
+    <g aria-hidden="true">
+      ${gridLines}
+      ${pathsHtml}
+      ${xLabelsHtml}
+    </g>
     ${hitColsHtml}
-    ${xLabelsHtml}
   </svg>`;
 }
 
@@ -497,10 +499,12 @@ export function renderFinanceGroupedBarSvg(rows = [], {
     </g>`;
   }).join('');
 
-  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto" role="img" aria-label="กราฟรายรับเทียบรายจ่าย">
+  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto" role="group" aria-label="กราฟรายรับเทียบรายจ่าย">
     ${barsHtml}
-    <text x="4" y="${(padT + 8).toFixed(1)}" font-size="9.5" fill="${palette.axis}">${esc(Math.round(maxVal).toLocaleString())}</text>
-    <text x="4" y="${zeroY.toFixed(1)}" font-size="9.5" fill="${palette.axisSubtle}">0</text>
+    <g aria-hidden="true">
+      <text x="4" y="${(padT + 8).toFixed(1)}" font-size="9.5" fill="${palette.axis}">${esc(Math.round(maxVal).toLocaleString())}</text>
+      <text x="4" y="${zeroY.toFixed(1)}" font-size="9.5" fill="${palette.axisSubtle}">0</text>
+    </g>
   </svg>`;
 }
 

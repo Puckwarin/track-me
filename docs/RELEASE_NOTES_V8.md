@@ -1,4 +1,42 @@
-# Release Notes — Track Me v8.4.1 (UX, UI & Accessibility Polish)
+# Release Notes — Track Me v8.5.0 (Reliability & Real-World QA)
+
+- **รุ่นฐาน:** `v8.4.1`
+- **สถานะ:** **ยังไม่ commit, push, merge หรือ deploy** (ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data)
+
+---
+
+## V8.5.0 Summary
+
+### WP1 — Silent Error Handling
+- `src/sync.js`: แยก error ต่อ key (`keyErrors` Map) กัน snapshot จากแคช/collection อื่นบดบัง error และย้าย `reportSnapshot()` เข้า `finally`
+- `src/food.js`: แก้ `updateFoodRecord` ใน flow บันทึกรายการโปรดให้ `await` พร้อมรายงาน `reportRuntimeError` และแจ้ง toast เมื่อเชื่อมรายการไม่สำเร็จ (ลบ import ซ้ำที่ทำให้หน้า Food พังใน browser)
+- `src/auth.js`, `src/uiPreferencesSync.js`: รายงาน error ผ่าน `reportRuntimeError` แทนการกลืน rejection เมื่อไม่มี handler
+
+### WP2 — Account Switching & Session Isolation
+- `src/sync.js`: ล้าง `keyErrors` ใน `stopAll()`
+- `src/workout.js`: เพิ่ม `isAuthEpochCurrent(imgEpoch, imgUid)` guard ให้ `findExerciseImage()`
+
+### WP3 — Offline & Reconnect Reliability
+- `src/sync.js`: Event `online` ล้างเฉพาะ transient network errors โดยคง `permission-denied` ไว้
+- **Known Architectural Limitation:** `firestoreRecordStore` ใช้ `runTransaction()` สำหรับ `create`, `createMany`, `mutateMany`, `upsert`, `update`, `delete` จึงต้องออนไลน์จึงเขียนผ่าน repository ได้ (คงเดิมเพื่อความปลอดภัยแบบ atomic)
+
+### WP4 & WP5 — Accessibility & Responsive QA
+- แก้ `nested-interactive` บนกราฟ SVG ครบทั้ง `chartPrimitives.js`, `overviewCharts.js`, `body.js`, `financeReports.js`, `financeDashboard.js`
+- แก้ `aria-prohibited-attr` บน `.tm-drag-handle` (`food.js`, `navigationSettings.js`, `homeWidgetSettings.js`) และ `aria-allowed-role` ใน `donutChart.js`
+- ปรับ contrast `.hx-task-row.is-done .hx-task-time` และ touch targets `>= 44px` สำหรับ `.ov-card-link`, `.fin-chart-seg .tm-seg-btn`, `.rep-chart-seg .tm-seg-btn` บนมือถือ
+- Chromium 155 Emulation: `consoleErrors = 0`, `overflowX = false` และ `small targets = 0` บนทุกขนาดหน้าจอที่ตรวจ (`320×568`, `375×812`, `390×844`, `430×932`, `768×1024`, `844×390`, `1024×768`)
+
+### ข้อจำกัดและ Follow-up ที่ยังค้าง
+- ไม่มี `/app/track-me` ในสภาพแวดล้อมนี้ จึงอ้างอิง Git SHA ไม่ได้
+- การตรวจ responsive เป็น Browser Responsive Emulation ยังไม่ได้ทดสอบอุปกรณ์จริงหรือ Screen Reader จริง
+- `axe-core` เดิมที่ยังเหลือ: `#FFFFFF` บน `--color-brand-fill: #287DBF` (`4.39:1` — คง token เดิมตามข้อกำหนดชุดทดสอบ), `.text-rose-600`, `aria-allowed-role` บนปุ่ม subnav ของ workout, `label-content-name-mismatch`, `page-has-heading-one`
+- `firestoreRules.test.js` และ `persistenceIntegration.test.js` ต้องรันบน CI หรือเครื่องที่มี Java 21
+
+---
+
+## ประวัติรุ่นก่อนหน้า (v8.4.1)
+
+# Track Me v8.4.1 (UX, UI & Accessibility Polish)
 
 - **รุ่นฐาน:** `v8.4.0`
 - **สถานะ:** **ยังไม่ commit, push, merge หรือ deploy** (ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data)

@@ -723,13 +723,15 @@ export function mountWorkout(el) {
           </div>
           <div class="hx-cal-nav">
             <button type="button" id="w-wk-now" class="hx-cal-today hidden" aria-label="กลับไปวันนี้">วันนี้</button>
-            <button type="button" id="w-plan-wk-prev" class="hx-cal-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 15 })}</button>
-            <button type="button" id="w-plan-wk-next" class="hx-cal-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 15 })}</button>
             <button type="button" id="w-open-cal" class="hx-cal-btn" aria-label="ดูปฏิทินรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
             <button type="button" id="w-day-add-btn" class="hx-cal-add bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })}<span>เพิ่มการฝึก</span></button>
           </div>
         </div>
-        <div id="w-week-strip" class="tm-week-strip hx-cal-strip tabular-nums" role="group" aria-label="เลือกวันที่แบบเลื่อนซ้ายขวา"></div>
+        <div class="hx-cal-strip-row">
+          <button type="button" id="w-plan-wk-prev" class="hx-cal-arrow hx-cal-strip-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 16 })}</button>
+          <div id="w-week-strip" class="tm-week-strip hx-cal-strip tabular-nums" role="group" aria-label="เลือกวันที่แบบเลื่อนซ้ายขวา"></div>
+          <button type="button" id="w-plan-wk-next" class="hx-cal-arrow hx-cal-strip-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 16 })}</button>
+        </div>
         <div id="w-day-plans" class="space-y-1.5"></div>
         <div id="w-nextday-recovery" class="space-y-2"></div>
       </div>
@@ -2319,7 +2321,10 @@ function onInput(e) {
         syncRowImageInPlace(rowEl, row, 'w-12 h-12 sm:w-14 sm:h-14', '[data-k="imageUrl"]');
       } else if (e.type === 'change' && !row.imageUrl && t.value.trim()) {
         const expectedName = t.value.trim().toLowerCase();
+        const imgUid = state.uid;
+        const imgEpoch = getAuthEpoch();
         findExerciseImage(t.value).then(hit => {
+          if (!imgUid || !isAuthEpochCurrent(imgEpoch, imgUid)) return;
           if (!hit?.url || manuallyEditedImageRows.has(row) || row.imageUrl) return;
           if (String(row.name || '').trim().toLowerCase() !== expectedName) return;
           row.imageUrl = hit.url;

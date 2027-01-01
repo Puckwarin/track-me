@@ -116,12 +116,14 @@ export function lineChartSvg({
     }).join('');
   }
 
-  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto" role="img" aria-label="${esc(ariaLabel)}">
-    ${indexedPts.length >= 2 ? `<polyline points="${line}" fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto" role="group" aria-label="${esc(ariaLabel)}">
+    <g aria-hidden="true">
+      ${indexedPts.length >= 2 ? `<polyline points="${line}" fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+      <text x="4" y="${(yAt(max) + 4).toFixed(1)}" font-size="9.5" fill="${palette.axis}">${esc(formatChartNumber(max, decimals))}</text>
+      <text x="4" y="${(yAt(min) + 4).toFixed(1)}" font-size="9.5" fill="${palette.axis}">${esc(formatChartNumber(min, decimals))}</text>
+      ${xLabelsHtml}
+    </g>
     ${dots}
-    <text x="4" y="${(yAt(max) + 4).toFixed(1)}" font-size="9.5" fill="${palette.axis}">${esc(formatChartNumber(max, decimals))}</text>
-    <text x="4" y="${(yAt(min) + 4).toFixed(1)}" font-size="9.5" fill="${palette.axis}">${esc(formatChartNumber(min, decimals))}</text>
-    ${xLabelsHtml}
   </svg>`;
 }
 
@@ -204,11 +206,13 @@ export function barChartSvg({
       ${targetLabel ? `<text x="${width - padR}" y="${Math.max(10, ty - 3).toFixed(1)}" font-size="9" text-anchor="end" fill="${palette.errorFg}">${esc(targetLabel)}</text>` : ''}`;
   }
 
-  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto" role="img" aria-label="${esc(ariaLabel)}">
+  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto" role="group" aria-label="${esc(ariaLabel)}">
     ${barsHtml}
-    ${targetHtml}
-    ${showYAxis ? `<text x="4" y="${(yAt(maxRaw) + 8).toFixed(1)}" font-size="9.5" fill="${palette.axis}">${esc(formatChartNumber(maxRaw, decimals))}</text>
-    <text x="4" y="${zeroY.toFixed(1)}" font-size="9.5" fill="${palette.axisSubtle}">0</text>` : ''}
+    <g aria-hidden="true">
+      ${targetHtml}
+      ${showYAxis ? `<text x="4" y="${(yAt(maxRaw) + 8).toFixed(1)}" font-size="9.5" fill="${palette.axis}">${esc(formatChartNumber(maxRaw, decimals))}</text>
+      <text x="4" y="${zeroY.toFixed(1)}" font-size="9.5" fill="${palette.axisSubtle}">0</text>` : ''}
+    </g>
   </svg>`;
 }
 
@@ -245,8 +249,8 @@ export function sparklineSvg({
     </g>`;
   }).join('');
 
-  return `<svg role="img" aria-label="${esc(ariaLabel)}" viewBox="0 0 ${width} ${height}" class="${esc(className)}">
-    <polyline points="${pts}" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/>
+  return `<svg role="group" aria-label="${esc(ariaLabel)}" viewBox="0 0 ${width} ${height}" class="${esc(className)}">
+    <polyline aria-hidden="true" points="${pts}" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round"/>
     ${dots}
   </svg>`;
 }

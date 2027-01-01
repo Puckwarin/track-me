@@ -14,6 +14,11 @@ vi.mock('./repositories/firestoreRecordStore.js', () => ({
   }
 }));
 
+const mockReportRuntimeError = vi.fn();
+vi.mock('./runtimeErrorMonitor.js', () => ({
+  reportRuntimeError: (...args) => mockReportRuntimeError(...args)
+}));
+
 import { state, bumpAuthEpoch, runAccountResetHooks } from './state.js';
 import { readNavigationPreferences, saveNavigationPreferences } from './navigation.js';
 import {
@@ -201,5 +206,12 @@ describe('uiPreferencesSync', () => {
     expect(hw.kind).toBe('home_widgets');
     expect(hw.hidden).toEqual(['summary']);
     expect(docIdFor('settings', hw)).toBe('home_widgets');
+  });
+
+  it('reports cloud migration failures to runtimeErrorMonitor when no onError callback is passed', async () => {
+    const err = new Error('network-fail');
+    mockReplace.mockRejectedValueOnce(err);
+    await syncNavigationPreferencesToCloud(UID, { favorites: ['home'], landingPage: 'home' });
+    expect(mockReportRuntimeError).toHaveBeenCalledWith(err, { category: 'firebase', source: 'sync' });
   });
 });

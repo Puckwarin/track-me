@@ -5,6 +5,7 @@ import { isPreviewMode } from './preview.js';
 import { readNavigationPreferences, saveNavigationPreferences } from './navigation.js';
 import { HOME_WIDGET_IDS } from './home.js';
 import { CATEGORIES } from './categories.js';
+import { reportRuntimeError } from './runtimeErrorMonitor.js';
 
 const recordRepository = createRecordRepository(firestoreRecordStore);
 const WIDGET_STORAGE_KEY = 'trackme_home_widgets:v1:';
@@ -102,7 +103,10 @@ export function syncNavigationPreferencesToCloud(uid, preferences, { onError } =
       return true;
     } catch (err) {
       if (lastSyncedNavFp.get(uid) === fp) lastSyncedNavFp.delete(uid);
-      if (isAuthEpochCurrent(epoch, uid) && typeof onError === 'function') onError(err);
+      if (isAuthEpochCurrent(epoch, uid)) {
+        if (typeof onError === 'function') onError(err);
+        else reportRuntimeError(err, { category: 'firebase', source: 'sync' });
+      }
       return false;
     }
   });
@@ -120,7 +124,10 @@ export function resetNavigationPreferencesInCloud(uid, { onError } = {}) {
       await recordRepository.delete(uid, 'settings', NAV_DOC_ID);
       return true;
     } catch (err) {
-      if (isAuthEpochCurrent(epoch, uid) && typeof onError === 'function') onError(err);
+      if (isAuthEpochCurrent(epoch, uid)) {
+        if (typeof onError === 'function') onError(err);
+        else reportRuntimeError(err, { category: 'firebase', source: 'sync' });
+      }
       return false;
     }
   });
@@ -178,7 +185,10 @@ export function syncHomeWidgetConfigToCloud(uid, config, { onError } = {}) {
       return true;
     } catch (err) {
       if (lastSyncedHwFp.get(uid) === fp) lastSyncedHwFp.delete(uid);
-      if (isAuthEpochCurrent(epoch, uid) && typeof onError === 'function') onError(err);
+      if (isAuthEpochCurrent(epoch, uid)) {
+        if (typeof onError === 'function') onError(err);
+        else reportRuntimeError(err, { category: 'firebase', source: 'sync' });
+      }
       return false;
     }
   });
@@ -196,7 +206,10 @@ export function resetHomeWidgetConfigInCloud(uid, { onError } = {}) {
       await recordRepository.delete(uid, 'settings', HW_DOC_ID);
       return true;
     } catch (err) {
-      if (isAuthEpochCurrent(epoch, uid) && typeof onError === 'function') onError(err);
+      if (isAuthEpochCurrent(epoch, uid)) {
+        if (typeof onError === 'function') onError(err);
+        else reportRuntimeError(err, { category: 'firebase', source: 'sync' });
+      }
       return false;
     }
   });

@@ -3,6 +3,34 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v8.5.0] - 2027-01-01 (Reliability & Real-World QA — ยังไม่ commit/push/merge/deploy)
+
+ต่อยอดจาก **`v8.4.1`** โดย **ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data** และซิงค์เลขเวอร์ชันเป็น **`8.5.0`**
+
+### WP1 — Silent Error Handling (`src/sync.js`, `src/food.js`, `src/auth.js`, `src/uiPreferencesSync.js`)
+- **แยก Error ต่อ Collection ใน `src/sync.js`:** เปลี่ยนจากการล้าง `syncState.error = null` ทุกครั้งที่มี snapshot ใด ๆ เป็นการใช้ `keyErrors` Map เพื่อกันไม่ให้ snapshot จากแคชหรือ collection อื่นมาบดบัง error (`permission-denied` / network) ที่ยังค้างอยู่ พร้อมรัน `reportSnapshot()` ใน `finally` เพื่อให้ `syncState.pending[key]` ถูกต้องเสมอแม้ UI callback จะ throw
+- **หยุดกลืน error ในการเขียนข้อมูลอาหาร (`src/food.js`):** แก้ `updateFoodRecord(uid, item.id, { customFoodId: saved.id, ... })` ที่เคย `.catch(() => {})` ให้ `await` พร้อมรายงานผ่าน `reportRuntimeError` และแจ้ง toast เตือนผู้ใช้เมื่อบันทึกรายการโปรดสำเร็จแต่เชื่อมกับรายการวันนี้ไม่สำเร็จ (และลบ import `reportRuntimeError` ซ้ำซ้อน)
+- **รายงาน error จาก best-effort signOut และ cloud migration:** `src/auth.js` รายงานความล้มเหลวของ `signOut` ตอนสลับเข้า Preview Mode และ `src/uiPreferencesSync.js` รายงานความล้มเหลวผ่าน `reportRuntimeError` เมื่อไม่มี caller `onError`
+
+### WP2 — Account Switching & Session Isolation (`src/sync.js`, `src/workout.js`)
+- **`src/sync.js`:** ล้าง `keyErrors` ใน `stopAll()` เพื่อกัน error ของบัญชีเก่าค้างไปบัญชีใหม่
+- **`src/workout.js`:** เพิ่ม `isAuthEpochCurrent(imgEpoch, imgUid)` guard ใน `findExerciseImage(...).then(...)` เพื่อกันคำขอรูปท่าออกกำลังกายที่ตอบช้าข้าม session
+
+### WP3 — Offline & Reconnect Reliability (`src/sync.js`)
+- **Reconnect recovery แบบคัดกรอง:** Event `online` ล้างเฉพาะ transient network errors (`/offline|unavailable|network|deadline-exceeded|aborted/`) ใน `keyErrors` โดยยังคง error ด้านสิทธิ์ (`permission-denied`) ไว้
+- **ข้อจำกัดเชิงสถาปัตยกรรมที่ตรวจพบจริง (คงเดิมเพื่อความปลอดภัยของข้อมูล):** `src/repositories/firestoreRecordStore.js` ใช้ `runTransaction()` สำหรับ `create`, `createMany`, `mutateMany`, `upsert`, `update`, `delete` ซึ่ง Firestore Web SDK ต้องออนไลน์จึงทำงานได้ (offline writes ผ่าน `recordRepository` จะล้มเหลวทันที แตกต่างจาก `setDoc` และ cache reads) ยังไม่เปลี่ยนเพื่อรักษาความถูกต้องแบบ atomic
+
+### WP4 & WP5 — Accessibility & Responsive QA (`src/chartPrimitives.js`, `src/overviewCharts.js`, `src/body.js`, `src/financeReports.js`, `src/financeDashboard.js`, `src/donutChart.js`, `src/food.js`, `src/navigationSettings.js`, `src/homeWidgetSettings.js`, `src/home.css`, `src/style.css`)
+- **แก้ `nested-interactive` ครบทุกกราฟ:** เปลี่ยน `<svg role="img">` ที่ครอบ interactive hitboxes เป็น `role="group"` และซ่อนเลเยอร์ตกแต่งด้วย `<g aria-hidden="true">` ใน `chartPrimitives.js`, `overviewCharts.js`, `body.js`, `financeReports.js` และ `financeDashboard.js` พร้อมอัปเดต `src/uiOverhaul.test.js`
+- **แก้ `aria-prohibited-attr` และ `aria-allowed-role`:** เปลี่ยน `aria-label` บน `.tm-drag-handle` `<span>` ที่ไม่มี role เป็น `aria-hidden="true"` (`src/food.js`, `src/navigationSettings.js`, `src/homeWidgetSettings.js`) และย้าย `role="listitem"` ใน `src/donutChart.js` จาก `<button>` ไปยัง wrapper `<div role="listitem">`
+- **Contrast & Touch Targets:** ปรับสี `.hx-task-row.is-done .hx-task-time` เป็น `var(--hx-ink)` ใน `src/home.css` (ผ่าน WCAG AA โดยคง design token `--color-brand-fill: #287DBF` เดิม), เพิ่ม `min-height: 44px` ให้ `.ov-card-link` และบังคับ `.fin-chart-seg .tm-seg-btn` / `.rep-chart-seg .tm-seg-btn` สูง `>= 44px` บนจอ `< 768px` ใน `src/style.css`
+- **ผลตรวจรับ Chromium 155 + `axe-core` (Emulation):** console errors = 0, `overflowX = false` และ `small targets = 0` ทุกหน้าที่ตรวจได้บน `320×568`, `375×812`, `390×844`, `430×932`, `768×1024`, `844×390` (landscape) และ `1024×768`
+
+### WP6 — Tests & Known Issues
+- แก้ `src/financeReports.test.js` ที่เคยพังในวันที่ 1 ของเดือน (`2027-01-01` UTC) โดยล็อกเวลาใน `beforeEach`/`afterEach` และเพิ่ม regression tests ใน `src/sync.test.js` กับ `src/uiPreferencesSync.test.js`
+- **ข้อจำกัดที่ยังค้าง:** ไม่มี `/app/track-me` ในสภาพแวดล้อมนี้, ยังไม่ได้ทดสอบอุปกรณ์จริง/screen reader จริง และชุดทดสอบ Firestore Emulator (`firestoreRules.test.js`, `persistenceIntegration.test.js`) ต้องใช้ Java 21
+
+---
 ## [v8.4.1] - 2026-12-31 (UX, UI & Accessibility Polish — ยังไม่ commit/push/merge/deploy)
 
 ต่อยอดจาก **`v8.4.0`** โดย **ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data** และซิงค์เลขเวอร์ชันเป็น **`8.4.1`**

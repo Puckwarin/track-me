@@ -161,7 +161,7 @@ function render(root, preferences, hasPending) {
     moreHost.innerHTML = moreItems.map((item, index) => `
       <div class="nav-pref-row${item.hidden ? ' is-hidden-mod' : ''}" data-more-drag-tab="${esc(item.tab)}" data-drag-list="more">
         <div class="flex items-center gap-1.5 min-w-0 flex-1">
-          <span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" draggable="true" title="ลากเพื่อจัดลำดับ" aria-label="ลาก ${esc(item.label)} เพื่อจัดลำดับ">${iconSvg('drag', { size: 15 })}</span>
+          <span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" draggable="true" title="ลากเพื่อจัดลำดับ" aria-hidden="true">${iconSvg('drag', { size: 15 })}</span>
           <label class="nav-pref-label flex-1 min-w-0 cursor-pointer">
             <input type="checkbox" data-nav-module-visible="${esc(item.tab)}" ${!item.hidden ? 'checked' : ''} ${item.protected ? 'disabled' : ''}>
             <span class="inline-flex items-center shrink-0 text-slate-600" aria-hidden="true">${renderNavItemIcon(item.tab, item.icon)}</span>
@@ -218,7 +218,7 @@ function render(root, preferences, hasPending) {
         const hidden = isModuleHidden(item.tab, preferences);
         return `<div class="nav-pref-row${hidden ? ' is-hidden-mod' : ''}" data-fav-row="${esc(item.tab)}" data-drag-list="favorite">
           <div class="flex items-center gap-1.5 min-w-0 flex-1">
-            <span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" draggable="true" title="ลากเพื่อจัดลำดับทางลัด" aria-label="ลาก ${esc(item.label)} เพื่อจัดลำดับทางลัด">${iconSvg('drag', { size: 15 })}</span>
+            <span class="tm-drag-handle !w-8 !min-h-[44px]" data-drag-handle="1" draggable="true" title="ลากเพื่อจัดลำดับทางลัด" aria-hidden="true">${iconSvg('drag', { size: 15 })}</span>
             <span class="inline-flex items-center shrink-0 text-slate-600" aria-hidden="true">${renderNavItemIcon(item.tab, item.icon)}</span>
             <span class="truncate text-[0.82rem] text-slate-800">${esc(item.label)}</span>
             ${hidden ? '<small class="text-slate-400 shrink-0">ซ่อนอยู่</small>' : ''}

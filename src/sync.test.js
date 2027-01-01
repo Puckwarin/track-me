@@ -234,4 +234,64 @@ describe('sync watch, snapshot metadata, and offline status indicator', () => {
     expect(settingsSrc).toContain('id="st-sync-copy"');
     expect(settingsSrc).toContain('id="st-sync-clear"');
   });
+
+  it('keeps active errors per key so an unrelated snapshot does not mask permission-denied', async () => {
+    installDomAndStorageMocks({ online: true });
+    const { watch, stopAll, syncState } = await import('./sync.js');
+    const qFood = { name: 'food' };
+    const qExp = { name: 'expense_records' };
+    watch('food', qFood, () => {});
+    watch('expense_records', qExp, () => {});
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    listeners.get(qExp).onError({ code: 'permission-denied' });
+    expect(syncState.error).toBe('permission-denied');
+
+    // Unrelated cached snapshot on another key must NOT hide expense_records error
+    listeners.get(qFood).onNext({
+      docs: [],
+      metadata: { fromCache: true, hasPendingWrites: false }
+    });
+    expect(syncState.error).toBe('permission-denied');
+
+    // Only when the failing key itself recovers should its error clear
+    listeners.get(qExp).onNext({
+      docs: [],
+      metadata: { fromCache: false, hasPendingWrites: false }
+    });
+    expect(syncState.error).toBeNull();
+    stopAll();
+  });
+
+  it('clears only transient network errors on reconnect and updates pending metadata even if callback throws', async () => {
+    installDomAndStorageMocks({ online: true });
+    const winTarget = new EventTarget();
+    vi.stubGlobal('window', {
+      addEventListener: winTarget.addEventListener.bind(winTarget),
+      removeEventListener: winTarget.removeEventListener.bind(winTarget),
+      dispatchEvent: winTarget.dispatchEvent.bind(winTarget)
+    });
+    const { watch, stopAll, syncState } = await import('./sync.js');
+    const qExp = { name: 'expense_records' };
+    const qFood = { name: 'food' };
+    watch('expense_records', qExp, () => {});
+    watch('food', qFood, () => { throw new Error('ui-boom'); });
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    // permission-denied must survive online event
+    listeners.get(qExp).onError({ code: 'permission-denied' });
+    listeners.get(qFood).onError({ code: 'unavailable' });
+    winTarget.dispatchEvent(new Event('online'));
+    expect(syncState.error).toBe('permission-denied');
+
+    // Even if callback throws, reportSnapshot still runs in finally and updates pending state
+    expect(() => listeners.get(qFood).onNext({
+      docs: [],
+      metadata: { fromCache: false, hasPendingWrites: true }
+    })).toThrow('ui-boom');
+    expect(syncState.pending.food).toBe(true);
+    expect(syncState.error).toBe('permission-denied');
+    stopAll();
+    vi.unstubAllGlobals();
+  });
 });

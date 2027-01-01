@@ -123,7 +123,9 @@ export function enterPreviewMode() {
   $('#app-shell')?.classList.remove('hidden');
   emit('auth', PREVIEW_USER);
   if (hadSignedInUser && firebaseClient.auth?.currentUser) {
-    void signOut(firebaseClient.auth).catch(() => {});
+    void signOut(firebaseClient.auth).catch(err => {
+      reportRuntimeError(err, { category: 'firebase', source: 'auth' });
+    });
   }
 }
 

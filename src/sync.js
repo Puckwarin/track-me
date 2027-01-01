@@ -186,7 +186,15 @@ export const syncState = {
   lastSync: Number((typeof localStorage !== 'undefined' ? localStorage.getItem('last_sync') : 0) || 0)
 };
 const unsubs = new Map();
+const keyErrors = new Map();
+const TRANSIENT_NETWORK_ERR_RE = /offline|unavailable|network|deadline-exceeded|aborted/;
 let onSnapshotPromise;
+
+function latestActiveSyncError() {
+  let latest = null;
+  for (const val of keyErrors.values()) latest = val;
+  return latest;
+}
 
 function loadOnSnapshot() {
   if (!onSnapshotPromise) {
@@ -218,8 +226,11 @@ export function watch(key, q, cb, onError = null) {
       if (!isCurrent()) { cancel(); return; }
       unsubscribe = onSnapshot(q, { includeMetadataChanges: true }, snap => {
         if (!isCurrent()) { cancel(); return; }
-        cb(snap.docs.map(d => ({ ...d.data(), id: d.id })));
-        reportSnapshot(key, snap);
+        try {
+          cb(snap.docs.map(d => ({ ...d.data(), id: d.id })));
+        } finally {
+          if (isCurrent()) reportSnapshot(key, snap);
+        }
       }, err => {
         if (!isCurrent()) { cancel(); return; }
         onSyncError(err, key);
@@ -237,6 +248,7 @@ export function watch(key, q, cb, onError = null) {
 export function stopAll() {
   unsubs.forEach(u => u());
   unsubs.clear();
+  keyErrors.clear();
   syncState.pending = {};
   syncState.error = null;
   keyHistoryState.clear();
@@ -247,7 +259,8 @@ function reportSnapshot(key, snap) {
   const now = Date.now();
   const prev = keyHistoryState.get(key) || { wasPending: false, hadError: false, loggedSuccessAt: 0 };
   syncState.pending[key] = m.hasPendingWrites;
-  syncState.error = null;
+  keyErrors.delete(key);
+  syncState.error = latestActiveSyncError();
   if (m.hasPendingWrites) {
     keyHistoryState.set(key, { ...prev, wasPending: true });
   }
@@ -283,7 +296,12 @@ function onSyncError(err, key = '') {
   reportRuntimeError(err, { category: 'firebase', source: 'sync' });
   const online = typeof navigator === 'undefined' || navigator.onLine;
   const { code, detail } = describeSyncError(err, online);
-  syncState.error = err?.code || err?.message || 'unknown';
+  const errLabel = err?.code || err?.message || 'unknown';
+  if (key) {
+    keyErrors.delete(key);
+    keyErrors.set(key, errLabel);
+  }
+  syncState.error = key ? latestActiveSyncError() : errLabel;
   const prev = keyHistoryState.get(key) || { wasPending: false, hadError: false, loggedSuccessAt: 0, lastErrorCode: '', lastErrorAt: 0 };
   const now = Date.now();
   const duplicateRecent = prev.lastErrorCode === code && (now - (prev.lastErrorAt || 0) < ERROR_DEDUPE_MS);
@@ -347,8 +365,15 @@ export function renderSyncStatus() {
 }
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('online', () => {
+    for (const [k, msg] of [...keyErrors.entries()]) {
+      if (TRANSIENT_NETWORK_ERR_RE.test(String(msg || '').toLowerCase())) {
+        keyErrors.delete(k);
+      }
+    }
     const errText = String(syncState.error || '').toLowerCase();
-    if (errText && /offline|unavailable|network|deadline-exceeded|aborted/.test(errText)) {
+    if (keyErrors.size > 0) {
+      syncState.error = latestActiveSyncError();
+    } else if (errText && TRANSIENT_NETWORK_ERR_RE.test(errText)) {
       syncState.error = null;
     }
     if (!isPreviewMode()) {

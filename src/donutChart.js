@@ -159,11 +159,11 @@ export function buildDonutLegend(slices = []) {
     const sub = `${s.count} รายการ`;
     if (hasKcal) {
       const idx = activeIdx++;
-      return `<button type="button" role="listitem" class="tm-donut-legend-item is-active" data-chart-idx="${idx}" data-chart-tip="${esc(tip)}" data-chart-sub="${esc(sub)}" data-chart-color="${esc(s.color)}" aria-label="${esc(tip)}">
+      return `<div role="listitem" class="inline-flex"><button type="button" class="tm-donut-legend-item is-active" data-chart-idx="${idx}" data-chart-tip="${esc(tip)}" data-chart-sub="${esc(sub)}" data-chart-color="${esc(s.color)}" aria-label="${esc(tip)}">
         <span class="tm-donut-legend-dot" style="background:${esc(s.color)}" aria-hidden="true"></span>
         <span class="tm-donut-legend-name">${esc(s.meal)}</span>
         <span class="tm-donut-legend-pct tabular-nums">${s.pct}%</span>
-      </button>`;
+      </button></div>`;
     }
     return `<span role="listitem" class="tm-donut-legend-item is-muted">
       <span class="tm-donut-legend-dot" style="background:${esc(s.color)}" aria-hidden="true"></span>

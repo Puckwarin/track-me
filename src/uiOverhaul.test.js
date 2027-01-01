@@ -69,7 +69,8 @@ describe('UI Overhaul Phases 1–3: Tokens, Scoped Period, Charts & Structural C
       decimals: 1,
       ariaLabel: 'กราฟน้ำหนัก'
     });
-    expect(line).toContain('role="img"');
+    expect(line).toContain('role="group"');
+    expect(line).not.toContain('role="img"');
     expect(line).toContain('aria-label="กราฟน้ำหนัก"');
     expect(line).toContain('data-chart-tip="ต.ค.: 54.2 กก."');
 
@@ -81,7 +82,8 @@ describe('UI Overhaul Phases 1–3: Tokens, Scoped Period, Charts & Structural C
       targetLabel: 'เป้า 1,800',
       ariaLabel: 'กราฟแคลอรี่'
     });
-    expect(bar).toContain('role="img"');
+    expect(bar).toContain('role="group"');
+    expect(bar).not.toContain('role="img"');
     expect(bar).toContain('aria-label="กราฟแคลอรี่"');
     expect(bar).toContain('data-chart-tip="จ: 1,750 kcal"');
     expect(bar).toContain('เป้า 1,800');
@@ -90,7 +92,8 @@ describe('UI Overhaul Phases 1–3: Tokens, Scoped Period, Charts & Structural C
       points: [{ value: 92, label: 'ม.ค.' }, { value: 88, label: 'ก.พ.' }],
       ariaLabel: 'แนวโน้มผลตรวจ'
     });
-    expect(spark).toContain('role="img"');
+    expect(spark).toContain('role="group"');
+    expect(spark).not.toContain('role="img"');
     expect(spark).toContain('aria-label="แนวโน้มผลตรวจ"');
     expect(spark).toContain('data-chart-tip="ม.ค."');
 
@@ -157,14 +160,14 @@ describe('UI Overhaul Phases 1–3: Tokens, Scoped Period, Charts & Structural C
     expect(chatSrc).toContain('<span class="tm-badge tm-badge-info');
   });
 
-  it('keeps package.json, package-lock.json, and src/version.js synced at v8.4.1', () => {
+  it('keeps package.json, package-lock.json, and src/version.js synced at v8.5.0', () => {
     const pkg = JSON.parse(readSrc('package.json'));
     const lock = JSON.parse(readSrc('package-lock.json'));
     const versionSrc = readSrc('src/version.js');
-    expect(pkg.version).toBe('8.4.1');
-    expect(lock.version).toBe('8.4.1');
-    expect(lock.packages?.['']?.version).toBe('8.4.1');
-    expect(versionSrc).toContain("'8.4.1'");
+    expect(pkg.version).toBe('8.5.0');
+    expect(lock.version).toBe('8.5.0');
+    expect(lock.packages?.['']?.version).toBe('8.5.0');
+    expect(versionSrc).toContain("'8.5.0'");
   });
 
   it('measures mobile bottom-nav overhang including .nav-plus and scrolls obscured focused inputs clear', () => {

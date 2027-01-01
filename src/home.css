@@ -833,6 +833,9 @@
   border-radius: .45rem;
   padding: .08rem .4rem;
 }
+.hx-task-row.is-done .hx-task-time {
+  color: var(--hx-ink);
+}
 .hx-task-tag {
   font-size: .68rem;
   font-weight: 600;

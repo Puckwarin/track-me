@@ -178,13 +178,15 @@ export function mountFood(el) {
             <input type="date" id="f-date" class="sr-only" tabindex="-1" aria-hidden="true">
             <span id="f-month-label" class="hidden" aria-hidden="true"></span>
             <button type="button" id="f-wk-now" class="hx-cal-today hidden" aria-label="กลับไปวันนี้">วันนี้</button>
-            <button type="button" id="f-wk-prev" class="hx-cal-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 15 })}</button>
-            <button type="button" id="f-wk-next" class="hx-cal-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 15 })}</button>
             <button type="button" id="f-open-cal" class="hx-cal-btn" aria-label="ดูปฏิทินอาหารรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
             <button type="button" id="f-day-add-btn" class="hx-cal-add bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })}<span>เพิ่มอาหาร</span></button>
           </div>
         </div>
-        <div id="f-week-strip" class="tm-week-strip hx-cal-strip tabular-nums" role="group" aria-label="ปฏิทินประวัติอาหารแบบเลื่อนซ้ายขวา"></div>
+        <div class="hx-cal-strip-row">
+          <button type="button" id="f-wk-prev" class="hx-cal-arrow hx-cal-strip-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 16 })}</button>
+          <div id="f-week-strip" class="tm-week-strip hx-cal-strip tabular-nums" role="group" aria-label="ปฏิทินประวัติอาหารแบบเลื่อนซ้ายขวา"></div>
+          <button type="button" id="f-wk-next" class="hx-cal-arrow hx-cal-strip-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 16 })}</button>
+        </div>
       </div>
 
       <section id="f-summary-hero" class="hx-hero" aria-label="สรุปโภชนาการประจำวัน">
@@ -1483,10 +1485,21 @@ async function toggleFoodRecordFavorite(id) {
       createdAt: new Date()
     });
     if (!isAuthEpochCurrent(epoch, uid)) return;
+    let linkFailed = false;
     if (saved?.id && !item.customFoodId) {
-      updateFoodRecord(uid, item.id, { customFoodId: saved.id, updatedAt: new Date() }).catch(() => {});
+      try {
+        await updateFoodRecord(uid, item.id, { customFoodId: saved.id, updatedAt: new Date() });
+      } catch (linkErr) {
+        linkFailed = true;
+        reportRuntimeError(linkErr, { category: 'firebase', source: 'sync' });
+      }
     }
-    toast(`บันทึก “${foodLogName(item.name)}” เข้าคลังและรายการโปรดแล้ว`);
+    if (!isAuthEpochCurrent(epoch, uid)) return;
+    if (linkFailed) {
+      toast(`บันทึก “${foodLogName(item.name)}” เข้าคลังแล้ว แต่เชื่อมกับรายการวันนี้ไม่สำเร็จ`, 'err');
+    } else {
+      toast(`บันทึก “${foodLogName(item.name)}” เข้าคลังและรายการโปรดแล้ว`);
+    }
     renderDay();
   } catch (err) {
     if (isAuthEpochCurrent(epoch, uid)) toast('บันทึกรายการโปรดไม่สำเร็จ: ' + err.message, 'err');
@@ -1936,7 +1949,7 @@ function renderDay() {
                 </div>
                 <div class="tm-swipe-card">
                   <div class="tm-food-row-main">
-                    <span data-drag-handle draggable="true" class="tm-drag-handle" title="ลากเพื่อย้ายมื้อ" aria-label="ลาก ${esc(nameText)} เพื่อย้ายมื้อ">${iconSvg('drag', { size: 15 })}</span>
+                    <span data-drag-handle draggable="true" class="tm-drag-handle" title="ลากเพื่อย้ายมื้อ" aria-hidden="true">${iconSvg('drag', { size: 15 })}</span>
                     <input type="checkbox" data-food-sel="${esc(i.id)}" class="accent-brand w-4 h-4 shrink-0 mt-1 md:mt-0" aria-label="เลือก ${esc(nameText)}" ${selectedFoodIds.has(i.id) ? 'checked' : ''}>
                     <div class="min-w-0 flex-1">
                       <p class="text-sm font-semibold text-slate-800 truncate">${fav ? '<span class="text-amber-500 mr-1" aria-label="รายการโปรด">★</span>' : ''}${esc(nameText)}</p>

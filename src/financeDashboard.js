@@ -59,8 +59,8 @@ function renderIncomeExpenseBarsSvg(series, palette) {
     </g>`;
   }).join('');
 
-  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto fin-chart-svg" role="img" aria-label="กราฟเปรียบเทียบรายรับและรายจ่าย">
-    ${gridHtml}
+  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto fin-chart-svg" role="group" aria-label="กราฟเปรียบเทียบรายรับและรายจ่าย">
+    <g aria-hidden="true">${gridHtml}</g>
     ${barsHtml}
   </svg>`;
 }
@@ -127,9 +127,11 @@ function renderNetTrendSvg(series, palette) {
     ? `<polyline points="${points}" fill="none" stroke="${palette.brandDark}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`
     : `<line x1="${xAt(0).toFixed(1)}" x2="${xAt(0).toFixed(1)}" y1="${zeroY.toFixed(1)}" y2="${yAt(series[0].net).toFixed(1)}" stroke="${palette.brandDark}" stroke-width="3" stroke-linecap="round"/>`;
 
-  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto fin-chart-svg" role="img" aria-label="กราฟแนวโน้มยอดสุทธิ">
-    ${gridHtml}
-    ${lineHtml}
+  return `<svg viewBox="0 0 ${width} ${height}" class="w-full h-auto fin-chart-svg" role="group" aria-label="กราฟแนวโน้มยอดสุทธิ">
+    <g aria-hidden="true">
+      ${gridHtml}
+      ${lineHtml}
+    </g>
     ${dotsHtml}
   </svg>`;
 }
