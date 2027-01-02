@@ -417,8 +417,8 @@ export function openFoodSearch({ localFoods = null, initialQuery = '', onUse, on
   };
   const sourceLabel = src => ({ local: 'คลังในเครื่อง', off: 'Open Food Facts', usda: 'USDA', groq: 'AI (Groq)', gemini: 'AI (Gemini)', openrouter: 'AI (OpenRouter)', cache: 'แคช AI ในเครื่อง' })[src] || src;
   const renderResults = (errors = [], canContinue = false) => {
-    const warnings = errors.map(x => `<p class="text-xs ${x.missing ? 'text-amber-700' : 'text-rose-600'} py-1"><b>${esc(x.label)}:</b> ${esc(x.message)}</p>`).join('');
-    const doneBanner = results.length ? `<p class="text-xs text-green-700 font-semibold py-1">✓ พบ ${results.length} รายการ</p>` : '';
+    const warnings = errors.map(x => `<p class="text-xs ${x.missing ? 'text-amber-800' : 'text-rose-700'} py-1"><b>${esc(x.label)}:</b> ${esc(x.message)}</p>`).join('');
+    const doneBanner = results.length ? `<p class="text-xs text-green-800 font-semibold py-1">✓ พบ ${results.length} รายการ</p>` : '';
     $('#os-next-wrap', m.el).classList.toggle('hidden', !canContinue);
     $('#os-res', m.el).innerHTML = warnings + doneBanner + (results.length ? results.map((r, i) => {
       const nut = r.servingOnly ? r.perServing : r.per100;
@@ -529,7 +529,7 @@ export function openFoodSearch({ localFoods = null, initialQuery = '', onUse, on
     try {
       const checks = await testFoodSearchConnections();
       const failed = checks.filter(check => !check.ok);
-      status.className = failed.length ? 'text-xs text-amber-700 mt-1' : 'text-xs text-green-700 mt-1';
+      status.className = failed.length ? 'text-xs text-amber-800 mt-1' : 'text-xs text-green-800 mt-1';
       status.textContent = checks.map(check => `${check.ok ? '✓' : '✕'} ${check.label}: ${check.message}`).join(' · ');
     } finally {
       btn.disabled = false;

@@ -131,6 +131,7 @@ let historyRangeFilter = null; // { start, end, label, categoryLabel, rawCategor
 let historyDateStart = '';
 let historyDateEnd = '';
 let historyAccountFilter = '';
+let savedHistoryFilters = null;
 const expenseSubmitLock = createSubmitLock();
 const recordRepository = createRecordRepository(firestoreRecordStore);
 
@@ -165,6 +166,7 @@ export function resetExpenseState() {
   historyDateStart = '';
   historyDateEnd = '';
   historyAccountFilter = '';
+  savedHistoryFilters = null;
   shareHandlingStarted = false;
   expenseSubmitLock.clear();
   if (root?.isConnected) {
@@ -221,17 +223,27 @@ function setExpenseTab(tab) {
     : (activeExpenseTab === 'summary' || activeExpenseTab === 'reports')
       ? 'summary'
       : 'budgets';
+  const groupPanelMap = {
+    log: activeExpenseTab === 'history' ? 'ex-panel-history' : 'ex-panel-log',
+    summary: activeExpenseTab === 'reports' ? 'ex-panel-reports' : 'ex-panel-summary',
+    budgets: 'ex-panel-budgets'
+  };
   root.querySelectorAll('[data-ex-group]').forEach(btn => {
     const on = btn.dataset.exGroup === group;
     btn.classList.toggle('is-active', on);
     btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    btn.setAttribute('tabindex', on ? '0' : '-1');
+    const panelId = groupPanelMap[btn.dataset.exGroup];
+    if (panelId) btn.setAttribute('aria-controls', panelId);
   });
   root.querySelectorAll('[data-ex-tab]').forEach(btn => {
     const target = btn.dataset.exTab;
     const isTop = Boolean(btn.dataset?.exGroup);
-    const on = isTop ? btn.dataset.exGroup === group : target === activeExpenseTab;
+    if (isTop) return;
+    const on = target === activeExpenseTab;
     btn.classList.toggle('is-active', on);
     btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    btn.setAttribute('tabindex', on ? '0' : '-1');
   });
   $('#ex-subbar-log', root)?.classList.toggle('hidden', group !== 'log');
   $('#ex-subbar-summary', root)?.classList.toggle('hidden', group !== 'summary');
@@ -240,6 +252,51 @@ function setExpenseTab(tab) {
   $('#ex-panel-reports', root)?.classList.toggle('hidden', activeExpenseTab !== 'reports');
   $('#ex-panel-budgets', root)?.classList.toggle('hidden', activeExpenseTab !== 'budgets');
   $('#ex-panel-history', root)?.classList.toggle('hidden', activeExpenseTab !== 'history');
+}
+
+function captureHistoryFilters() {
+  if (savedHistoryFilters) return;
+  savedHistoryFilters = {
+    start: historyDateStart,
+    end: historyDateEnd,
+    account: historyAccountFilter,
+    type: $r('#ex-filter-type')?.value || 'all',
+    cat: $r('#ex-filter-cat')?.value || '',
+    search: $r('#ex-search')?.value || ''
+  };
+}
+
+function restoreHistoryFilters() {
+  if (!savedHistoryFilters) return false;
+  const prev = savedHistoryFilters;
+  savedHistoryFilters = null;
+  historyDateStart = prev.start;
+  historyDateEnd = prev.end;
+  historyAccountFilter = prev.account;
+  if ($r('#ex-filter-start')) $r('#ex-filter-start').value = prev.start;
+  if ($r('#ex-filter-end')) $r('#ex-filter-end').value = prev.end;
+  if ($r('#ex-filter-account')) $r('#ex-filter-account').value = prev.account;
+  if ($r('#ex-filter-type')) $r('#ex-filter-type').value = prev.type;
+  if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = prev.cat;
+  if ($r('#ex-search')) $r('#ex-search').value = prev.search;
+  return true;
+}
+
+function enterHistoryDrillDown({ rangeFilter = null, typeVal = 'all', catVal = '' }) {
+  if (rangeFilter) captureHistoryFilters();
+  else savedHistoryFilters = null;
+  historyRangeFilter = rangeFilter;
+  historyDateStart = '';
+  historyDateEnd = '';
+  historyAccountFilter = '';
+  if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
+  if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
+  if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
+  if ($r('#ex-filter-type')) $r('#ex-filter-type').value = typeVal;
+  if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = catVal;
+  if ($r('#ex-search')) $r('#ex-search').value = '';
+  setExpenseTab('history');
+  renderExpense();
 }
 
 const $r = s => $(s, root);
@@ -464,28 +521,28 @@ export function mountExpense(el) {
   const today = localDateStr();
   root.innerHTML = `
   <div class="lg:col-span-3 space-y-2.5">
-    <div class="flex flex-wrap items-center justify-between gap-2.5">
-      <div class="tm-seg tm-seg--3 w-full sm:w-auto sm:flex-1 max-w-xl" role="tablist" aria-label="หมวดรายรับ-รายจ่าย">
-        <button type="button" role="tab" data-ex-group="log" data-ex-tab="log" aria-selected="true" class="tm-seg-btn is-active">บันทึก</button>
-        <button type="button" role="tab" data-ex-group="summary" data-ex-tab="summary" aria-selected="false" class="tm-seg-btn">ภาพรวม</button>
-        <button type="button" role="tab" data-ex-group="budgets" data-ex-tab="budgets" aria-selected="false" class="tm-seg-btn">งบและเป้าหมาย</button>
+    <div class="tm-seg tm-seg--3 w-full sm:max-w-xl" role="tablist" aria-label="หมวดรายรับ-รายจ่าย">
+      <button type="button" id="ex-tab-log" role="tab" data-ex-group="log" data-ex-tab="log" aria-selected="true" aria-controls="ex-panel-log" tabindex="0" class="tm-seg-btn is-active">บันทึก</button>
+      <button type="button" id="ex-tab-summary" role="tab" data-ex-group="summary" data-ex-tab="summary" aria-selected="false" aria-controls="ex-panel-summary" tabindex="-1" class="tm-seg-btn">ภาพรวม</button>
+      <button type="button" id="ex-tab-budgets" role="tab" data-ex-group="budgets" data-ex-tab="budgets" aria-selected="false" aria-controls="ex-panel-budgets" tabindex="-1" class="tm-seg-btn">งบและเป้าหมาย</button>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div id="ex-subbar-log" class="flex flex-wrap items-center gap-2" role="tablist" aria-label="มุมมองการบันทึกและประวัติ">
+        <button type="button" id="ex-subtab-log" role="tab" data-ex-tab="log" aria-selected="true" aria-controls="ex-panel-log" tabindex="0" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700 is-active">บันทึกใหม่</button>
+        <button type="button" id="ex-subtab-history" role="tab" data-ex-tab="history" aria-selected="false" aria-controls="ex-panel-history" tabindex="-1" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700">ประวัติรายการ</button>
       </div>
-      <div class="flex items-center gap-2 shrink-0">
+      <div id="ex-subbar-summary" class="hidden flex flex-wrap items-center gap-2" role="tablist" aria-label="มุมมองภาพรวมและรายงาน">
+        <button type="button" id="ex-subtab-summary" role="tab" data-ex-tab="summary" aria-selected="true" aria-controls="ex-panel-summary" tabindex="0" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700 is-active">สรุปภาพรวม</button>
+        <button type="button" id="ex-subtab-reports" role="tab" data-ex-tab="reports" aria-selected="false" aria-controls="ex-panel-reports" tabindex="-1" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700">รายงานวิเคราะห์</button>
+      </div>
+      <div class="flex items-center gap-2 shrink-0 sm:ml-auto">
         <label class="text-xs text-slate-500" for="ex-month">เดือนที่ดู</label>
         <input id="ex-month" type="month" class="input !w-auto text-xs">
       </div>
     </div>
-    <div id="ex-subbar-log" class="flex flex-wrap items-center gap-2" role="tablist" aria-label="มุมมองการบันทึกและประวัติ">
-      <button type="button" role="tab" data-ex-tab="log" aria-selected="true" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700 is-active">บันทึกใหม่</button>
-      <button type="button" role="tab" data-ex-tab="history" aria-selected="false" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700">ประวัติรายการ</button>
-    </div>
-    <div id="ex-subbar-summary" class="hidden flex flex-wrap items-center gap-2" role="tablist" aria-label="มุมมองภาพรวมและรายงาน">
-      <button type="button" role="tab" data-ex-tab="summary" aria-selected="true" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700 is-active">สรุปภาพรวม</button>
-      <button type="button" role="tab" data-ex-tab="reports" aria-selected="false" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700">รายงานวิเคราะห์</button>
-    </div>
   </div>
 
-  <div id="ex-panel-log" class="lg:col-span-3 grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
+  <div id="ex-panel-log" role="tabpanel" aria-labelledby="ex-subtab-log" tabindex="0" class="lg:col-span-3 grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
     <section class="card space-y-4 lg:col-span-3">
       <header class="space-y-1">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -503,11 +560,6 @@ export function mountExpense(el) {
         <button type="button" role="tab" aria-selected="false" data-ex-type="transfer" class="tm-seg-btn">โอนเงิน</button>
       </div>
 
-      <div id="ex-quick-chips-wrap" class="hidden space-y-1.5 min-w-0">
-        <span class="block text-xs font-semibold text-slate-600">รายการที่ใช้บ่อย (แตะเพื่อกรอกเร็ว)</span>
-        <div id="ex-quick-chips" class="tm-fav-strip" aria-label="เลือกรายการที่ใช้บ่อย"></div>
-      </div>
-
       <div class="space-y-3">
         <div id="ex-form-error" class="tx-form-alert hidden" role="alert" aria-live="assertive"></div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -520,6 +572,10 @@ export function mountExpense(el) {
             <label class="lbl" for="ex-category">หมวดหมู่</label>
             <select id="ex-category" class="input"></select>
           </div>
+        </div>
+        <div id="ex-quick-chips-wrap" class="hidden space-y-1.5 min-w-0">
+          <span class="block text-xs font-semibold text-slate-600">รายการที่ใช้บ่อย (แตะเพื่อกรอกเร็ว)</span>
+          <div id="ex-quick-chips" class="tm-fav-strip" aria-label="เลือกรายการที่ใช้บ่อย"></div>
         </div>
         <div id="ex-transfer-note" class="tx-transfer-note hidden">
           ${iconSvg('swap', { size: 15, className: 'text-brand shrink-0 mt-0.5' })}
@@ -558,7 +614,7 @@ export function mountExpense(el) {
         </details>
       </div>
 
-      <div class="tm-sticky-save flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+      <div id="ex-sticky-save" class="tm-sticky-save flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" id="ex-cancel" class="btn btn-ghost w-full sm:w-auto justify-center hidden">${iconSvg('close', { size: 15 })} ยกเลิก</button>
         <button type="button" id="ex-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึกรายการ</button>
       </div>
@@ -580,7 +636,7 @@ export function mountExpense(el) {
 
         <details id="ex-statement-box" class="tm-details rounded-2xl border border-dashed border-sky-300 bg-sky-50/50 p-3">
           <summary class="tm-details-summary cursor-pointer text-sm font-semibold text-slate-800 select-none">
-            <span class="min-w-0 flex-1">นำเข้า Statement (วางข้อความ) <span class="text-[11px] font-normal text-green-700 ml-1">ประมวลผลในเครื่อง</span></span>
+            <span class="min-w-0 flex-1">นำเข้า Statement (วางข้อความ) <span class="text-[11px] font-normal text-green-800 ml-1">ประมวลผลในเครื่อง</span></span>
             ${detailsToggleHtml({ compact: true })}
           </summary>
           <div class="mt-2.5 space-y-2">
@@ -595,7 +651,7 @@ export function mountExpense(el) {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-bold text-slate-800">กล่องรอตรวจ Statement <span id="ex-pending-count" class="text-xs text-slate-500"></span></h3>
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="ex-pending-clear" class="btn btn-ghost !px-3 text-xs text-rose-600 min-h-[44px]">${iconSvg('eraser', { size: 14 })} ล้างรายการ</button>
+            <button type="button" id="ex-pending-clear" class="btn btn-ghost !px-3 text-xs text-rose-700 min-h-[44px]">${iconSvg('eraser', { size: 14 })} ล้างรายการ</button>
             <button type="button" id="ex-pending-import" class="btn btn-primary text-xs min-h-[44px]">${iconSvg('check', { size: 14 })} นำเข้าที่เลือก</button>
           </div>
         </div>
@@ -604,7 +660,7 @@ export function mountExpense(el) {
     </div>
   </div>
 
-  <div id="ex-panel-summary" class="hidden lg:col-span-3 space-y-4">
+  <div id="ex-panel-summary" role="tabpanel" aria-labelledby="ex-subtab-summary" tabindex="0" class="hidden lg:col-span-3 space-y-4">
     <div id="ex-finance-dashboard" class="space-y-4"></div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
@@ -632,15 +688,15 @@ export function mountExpense(el) {
     </div>
   </div>
 
-  <div id="ex-panel-reports" class="hidden lg:col-span-3 space-y-4">
+  <div id="ex-panel-reports" role="tabpanel" aria-labelledby="ex-subtab-reports" tabindex="0" class="hidden lg:col-span-3 space-y-4">
     <div id="ex-finance-reports" class="space-y-4"></div>
   </div>
 
-  <div id="ex-panel-budgets" class="hidden lg:col-span-3 space-y-4">
+  <div id="ex-panel-budgets" role="tabpanel" aria-labelledby="ex-tab-budgets" tabindex="0" class="hidden lg:col-span-3 space-y-4">
     <div id="ex-budget-planner" class="space-y-4"></div>
   </div>
 
-  <div id="ex-panel-history" class="hidden lg:col-span-3 space-y-4">
+  <div id="ex-panel-history" role="tabpanel" aria-labelledby="ex-subtab-history" tabindex="0" class="hidden lg:col-span-3 space-y-4">
     <section class="card space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
@@ -749,24 +805,14 @@ export function mountExpense(el) {
         const end = intelActionBtn.dataset.intelEnd || '';
         const label = intelActionBtn.dataset.intelLabel || '';
         const sourceTab = ['summary', 'reports', 'budgets'].includes(activeExpenseTab) ? activeExpenseTab : null;
-        if (start && end) {
-          historyRangeFilter = { start, end, label, categoryLabel: catLabel, rawCategories: rawCats, sourceTab };
-        } else {
-          historyRangeFilter = null;
-        }
-        historyDateStart = '';
-        historyDateEnd = '';
-        historyAccountFilter = '';
-        if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
-        if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
-        if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
-        if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'expense';
-        if ($r('#ex-filter-cat')) {
-          $r('#ex-filter-cat').value = !(start && end) && catLabel && EXPENSE_CATEGORIES.includes(catLabel) ? catLabel : '';
-        }
-        if ($r('#ex-search')) $r('#ex-search').value = '';
-        setExpenseTab('history');
-        renderExpense();
+        const rangeFilter = (start && end)
+          ? { start, end, label, categoryLabel: catLabel, rawCategories: rawCats, sourceTab }
+          : null;
+        enterHistoryDrillDown({
+          rangeFilter,
+          typeVal: 'expense',
+          catVal: !(start && end) && catLabel && EXPENSE_CATEGORIES.includes(catLabel) ? catLabel : ''
+        });
         return;
       }
     }
@@ -784,6 +830,7 @@ export function mountExpense(el) {
         selectedMonth = budgetPlannerMonth;
         if ($r('#ex-month')) $r('#ex-month').value = budgetPlannerMonth;
         historyRangeFilter = null;
+        savedHistoryFilters = null;
         renderExpense();
       }
       return;
@@ -833,25 +880,17 @@ export function mountExpense(el) {
     }
     const bpDrillCatBtn = e.target.closest('[data-bp-drill-cat]');
     if (bpDrillCatBtn) {
-      historyRangeFilter = {
-        start: bpDrillCatBtn.dataset.bpDrillStart,
-        end: bpDrillCatBtn.dataset.bpDrillEnd,
-        label: bpDrillCatBtn.dataset.bpDrillLabel || '',
-        categoryLabel: bpDrillCatBtn.dataset.bpDrillCat || '',
-        rawCategories: String(bpDrillCatBtn.dataset.bpDrillRaw || '').split('||').filter(Boolean),
-        sourceTab: 'budgets'
-      };
-      historyDateStart = '';
-      historyDateEnd = '';
-      historyAccountFilter = '';
-      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
-      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
-      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
-      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'expense';
-      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
-      if ($r('#ex-search')) $r('#ex-search').value = '';
-      setExpenseTab('history');
-      renderExpense();
+      enterHistoryDrillDown({
+        rangeFilter: {
+          start: bpDrillCatBtn.dataset.bpDrillStart,
+          end: bpDrillCatBtn.dataset.bpDrillEnd,
+          label: bpDrillCatBtn.dataset.bpDrillLabel || '',
+          categoryLabel: bpDrillCatBtn.dataset.bpDrillCat || '',
+          rawCategories: String(bpDrillCatBtn.dataset.bpDrillRaw || '').split('||').filter(Boolean),
+          sourceTab: 'budgets'
+        },
+        typeVal: 'expense'
+      });
       return;
     }
     const glFilterBtn = e.target.closest('[data-gl-filter]');
@@ -939,48 +978,32 @@ export function mountExpense(el) {
     }
     const repDrillCat = e.target.closest('[data-rep-drill-cat]');
     if (repDrillCat) {
-      historyRangeFilter = {
-        start: repDrillCat.dataset.repDrillStart,
-        end: repDrillCat.dataset.repDrillEnd,
-        label: repDrillCat.dataset.repDrillLabel || '',
-        categoryLabel: repDrillCat.dataset.repDrillCat || '',
-        rawCategories: String(repDrillCat.dataset.repDrillRaw || '').split('||').filter(Boolean),
-        sourceTab: 'reports'
-      };
-      historyDateStart = '';
-      historyDateEnd = '';
-      historyAccountFilter = '';
-      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
-      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
-      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
-      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = repDrillCat.dataset.repDrillType === 'income' ? 'income' : 'expense';
-      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
-      if ($r('#ex-search')) $r('#ex-search').value = '';
-      setExpenseTab('history');
-      renderExpense();
+      enterHistoryDrillDown({
+        rangeFilter: {
+          start: repDrillCat.dataset.repDrillStart,
+          end: repDrillCat.dataset.repDrillEnd,
+          label: repDrillCat.dataset.repDrillLabel || '',
+          categoryLabel: repDrillCat.dataset.repDrillCat || '',
+          rawCategories: String(repDrillCat.dataset.repDrillRaw || '').split('||').filter(Boolean),
+          sourceTab: 'reports'
+        },
+        typeVal: repDrillCat.dataset.repDrillType === 'income' ? 'income' : 'expense'
+      });
       return;
     }
     const repViewAll = e.target.closest('[data-rep-view-all]');
     if (repViewAll) {
-      historyRangeFilter = {
-        start: repViewAll.dataset.repDrillStart,
-        end: repViewAll.dataset.repDrillEnd,
-        label: repViewAll.dataset.repDrillLabel || '',
-        categoryLabel: '',
-        rawCategories: [],
-        sourceTab: 'reports'
-      };
-      historyDateStart = '';
-      historyDateEnd = '';
-      historyAccountFilter = '';
-      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
-      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
-      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
-      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
-      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
-      if ($r('#ex-search')) $r('#ex-search').value = '';
-      setExpenseTab('history');
-      renderExpense();
+      enterHistoryDrillDown({
+        rangeFilter: {
+          start: repViewAll.dataset.repDrillStart,
+          end: repViewAll.dataset.repDrillEnd,
+          label: repViewAll.dataset.repDrillLabel || '',
+          categoryLabel: '',
+          rawCategories: [],
+          sourceTab: 'reports'
+        },
+        typeVal: 'all'
+      });
       return;
     }
     const finAddBtn = e.target.closest('[data-fin-add]');
@@ -996,54 +1019,39 @@ export function mountExpense(el) {
     }
     const finDrillCat = e.target.closest('[data-fin-drill-cat]');
     if (finDrillCat) {
-      historyRangeFilter = {
-        start: finDrillCat.dataset.finDrillStart,
-        end: finDrillCat.dataset.finDrillEnd,
-        label: finDrillCat.dataset.finDrillLabel || '',
-        categoryLabel: finDrillCat.dataset.finDrillCat || '',
-        rawCategories: String(finDrillCat.dataset.finDrillRaw || '').split('||').filter(Boolean),
-        sourceTab: 'summary'
-      };
-      historyDateStart = '';
-      historyDateEnd = '';
-      historyAccountFilter = '';
-      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
-      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
-      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
-      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'expense';
-      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
-      if ($r('#ex-search')) $r('#ex-search').value = '';
-      setExpenseTab('history');
-      renderExpense();
+      enterHistoryDrillDown({
+        rangeFilter: {
+          start: finDrillCat.dataset.finDrillStart,
+          end: finDrillCat.dataset.finDrillEnd,
+          label: finDrillCat.dataset.finDrillLabel || '',
+          categoryLabel: finDrillCat.dataset.finDrillCat || '',
+          rawCategories: String(finDrillCat.dataset.finDrillRaw || '').split('||').filter(Boolean),
+          sourceTab: 'summary'
+        },
+        typeVal: 'expense'
+      });
       return;
     }
     const finViewAll = e.target.closest('[data-fin-view-all]');
     if (finViewAll) {
-      historyRangeFilter = {
-        start: finViewAll.dataset.finDrillStart,
-        end: finViewAll.dataset.finDrillEnd,
-        label: finViewAll.dataset.finDrillLabel || '',
-        categoryLabel: '',
-        rawCategories: [],
-        sourceTab: 'summary'
-      };
-      historyDateStart = '';
-      historyDateEnd = '';
-      historyAccountFilter = '';
-      if ($r('#ex-filter-start')) $r('#ex-filter-start').value = '';
-      if ($r('#ex-filter-end')) $r('#ex-filter-end').value = '';
-      if ($r('#ex-filter-account')) $r('#ex-filter-account').value = '';
-      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
-      if ($r('#ex-filter-cat')) $r('#ex-filter-cat').value = '';
-      if ($r('#ex-search')) $r('#ex-search').value = '';
-      setExpenseTab('history');
-      renderExpense();
+      enterHistoryDrillDown({
+        rangeFilter: {
+          start: finViewAll.dataset.finDrillStart,
+          end: finViewAll.dataset.finDrillEnd,
+          label: finViewAll.dataset.finDrillLabel || '',
+          categoryLabel: '',
+          rawCategories: [],
+          sourceTab: 'summary'
+        },
+        typeVal: 'all'
+      });
       return;
     }
     const drillBackBtn = e.target.closest('[data-ex-drill-back]');
     if (drillBackBtn) {
       const targetTab = drillBackBtn.dataset.exDrillBack;
       historyRangeFilter = null;
+      restoreHistoryFilters();
       if (['summary', 'reports', 'budgets'].includes(targetTab)) {
         setExpenseTab(targetTab);
         renderExpense();
@@ -1052,7 +1060,9 @@ export function mountExpense(el) {
     }
     if (e.target.closest('#ex-drill-clear')) {
       historyRangeFilter = null;
-      if ($r('#ex-filter-type')) $r('#ex-filter-type').value = 'all';
+      if (!restoreHistoryFilters() && $r('#ex-filter-type')) {
+        $r('#ex-filter-type').value = 'all';
+      }
       renderExpense();
       return;
     }
@@ -1250,12 +1260,12 @@ export function mountExpense(el) {
   });
 
   $r('#ex-save').addEventListener('click', saveManualForm);
-  $r('#ex-amount').addEventListener('input', () => clearFieldError('amount'));
-  $r('#ex-date').addEventListener('input', () => clearFieldError('date'));
-  $r('#ex-time').addEventListener('input', () => clearFieldError('time'));
-  $r('#ex-category').addEventListener('change', () => { manualCategoryTouched = true; });
-  $r('#ex-merchant').addEventListener('input', () => { clearFieldError('merchant'); applyManualCategorySuggestion(); });
-  $r('#ex-note').addEventListener('input', () => { clearFieldError('note'); applyManualCategorySuggestion(); });
+  $r('#ex-amount').addEventListener('input', () => { clearFieldError('amount'); syncStickySave(); });
+  $r('#ex-date').addEventListener('input', () => { clearFieldError('date'); syncStickySave(); });
+  $r('#ex-time').addEventListener('input', () => { clearFieldError('time'); syncStickySave(); });
+  $r('#ex-category').addEventListener('change', () => { manualCategoryTouched = true; syncStickySave(); });
+  $r('#ex-merchant').addEventListener('input', () => { clearFieldError('merchant'); applyManualCategorySuggestion(); syncStickySave(); });
+  $r('#ex-note').addEventListener('input', () => { clearFieldError('note'); applyManualCategorySuggestion(); syncStickySave(); });
   $r('#ex-statement-parse').addEventListener('click', processStatementPaste);
   $r('#ex-pending-clear').addEventListener('click', clearPendingStatement);
   $r('#ex-pending-import').addEventListener('click', importSelectedStatementItems);
@@ -1292,6 +1302,7 @@ export function mountExpense(el) {
     selectedMonth = $r('#ex-month').value || localDateStr().slice(0, 7);
     budgetPlannerMonth = selectedMonth;
     historyRangeFilter = null;
+    savedHistoryFilters = null;
     if (dashboardPeriod === 'prev_month' || dashboardPeriod === 'today' || dashboardPeriod === 'week') {
       dashboardPeriod = 'month';
     }
@@ -1312,11 +1323,11 @@ export function mountExpense(el) {
       renderExpense();
     } else if (e.target.id === 'ex-filter-start') {
       historyDateStart = e.target.value;
-      if (historyDateStart) historyRangeFilter = null;
+      if (historyDateStart) { historyRangeFilter = null; savedHistoryFilters = null; }
       renderExpense();
     } else if (e.target.id === 'ex-filter-end') {
       historyDateEnd = e.target.value;
-      if (historyDateEnd) historyRangeFilter = null;
+      if (historyDateEnd) { historyRangeFilter = null; savedHistoryFilters = null; }
       renderExpense();
     } else if (e.target.id === 'ex-filter-account') {
       historyAccountFilter = e.target.value;
@@ -1354,6 +1365,7 @@ export function mountExpense(el) {
 
 function clearHistoryFilters() {
   historyRangeFilter = null;
+  savedHistoryFilters = null;
   historyDateStart = '';
   historyDateEnd = '';
   historyAccountFilter = '';
@@ -1492,7 +1504,7 @@ function renderFrequentExpenseChips() {
     return `<button type="button" data-ex-quick="${idx}" class="tm-fav-chip tabular-nums" title="${esc(`${item.label} (${item.category})`)}">
       <span aria-hidden="true">${CAT_ICONS[item.category] || '💸'}</span>
       <span class="tm-fav-chip-label">${esc(item.label)}</span>
-      <span class="text-[11px] font-bold ${item.type === 'income' ? 'text-green-700' : 'text-brand-dark'} shrink-0">${sign}${fmtMoney(item.amount)}฿</span>
+      <span class="text-[11px] font-bold ${item.type === 'income' ? 'text-green-800' : 'text-brand-dark'} shrink-0">${sign}${fmtMoney(item.amount)}฿</span>
     </button>`;
   }).join('');
 }
@@ -1571,6 +1583,18 @@ export function resetExpenseToToday() {
   }
 }
 
+function syncStickySave() {
+  const bar = $r('#ex-sticky-save');
+  if (!bar) return;
+  const dirty = Boolean(
+    editing
+    || String($r('#ex-amount')?.value || '').trim()
+    || String($r('#ex-merchant')?.value || '').trim()
+    || String($r('#ex-note')?.value || '').trim()
+  );
+  bar.classList.toggle('is-sticky-active', dirty);
+}
+
 function resetForm() {
   editing = null;
   manualCategoryTouched = false;
@@ -1591,6 +1615,7 @@ function resetForm() {
     $r('#ex-save').innerHTML = `${iconSvg('check', { size: 15 })} บันทึกรายการ`;
   }
   if ($r('#ex-cancel')) $r('#ex-cancel').classList.add('hidden');
+  syncStickySave();
   clearOcrStatus();
 }
 
@@ -1637,6 +1662,7 @@ function startEdit(item) {
   }
   $r('#ex-save').innerHTML = `${iconSvg('save', { size: 15 })} บันทึกการแก้ไข`;
   $r('#ex-cancel').classList.remove('hidden');
+  syncStickySave();
   root.scrollIntoView({ behavior: 'smooth', block: 'start' });
   $r('#ex-amount')?.focus({ preventScroll: true });
 }
@@ -1910,14 +1936,14 @@ function openBatchSlipsConfirmModal(results) {
       <h3 class="font-bold text-lg text-slate-800 inline-flex items-center gap-2">${iconSvg('report', { size: 17, className: 'text-brand' })}<span>ตรวจสอบสลิปหลายใบ (${okItems.length} ใบ)</span></h3>
       <button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
     </div>
-    <p class="text-xs text-green-700 font-semibold bg-ok-soft rounded-xl px-3 py-2 mb-3">
+    <p class="text-xs text-green-800 font-semibold bg-ok-soft rounded-xl px-3 py-2 mb-3">
       ประมวลผล OCR บนเครื่องเสร็จสิ้น ${okItems.length} ใบ และล้างรูปภาพออกจากหน่วยความจำแล้ว
     </p>
     ${failedItems.length ? `<div class="rounded-xl bg-rose-50 border border-rose-200 p-2 text-xs text-rose-700 mb-3">${failedItems.map(x => `<p>• ${esc(x.fileName)}: ${esc(x.error || 'อ่านไม่สำเร็จ')}</p>`).join('')}</div>` : ''}
     <div class="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
       ${okItems.map(({ fileName, parsed }, idx) => {
         const amtConf = parsed.confidence?.amount || (parsed.amount ? 'high' : 'none');
-        const amtBadgeCls = amtConf === 'high' ? 'text-green-700' : 'text-amber-700 font-semibold';
+        const amtBadgeCls = amtConf === 'high' ? 'text-green-800' : 'text-amber-800 font-semibold';
         const amtBadgeText = parsed.amount
           ? `${fmtMoney(parsed.amount)} ฿${amtConf === 'high' ? '' : ' · ตรวจยอด'}`
           : 'กรุณากรอกยอดเงิน';
@@ -3447,7 +3473,7 @@ export function renderExpense() {
   const renderExpenseRow = x => {
     const typeMeta = getTransactionTypeMeta(x.type);
     const amountCls = typeMeta.key === 'income'
-      ? 'text-emerald-700'
+      ? 'text-emerald-800'
       : typeMeta.key === 'transfer'
         ? 'text-brand-dark'
         : 'text-rose-700';
@@ -3500,7 +3526,7 @@ export function renderExpense() {
   if (groups.length) {
     listEl.innerHTML = groups.map(group => {
       const dayParts = [];
-      if (group.summary.income > 0) dayParts.push(`<span class="text-emerald-700">+${formatMoneyTh(group.summary.income)} ฿</span>`);
+      if (group.summary.income > 0) dayParts.push(`<span class="text-emerald-800">+${formatMoneyTh(group.summary.income)} ฿</span>`);
       if (group.summary.expense > 0) dayParts.push(`<span class="text-rose-700">-${formatMoneyTh(group.summary.expense)} ฿</span>`);
       if (group.summary.transferCount > 0) dayParts.push(`<span class="text-brand-dark">โอน ${group.summary.transferCount}</span>`);
       return `<div class="tx-day-group" data-tx-date-group="${esc(group.date)}">

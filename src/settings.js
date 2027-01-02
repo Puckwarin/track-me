@@ -296,7 +296,7 @@ export function mountSettings(el) {
 
         <section id="st-device-clear-card" class="space-y-3 pt-2 border-t border-slate-200" aria-labelledby="st-device-clear-title">
           <div>
-            <h4 id="st-device-clear-title" class="text-sm font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('trash', { size: 15, className: 'text-rose-600' })}<span>ล้างแจ้งเตือนที่ค้าง &amp; จัดการอุปกรณ์ Push</span></h4>
+            <h4 id="st-device-clear-title" class="text-sm font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('trash', { size: 15, className: 'text-rose-700' })}<span>ล้างแจ้งเตือนที่ค้าง &amp; จัดการอุปกรณ์ Push</span></h4>
             <p class="text-[11px] text-slate-500 mt-0.5">แยกระหว่างการล้างบนอุปกรณ์นี้ การรับทราบแจ้งเตือนรอบนี้ของบัญชี และการถอดอุปกรณ์ออกจาก Web Push</p>
           </div>
           <div class="grid gap-2.5 sm:grid-cols-2">
@@ -420,10 +420,10 @@ export function mountSettings(el) {
     btn.disabled = true; st.className = 'text-xs text-slate-500'; st.textContent = 'กำลังทดสอบโมเดล Gemini...';
     try {
       const res = await testGeminiConnection();
-      st.className = 'text-xs text-green-700';
+      st.className = 'text-xs text-green-800';
       st.textContent = `เชื่อมต่อสำเร็จ (ใช้โมเดล ${res.model})`;
     } catch (e) {
-      st.className = 'text-xs text-rose-600';
+      st.className = 'text-xs text-rose-700';
       st.textContent = explainGeminiError(e);
     } finally { btn.disabled = false; }
   });
@@ -436,10 +436,10 @@ export function mountSettings(el) {
     btn.disabled = true; st.className = 'text-xs text-slate-500'; st.textContent = 'กำลังทดสอบการเชื่อมต่อ Groq...';
     try {
       const res = await testGroqConnection();
-      st.className = 'text-xs text-green-700';
+      st.className = 'text-xs text-green-800';
       st.textContent = `เชื่อมต่อสำเร็จ (ข้อความ: ${res.model}${res.visionModel ? ` · ภาพ: ${res.visionModel}` : ' · บัญชีนี้ไม่มีโมเดลภาพ'})`;
     } catch (e) {
-      st.className = 'text-xs text-rose-600';
+      st.className = 'text-xs text-rose-700';
       st.textContent = e.message === 'NO_KEY' ? 'ยังไม่ได้ใส่ Groq API Key' : (e.invalidKey ? 'คีย์ Groq ไม่ถูกต้องหรือไม่มีสิทธิ์: ' + e.message : 'เชื่อมต่อ Groq ไม่สำเร็จ: ' + e.message);
     } finally { btn.disabled = false; }
   });
@@ -452,10 +452,10 @@ export function mountSettings(el) {
     btn.disabled = true; st.className = 'text-xs text-slate-500'; st.textContent = 'กำลังค้นหาโมเดลฟรีและทดสอบ OpenRouter...';
     try {
       const res = await testOpenRouterConnection();
-      st.className = 'text-xs text-green-700';
+      st.className = 'text-xs text-green-800';
       st.textContent = `เชื่อมต่อสำเร็จ (โมเดล ${res.model})`;
     } catch (e) {
-      st.className = 'text-xs text-rose-600';
+      st.className = 'text-xs text-rose-700';
       st.textContent = e.message === 'NO_KEY' ? 'ยังไม่ได้ใส่ OpenRouter API Key' : (e.invalidKey ? 'คีย์ OpenRouter ไม่ถูกต้อง: ' + e.message : e.message || 'เชื่อมต่อ OpenRouter ไม่สำเร็จ');
     } finally { btn.disabled = false; }
   });
@@ -472,10 +472,10 @@ export function mountSettings(el) {
     btn.disabled = true; st.className = 'text-xs text-slate-500'; st.textContent = 'กำลังทดสอบการเชื่อมต่อ USDA...';
     try {
       const res = await testUsdaConnection();
-      st.className = 'text-xs text-green-700';
+      st.className = 'text-xs text-green-800';
       st.textContent = `เชื่อมต่อสำเร็จ (พบฐานข้อมูล ${res.totalHits.toLocaleString()} รายการ)`;
     } catch (e) {
-      st.className = 'text-xs text-rose-600';
+      st.className = 'text-xs text-rose-700';
       st.textContent = e.message || 'เชื่อมต่อ USDA ไม่สำเร็จ';
     } finally { btn.disabled = false; }
   });
@@ -627,7 +627,7 @@ export function mountSettings(el) {
     if (pwaStateEl?.isConnected) {
       pwaStateEl.textContent = pwa.statusText;
       pwaStateEl.className = pwa.alreadyInstalled
-        ? 'text-xs text-green-700 font-medium'
+        ? 'text-xs text-green-800 font-medium'
         : 'text-xs text-slate-500';
     }
   };
@@ -766,7 +766,7 @@ export function mountSettings(el) {
         : 'เบราว์เซอร์นี้ไม่รองรับ Web Push Notification (ต้องเปิดผ่าน HTTPS)';
       disableBtn.classList.add('hidden');
     } else if (st.subscribedHere) {
-      ns.className = 'text-xs text-green-700 font-medium';
+      ns.className = 'text-xs text-green-800 font-medium';
       ns.textContent = `ลงทะเบียนรับ Push รายวัน 12:15 น. บนอุปกรณ์นี้แล้ว (รวม ${st.totalDevices} อุปกรณ์ · ทำงานเมื่อตั้งค่า GitHub Actions ครบ)`;
       enableBtn.innerHTML = `${iconSvg('cycle', { size: 15 })} อัปเดตการรับแจ้งเตือน`;
       disableBtn.classList.remove('hidden');
@@ -774,7 +774,7 @@ export function mountSettings(el) {
       const permMsg = st.permission === 'denied'
         ? 'ถูกบล็อกในเบราว์เซอร์ (เปิดอนุญาตในการตั้งค่าเบราว์เซอร์ก่อน)'
         : 'ยังไม่ได้ลงทะเบียน Push รายวันบนเครื่องนี้';
-      ns.className = st.permission === 'denied' ? 'text-xs text-rose-600' : 'text-xs text-slate-500';
+      ns.className = st.permission === 'denied' ? 'text-xs text-rose-700' : 'text-xs text-slate-500';
       ns.textContent = `สถานะ Push: ${permMsg}${st.totalDevices ? ` · มีอุปกรณ์อื่นลงทะเบียนไว้ ${st.totalDevices} เครื่อง` : ''}`;
       enableBtn.innerHTML = `${iconSvg('notifications', { size: 15 })} เปิดรับการแจ้งเตือน`;
       disableBtn.classList.toggle('hidden', st.totalDevices === 0);
@@ -1182,7 +1182,7 @@ export function mountSettings(el) {
           : 'bg-rose-100 text-rose-800';
       const badgeText = isOk ? 'สำเร็จ' : isOffline ? 'ออฟไลน์' : 'ล้มเหลว';
       const iconName = isOk ? 'check-circle' : 'alert';
-      const iconColor = isOk ? 'text-emerald-600' : isOffline ? 'text-amber-600' : 'text-rose-600';
+      const iconColor = isOk ? 'text-emerald-800' : isOffline ? 'text-amber-800' : 'text-rose-700';
       const countBadge = item.count !== null ? `<span class="tabular-nums text-[11px] text-slate-500">${item.count} รายการ</span>` : '';
       const codePill = item.code && item.code !== 'ok'
         ? `<code class="text-[11px] px-1.5 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-700">${esc(item.code)}</code>`

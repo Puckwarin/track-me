@@ -879,7 +879,7 @@ function preview() {
   const w = c.w, adj = p.adjust || 0, lo = adj < 0 ? 1.2 : 0.8, hi = adj > 0 ? 2.2 : 2.0;
   $('#pf-macro-hint', root).innerHTML = `ขั้นต่ำโปรตีน <b>${Math.ceil(PROTEIN_MIN * w)} g</b>/วัน · แนะนำ ${Math.round(lo * w)}–${Math.round(hi * w)} g (${lo}–${hi} g/กก. ${adj < 0 ? 'ช่วงลดน้ำหนักต้องการโปรตีนสูงขึ้นเพื่อรักษากล้ามเนื้อ' : 'ถ้าออกกำลังกายแบบเวทแนะนำ 1.6+'}) · ไขมันขั้นต่ำ ${FAT_MIN}% ≈ <b>${Math.round(t.kcal * FAT_MIN / 100 / 9)} g</b>`;
   const lowKcal = t.kcal < c.bmr ? '<p class="text-xs text-amber-700">⚠️ เป้าหมายต่ำกว่า BMR (' + Math.round(c.bmr) + ' kcal) — ร่างกายไม่ได้ใช้พลังงานน้อยกว่านี้แม้นอนอยู่เฉย ๆ ควรปรับให้สูงขึ้น</p>' : '';
-  const warn = lowKcal + (t.kcal < 1200 ? '<p class="text-xs text-rose-600">⚠️ เป้าหมายต่ำกว่า 1,200 kcal/วัน ซึ่งต่ำมากสำหรับคนส่วนใหญ่ — ควรปรึกษาแพทย์หรือนักกำหนดอาหารก่อน</p>' : '');
+  const warn = lowKcal + (t.kcal < 1200 ? '<p class="text-xs text-rose-700">⚠️ เป้าหมายต่ำกว่า 1,200 kcal/วัน ซึ่งต่ำมากสำหรับคนส่วนใหญ่ — ควรปรึกษาแพทย์หรือนักกำหนดอาหารก่อน</p>' : '');
   box.innerHTML = `<p><b>BMI ${round1(c.bmi)}</b> · ${bmiLabel(c.bmi)} <span class="text-[11px] text-slate-400">(เกณฑ์เอเชีย: 18.5–22.9 สมส่วน)</span></p>
     <p>BMR ${Math.round(c.bmr)} kcal · <b>TDEE ${Math.round(c.tdee)} kcal</b>/วัน</p>
     <p class="font-semibold text-brand-dark">เป้าหมายต่อวัน: ${t.kcal.toLocaleString()} kcal · โปรตีน ${t.protein} g · คาร์บ ${t.carbs} g · ไขมัน ${t.fat} g</p>${warn}`;

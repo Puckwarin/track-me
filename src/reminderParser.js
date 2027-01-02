@@ -537,11 +537,12 @@ export function parseSmartReminder(rawText, existingItems = [], today = localDat
               ? `ทุกเดือน วันที่ ${chosen.d}`
               : `ทุก ${n} เดือน วันที่ ${chosen.d}`
           };
+          const dayLabel = rawDays.length <= 2 ? rawDays.join(' และ ') : `${rawDays.slice(0, -1).join(', ')} และ ${rawDays[rawDays.length - 1]}`;
           warnings.push({
             code: 'multi_day_of_month',
             days: rawDays,
             chosenDay: chosen.d,
-            message: `ยังไม่รองรับหลายวันต่อเดือน (พบวันที่ ${rawDays.join(', ')}) — ระบบเลือกแค่วันที่ ${chosen.d} ที่ใกล้ที่สุด แนะนำแยกบันทึกเป็น ${rawDays.length} รายการ`
+            message: `พบ ${rawDays.length} วัน (${dayLabel}) สร้างแยกเป็น ${rawDays.length} รายการได้เลย`
           });
           snippetsToStrip.push(m[0]);
           break;

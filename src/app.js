@@ -686,7 +686,7 @@ function renderQuickFrequentSection() {
           ${quickExpensePresets.map((item, idx) => `
             <button type="button" data-quick-expense="${idx}" class="tm-quick-freq-chip tabular-nums">
               <span class="truncate max-w-[8.5rem]">${esc(item.label)}</span>
-              <b class="${item.type === 'income' ? 'text-green-700' : 'text-brand-dark'} shrink-0">${item.type === 'income' ? '+' : '-'}${Number(item.amount || 0).toLocaleString('th-TH')}฿</b>
+              <b class="${item.type === 'income' ? 'text-green-800' : 'text-brand-dark'} shrink-0">${item.type === 'income' ? '+' : '-'}${Number(item.amount || 0).toLocaleString('th-TH')}฿</b>
             </button>`).join('')}
         </div>
       </div>`);

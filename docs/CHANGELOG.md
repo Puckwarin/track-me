@@ -3,6 +3,23 @@
 บันทึกการเปลี่ยนแปลงและฟีเจอร์ในแต่ละเวอร์ชันของแอป **Track Me**
 
 ---
+## [v8.6.1] - 2027-01-02 (Contrast AA, Sticky Form UX, Expense Tabs A11y & Filter Preservation)
+
+ต่อยอดจาก **`v8.6.0`** โดย **ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data** และซิงค์เลขเวอร์ชันเป็น **`8.6.1`**
+
+### Contrast, ฟอร์มมือถือ และข้อความแจ้งเตือน
+- **ผ่านเกณฑ์ Contrast WCAG AA (`src/design-tokens.css`, `src/style.css`, `src/home.css` และหน้าที่มีข้อความสีเขียว/แดง/ฟ้า):** ปรับ `--color-brand-fill` และ `--color-blue-700` เป็น `#216CA6` (`5.58:1` บนตัวอักษรขาว), hover `#1B5B8D`, active `#154A73` และยกระดับสีข้อความตัวเลข/สถานะในหน้าการเงิน ประวัติ รายงาน และหน้าอื่น ๆ
+- **แถบปุ่มบันทึกไม่บังช่องกรอกบนมือถือ (`src/expense.js`, `src/body.js`, `src/style.css`):** ย้ายช่องจำนวนเงินและหมวดหมู่ในหน้าการเงินขึ้นเหนือรายการที่ใช้บ่อย และให้ `.tm-sticky-save` ติดด้านล่างเฉพาะเมื่อเริ่มกรอกข้อมูลหรืออยู่ในโหมดแก้ไข (`.is-sticky-active`)
+- **ข้อความแจ้งเตือนหลายวันต่อเดือน (`src/reminderParser.js`):** ปรับข้อความให้ตรงกับความสามารถจริงเป็น `"พบ 2 วัน (5 และ 20) สร้างแยกเป็น 2 รายการได้เลย"`
+
+### แท็บการเงิน (Accessibility, มือถือ และการรักษาบริบท)
+- **ARIA ครบทั้งแท็บหลัก แถบย่อย และ Panel (`src/expense.js`):** เพิ่ม `id`, `aria-controls`, `role="tabpanel"`, `aria-labelledby` และ `tabindex` แบบ roving ครบทั้ง 3 แท็บหลัก แถบย่อยทั้ง 2 ชุด และ Panel ทั้ง 5 ส่วน พร้อมปรับตำแหน่งช่อง `"เดือนที่ดู"` ให้แถบหลักและแถบย่อยอยู่ติดกันบนมือถือ
+- **คืนค่าตัวกรองประวัติเมื่อเจาะดูรายการ (`src/expense.js`):** บันทึกและคืนค่าตัวกรองประวัติที่ผู้ใช้ตั้งเองเมื่อเจาะดูรายการจากภาพรวม/รายงาน/งบแล้วกดย้อนกลับหรือล้างตัวกรองเจาะดู โดยยังคงเดือน ช่วงเวลา และโหมดกราฟเดิมไว้ (และรีเซ็ตเมื่อเปลี่ยนบัญชีหรือเปลี่ยนเดือน)
+
+### ชุดทดสอบ
+- **อัปเดตและขยายการทดสอบ:** เพิ่ม caller ที่ใช้งานจริงของ `confirmDialog` ครบทั้ง 18 ไฟล์ใน `src/uiStandardizationPhase2.test.js`, อัปเดตการตรวจ contrast ใน `src/contrastAccessibility.test.js` และ `src/v11Batch3.test.js`, เพิ่มการทดสอบคืนค่าตัวกรองใน `src/financeReports.test.js` และขยาย `scripts/e2e-qa.test.mjs` ให้ตรวจ Keyboard (`ArrowLeft`, `ArrowRight`, `Home`, `End`) พร้อมจุด Focus จริงบนแถบย่อยทั้ง 2 ชุดและการรักษาบริบทหลังย้อนกลับ
+
+---
 ## [v8.6.0] - 2027-01-02 (UX Simplification, Offline Clarity & Accessibility)
 
 ต่อยอดจาก **`v8.5.0`** โดย **ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data** และซิงค์เลขเวอร์ชันเป็น **`8.6.0`**

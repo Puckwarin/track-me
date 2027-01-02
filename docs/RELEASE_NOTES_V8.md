@@ -1,9 +1,30 @@
-# Release Notes — Track Me v8.6.0 (UX Simplification, Offline Clarity & Accessibility)
+# Release Notes — Track Me v8.6.1 (Contrast AA, Sticky Form UX, Expense Tabs A11y & Filter Preservation)
 
-- **รุ่นฐาน:** `v8.5.0`
+- **รุ่นฐาน:** `v8.6.0`
 - **ขอบเขตข้อมูล:** ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data
 
 ---
+
+## V8.6.1 Summary
+
+### Contrast, Sticky Save & Multi-Day Reminder Copy
+- ปรับ `--color-brand-fill` / `--color-blue-700` เป็น `#216CA6` (`5.58:1` บนพื้นขาว) และยกระดับสีข้อความสถานะสีเขียว/แดงให้ผ่านเกณฑ์ WCAG AA
+- ย้ายช่องจำนวนเงินและหมวดหมู่ในหน้าการเงินขึ้นเหนือรายการที่ใช้บ่อย และให้ `.tm-sticky-save` ติดด้านล่างเฉพาะเมื่อเริ่มกรอกข้อมูลหรือแก้ไขรายการ
+- ปรับข้อความเตือนหลายวันต่อเดือนใน `src/reminderParser.js` เป็น `"พบ 2 วัน (5 และ 20) สร้างแยกเป็น 2 รายการได้เลย"`
+
+### Expense Tabs Accessibility, Mobile Grouping & Filter Preservation
+- เชื่อม `role="tabpanel"`, `aria-labelledby`, `aria-controls` และ `tabindex` แบบ roving ครบทั้ง 3 แท็บหลัก แถบย่อยทั้ง 2 ชุด และ Panel ทั้ง 5 ส่วน (`src/expense.js`)
+- ย้ายช่อง `"เดือนที่ดู"` ให้อยู่แถวเดียวกับ/ใต้แถบย่อยเพื่อให้แท็บหลักและแถบย่อยอยู่ติดกันบนมือถือและไม่ล้นจอ (`320px`, `375px`)
+- เก็บและคืนค่าตัวกรองประวัติที่ผู้ใช้ตั้งเองเมื่อเจาะดูรายการจากภาพรวม/รายงาน/งบแล้วกดย้อนกลับหรือล้างตัวกรองเจาะดู พร้อมรักษาเดือน ช่วงเวลา และโหมดกราฟเดิม
+
+---
+
+## ประวัติรุ่นก่อนหน้า (v8.6.0)
+
+# Track Me v8.6.0 (UX Simplification, Offline Clarity & Accessibility)
+
+- **รุ่นฐาน:** `v8.5.0`
+- **ขอบเขตข้อมูล:** ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data
 
 ## V8.6.0 Summary
 

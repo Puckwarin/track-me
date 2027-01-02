@@ -362,41 +362,121 @@ test('Track Me — Functional V1 Browser E2E, Responsive QA & Accessibility Suit
         await page.locator('#ex-pending-import').click();
         assert.match(await page.locator('.toast').last().textContent(), /โหมดดูตัวอย่าง/);
 
-        // Keyboard navigation across inline [role="tablist"] on Expense page (3 top-level tabs + contextual sub-bar)
-        const firstSeg = page.locator('#tab-expense [role="tablist"] [role="tab"]').first();
-        await firstSeg.focus();
-        await page.keyboard.press('ArrowRight');
-        assert.equal(
-          await page.locator('#tab-expense [data-ex-group="summary"]').getAttribute('aria-selected'),
-          'true',
-          'ArrowRight should activate Summary tab'
-        );
-        assert.equal(await page.locator('#ex-panel-summary').isVisible(), true);
-        await page.keyboard.press('End');
-        assert.equal(
-          await page.locator('#tab-expense [data-ex-group="budgets"]').getAttribute('aria-selected'),
-          'true',
-          'End should jump to Budgets & Goals tab'
-        );
-        assert.equal(await page.locator('#ex-panel-budgets').isVisible(), true);
-        await page.keyboard.press('Home');
-        assert.equal(
-          await page.locator('#tab-expense [data-ex-group="log"]').getAttribute('aria-selected'),
-          'true',
-          'Home should jump back to Log tab'
-        );
-        await page.locator('#ex-subbar-log [data-ex-tab="history"]').click();
-        assert.equal(
-          await page.locator('#ex-subbar-log [data-ex-tab="history"]').getAttribute('aria-selected'),
-          'true',
-          'History sub-tab should activate'
-        );
-        assert.equal(await page.locator('#ex-panel-history').isVisible(), true);
+        // Verify ARIA tab/tabpanel contracts & roving tabindex on top-level tabs and panels
+        const assertTabContract = async (tabId, panelId, expectedSelected) => {
+          const tab = page.locator(`#${tabId}`);
+          const panel = page.locator(`#${panelId}`);
+          assert.equal(await tab.getAttribute('role'), 'tab', `${tabId} should have role="tab"`);
+          assert.equal(await tab.getAttribute('aria-selected'), expectedSelected ? 'true' : 'false', `${tabId} aria-selected`);
+          assert.equal(await tab.getAttribute('tabindex'), expectedSelected ? '0' : '-1', `${tabId} roving tabindex`);
+          assert.equal(await panel.getAttribute('role'), 'tabpanel', `${panelId} should have role="tabpanel"`);
+          assert.equal(await panel.isVisible(), expectedSelected, `${panelId} visibility`);
+        };
+        const activeId = () => page.evaluate(() => document.activeElement?.id || '');
 
-        // Search filtering & empty state in Expense history
+        // Top-level Expense tablist: ArrowRight, End, ArrowLeft, Home + focus assertions
+        await page.locator('#ex-tab-log').focus();
+        await assertTabContract('ex-tab-log', 'ex-panel-log', true);
+        assert.equal(await page.locator('#ex-tab-log').getAttribute('aria-controls'), 'ex-panel-log');
+        assert.equal(await page.locator('#ex-panel-log').getAttribute('aria-labelledby'), 'ex-subtab-log');
+
+        await page.keyboard.press('ArrowRight');
+        await assertTabContract('ex-tab-summary', 'ex-panel-summary', true);
+        assert.equal(await activeId(), 'ex-tab-summary', 'ArrowRight should move focus to Summary tab');
+        assert.equal(await page.locator('#ex-tab-summary').getAttribute('aria-controls'), 'ex-panel-summary');
+        assert.equal(await page.locator('#ex-panel-summary').getAttribute('aria-labelledby'), 'ex-subtab-summary');
+
+        await page.keyboard.press('End');
+        await assertTabContract('ex-tab-budgets', 'ex-panel-budgets', true);
+        assert.equal(await activeId(), 'ex-tab-budgets', 'End should move focus to Budgets & Goals tab');
+        assert.equal(await page.locator('#ex-tab-budgets').getAttribute('aria-controls'), 'ex-panel-budgets');
+        assert.equal(await page.locator('#ex-panel-budgets').getAttribute('aria-labelledby'), 'ex-tab-budgets');
+
+        await page.keyboard.press('ArrowLeft');
+        await assertTabContract('ex-tab-summary', 'ex-panel-summary', true);
+        assert.equal(await activeId(), 'ex-tab-summary', 'ArrowLeft should move focus back to Summary tab');
+
+        await page.keyboard.press('Home');
+        await assertTabContract('ex-tab-log', 'ex-panel-log', true);
+        assert.equal(await activeId(), 'ex-tab-log', 'Home should move focus back to Log tab');
+
+        // Sub-bar #ex-subbar-log: ArrowRight, ArrowLeft, End, Home + focus assertions
+        await page.locator('#ex-subtab-log').focus();
+        await assertTabContract('ex-subtab-log', 'ex-panel-log', true);
+        await page.keyboard.press('ArrowRight');
+        await assertTabContract('ex-subtab-history', 'ex-panel-history', true);
+        assert.equal(await activeId(), 'ex-subtab-history', 'Subbar log ArrowRight should focus History');
+        assert.equal(await page.locator('#ex-tab-log').getAttribute('aria-controls'), 'ex-panel-history');
+        assert.equal(await page.locator('#ex-panel-history').getAttribute('aria-labelledby'), 'ex-subtab-history');
+
+        await page.keyboard.press('ArrowLeft');
+        await assertTabContract('ex-subtab-log', 'ex-panel-log', true);
+        assert.equal(await activeId(), 'ex-subtab-log', 'Subbar log ArrowLeft should focus Log');
+
+        await page.keyboard.press('End');
+        await assertTabContract('ex-subtab-history', 'ex-panel-history', true);
+        assert.equal(await activeId(), 'ex-subtab-history', 'Subbar log End should focus History');
+
+        await page.keyboard.press('Home');
+        await assertTabContract('ex-subtab-log', 'ex-panel-log', true);
+        assert.equal(await activeId(), 'ex-subtab-log', 'Subbar log Home should focus Log');
+
+        // Sub-bar #ex-subbar-summary: ArrowRight, ArrowLeft, End, Home + focus assertions
+        await page.locator('#ex-tab-summary').click();
+        await page.locator('#ex-subtab-summary').focus();
+        await assertTabContract('ex-subtab-summary', 'ex-panel-summary', true);
+        await page.keyboard.press('ArrowRight');
+        await assertTabContract('ex-subtab-reports', 'ex-panel-reports', true);
+        assert.equal(await activeId(), 'ex-subtab-reports', 'Subbar summary ArrowRight should focus Reports');
+        assert.equal(await page.locator('#ex-tab-summary').getAttribute('aria-controls'), 'ex-panel-reports');
+        assert.equal(await page.locator('#ex-panel-reports').getAttribute('aria-labelledby'), 'ex-subtab-reports');
+
+        await page.keyboard.press('ArrowLeft');
+        await assertTabContract('ex-subtab-summary', 'ex-panel-summary', true);
+        assert.equal(await activeId(), 'ex-subtab-summary', 'Subbar summary ArrowLeft should focus Summary');
+
+        await page.keyboard.press('End');
+        await assertTabContract('ex-subtab-reports', 'ex-panel-reports', true);
+        assert.equal(await activeId(), 'ex-subtab-reports', 'Subbar summary End should focus Reports');
+
+        await page.keyboard.press('Home');
+        await assertTabContract('ex-subtab-summary', 'ex-panel-summary', true);
+        assert.equal(await activeId(), 'ex-subtab-summary', 'Subbar summary Home should focus Summary');
+
+        // Manual History filters & empty state
+        await page.locator('#ex-tab-log').click();
+        await page.locator('#ex-subtab-history').click();
+        assert.equal(await page.locator('#ex-panel-history').isVisible(), true);
+        await page.locator('#ex-filter-type').selectOption('income');
         await page.locator('#ex-search').fill('คำค้นที่ไม่มีในประวัติ_999');
         await page.waitForTimeout(120);
         assert.match(await page.locator('#ex-list').textContent(), /ไม่พบรายการ|ไม่มีรายการ/);
+
+        // Preserve selected month, Summary period & manual History filters across drill-down & return
+        const savedMonth = await page.locator('#ex-month').inputValue();
+        await page.locator('#ex-tab-summary').click();
+        const prevMonthPeriod = page.locator('[data-fin-period="prev_month"]');
+        if (await prevMonthPeriod.count()) {
+          await prevMonthPeriod.click();
+          assert.equal(await prevMonthPeriod.getAttribute('aria-selected'), 'true');
+        }
+        const drillBtn = page.locator('[data-fin-drill-cat], [data-fin-view-all]').first();
+        if (await drillBtn.count()) {
+          await drillBtn.click();
+          await page.locator('#ex-drill-banner').waitFor({ state: 'visible' });
+          assert.equal(await page.locator('#ex-panel-history').isVisible(), true);
+          await page.locator('[data-ex-drill-back="summary"]').click();
+          assert.equal(await page.locator('#ex-panel-summary').isVisible(), true);
+          assert.equal(await page.locator('#ex-month').inputValue(), savedMonth, 'Selected month preserved after drill-back');
+          if (await prevMonthPeriod.count()) {
+            assert.equal(await prevMonthPeriod.getAttribute('aria-selected'), 'true', 'Summary period preserved after drill-back');
+          }
+          // Manual History filters restored after returning to History
+          await page.locator('#ex-tab-log').click();
+          await page.locator('#ex-subtab-history').click();
+          assert.equal(await page.locator('#ex-filter-type').inputValue(), 'income', 'Manual type filter restored');
+          assert.equal(await page.locator('#ex-search').inputValue(), 'คำค้นที่ไม่มีในประวัติ_999', 'Manual search filter restored');
+        }
 
         diag.assertClean('expense-journeys');
       } finally {

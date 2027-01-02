@@ -492,9 +492,16 @@ describe('Reports tab DOM integration, drill-down, and Account A/B isolation', (
   });
 
   it('switches to Reports tab, renders data, drills down to History by category, and isolates Account B', () => {
+    // Set manual History filters before drilling down from Reports
+    root.querySelector('#ex-filter-type').value = 'income';
+    root.querySelector('#ex-search').value = 'บริษัท';
+
     const repTab = root.querySelector('[data-ex-tab="reports"]');
     expect(repTab).not.toBeNull();
     repTab.click();
+    expect(root.querySelector('#ex-panel-reports').getAttribute('role')).toBe('tabpanel');
+    expect(root.querySelector('#ex-panel-reports').getAttribute('aria-labelledby')).toBe('ex-subtab-reports');
+    expect(root.querySelector('#ex-tab-summary').getAttribute('aria-controls')).toBe('ex-panel-reports');
     expect(root.querySelector('#ex-panel-reports').classList.contains('hidden')).toBe(false);
     expect(root.querySelector('#ex-panel-history').classList.contains('hidden')).toBe(true);
 
@@ -518,7 +525,7 @@ describe('Reports tab DOM integration, drill-down, and Account A/B isolation', (
     expect(root.querySelector('#ex-list').innerHTML).toContain('บริษัท A');
     expect(root.querySelector('#ex-list').innerHTML).not.toContain('ร้านอาหาร A');
 
-    // Drill down from expense category into History
+    // Chained drill down from expense category into History
     repTab.click();
     root.querySelector('[data-rep-cat-mode="expense"]').click();
     const drillBtn = root.querySelector('[data-rep-drill-cat="อาหาร"]');
@@ -528,6 +535,15 @@ describe('Reports tab DOM integration, drill-down, and Account A/B isolation', (
     expect(root.querySelector('#ex-filter-type').value).toBe('expense');
     expect(root.querySelector('#ex-list').innerHTML).toContain('ร้านอาหาร A');
     expect(root.querySelector('#ex-list').innerHTML).not.toContain('บริษัท A');
+
+    // Return via drill-back: Reports chart mode and prior manual History filters are preserved
+    const backBtn = root.querySelector('[data-ex-drill-back="reports"]');
+    expect(backBtn).not.toBeNull();
+    backBtn.click();
+    expect(root.querySelector('#ex-panel-reports').classList.contains('hidden')).toBe(false);
+    expect(root.querySelector('#ex-finance-reports').innerHTML).toContain('เปรียบเทียบรายจ่ายกับช่วงก่อนหน้า');
+    expect(root.querySelector('#ex-filter-type').value).toBe('income');
+    expect(root.querySelector('#ex-search').value).toBe('บริษัท');
 
     // Switch Account A -> Account B via resetExpenseState()
     stateMod.state.uid = 'user-b';

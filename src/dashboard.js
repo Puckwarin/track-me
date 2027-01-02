@@ -332,9 +332,9 @@ function render(monthCount) {
               <td class="p-2 text-right whitespace-nowrap">${r.avgKcal != null ? r.avgKcal.toLocaleString() : '—'}</td>
               <td class="p-2 text-right whitespace-nowrap">${r.workoutCount ? `${r.workoutCount} ครั้ง${r.workoutMinutes ? ` · ${r.workoutMinutes} น.` : ''}` : '—'}</td>
               <td class="p-2 text-right whitespace-nowrap">${esc([r.workoutIntensityText, r.workoutAvgRpe != null ? `RPE ${r.workoutAvgRpe}` : ''].filter(Boolean).join(' · ') || '—')}</td>
-              <td class="p-2 text-right text-rose-600 whitespace-nowrap">${r.expenseTotal ? r.expenseTotal.toLocaleString() : '—'}</td>
-              <td class="p-2 text-right text-emerald-700 whitespace-nowrap">${r.incomeTotal ? r.incomeTotal.toLocaleString() : '—'}</td>
-              <td class="p-2 text-right font-semibold whitespace-nowrap ${r.net >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${r.net !== 0 || r.expenseTotal || r.incomeTotal ? (r.net >= 0 ? '+' : '') + r.net.toLocaleString() : '—'}</td>
+              <td class="p-2 text-right text-rose-700 whitespace-nowrap">${r.expenseTotal ? r.expenseTotal.toLocaleString() : '—'}</td>
+              <td class="p-2 text-right text-emerald-800 whitespace-nowrap">${r.incomeTotal ? r.incomeTotal.toLocaleString() : '—'}</td>
+              <td class="p-2 text-right font-semibold whitespace-nowrap ${r.net >= 0 ? 'text-emerald-800' : 'text-rose-700'}">${r.net !== 0 || r.expenseTotal || r.incomeTotal ? (r.net >= 0 ? '+' : '') + r.net.toLocaleString() : '—'}</td>
             </tr>`).join('')}
           </tbody>
         </table>

@@ -2638,7 +2638,7 @@ function renderImportPreview() {
               ${renderImageFrame(r, 'w-14 h-14 sm:w-16 sm:h-16')}
               <div class="min-w-0 flex-1 space-y-1.5">
                 <div class="flex items-center gap-1.5 min-w-0">
-                  <span class="text-[11px] font-bold text-brand shrink-0 tabular-nums">${idx + 1}.</span>
+                  <span class="text-[11px] font-bold text-brand-dark shrink-0 tabular-nums">${idx + 1}.</span>
                   <input data-imp-sec="${k}" data-imp-i="${idx}" data-imp-k="name" list="w-names" class="input min-h-[44px] text-xs font-semibold flex-1 min-w-0" placeholder="ชื่อท่า" aria-label="ชื่อท่า ${idx + 1}" value="${esc(r.name || '')}">
                   <button type="button" data-imp-media="${k}:${idx}" class="chip bg-sky-soft text-blue-700 !py-1 !px-2.5 min-h-[44px] text-[11px] shrink-0" title="ค้นหารูปอัตโนมัติ">${iconSvg('image', { size: 13 })} หาภาพ</button>
                   <button type="button" data-imp-rm="${k}:${idx}" class="tm-row-action-btn is-del shrink-0" aria-label="ลบท่า">${iconSvg('trash', { size: 15 })}</button>
@@ -2908,7 +2908,7 @@ function renderSections() {
     <div class="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <div data-sec-toggle="${k}" role="button" tabindex="0" aria-expanded="${!isCollapsed}" class="flex items-center gap-1.5 text-left font-semibold text-slate-700 text-sm hover:text-brand-dark py-1 min-h-[44px] cursor-pointer min-w-0 flex-1 select-none">
-          <span class="text-brand">${si + 1}.</span>
+          <span class="text-brand-dark">${si + 1}.</span>
           ${iconSvg(icon, { size: 15, className: 'text-brand shrink-0' })}
           <span class="truncate">${title}</span>
           <span class="text-xs font-normal text-slate-500 tabular-nums shrink-0">(${rows.length} ท่า)</span>
@@ -2931,7 +2931,7 @@ function renderSections() {
             ${renderImageFrame(r, 'w-12 h-12 sm:w-14 sm:h-14')}
             <div class="min-w-0 flex-1 space-y-2">
               <div class="flex gap-1.5 items-center">
-                <span class="text-[11px] font-bold text-brand shrink-0 tabular-nums w-4 text-center">${i + 1}.</span>
+                <span class="text-[11px] font-bold text-brand-dark shrink-0 tabular-nums w-4 text-center">${i + 1}.</span>
                 <input data-sec="${k}" data-i="${i}" data-k="name" list="w-names" class="input min-h-[44px] font-semibold flex-1 min-w-0" placeholder="ชื่อท่า เช่น Goblet Squat" aria-label="ชื่อท่า ${i + 1} (${title})" value="${esc(r.name)}">
                 <button type="button" data-rm="${k}:${i}" class="tm-row-action-btn is-del shrink-0" aria-label="ลบท่า">${iconSvg('trash', { size: 15 })}</button>
               </div>
@@ -3285,14 +3285,14 @@ function renderWeekStrip() {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0 flex-1 space-y-0.5">
             <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
-              <span class="font-semibold ${w.status === 'planned' ? 'text-amber-700' : 'text-green-700'}">[${w.status === 'planned' ? 'แผน' : 'ทำแล้ว'}]</span>
+              <span class="font-semibold ${w.status === 'planned' ? 'text-amber-800' : 'text-green-800'}">[${w.status === 'planned' ? 'แผน' : 'ทำแล้ว'}]</span>
               <b class="text-slate-800">${esc(titleLabel)}</b>${w.title ? `<span class="text-slate-500">(${esc(formatWorkoutTypeLabel(w.type, w.typeLabel))})</span>` : ''}${w.muscleGroup ? `<span class="text-[11px] px-1.5 py-0.5 rounded bg-lav-soft/70 text-brand-dark font-medium">${esc(w.muscleGroup)}</span>` : ''}
             </div>
             ${(metricLine || sessionEval || notesText) ? `<div class="text-[11px] text-slate-600 tabular-nums break-words">${esc(metricLine)}${sessionEval ? `${metricLine ? ' · ' : ''}<span class="text-brand-dark font-medium">${esc(sessionEval)}</span>` : ''}${notesText ? ` <span class="text-slate-500">· ${esc(notesText)}</span>` : ''}</div>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
             ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
-            ${w.status === 'planned' ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-700 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จ</button>` : ''}
+            ${w.status === 'planned' ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-800 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จ</button>` : ''}
             <div class="tm-row-actions">
               <button type="button" data-edit-workout="${esc(w.id)}" class="tm-row-action-btn" aria-label="แก้ไข ${esc(titleLabel)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
               <button type="button" data-del="${esc(w.id)}" class="tm-row-action-btn is-del" aria-label="ลบ${w.status === 'planned' ? 'แผน' : 'บันทึก'} ${esc(titleLabel)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
@@ -3513,7 +3513,7 @@ function renderWorkoutCalendarSelectedBar() {
           </div>
           <div class="flex flex-wrap items-center gap-1.5 text-xs">
             ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
-            ${isPlan ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-700 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จ</button>` : ''}
+            ${isPlan ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-800 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จ</button>` : ''}
             <button type="button" data-edit-workout="${esc(w.id)}" class="chip bg-slate-100 text-slate-700 min-h-[44px]">${iconSvg('edit-square', { size: 13 })} แก้ไข</button>
             ${!isPlan ? `<button type="button" data-again="${esc(w.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">ทำซ้ำ</button>` : ''}
           </div>
@@ -3743,7 +3743,7 @@ function renderHistory() {
       <div class="flex flex-wrap gap-2 ${isPlan ? 'pt-1.5' : 'mt-2.5'}">
         ${hasRows ? `<button type="button" data-start-workout="${esc(w.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">${iconSvg('play', { size: 12 })} เริ่มตามแผน</button>` : ''}
         <button type="button" data-inline-edit-toggle="${esc(w.id)}" class="chip bg-slate-100 text-slate-700 min-h-[44px]">${iconSvg('edit', { size: 12 })} แก้ไขเร็ว</button>
-        ${isPlan ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-700 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จแล้ว</button>` : ''}
+        ${isPlan ? `<button type="button" data-done-workout="${esc(w.id)}" class="chip bg-ok-soft text-green-800 min-h-[44px]">${iconSvg('check', { size: 13 })} ทำเสร็จแล้ว</button>` : ''}
         ${!isPlan ? `<button type="button" data-again="${esc(w.id)}" class="chip bg-sky-soft text-blue-700 min-h-[44px]">ทำซ้ำ</button>` : ''}
       </div>` : '';
 

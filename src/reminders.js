@@ -983,7 +983,7 @@ export function renderReminders() {
 
       ${stats.overdue > 0 && statusFilter !== 'overdue' ? `
         <div class="rounded-xl bg-rose-50/80 border border-rose-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-800">
-          <span class="font-semibold inline-flex items-center gap-1.5">${iconSvg('alert', { size: 15, className: 'text-rose-600 shrink-0' })}<span>มีรายการเลยกำหนด ${stats.overdue} รายการที่รอตรวจสอบ (ระบบรวมเป็นสรุปเดียวเพื่อไม่แจ้งซ้ำถี่)</span></span>
+          <span class="font-semibold inline-flex items-center gap-1.5">${iconSvg('alert', { size: 15, className: 'text-rose-700 shrink-0' })}<span>มีรายการเลยกำหนด ${stats.overdue} รายการที่รอตรวจสอบ (ระบบรวมเป็นสรุปเดียวเพื่อไม่แจ้งซ้ำถี่)</span></span>
           <button type="button" data-nt-status="overdue" class="text-xs font-semibold text-rose-700 underline min-h-[44px] inline-flex items-center">ดูรายการเลยกำหนด</button>
         </div>` : ''}
 

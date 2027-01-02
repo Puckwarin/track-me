@@ -357,7 +357,7 @@ function openPetFoodScanModal(results, errors) {
       <h3 class="font-bold text-lg text-slate-800 flex items-center gap-2">${iconSvg('care', { size: 18, className: 'text-brand shrink-0' })}<span>ตรวจสอบผลสแกนซองอาหาร (${prepared.length} รูป)</span></h3>
       <button type="button" data-close class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
     </div>
-    <p class="text-xs text-green-700 font-semibold bg-ok-soft rounded-xl px-3 py-2 mb-3">
+    <p class="text-xs text-green-800 font-semibold bg-ok-soft rounded-xl px-3 py-2 mb-3">
       ✓ ประมวลผลครบ ${prepared.length} รูป${errors.length ? ` · ไม่สำเร็จ ${errors.length} รูป` : ''} (ไม่เก็บรูปภาพลงระบบ)
     </p>
     ${!pet ? '<p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-3">⚠️ ยังไม่มีโปรไฟล์น้อง: กรุณาบันทึกข้อมูลน้องก่อน หรือกด “นำรายการแรกใส่ฟอร์ม”</p>' : ''}

@@ -184,7 +184,7 @@ export function buildUnifiedOverviewHtml({
           ? `<p class="text-xs text-slate-500">ไม่มีการชั่งน้ำหนักใน${periodNoun}</p>`
           : `<div class="flex flex-wrap items-baseline justify-between gap-2">
                <p class="text-lg font-bold tabular-nums">${weight.avg} กก. <span class="text-xs font-normal text-slate-500">เฉลี่ย (${weight.count} ครั้ง)</span></p>
-               <p class="text-xs font-medium tabular-nums ${weight.delta === null ? 'text-slate-500' : weight.delta > 0 ? 'text-rose-600' : 'text-emerald-700'}">${esc(deltaCaption)}</p>
+               <p class="text-xs font-medium tabular-nums ${weight.delta === null ? 'text-slate-500' : weight.delta > 0 ? 'text-rose-700' : 'text-emerald-800'}">${esc(deltaCaption)}</p>
              </div>
              ${weight.count > 1 ? `<p class="text-xs text-slate-600 tabular-nums">ต้นช่วง ${weight.first} → ปลาย ${weight.last} กก.</p>` : ''}`}
         ${(sleep.avg !== null || steps.avg !== null) ? `<div class="border-t border-slate-100 pt-2 text-xs text-slate-600 grid grid-cols-2 gap-2 tabular-nums">
@@ -219,8 +219,8 @@ export function buildUnifiedOverviewHtml({
         ${fin.count
           ? `<div class="grid grid-cols-3 gap-2 text-xs tabular-nums">
                <div class="ov-kpi-tile !p-2.5"><span class="text-slate-500 block">รายรับ</span><b class="text-sm text-emerald-700">฿${fmtMoney(fin.income)}</b></div>
-               <div class="ov-kpi-tile !p-2.5"><span class="text-slate-500 block">รายจ่าย</span><b class="text-sm text-rose-600">฿${fmtMoney(fin.expense)}</b></div>
-               <div class="ov-kpi-tile !p-2.5"><span class="text-slate-500 block">สุทธิ (${fin.count})</span><b class="text-sm ${fin.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${fin.net >= 0 ? '+' : ''}฿${fmtMoney(fin.net)}</b></div>
+               <div class="ov-kpi-tile !p-2.5"><span class="text-slate-500 block">รายจ่าย</span><b class="text-sm text-rose-700">฿${fmtMoney(fin.expense)}</b></div>
+               <div class="ov-kpi-tile !p-2.5"><span class="text-slate-500 block">สุทธิ (${fin.count})</span><b class="text-sm ${fin.net < 0 ? 'text-rose-700' : 'text-emerald-800'}">${fin.net >= 0 ? '+' : ''}฿${fmtMoney(fin.net)}</b></div>
              </div>
              ${fin.topCats.length ? `<p class="text-[11px] text-slate-500 tabular-nums">ใช้จ่ายหลัก: ${fin.topCats.map(([c, v]) => `${esc(c)} ฿${fmtMoney(v)}`).join(' · ')}</p>` : ''}`
           : `<p class="text-xs text-slate-500">ไม่มีรายการรายรับ-รายจ่ายใน${periodNoun}</p>`}

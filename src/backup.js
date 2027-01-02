@@ -306,7 +306,7 @@ async function readFile(file, el) {
   } catch (e) {
     if (isSessionTransitionError(e)) return;
     parsed = null;
-    box.innerHTML = `<p class="text-rose-600">${esc(e.message)}</p>`;
+    box.innerHTML = `<p class="text-rose-700">${esc(e.message)}</p>`;
   }
 }
 

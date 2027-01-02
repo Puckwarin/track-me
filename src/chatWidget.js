@@ -389,7 +389,7 @@ function ensureShell() {
         <button id="ai-chat-send" type="submit" class="btn btn-primary !px-3.5 !min-h-11 !min-w-11 shrink-0" aria-label="ส่งข้อความ">
           ${iconSvg('send', { size: 17 })}
         </button>
-        <button id="ai-chat-stop" type="button" class="btn btn-soft !px-3.5 !min-h-11 !min-w-11 shrink-0 hidden text-rose-600" aria-label="หยุดการตอบ">
+        <button id="ai-chat-stop" type="button" class="btn btn-soft !px-3.5 !min-h-11 !min-w-11 shrink-0 hidden text-rose-700" aria-label="หยุดการตอบ">
           ${iconSvg('stop', { size: 16 })}
         </button>
       </form>
@@ -462,13 +462,13 @@ function renderMessages() {
             <div class="mt-2 flex flex-wrap justify-end gap-1.5">
               ${a.status === 'pending' ? `
                 <button type="button" data-confirm-msg="${msgIdx}" data-confirm-idx="${aIdx}" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('check', { size: 14 })} ยืนยันบันทึก</button>
-                <button type="button" data-cancel-msg="${msgIdx}" data-cancel-idx="${aIdx}" class="btn btn-ghost btn-sm min-h-[44px] text-rose-600">${iconSvg('close', { size: 13 })} ยกเลิก</button>
+                <button type="button" data-cancel-msg="${msgIdx}" data-cancel-idx="${aIdx}" class="btn btn-ghost btn-sm min-h-[44px] text-rose-700">${iconSvg('close', { size: 13 })} ยกเลิก</button>
               ` : a.status === 'confirmed'
-                ? '<span class="text-[11px] text-green-700 font-semibold">✅ บันทึกแล้ว</span>'
+                ? '<span class="text-[11px] text-green-800 font-semibold">✅ บันทึกแล้ว</span>'
                 : a.status === 'pending_sync'
                   ? '<span class="text-[11px] text-amber-700 font-semibold">⏳ บันทึกในเครื่องแล้ว · รอซิงค์เมื่อออนไลน์</span>'
                   : a.status === 'failed'
-                    ? `<span class="text-[11px] text-rose-600 font-semibold">❌ บันทึกไม่สำเร็จ${a.error ? `: ${esc(a.error)}` : ''}</span>`
+                    ? `<span class="text-[11px] text-rose-700 font-semibold">❌ บันทึกไม่สำเร็จ${a.error ? `: ${esc(a.error)}` : ''}</span>`
                     : '<span class="text-[11px] text-slate-500 font-medium">❌ ยกเลิกแล้ว — ไม่ได้บันทึกลงระบบ</span>'
               }
             </div>
@@ -477,7 +477,7 @@ function renderMessages() {
         ${stillPendingCount > 1 ? `
           <div class="flex flex-wrap justify-end gap-1.5 pt-1">
             <button type="button" data-confirm-all-msg="${msgIdx}" class="btn btn-primary btn-sm min-h-[44px]">${iconSvg('check', { size: 14 })} ยืนยันทั้งหมด (${stillPendingCount})</button>
-            <button type="button" data-cancel-all-msg="${msgIdx}" class="btn btn-ghost btn-sm min-h-[44px] text-rose-600">ยกเลิกทั้งหมด</button>
+            <button type="button" data-cancel-all-msg="${msgIdx}" class="btn btn-ghost btn-sm min-h-[44px] text-rose-700">ยกเลิกทั้งหมด</button>
           </div>
         ` : ''}
       </div>
@@ -494,7 +494,7 @@ function renderMessages() {
       const statusHint = !r.undone && r.syncStatus === 'pending_sync'
         ? '<p class="text-[10px] text-amber-700 font-semibold mt-0.5">เก็บในคิวออฟไลน์แล้ว · รอซิงค์กับเซิร์ฟเวอร์</p>'
         : !r.undone && r.syncStatus === 'failed'
-          ? `<p class="text-[10px] text-rose-600 font-semibold mt-0.5">ซิงค์ไม่สำเร็จ${r.error ? `: ${esc(r.error)}` : ''}</p>`
+          ? `<p class="text-[10px] text-rose-700 font-semibold mt-0.5">ซิงค์ไม่สำเร็จ${r.error ? `: ${esc(r.error)}` : ''}</p>`
           : '';
       return `
       <div class="ai-action-card ${r.undone ? 'is-undone' : ''}">
@@ -510,7 +510,7 @@ function renderMessages() {
           <div class="mt-2 flex justify-end">
             ${r.undone
               ? `<span class="text-[11px] ${r.undoStatus === 'pending_sync' ? 'text-amber-700' : 'text-slate-500'} font-medium">${r.undoStatus === 'pending_sync' ? '⏳ ส่งคำขอยกเลิกไว้ในคิวออฟไลน์แล้ว…' : 'ยกเลิก/ลบรายการนี้แล้ว'}</span>`
-              : `<button type="button" data-undo-msg="${msgIdx}" data-undo-rec="${rIdx}" class="btn btn-ghost btn-sm min-h-[44px] text-rose-600">ยกเลิก/ลบรายการนี้</button>`
+              : `<button type="button" data-undo-msg="${msgIdx}" data-undo-rec="${rIdx}" class="btn btn-ghost btn-sm min-h-[44px] text-rose-700">ยกเลิก/ลบรายการนี้</button>`
             }
           </div>
         ` : ''}

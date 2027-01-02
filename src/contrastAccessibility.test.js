@@ -190,10 +190,7 @@ describe('WCAG 2.2 AA Contrast Remediation & Pastel Blue Visual Identity', () =>
       expect(bg, `${target.label} background must resolve`).toBeTruthy();
       expect(fg, `${target.label} foreground must resolve`).toBe('#FFFFFF');
       const ratio = contrastRatio(fg, bg);
-      // User-specified A3 Primary (#287DBF) measures 4.40:1 with #FFFFFF (passes 3.0:1 large text/UI;
-      // 0.10 below 4.5:1 normal-text AA). Hover (#216CA6 = 5.58:1) and Active (#1B5B8D = 7.17:1) pass >= 4.5:1.
-      const minRatio = bg === '#287DBF' ? 4.35 : 4.5;
-      expect(ratio, `${target.label} (${fg} on ${bg}) contrast ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(minRatio);
+      expect(ratio, `${target.label} (${fg} on ${bg}) contrast ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
     }
 
     // Inline code inside user chat bubble (composited rgba background over user bubble fill)
@@ -216,8 +213,7 @@ describe('WCAG 2.2 AA Contrast Remediation & Pastel Blue Visual Identity', () =>
     const activeDowFg = resolveColorValue(activeDowProps.color || '#FFFFFF', tokens);
     const activePillBg = resolveColorValue(getLastRuleProps(styleCss, '.tm-day-pill.is-active').background, tokens);
     const activeDowHex = rgbToHex(compositeOver(parseHex(activeDowFg), parseHex(activePillBg), activeDowOpacity));
-    const activeDowMin = activePillBg === '#287DBF' ? 4.35 : 4.5;
-    expect(contrastRatio(activeDowHex, activePillBg), 'Active .tm-day-dow').toBeGreaterThanOrEqual(activeDowMin);
+    expect(contrastRatio(activeDowHex, activePillBg), 'Active .tm-day-dow').toBeGreaterThanOrEqual(4.5);
 
     // Overview card link on white and subtle blue tile backgrounds
     const cardLinkFg = resolveColorValue(getLastRuleProps(styleCss, '.ov-card-link').color, tokens);
@@ -339,13 +335,12 @@ describe('WCAG 2.2 AA Contrast Remediation & Pastel Blue Visual Identity', () =>
     const brandFill = resolveColorValue('var(--color-brand-fill)', tokens);
     const brandFillHover = resolveColorValue('var(--color-brand-fill-hover)', tokens);
     const brandFillActive = resolveColorValue('var(--color-brand-fill-active)', tokens);
-    expect(brandFill).toBe('#287DBF');
-    expect(brandFillHover).toBe('#216CA6');
-    expect(brandFillActive).toBe('#1B5B8D');
-    // Exact measured contrast of #FFFFFF on user-specified A3 (#287DBF) is 4.40:1
-    // (passes >= 3.0:1 large text/UI; 0.10 below 4.5:1 normal text AA). Hover & active pass >= 4.5:1.
+    expect(brandFill).toBe('#216CA6');
+    expect(brandFillHover).toBe('#1B5B8D');
+    expect(brandFillActive).toBe('#154A73');
+    // Primary (#216CA6 = 5.58:1), Hover (#1B5B8D = 7.17:1), Active (#154A73 = 9.27:1) all pass WCAG AA >= 4.5:1.
     const primaryRatio = contrastRatio('#FFFFFF', brandFill);
-    expect(primaryRatio, `White on brand-fill (${brandFill})`).toBeGreaterThanOrEqual(4.35);
+    expect(primaryRatio, `White on brand-fill (${brandFill})`).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio('#FFFFFF', brandFillHover), `White on brand-fill-hover (${brandFillHover})`).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio('#FFFFFF', brandFillActive), `White on brand-fill-active (${brandFillActive})`).toBeGreaterThanOrEqual(4.5);
 

@@ -85,7 +85,7 @@ function cleanupAccessibilityHandlers() {
 
 function setStatus(element, message, kind = 'info') {
   if (!element) return;
-  element.className = `text-xs ${kind === 'error' ? 'text-rose-600' : kind === 'success' ? 'text-green-700' : 'text-slate-500'}`;
+  element.className = `text-xs ${kind === 'error' ? 'text-rose-700' : kind === 'success' ? 'text-green-800' : 'text-slate-500'}`;
   element.textContent = message;
 }
 
@@ -165,7 +165,7 @@ function render() {
         <div class="col-span-2"><label class="lbl" for="onb-activity">ระดับกิจกรรม</label><select id="onb-activity" class="input">${ACTIVITY.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></div>
         <div class="col-span-2"><label class="lbl" for="onb-goal">เป้าหมายพลังงาน</label><select id="onb-goal" class="input">${GOAL_PRESETS.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></div>
       </div>
-      <p id="onb-profile-status" class="text-xs text-rose-600" aria-live="polite"></p>
+      <p id="onb-profile-status" class="text-xs text-rose-700" aria-live="polite"></p>
       <p class="text-[11px] text-slate-500">ค่าคำนวณเป็นค่าประมาณทั่วไป ไม่ใช่คำแนะนำทางการแพทย์</p>
     </div>`,
     `<div class="space-y-3">

@@ -226,7 +226,7 @@ function render(root, preferences, hasPending) {
           <div class="nav-pref-actions">
             <button type="button" class="nav-pref-move" data-nav-move="favorite" data-tab="${esc(item.tab)}" data-direction="-1" aria-label="ย้าย ${esc(item.label)} ขึ้น" ${index === 0 ? 'disabled' : ''}>${iconSvg('chevron-up', { size: 13 })}</button>
             <button type="button" class="nav-pref-move" data-nav-move="favorite" data-tab="${esc(item.tab)}" data-direction="1" aria-label="ย้าย ${esc(item.label)} ลง" ${index === selectedFavs.length - 1 ? 'disabled' : ''}>${iconSvg('chevron-down', { size: 13 })}</button>
-            <button type="button" class="nav-pref-move text-rose-600" data-nav-fav-remove="${esc(item.tab)}" aria-label="เอา ${esc(item.label)} ออกจากทางลัด" title="เอาออก">${iconSvg('close', { size: 13 })}</button>
+            <button type="button" class="nav-pref-move text-rose-700" data-nav-fav-remove="${esc(item.tab)}" aria-label="เอา ${esc(item.label)} ออกจากทางลัด" title="เอาออก">${iconSvg('close', { size: 13 })}</button>
           </div>
         </div>`;
       }).join('');

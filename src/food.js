@@ -787,8 +787,8 @@ export function openFoodCalendarModal(initialDate = ($('#f-date', root)?.value |
       <div id="f-mcal-grid" class="grid grid-cols-7 gap-1 tabular-nums" role="grid" aria-label="ปฏิทินอาหารรายเดือน"></div>
       <div class="hx-cal-legend">
         <span class="hx-cal-legend-item"><span class="hx-cal-dot is-task" aria-hidden="true"></span>มีบันทึกอาหาร</span>
-        <span class="hx-cal-legend-item"><span class="inline-block w-3 h-3 rounded border border-[#287DBF]" aria-hidden="true"></span>วันนี้</span>
-        <span class="hx-cal-legend-item"><span class="inline-block w-3 h-3 rounded bg-[#287DBF]" aria-hidden="true"></span>วันที่เลือก</span>
+        <span class="hx-cal-legend-item"><span class="inline-block w-3 h-3 rounded border border-[#216CA6]" aria-hidden="true"></span>วันนี้</span>
+        <span class="hx-cal-legend-item"><span class="inline-block w-3 h-3 rounded bg-[#216CA6]" aria-hidden="true"></span>วันที่เลือก</span>
       </div>
       <div id="f-mcal-status" class="hidden text-xs rounded-xl border px-3 py-2"></div>
       <div id="f-mcal-preview" class="rounded-2xl border border-slate-200 bg-slate-50/90 p-3 space-y-2"></div>
@@ -2402,7 +2402,7 @@ function openBatchFoodScanModal(results, errors, onCleanup = null) {
       <h3 class="font-bold text-lg text-slate-800">ตรวจสอบผลสแกน (${results.length} รูป)</h3>
       <button data-close type="button" class="tm-modal-close shrink-0" aria-label="ปิด">${iconSvg('close', { size: 18 })}</button>
     </div>
-    <p class="text-xs text-green-700 font-semibold bg-ok-soft rounded-xl px-3 py-2 mb-3">
+    <p class="text-xs text-green-800 font-semibold bg-ok-soft rounded-xl px-3 py-2 mb-3">
       ✓ ประมวลผลเสร็จสิ้น ${results.length} รายการ${errors.length ? ` · ไม่สำเร็จ ${errors.length} รูป` : ''} (ไม่เก็บรูปภาพลงระบบ · ตรวจสอบและแก้ไขได้ก่อนบันทึก)
     </p>
     ${errors.length ? `<div class="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700 mb-3">${errors.map(x => `<p>• ${esc(x.fileName)}: ${esc(x.message)}</p>`).join('')}</div>` : ''}

@@ -74,12 +74,22 @@ describe('monthly reminders on a calendar day', () => {
     expect(res.repeatMonths).toBe(1);
     expect(res.rule).toMatchObject({ kind: 'monthly', repeatMonths: 1, dayOfMonth: 5 });
     expect(res.warnings).toHaveLength(1);
-    expect(res.warnings[0]).toMatchObject({ code: 'multi_day_of_month', days: [5, 20], chosenDay: 5 });
+    expect(res.warnings[0]).toMatchObject({
+      code: 'multi_day_of_month',
+      days: [5, 20],
+      chosenDay: 5,
+      message: 'พบ 2 วัน (5 และ 20) สร้างแยกเป็น 2 รายการได้เลย'
+    });
 
     const bi = parseSmartReminder('จ่ายค่าเน็ต วันที่ 20 และ 5 ของทุก 2 เดือน', [], '2026-12-31');
     expect(bi.repeatMonths).toBe(2);
     expect(bi.rule).toMatchObject({ kind: 'monthly', repeatMonths: 2, dayOfMonth: 5 });
-    expect(bi.warnings[0]).toMatchObject({ code: 'multi_day_of_month', days: [5, 20], chosenDay: 5 });
+    expect(bi.warnings[0]).toMatchObject({
+      code: 'multi_day_of_month',
+      days: [5, 20],
+      chosenDay: 5,
+      message: 'พบ 2 วัน (5 และ 20) สร้างแยกเป็น 2 รายการได้เลย'
+    });
   });
 
   it('accepts optional "วันที่" after "ทุกเดือน" without false positives on amounts or times', () => {

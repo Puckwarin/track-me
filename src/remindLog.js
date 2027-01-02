@@ -380,7 +380,7 @@ function updateSmartPreview(reparse = true) {
   box.classList.remove('hidden');
   box.innerHTML = `
     <div class="flex flex-wrap items-center justify-between gap-1">
-      <span class="font-bold text-green-700 inline-flex items-center gap-1">${iconSvg('check-circle', { size: 14 })}<span>ระบบเข้าใจว่า:</span></span>
+      <span class="font-bold text-green-800 inline-flex items-center gap-1">${iconSvg('check-circle', { size: 14 })}<span>ระบบเข้าใจว่า:</span></span>
       <span class="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600">${esc(effective.kind)}</span>
     </div>
     <p class="text-sm font-bold text-slate-800">${esc(effective.title)}</p>

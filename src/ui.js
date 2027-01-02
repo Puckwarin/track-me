@@ -520,13 +520,13 @@ export function renderScanProgressStatus(el, {
 
   if (status === 'ok') {
     el.className = 'rounded-xl border border-emerald-200 bg-ok-soft px-3 py-2 text-xs text-green-800 font-semibold flex flex-wrap items-center justify-between gap-2';
-    el.innerHTML = `<span class="inline-flex items-center gap-1.5 min-w-0">${iconSvg('check-circle', { size: 15, className: 'text-emerald-600 shrink-0' })}<span class="min-w-0">${esc(msg)}</span></span>${badgeText ? `<span class="shrink-0 tabular-nums font-bold text-emerald-800 bg-white/85 border border-emerald-200 rounded-lg px-2 py-0.5 text-[11px]">${esc(badgeText)}</span>` : ''}`;
+    el.innerHTML = `<span class="inline-flex items-center gap-1.5 min-w-0">${iconSvg('check-circle', { size: 15, className: 'text-emerald-800 shrink-0' })}<span class="min-w-0">${esc(msg)}</span></span>${badgeText ? `<span class="shrink-0 tabular-nums font-bold text-emerald-800 bg-white/85 border border-emerald-200 rounded-lg px-2 py-0.5 text-[11px]">${esc(badgeText)}</span>` : ''}`;
     return;
   }
 
   if (status === 'err') {
     el.className = 'rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 font-medium flex items-start gap-1.5';
-    el.innerHTML = `${iconSvg('alert', { size: 15, className: 'text-rose-600 shrink-0 mt-0.5' })}<span class="min-w-0">${esc(msg)}</span>`;
+    el.innerHTML = `${iconSvg('alert', { size: 15, className: 'text-rose-700 shrink-0 mt-0.5' })}<span class="min-w-0">${esc(msg)}</span>`;
     return;
   }
 

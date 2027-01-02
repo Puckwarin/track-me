@@ -673,7 +673,7 @@ function renderComparisonMatrixHtml(rows, {
       activeSet.has('sleep') ? `<td class="p-2 text-right">${sleepVal != null ? round1(sleepVal) : '—'}</td>` : '',
       activeSet.has('steps') ? `<td class="p-2 text-right">${stepsVal != null ? Math.round(stepsVal).toLocaleString() : '—'}</td>` : '',
       activeSet.has('workout') ? `<td class="p-2 text-right whitespace-nowrap">${esc(workoutCell)}</td>` : '',
-      activeSet.has('finance') ? `<td class="p-2 text-right text-emerald-700">${r.incomeTotal ? `฿${Math.round(r.incomeTotal).toLocaleString()}` : '—'}</td><td class="p-2 text-right text-rose-600">${r.expenseTotal ? `฿${Math.round(r.expenseTotal).toLocaleString()}` : '—'}</td><td class="p-2 text-right font-semibold ${net >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${hasFin ? `${net >= 0 ? '+' : '-'}฿${Math.abs(Math.round(net)).toLocaleString()}` : '—'}</td>` : '',
+      activeSet.has('finance') ? `<td class="p-2 text-right text-emerald-800">${r.incomeTotal ? `฿${Math.round(r.incomeTotal).toLocaleString()}` : '—'}</td><td class="p-2 text-right text-rose-700">${r.expenseTotal ? `฿${Math.round(r.expenseTotal).toLocaleString()}` : '—'}</td><td class="p-2 text-right font-semibold ${net >= 0 ? 'text-emerald-800' : 'text-rose-700'}">${hasFin ? `${net >= 0 ? '+' : '-'}฿${Math.abs(Math.round(net)).toLocaleString()}` : '—'}</td>` : '',
       activeSet.has('body') ? `<td class="p-2 text-right">${bodyPrimary != null ? round1(bodyPrimary) : '—'}</td>${bodyKey !== 'weight' ? `<td class="p-2 text-right text-slate-600">${weightVal != null ? round1(weightVal) : '—'}</td>` : ''}` : ''
     ].filter(Boolean).join('');
     return `<tr class="hover:bg-slate-50/80">${cells}</tr>`;

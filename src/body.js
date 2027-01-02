@@ -119,7 +119,7 @@ export function mountBody(el) {
           </div>
         </details>
         <p class="text-xs text-slate-500">กรอกเฉพาะค่าที่วัดได้ในวันนั้น เช่น ชั่งน้ำหนักอย่างเดียวก็ได้</p>
-        <div class="tm-sticky-save flex justify-end"><button id="b-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึก</button></div>
+        <div id="b-sticky-save" class="tm-sticky-save flex justify-end"><button id="b-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึก</button></div>
       </div>
 
       <div class="card space-y-3">
@@ -151,7 +151,7 @@ export function mountBody(el) {
             <p class="text-xs text-slate-500 mt-0.5">กรอกได้ทันทีเหมือนบันทึกน้ำหนัก หรือนำเข้าหลายไฟล์จาก Zepp CSV</p>
           </div>
           <label class="btn btn-soft btn-sm min-h-[44px] text-xs cursor-pointer shrink-0">
-            ${iconSvg('csv', { size: 15, className: 'text-emerald-600' })} นำเข้า Zepp CSV
+            ${iconSvg('csv', { size: 15, className: 'text-emerald-800' })} นำเข้า Zepp CSV
             <input type="file" id="bz-csv" accept=".csv,text/csv" multiple class="hidden">
           </label>
         </div>
@@ -209,6 +209,16 @@ export function mountBody(el) {
     if (fid.startsWith('bz-') && fid !== 'bz-csv') {
       requestAnimationFrame(() => ($('#bz-steps', root) || $('#bz-sleep', root))?.focus?.());
     }
+  });
+  const syncBodyStickySave = () => {
+    const bar = $('#b-sticky-save', root);
+    if (!bar) return;
+    const hasInput = ['b-weight', 'b-bust', 'b-waist', 'b-hip', 'b-arm', 'b-thigh', 'b-note']
+      .some(id => String($('#' + id, root)?.value || '').trim() !== '');
+    bar.classList.toggle('is-sticky-active', hasInput);
+  };
+  ['b-weight', 'b-bust', 'b-waist', 'b-hip', 'b-arm', 'b-thigh', 'b-note'].forEach(id => {
+    $('#' + id, root)?.addEventListener('input', syncBodyStickySave);
   });
   $('#b-save', root).addEventListener('click', save);
   $('#bz-csv', root).addEventListener('change', handleCsvImport);
@@ -536,7 +546,7 @@ function renderChart() {
     const last = pts[pts.length - 1][meta.key];
     const diffAll = round1(last - first);
     const diffStr = pts.length > 1 && diffAll !== 0
-      ? ` · เปลี่ยนจากครั้งแรก <b class="${diffAll > 0 ? 'text-rose-600' : 'text-emerald-700'}">${diffAll > 0 ? '+' : ''}${diffAll} ${esc(meta.unit)}</b>`
+      ? ` · เปลี่ยนจากครั้งแรก <b class="${diffAll > 0 ? 'text-rose-700' : 'text-emerald-800'}">${diffAll > 0 ? '+' : ''}${diffAll} ${esc(meta.unit)}</b>`
       : '';
     metaEl.innerHTML = `${esc(meta.label)}ล่าสุด: <b>${last} ${esc(meta.unit)}</b> (${esc(fmtDate(pts[pts.length - 1].date))})${diffStr}`;
   } else {
@@ -641,19 +651,19 @@ export function render() {
     snap.innerHTML =
       snapTile('น้ำหนักล่าสุด', latest.weight ? `${latest.weight.v} กก.` : 'ยังไม่บันทึก', latest.weight ? fmtDate(latest.weight.d) : 'ชั่งและจดได้เลย', 'body', 'text-brand') +
       snapTile('การนอนล่าสุด', latest.sleepHours ? `${round1(latest.sleepHours.v)} ชม.` : 'ยังไม่บันทึก', latest.sleepHours ? fmtDate(latest.sleepHours.d) : 'นำเข้า CSV หรือกรอกเอง', 'sleep', 'text-brand') +
-      snapTile('ก้าวเดินล่าสุด', latest.steps ? `${Math.round(latest.steps.v).toLocaleString()} ก้าว` : 'ยังไม่บันทึก', latest.steps ? fmtDate(latest.steps.d) : 'ติดตามการเดินรายวัน', 'steps', 'text-emerald-600');
+      snapTile('ก้าวเดินล่าสุด', latest.steps ? `${Math.round(latest.steps.v).toLocaleString()} ก้าว` : 'ยังไม่บันทึก', latest.steps ? fmtDate(latest.steps.d) : 'ติดตามการเดินรายวัน', 'steps', 'text-emerald-800');
   }
   const desc = sortBodyDesc(state.body);
   const weightRows = desc.filter(hasBodyMeasurement);
   const cell = v => (typeof v === 'number' ? v : '—');
   const rowsWithMeta = computeBodyRowDeltas(weightRows);
   const deltaTag = val => (val !== null && val !== 0
-    ? ` <span class="text-[10px] font-semibold ${val > 0 ? 'text-rose-600' : 'text-emerald-700'}">${val > 0 ? '+' : ''}${val}</span>`
+    ? ` <span class="text-[10px] font-semibold ${val > 0 ? 'text-rose-700' : 'text-emerald-800'}">${val > 0 ? '+' : ''}${val}</span>`
     : '');
 
   $('#b-body', root).innerHTML = rowsWithMeta.length ? rowsWithMeta.map(({ r, deltas, deltaVal }) => {
     const delta = deltaVal !== null
-      ? ` <span class="text-xs ${deltaVal > 0 ? 'text-rose-600' : 'text-green-700'}">${deltaVal > 0 ? '+' : ''}${deltaVal}</span>`
+      ? ` <span class="text-xs ${deltaVal > 0 ? 'text-rose-700' : 'text-green-800'}">${deltaVal > 0 ? '+' : ''}${deltaVal}</span>`
       : '';
     return `<tr class="hover:bg-sky-soft/30"><td class="p-3 font-medium whitespace-nowrap">${esc(fmtDate(r.date))}${r.note ? `<div class="text-xs text-slate-500 font-normal">${esc(r.note)}</div>` : ''}</td>
       <td class="p-3 text-right">${cell(r.weight)}${delta}</td><td class="p-3 text-right text-slate-600">${cell(r.bust)}${deltaTag(deltas.bust)}</td><td class="p-3 text-right text-slate-600">${cell(r.waist)}${deltaTag(deltas.waist)}</td><td class="p-3 text-right text-slate-600">${cell(r.hip)}${deltaTag(deltas.hip)}</td><td class="p-3 text-right text-slate-600">${cell(r.arm)}${deltaTag(deltas.arm)}</td><td class="p-3 text-right text-slate-600">${cell(r.thigh)}${deltaTag(deltas.thigh)}</td>
@@ -673,7 +683,7 @@ export function render() {
     mobileList.innerHTML = rowsWithMeta.length ? rowsWithMeta.map(({ r, deltas, deltaVal }) => {
       const parts = partBadges(r, deltas);
       const deltaBadge = deltaVal !== null
-        ? `<span class="text-[11px] font-semibold ${deltaVal > 0 ? 'text-rose-600' : 'text-emerald-700'}">${deltaVal > 0 ? '+' : ''}${deltaVal}</span>`
+        ? `<span class="text-[11px] font-semibold ${deltaVal > 0 ? 'text-rose-700' : 'text-emerald-800'}">${deltaVal > 0 ? '+' : ''}${deltaVal}</span>`
         : '';
       return `
         <div class="tm-swipe-row is-soft text-xs">
@@ -1201,6 +1211,8 @@ async function save() {
       if (dateInp) dateInp.value = localDateStr();
       const moreDet = $('#b-more-details', root);
       if (moreDet) moreDet.open = false;
+      const stickyBar = $('#b-sticky-save', root);
+      stickyBar?.classList?.remove('is-sticky-active');
       toast('บันทึกน้ำหนัก/สัดส่วนแล้ว');
     } catch (e) {
       if (isAuthEpochCurrent(epoch, uid)) {

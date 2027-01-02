@@ -23,9 +23,9 @@ describe('V1.1 Batch 3 — WP3.0 Global Button Tokens & Contrast', () => {
   it('defines centralized A3 primary, secondary, outline, D1 Soft Red, and loading/disabled button tokens', () => {
     const tokens = readSrc('src/design-tokens.css');
     const style = readSrc('src/style.css');
-    expect(tokens).toContain('--color-brand-fill: #287DBF;');
-    expect(tokens).toContain('--color-brand-fill-hover: #216CA6;');
-    expect(tokens).toContain('--color-brand-fill-active: #1B5B8D;');
+    expect(tokens).toContain('--color-brand-fill: #216CA6;');
+    expect(tokens).toContain('--color-brand-fill-hover: #1B5B8D;');
+    expect(tokens).toContain('--color-brand-fill-active: #154A73;');
     expect(tokens).toContain('--color-btn-danger-bg: #FCEBEC;');
     expect(tokens).toContain('--color-btn-danger-fg: #A9434B;');
     expect(tokens).toContain('--color-btn-danger-border: #E9B8BC;');
@@ -41,10 +41,11 @@ describe('V1.1 Batch 3 — WP3.0 Global Button Tokens & Contrast', () => {
     expect(style).toContain('.btn.is-loading, .btn[aria-busy="true"]');
   });
 
-  it('maintains accurate contrast ratios (reporting A3 #287DBF honestly at 4.40:1, hover/active/secondary/outline/D1 >= 4.5:1)', () => {
-    expect(Number(contrastRatio('#FFFFFF', '#287DBF').toFixed(2))).toBe(4.4);
+  it('maintains WCAG AA >= 4.5:1 contrast ratios across primary (#216CA6), hover (#1B5B8D), active (#154A73), secondary, outline, and D1 tokens', () => {
+    expect(Number(contrastRatio('#FFFFFF', '#216CA6').toFixed(2))).toBe(5.58);
     expect(contrastRatio('#FFFFFF', '#216CA6')).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio('#FFFFFF', '#1B5B8D')).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio('#FFFFFF', '#154A73')).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio('#194971', '#E3F1FB')).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio('#216CA6', '#EAF3FD')).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio('#A9434B', '#FCEBEC')).toBeGreaterThanOrEqual(4.5);

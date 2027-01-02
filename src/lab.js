@@ -653,7 +653,7 @@ export function render() {
           <div class="tm-swipe-card !flex-row items-center justify-between gap-2 !px-2 !py-1.5">
             <span class="min-w-0">${esc(fmtDate(r.date))}${r.note ? ` <span class="text-xs text-slate-500">· ${esc(r.note)}</span>` : ''}</span>
             <span class="flex items-center gap-2 shrink-0">
-              <span><b>${esc(r.value)}</b> ${esc(r.unit)}${labFlag(r) && labFlag(r) !== 'ok' ? ` <span class="text-xs font-medium ${labFlag(r) === 'high' ? 'text-rose-600' : 'text-sky-700'}">${FLAG[labFlag(r)][0]}</span>` : ''}</span>
+              <span><b>${esc(r.value)}</b> ${esc(r.unit)}${labFlag(r) && labFlag(r) !== 'ok' ? ` <span class="text-xs font-medium ${labFlag(r) === 'high' ? 'text-rose-700' : 'text-sky-700'}">${FLAG[labFlag(r)][0]}</span>` : ''}</span>
               <span class="tm-row-actions">
                 <button type="button" data-del="${esc(r.id)}" class="tm-row-action-btn is-del" aria-label="ลบผลตรวจ ${esc(r.name)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
               </span>
