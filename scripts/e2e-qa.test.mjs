@@ -362,21 +362,34 @@ test('Track Me — Functional V1 Browser E2E, Responsive QA & Accessibility Suit
         await page.locator('#ex-pending-import').click();
         assert.match(await page.locator('.toast').last().textContent(), /โหมดดูตัวอย่าง/);
 
-        // Keyboard navigation across inline [role="tablist"] on Expense page
+        // Keyboard navigation across inline [role="tablist"] on Expense page (3 top-level tabs + contextual sub-bar)
         const firstSeg = page.locator('#tab-expense [role="tablist"] [role="tab"]').first();
         await firstSeg.focus();
         await page.keyboard.press('ArrowRight');
         assert.equal(
-          await page.locator('#tab-expense [data-ex-tab="summary"]').getAttribute('aria-selected'),
+          await page.locator('#tab-expense [data-ex-group="summary"]').getAttribute('aria-selected'),
           'true',
           'ArrowRight should activate Summary tab'
         );
         assert.equal(await page.locator('#ex-panel-summary').isVisible(), true);
         await page.keyboard.press('End');
         assert.equal(
-          await page.locator('#tab-expense [data-ex-tab="history"]').getAttribute('aria-selected'),
+          await page.locator('#tab-expense [data-ex-group="budgets"]').getAttribute('aria-selected'),
           'true',
-          'End should jump to History tab'
+          'End should jump to Budgets & Goals tab'
+        );
+        assert.equal(await page.locator('#ex-panel-budgets').isVisible(), true);
+        await page.keyboard.press('Home');
+        assert.equal(
+          await page.locator('#tab-expense [data-ex-group="log"]').getAttribute('aria-selected'),
+          'true',
+          'Home should jump back to Log tab'
+        );
+        await page.locator('#ex-subbar-log [data-ex-tab="history"]').click();
+        assert.equal(
+          await page.locator('#ex-subbar-log [data-ex-tab="history"]').getAttribute('aria-selected'),
+          'true',
+          'History sub-tab should activate'
         );
         assert.equal(await page.locator('#ex-panel-history').isVisible(), true);
 

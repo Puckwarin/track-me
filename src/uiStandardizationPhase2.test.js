@@ -205,7 +205,10 @@ describe('Phase 2 confirmDialog behavior & migration contracts', () => {
       ['src/homeWidgetSettings.js', 1],
       ['src/navigationSettings.js', 1],
       ['src/auth.js', 1],
-      ['src/settings.js', 4]
+      ['src/settings.js', 4],
+      ['src/profile.js', 2],
+      ['src/workout.js', 3],
+      ['src/workoutActive.js', 1]
     ];
 
     for (const [relPath, count] of expectations) {
