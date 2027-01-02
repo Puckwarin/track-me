@@ -722,15 +722,15 @@ export function mountWorkout(el) {
             <p id="w-plan-date-label" class="hx-day-subtitle"></p>
           </div>
           <div class="hx-cal-nav">
+            <button type="button" id="w-plan-wk-prev" class="hx-cal-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 16 })}</button>
             <button type="button" id="w-wk-now" class="hx-cal-today hidden" aria-label="กลับไปวันนี้">วันนี้</button>
+            <button type="button" id="w-plan-wk-next" class="hx-cal-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 16 })}</button>
             <button type="button" id="w-open-cal" class="hx-cal-btn" aria-label="ดูปฏิทินรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
             <button type="button" id="w-day-add-btn" class="hx-cal-add bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })}<span>เพิ่มการฝึก</span></button>
           </div>
         </div>
         <div class="hx-cal-strip-row">
-          <button type="button" id="w-plan-wk-prev" class="hx-cal-arrow hx-cal-strip-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 16 })}</button>
           <div id="w-week-strip" class="tm-week-strip hx-cal-strip tabular-nums" role="group" aria-label="เลือกวันที่แบบเลื่อนซ้ายขวา"></div>
-          <button type="button" id="w-plan-wk-next" class="hx-cal-arrow hx-cal-strip-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 16 })}</button>
         </div>
         <div id="w-day-plans" class="space-y-1.5"></div>
         <div id="w-nextday-recovery" class="space-y-2"></div>
@@ -2915,7 +2915,7 @@ function renderSections() {
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" data-add="${k}" class="chip bg-lav-soft text-brand-dark !py-1 !px-3 min-h-[44px] text-xs shrink-0">${iconSvg('plus', { size: 13 })} เพิ่มท่า</button>
-          <button type="button" data-sec-toggle="${k}" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'กาง' : 'หุบ'}${title}" title="${isCollapsed ? 'กาง' : 'หุบ'}" class="pl-collapse-btn shrink-0">${iconSvg(isCollapsed ? 'chevron-down' : 'chevron-up', { size: 16 })}</button>
+          <button type="button" data-sec-toggle="${k}" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'ดูเพิ่ม' : 'ซ่อน'}${title}" title="${isCollapsed ? 'ดูเพิ่ม' : 'ซ่อน'}" class="pl-collapse-btn shrink-0">${iconSvg(isCollapsed ? 'chevron-down' : 'chevron-up', { size: 16 })}</button>
         </div>
       </div>
       <div class="${isCollapsed ? 'hidden' : 'space-y-2.5'}">

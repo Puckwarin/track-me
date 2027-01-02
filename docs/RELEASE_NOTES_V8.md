@@ -1,7 +1,36 @@
-# Release Notes — Track Me v8.5.0 (Reliability & Real-World QA)
+# Release Notes — Track Me v8.6.0 (UX Simplification, Offline Clarity & Accessibility)
+
+- **รุ่นฐาน:** `v8.5.0`
+- **ขอบเขตข้อมูล:** ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data
+
+---
+
+## V8.6.0 Summary
+
+### Offline Clarity & Contrast
+- ปรับข้อความหน้าล็อกอินให้ตรงกับพฤติกรรมจริง (`index.html`) และเพิ่ม `#offline-banner` แจ้งสถานะออฟไลน์ก่อนกรอกฟอร์ม (`src/sync.js`, `src/style.css`)
+- ปรับ contrast ปุ่ม `#btn-exit-preview` (`.preview-login-btn`) เป็น `var(--color-brand-fill-hover, #216CA6)` คู่ตัวอักษรขาว (`5.58:1`) โดยคง `--color-brand-fill: #287DBF` เดิม
+
+### Calendar Strip, Home Task Menu & Legend
+- ย้ายปุ่มลูกศร `←` / `→` กลับขึ้นแถวหัวข้อ `.hx-cal-nav` ให้เหมือนกันทั้งหน้าหลัก อาหาร และออกกำลังกาย เพื่อไม่บีบแถบ 7 วันจนขอบถูกตัด (`src/home.js`, `src/food.js`, `src/workout.js`, `src/home.css`)
+- ย่อคำอธิบายปฏิทินหน้าหลักเหลือ 1 บรรทัด (`○ ยังค้าง · ● เสร็จแล้ว`) และแสดงสรุปหมวดหมู่ในบรรทัดย่อยของวันที่เลือก
+- รวมปุ่ม `แก้ไข / ย้ายวัน / ลบ` ของแต่ละแถวงานหน้าหลักเป็นเมนู `"⋯"` (`44×44px`, ปิดด้วย `Escape` และคลิกนอกเมนู)
+
+### Finance, Forms, Reminders & Thai Copy
+- รวมแท็บหลักหน้าการเงินจาก 5 แท็บเหลือ 3 แท็บ (`บันทึก`, `ภาพรวม`, `งบและเป้าหมาย`) พร้อมตัวสลับย่อยในบริบท (`src/expense.js`, `src/style.css`)
+- ฟอร์มการเงินและน้ำหนักแสดงเฉพาะช่องหลัก ซ่อนช่องรองไว้ใน `"เพิ่มรายละเอียด"` (`<details>`) และทำแถบปุ่มบันทึกติดด้านล่างเหนือ `#bottom-nav` บนมือถือ (`src/expense.js`, `src/body.js`, `src/style.css`)
+- หน้าการแจ้งเตือนลบการ์ดสรุป 4 ใบที่ซ้ำกับแท็บกรอง และย่อหัวข้อเป็น `"การแจ้งเตือน"` พร้อมป้ายจำนวนข้างหัวข้อ (`src/reminders.js`)
+- แจ้งเตือนหลายวันต่อเดือน (เช่น `"ทุกวันที่ 5 และ 20"`): ปุ่มบันทึกหลักยืนยันเพื่อสร้างครบทั้งหลายรายการได้ทันทีเหมือนปุ่มสร้างหลายรายการในกล่องตัวอย่าง (`src/remindLog.js`)
+- ปรับข้อความ `"กาง"` / `"หุบ"` ในปุ่มเปิด–ปิดส่วนข้อมูลเป็น `"ดูเพิ่ม"` / `"ซ่อน"` (`src/ui.js`, `src/food.js`, `src/workout.js`, `src/planner.js`, `src/settings.js`, `src/foodHistory.js`)
+
+---
+
+## ประวัติรุ่นก่อนหน้า (v8.5.0)
+
+# Track Me v8.5.0 (Reliability & Real-World QA)
 
 - **รุ่นฐาน:** `v8.4.1`
-- **สถานะ:** **ยังไม่ commit, push, merge หรือ deploy** (ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data)
+- **ขอบเขตข้อมูล:** ไม่เปลี่ยน Schema, Data Model, Firestore Rules, Composite Indexes หรือ Production Data
 
 ---
 

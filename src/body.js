@@ -7,7 +7,7 @@ import { $, esc, fmtDate, isValidCalendarDate, localDateStr, parseLocal, numFiel
 import { parseZeppCsv, mergeZeppDayRecords } from './zeppParser.js';
 import { iconSvg } from './icons.js';
 import { guardPreviewWrite } from './preview.js';
-import { bindChartInspector, bindSwipeRows } from './ui.js';
+import { bindChartInspector, bindSwipeRows, detailsToggleHtml } from './ui.js';
 import { BODY_MEASUREMENT_KEYS, bodyLatest, computeBodyRowDeltas, resolvedSleepHours, sortBodyDesc } from './bodyStats.js';
 import { getChartPalette, lineChartSvg } from './chartPrimitives.js';
 import { createSubmitLock, isSessionTransitionError } from './batch.js';
@@ -100,18 +100,26 @@ export function mountBody(el) {
     <div class="space-y-6">
       <div class="card space-y-4">
         <h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('body', { size: 19, className: 'text-brand' })}<span>บันทึกน้ำหนัก & สัดส่วน</span></h2>
-        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div class="grid grid-cols-2 gap-3">
           <div><label class="lbl" for="b-date">วันที่</label><input type="date" id="b-date" class="input"></div>
           <div><label class="lbl" for="b-weight">น้ำหนัก (กก.)</label><input type="number" step="0.1" inputmode="decimal" id="b-weight" class="input"></div>
-          <div><label class="lbl" for="b-bust">รอบอก (ซม.)</label><input type="number" step="0.1" inputmode="decimal" id="b-bust" class="input"></div>
-          <div><label class="lbl" for="b-waist">รอบเอว (ซม.)</label><input type="number" step="0.1" inputmode="decimal" id="b-waist" class="input"></div>
-          <div><label class="lbl" for="b-hip">รอบสะโพก (ซม.)</label><input type="number" step="0.1" inputmode="decimal" id="b-hip" class="input"></div>
-          <div><label class="lbl" for="b-arm">รอบแขน (ซม.)</label><input type="number" step="0.1" inputmode="decimal" id="b-arm" class="input"></div>
-          <div><label class="lbl" for="b-thigh">รอบขา (ซม.)</label><input type="number" step="0.1" inputmode="decimal" id="b-thigh" class="input"></div>
-          <div class="sm:col-span-2"><label class="lbl" for="b-note">หมายเหตุ</label><input id="b-note" class="input" placeholder="ไม่บังคับ"></div>
         </div>
+        <details id="b-more-details" class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-1">
+          <summary class="tm-details-summary cursor-pointer text-sm font-semibold text-slate-700 select-none">
+            <span class="min-w-0 flex-1">เพิ่มรายละเอียด</span>
+            ${detailsToggleHtml({ compact: true })}
+          </summary>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1 pb-2.5">
+            <div><label class="lbl" for="b-bust">รอบอก (ซม.)</label><input type="number" step="0.1" inputmode="decimal" id="b-bust" class="input"></div>
+            <div><label class="lbl" for="b-waist">รอบเอว (ซม.)</label><input type="number" step="0.1" inputmode="decimal" id="b-waist" class="input"></div>
+            <div><label class="lbl" for="b-hip">รอบสะโพก (ซม.)</label><input type="number" step="0.1" inputmode="decimal" id="b-hip" class="input"></div>
+            <div><label class="lbl" for="b-arm">รอบแขน (ซม.)</label><input type="number" step="0.1" inputmode="decimal" id="b-arm" class="input"></div>
+            <div><label class="lbl" for="b-thigh">รอบขา (ซม.)</label><input type="number" step="0.1" inputmode="decimal" id="b-thigh" class="input"></div>
+            <div class="col-span-2 sm:col-span-3"><label class="lbl" for="b-note">หมายเหตุ</label><input id="b-note" class="input" placeholder="ไม่บังคับ"></div>
+          </div>
+        </details>
         <p class="text-xs text-slate-500">กรอกเฉพาะค่าที่วัดได้ในวันนั้น เช่น ชั่งน้ำหนักอย่างเดียวก็ได้</p>
-        <div class="flex justify-end"><button id="b-save" class="btn btn-primary">${iconSvg('check', { size: 15 })} บันทึก</button></div>
+        <div class="tm-sticky-save flex justify-end"><button id="b-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึก</button></div>
       </div>
 
       <div class="card space-y-3">
@@ -1191,6 +1199,8 @@ async function save() {
       });
       const dateInp = $('#b-date', root);
       if (dateInp) dateInp.value = localDateStr();
+      const moreDet = $('#b-more-details', root);
+      if (moreDet) moreDet.open = false;
       toast('บันทึกน้ำหนัก/สัดส่วนแล้ว');
     } catch (e) {
       if (isAuthEpochCurrent(epoch, uid)) {

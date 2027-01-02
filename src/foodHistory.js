@@ -163,7 +163,7 @@ export function openFoodHistorySearch() {
     const html = [`
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-xs text-slate-500">พบทั้งหมด <b class="text-slate-700">${rows.length}</b> รายการ${rows.length > 150 ? ' (แสดง 150 รายการล่าสุด)' : ''}</p>
-        ${sortedDates.length > 1 ? `<button type="button" data-fh-toggle-all-dates aria-expanded="${!allDatesCollapsed}" class="chip bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-xs font-semibold min-h-[44px] px-3">${iconSvg(allDatesCollapsed ? 'chevron-down' : 'chevron-up', { size: 14 })}<span>${allDatesCollapsed ? 'กางทุกวัน' : 'หุบทุกวัน'}</span></button>` : ''}
+        ${sortedDates.length > 1 ? `<button type="button" data-fh-toggle-all-dates aria-expanded="${!allDatesCollapsed}" class="chip bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-xs font-semibold min-h-[44px] px-3">${iconSvg(allDatesCollapsed ? 'chevron-down' : 'chevron-up', { size: 14 })}<span>${allDatesCollapsed ? 'ดูเพิ่มทุกวัน' : 'ซ่อนทุกวัน'}</span></button>` : ''}
       </div>`];
 
     const activeMeals = getMeals();
@@ -192,7 +192,7 @@ export function openFoodHistorySearch() {
         return `
           <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden">
             <div class="bg-slate-50 ${isMealCollapsed ? '' : 'border-b border-slate-200'} px-2.5 sm:px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
-              <button type="button" data-fh-toggle-meal="${esc(mealKey)}" aria-expanded="${!isMealCollapsed}" aria-label="${isMealCollapsed ? 'กาง' : 'หุบ'}${esc(mealName)} (${esc(fmtDate(d))})" class="flex items-center gap-2 min-w-0 flex-1 min-h-[44px] px-1.5 py-1 rounded-xl text-left hover:bg-slate-100/80 transition cursor-pointer">
+              <button type="button" data-fh-toggle-meal="${esc(mealKey)}" aria-expanded="${!isMealCollapsed}" aria-label="${isMealCollapsed ? 'ดูเพิ่ม' : 'ซ่อน'}${esc(mealName)} (${esc(fmtDate(d))})" class="flex items-center gap-2 min-w-0 flex-1 min-h-[44px] px-1.5 py-1 rounded-xl text-left hover:bg-slate-100/80 transition cursor-pointer">
                 <span class="text-slate-500 shrink-0">${iconSvg(isMealCollapsed ? 'chevron-down' : 'chevron-up', { size: 16 })}</span>
                 <span class="text-brand shrink-0">${iconSvg(mealIcon, { size: 15 })}</span>
                 <span class="font-semibold text-sm text-slate-800 truncate">${esc(mealName)}</span>
@@ -212,7 +212,7 @@ export function openFoodHistorySearch() {
                       <p class="text-xs text-slate-500 tabular-nums">
                         ${portionText ? `<span>${esc(portionText)} · </span>` : ''}
                         <b class="text-slate-700">${Math.round(r.calories || 0)} kcal</b> · P ${round1(r.protein || 0)}g · C ${round1(r.carbs || 0)}g · F ${round1(r.fat || 0)}g
-                        ${r.sugar != null ? ` · น้ำตาล ${round1(r.sugar)}g` : ''}${r.sodium != null ? ` · Na ${Math.round(r.sodium)}mg` : ''}
+                        ${r.sugar != null ? ` · S ${round1(r.sugar)}g` : ''}${r.sodium != null ? ` · So ${Math.round(r.sodium)}mg` : ''}
                       </p>
                     </div>
                     <button type="button" data-copy-item-idx="${rowIdx}" class="btn btn-ghost min-h-[44px] px-3 py-1.5 text-xs shrink-0 self-start sm:self-center">${iconSvg('plus', { size: 13 })} ใช้เมนูนี้</button>
@@ -224,7 +224,7 @@ export function openFoodHistorySearch() {
 
       html.push(`
         <section class="space-y-2">
-          <button type="button" data-fh-toggle-date="${esc(d)}" aria-expanded="${!isDateCollapsed}" aria-label="${isDateCollapsed ? 'กาง' : 'หุบ'}รายการวันที่ ${esc(fmtDate(d))}" class="w-full flex items-center justify-between gap-2 px-3 py-1.5 min-h-[44px] rounded-xl bg-slate-100/80 hover:bg-slate-100 border border-slate-200/80 text-left transition cursor-pointer">
+          <button type="button" data-fh-toggle-date="${esc(d)}" aria-expanded="${!isDateCollapsed}" aria-label="${isDateCollapsed ? 'ดูเพิ่ม' : 'ซ่อน'}รายการวันที่ ${esc(fmtDate(d))}" class="w-full flex items-center justify-between gap-2 px-3 py-1.5 min-h-[44px] rounded-xl bg-slate-100/80 hover:bg-slate-100 border border-slate-200/80 text-left transition cursor-pointer">
             <span class="inline-flex items-center gap-2 min-w-0">
               <span class="text-slate-500 shrink-0">${iconSvg(isDateCollapsed ? 'chevron-down' : 'chevron-up', { size: 16 })}</span>
               <h4 class="text-xs font-bold text-slate-700 truncate">${esc(fmtDate(d))} <span class="font-normal text-slate-400">(${esc(d)})</span></h4>

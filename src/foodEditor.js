@@ -228,7 +228,7 @@ export function resolveDuplicateFoodDialog({ candidate = {}, exactMatches = [], 
   const candidates = [...exactMatches, ...similarMatches].slice(0, 5);
   if (!candidates.length) return Promise.resolve({ action: 'create-separate', target: null });
   const isExact = exactMatches.length > 0;
-  const formatNut = f => `${Math.round(Number(f?.calories) || 0)} kcal · P ${f?.protein ?? '-'} · C ${f?.carbs ?? '-'} · F ${f?.fat ?? '-'}${f?.sugar != null ? ` · น้ำตาล ${f.sugar}` : ''}${f?.sodium != null ? ` · Na ${f.sodium}` : ''}`;
+  const formatNut = f => `${Math.round(Number(f?.calories) || 0)} kcal · P ${f?.protein ?? '-'} · C ${f?.carbs ?? '-'} · F ${f?.fat ?? '-'}${f?.sugar != null ? ` · S ${f.sugar}` : ''}${f?.sodium != null ? ` · So ${f.sodium}` : ''}`;
 
   return new Promise(resolve => {
     let settled = false;

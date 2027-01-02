@@ -330,11 +330,14 @@ export function renderSyncStatus() {
     if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-400';
     if (text) text.textContent = 'โหมดตัวอย่าง';
     dot?.closest?.('.sync-pill')?.classList?.remove('hidden');
+    $('#offline-banner')?.classList?.add('hidden');
     const line = $('#sum-sync');
     if (line) line.textContent = '🔄 ' + syncLineText();
     return;
   }
   const pending = Object.values(syncState.pending).some(Boolean);
+  const offlineBanner = $('#offline-banner');
+  if (offlineBanner) offlineBanner.classList.toggle('hidden', online);
   const dot = $('#sync-dot'), text = $('#sync-text');
   if (!dot || !text) return;
   let showHeaderPill = false;

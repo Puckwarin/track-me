@@ -53,7 +53,7 @@
         <p class="text-[11px] text-slate-500">สำรวจทุกหน้าด้วยข้อมูลจำลองชั่วคราว ไม่บันทึกเข้าบัญชีจริง</p>
       </div>
       <p id="login-error" class="text-xs text-rose-600"></p>
-      <p class="text-xs text-slate-400">ล็อกอินครั้งแรกต้องออนไลน์ หลังจากนั้นใช้งานออฟไลน์ได้</p>
+      <p class="text-xs text-slate-500">ต้องออนไลน์เพื่อเข้าสู่ระบบและบันทึก/แก้ไขข้อมูล (ดูข้อมูลที่จำไว้ในเครื่องได้เมื่อออฟไลน์)</p>
       <p class="text-[11px] text-slate-400 tabular-nums">เวอร์ชัน <span class="tm-app-version"></span></p>
     </div>
   </div>
@@ -108,6 +108,12 @@
           <p class="hidden sm:block text-xs text-slate-600">ข้อมูลจำลองเพื่อดูหน้าตาแอป · ไม่ได้ซิงค์หรือบันทึกลงบัญชีจริง</p>
         </div>
         <button id="btn-exit-preview" type="button" class="btn btn-primary btn-sm preview-login-btn whitespace-nowrap shrink-0">เข้าสู่ระบบ Google</button>
+      </div>
+    </div>
+    <div id="offline-banner" class="offline-banner hidden no-print" role="status" aria-live="polite">
+      <div class="offline-banner-inner">
+        <span class="offline-banner-dot" aria-hidden="true"></span>
+        <p class="offline-banner-text">กำลังออฟไลน์ — ดูข้อมูลที่โหลดไว้ในเครื่องได้ แต่การบันทึก แก้ไข และลบจะไม่สำเร็จจนกว่าจะกลับมาออนไลน์</p>
       </div>
     </div>
     <nav id="desktop-nav" class="desktop-nav" aria-label="เมนูหลัก">

@@ -559,14 +559,20 @@ function renderHomeDayTaskRow(item) {
   const taskActionKey = `${item.source}:${item.date}:${item.id}`;
   const rowActions = item.source === 'routine'
     ? `<div class="hx-task-actions">
-        <button type="button" class="hx-task-act-btn" data-home-task-edit="${esc(taskActionKey)}" aria-label="แก้ไข ${esc(item.title)}">${iconSvg('edit-square', { size: 14 })}<span>แก้ไข</span></button>
-        <button type="button" class="hx-task-act-btn" data-home-task-move="${esc(taskActionKey)}" aria-label="ย้ายวัน ${esc(item.title)}">${iconSvg('swap', { size: 14 })}<span>ย้ายวัน</span></button>
-        <button type="button" class="hx-task-act-btn is-del" data-home-task-del="${esc(taskActionKey)}" aria-label="ลบ ${esc(item.title)}">${iconSvg('trash', { size: 14 })}<span>ลบ</span></button>
+        <button type="button" class="hx-task-menu-btn" data-home-task-menu-btn="${esc(taskActionKey)}" aria-haspopup="menu" aria-expanded="false" aria-label="ตัวเลือกสำหรับ ${esc(item.title)}"><span class="text-lg leading-none font-bold" aria-hidden="true">⋯</span></button>
+        <div class="hx-task-menu hidden" role="menu" aria-label="ตัวเลือกงาน">
+          <button type="button" role="menuitem" class="hx-task-act-btn" data-home-task-edit="${esc(taskActionKey)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
+          <button type="button" role="menuitem" class="hx-task-act-btn" data-home-task-move="${esc(taskActionKey)}">${iconSvg('swap', { size: 15 })}<span>ย้ายวัน</span></button>
+          <button type="button" role="menuitem" class="hx-task-act-btn is-del" data-home-task-del="${esc(taskActionKey)}">${iconSvg('trash', { size: 15 })}<span>ลบ</span></button>
+        </div>
       </div>`
     : item.source === 'workout'
       ? `<div class="hx-task-actions">
-          <button type="button" class="hx-task-act-btn" data-home-task-edit="${esc(taskActionKey)}" aria-label="แก้ไข ${esc(item.title)}">${iconSvg('edit-square', { size: 14 })}<span>แก้ไข</span></button>
-          <button type="button" class="hx-task-act-btn" data-home-task-move="${esc(taskActionKey)}" aria-label="ย้ายวัน ${esc(item.title)}">${iconSvg('swap', { size: 14 })}<span>ย้ายวัน</span></button>
+          <button type="button" class="hx-task-menu-btn" data-home-task-menu-btn="${esc(taskActionKey)}" aria-haspopup="menu" aria-expanded="false" aria-label="ตัวเลือกสำหรับ ${esc(item.title)}"><span class="text-lg leading-none font-bold" aria-hidden="true">⋯</span></button>
+          <div class="hx-task-menu hidden" role="menu" aria-label="ตัวเลือกการฝึก">
+            <button type="button" role="menuitem" class="hx-task-act-btn" data-home-task-edit="${esc(taskActionKey)}">${iconSvg('edit-square', { size: 15 })}<span>แก้ไข</span></button>
+            <button type="button" role="menuitem" class="hx-task-act-btn" data-home-task-move="${esc(taskActionKey)}">${iconSvg('swap', { size: 15 })}<span>ย้ายวัน</span></button>
+          </div>
         </div>`
       : '';
 
@@ -675,12 +681,8 @@ function entryDotClass(item) {
 function renderHomeCalendarLegend() {
   return `<div class="hx-cal-legend" aria-label="คำอธิบายสัญลักษณ์ปฏิทิน">
     <span class="hx-cal-legend-item"><span class="hx-cal-dot is-neutral is-pending-ring" aria-hidden="true"></span>ยังค้าง</span>
+    <span aria-hidden="true">·</span>
     <span class="hx-cal-legend-item"><span class="hx-cal-dot is-neutral is-solid" aria-hidden="true"></span>เสร็จแล้ว</span>
-    <span class="hx-cal-legend-sep" aria-hidden="true"></span>
-    <span class="hx-cal-legend-item"><span class="hx-cal-legend-corner" aria-hidden="true"><span class="hx-cal-corner-dot is-solid"></span></span>แจ้งเตือน</span>
-    <span class="hx-cal-legend-item"><span class="hx-cal-dot is-task is-solid" aria-hidden="true"></span>งาน</span>
-    <span class="hx-cal-legend-item"><span class="hx-cal-dot is-workout is-solid" aria-hidden="true"></span>ออกกำลัง</span>
-    <span class="hx-cal-legend-item"><span class="hx-cal-dot is-period is-solid" aria-hidden="true"></span>ประจำเดือน</span>
   </div>`;
 }
 
@@ -962,23 +964,34 @@ export function renderHomeDayOverview() {
       </div>`
     : '';
 
+  const selectedMarks = buildHomeDayCategoryMarks({ pending, completed, entries }, selectedHomeDate);
+  const catSummary = [];
+  const remCnt = entries.filter(e => e.source === 'reminder' && e.col !== 'period').length;
+  const taskCnt = entries.filter(e => e.source !== 'reminder' && e.source !== 'workout' && e.col !== 'period').length;
+  const woCnt = entries.filter(e => e.source === 'workout').length;
+  if (remCnt) catSummary.push(`แจ้งเตือน ${remCnt}`);
+  if (taskCnt) catSummary.push(`งาน ${taskCnt}`);
+  if (woCnt) catSummary.push(`ออกกำลัง ${woCnt}`);
+  if (selectedMarks.hasPeriod) catSummary.push('ประจำเดือน');
+  const subtitleText = [activeLabel, entries.length ? `ค้าง ${pending.length}/เสร็จ ${completed.length}` : '', ...catSummary].filter(Boolean).join(' · ');
+
   el.innerHTML = `
     <div class="hx-day-card">
       <div class="hx-cal-header">
         <div class="min-w-0 flex-1">
           <h2 class="hx-day-title">ภาพรวมประจำวัน</h2>
-          <p class="hx-day-subtitle">${esc(activeLabel)}${entries.length ? ` · ค้าง ${pending.length} / เสร็จ ${completed.length}` : ''}</p>
+          <p class="hx-day-subtitle">${esc(subtitleText)}</p>
         </div>
         <div class="hx-cal-nav">
+          <button type="button" class="hx-cal-arrow" data-home-cal-shift="-7" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 16 })}</button>
           ${selectedHomeDate !== today ? `<button type="button" class="hx-cal-today" data-home-cal-today>วันนี้</button>` : ''}
+          <button type="button" class="hx-cal-arrow" data-home-cal-shift="7" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 16 })}</button>
           <button type="button" id="home-day-cal-btn" data-home-cal-open="1" class="hx-cal-btn" aria-label="ดูปฏิทินภาพรวมรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
           <button type="button" id="home-day-add-btn" data-home-task-add="${esc(selectedHomeDate)}" class="hx-cal-add bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })}<span>เพิ่มงาน</span></button>
         </div>
       </div>
       <div class="hx-cal-strip-row">
-        <button type="button" class="hx-cal-arrow hx-cal-strip-arrow" data-home-cal-shift="-7" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 16 })}</button>
         <div class="tm-week-strip hx-cal-strip" role="group" aria-label="ปฏิทินรายวัน">${dayPillsHtml}</div>
-        <button type="button" class="hx-cal-arrow hx-cal-strip-arrow" data-home-cal-shift="7" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 16 })}</button>
       </div>
       ${renderHomeCalendarLegend()}
       <div id="home-day-tasks" class="hx-day-tasks">
@@ -1142,7 +1155,42 @@ export function mountHome(navigate) {
     }
   });
 
+  const closeAllHomeTaskMenus = (restoreFocusBtn = null) => {
+    el.querySelectorAll('.hx-task-menu:not(.hidden)').forEach(menu => menu.classList.add('hidden'));
+    el.querySelectorAll('[data-home-task-menu-btn][aria-expanded="true"]').forEach(btn => btn.setAttribute('aria-expanded', 'false'));
+    if (restoreFocusBtn?.isConnected) restoreFocusBtn.focus();
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', ev => {
+      if (!ev.target.closest?.('.hx-task-actions')) closeAllHomeTaskMenus();
+    });
+    document.addEventListener('keydown', ev => {
+      if (ev.key !== 'Escape') return;
+      const openBtn = el.querySelector('[data-home-task-menu-btn][aria-expanded="true"]');
+      if (openBtn) {
+        ev.preventDefault();
+        closeAllHomeTaskMenus(openBtn);
+      }
+    });
+  }
+
   el.addEventListener('click', async e => {
+    const menuBtn = e.target.closest('[data-home-task-menu-btn]');
+    if (menuBtn) {
+      const wrap = menuBtn.closest('.hx-task-actions');
+      const menu = wrap?.querySelector('.hx-task-menu');
+      const willOpen = menu?.classList.contains('hidden');
+      closeAllHomeTaskMenus();
+      if (willOpen && menu) {
+        menu.classList.remove('hidden');
+        menuBtn.setAttribute('aria-expanded', 'true');
+      }
+      return;
+    }
+    if (e.target.closest('.hx-task-menu [role="menuitem"]')) {
+      closeAllHomeTaskMenus();
+    }
     const calDateBtn = e.target.closest('[data-home-cal-date]');
     if (calDateBtn) {
       setHomeSelectedDate(calDateBtn.dataset.homeCalDate, { shiftWindow: false });

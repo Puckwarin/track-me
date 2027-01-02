@@ -644,7 +644,7 @@ export function toast(message, kind = 'ok') {
 
 /* ---- Collapsible Details Toggle ---- */
 export function detailsToggleHtml({ compact = false } = {}) {
-  return `<span class="tm-details-state${compact ? ' is-compact' : ''} shrink-0" aria-hidden="true"><span class="tm-details-label-open">หุบ</span><span class="tm-details-label-closed">กาง</span><span class="tm-details-ico-open">${iconSvg('chevron-up', { size: compact ? 14 : 15 })}</span><span class="tm-details-ico-closed">${iconSvg('chevron-down', { size: compact ? 14 : 15 })}</span></span>`;
+  return `<span class="tm-details-state${compact ? ' is-compact' : ''} shrink-0" aria-hidden="true"><span class="tm-details-label-open">ซ่อน</span><span class="tm-details-label-closed">ดูเพิ่ม</span><span class="tm-details-ico-open">${iconSvg('chevron-up', { size: compact ? 14 : 15 })}</span><span class="tm-details-ico-closed">${iconSvg('chevron-down', { size: compact ? 14 : 15 })}</span></span>`;
 }
 
 /* ---- Chart Container ---- */

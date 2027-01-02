@@ -46,7 +46,7 @@ function parseSugar(tail) {
 }
 
 function parseSodium(tail) {
-  return parseOptionalNutrient(tail, 'โซเดียม|sodium|na', 'mg|มก\\.?|มิลลิกรัม');
+  return parseOptionalNutrient(tail, 'โซเดียม|sodium|so|na', 'mg|มก\\.?|มิลลิกรัม');
 }
 
 function splitNameAmountUnit(prefix) {
@@ -272,7 +272,7 @@ export function parseFoodLine(rawLine, lineNumber = 1) {
     // ถ้าไม่เข้าเกณฑ์ตาราง ลองตกไปตรวจรูปแบบข้อความบรรทัดเดียว (เช่น กรณีมี | คั่นระหว่าง P / C / F)
   }
 
-  // 2) รูปแบบสรุปบรรทัดเดียว: [ชื่อเมนูและปริมาณ] [ตัวเลข] kcal|แคล / P[โปรตีน] / C[คาร์บ] / F[ไขมัน] (/ น้ำตาล[g] / Na[mg])
+  // 2) รูปแบบสรุปบรรทัดเดียว: [ชื่อเมนูและปริมาณ] [ตัวเลข] kcal|แคล / P[โปรตีน] / C[คาร์บ] / F[ไขมัน] (/ S[g] / So[mg])
   const calMatch = line.match(/^(.*?)\s+(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:kcal|กิโลแคลอรี|แคลอรี|แคล)(?=$|[\s/|·,;:])(.*)$/i);
   if (calMatch) {
     const prefix = calMatch[1].trim();
@@ -305,7 +305,7 @@ export function parseFoodLine(rawLine, lineNumber = 1) {
   return {
     lineNumber,
     raw: rawLine,
-    error: `บรรทัด ${lineNumber}: รูปแบบไม่ถูกต้อง (ตัวอย่าง: ยำวุ้นเส้นหมูสับ 1 จาน 280 kcal / P17 / C32 / F10 หรือวางตารางจาก Excel)`
+    error: `บรรทัด ${lineNumber}: รูปแบบไม่ถูกต้อง (ตัวอย่าง: ยำวุ้นเส้นหมูสับ 1 จาน 280 kcal / P17 / C32 / F10 / S6 / So450 หรือวางตารางจาก Excel)`
   };
 }
 

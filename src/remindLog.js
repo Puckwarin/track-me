@@ -464,6 +464,21 @@ async function saveForm() {
   if (!currentDraft) updateSmartPreview(true);
   const d = currentDraft;
   if (Array.isArray(d?.warnings) && d.warnings.length && !editing) {
+    const multiWarn = d.warnings.find(w => w.code === 'multi_day_of_month' && Array.isArray(w.days) && w.days.length >= 2);
+    if (multiWarn) {
+      const days = [...new Set(multiWarn.days.map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 31))].sort((a, b) => a - b);
+      const dayLabel = days.length <= 2 ? days.join(' และ ') : `${days.slice(0, -1).join(', ')} และ ${days[days.length - 1]}`;
+      const proceedMulti = await confirmDialog({
+        title: `สร้าง ${days.length} รายการเลยไหม?`,
+        message: `พบหลายวันที่ต่อเดือน (วันที่ ${dayLabel})\nกดยืนยันเพื่อสร้างครบทั้ง ${days.length} รายการแยกกัน หรือกดกลับไปแก้ไขหากต้องการระบุวันเดียว`,
+        confirmText: `สร้าง ${days.length} รายการ`,
+        cancelText: 'กลับไปแก้ไข'
+      });
+      if (proceedMulti) {
+        await saveMultiDayReminders($r('#rm-save'));
+      }
+      return;
+    }
     const warnText = d.warnings.map(w => w.message).join('\n');
     const proceed = await confirmDialog({
       title: 'ตรวจสอบก่อนบันทึก',

@@ -118,7 +118,7 @@ export function mountSettings(el) {
           </div>
           <p class="tm-helper mt-0.5">คำนวณ BMI / BMR / TDEE และกำหนดมื้ออาหารของฉัน</p>
         </div>
-        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="profile" aria-expanded="false" aria-controls="st-profile" aria-label="กางเป้าหมายพลังงานและมื้ออาหาร" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="profile" aria-expanded="false" aria-controls="st-profile" aria-label="ดูเพิ่มเป้าหมายพลังงานและมื้ออาหาร" title="ดูเพิ่ม">${iconSvg('chevron-down', { size: 16 })}</button>
       </header>
       <div class="space-y-3 hidden" id="st-profile"></div>
     </section>
@@ -133,7 +133,7 @@ export function mountSettings(el) {
           </div>
           <p class="tm-helper mt-1">จัดการการ์ดหน้าแรก แถบเมนูด้านล่าง เมนูเพิ่มเติม และทางลัดในหน้าเดียว</p>
         </div>
-        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="home-widgets" aria-expanded="false" aria-controls="st-home-and-nav-body" aria-label="กางปรับแต่งหน้าแรก เมนู และทางลัด" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="home-widgets" aria-expanded="false" aria-controls="st-home-and-nav-body" aria-label="ดูเพิ่มปรับแต่งหน้าแรก เมนู และทางลัด" title="ดูเพิ่ม">${iconSvg('chevron-down', { size: 16 })}</button>
       </header>
       <div id="st-home-and-nav-body" class="space-y-3 hidden">
         <details id="st-acc-hw" class="tm-details rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
@@ -226,7 +226,7 @@ export function mountSettings(el) {
           </div>
           <p class="tm-helper mt-0.5">ตั้งค่าสิทธิ์ ช่องทาง เวลารายวัน ล้างแจ้งเตือนค้าง และจัดการอุปกรณ์ Push</p>
         </div>
-        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="push" aria-expanded="false" aria-controls="st-push-body" aria-label="กางการแจ้งเตือน" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="push" aria-expanded="false" aria-controls="st-push-body" aria-label="ดูเพิ่มการแจ้งเตือน" title="ดูเพิ่ม">${iconSvg('chevron-down', { size: 16 })}</button>
       </header>
       <div id="st-push-body" class="space-y-3 hidden">
         <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-[11px] text-slate-600 space-y-1 leading-relaxed">
@@ -335,7 +335,7 @@ export function mountSettings(el) {
           </div>
           <p class="tm-helper mt-0.5">ส่งออกข้อมูลทั้งบัญชีเป็นไฟล์ JSON หรือนำเข้าจากไฟล์สำรอง</p>
         </div>
-        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="backup" aria-expanded="false" aria-controls="st-backup" aria-label="กางสำรองและกู้คืนข้อมูล" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="backup" aria-expanded="false" aria-controls="st-backup" aria-label="ดูเพิ่มสำรองและกู้คืนข้อมูล" title="ดูเพิ่ม">${iconSvg('chevron-down', { size: 16 })}</button>
       </header>
       <div class="space-y-3 hidden" id="st-backup"></div>
     </section>
@@ -350,7 +350,7 @@ export function mountSettings(el) {
           </div>
           <p class="tm-helper mt-0.5">จัดคีย์ที่นี่เป็นหมวดเดียวกัน · เก็บเฉพาะเบราว์เซอร์อุปกรณ์นี้ ไม่ซิงค์และไม่อยู่ในไฟล์สำรอง</p>
         </div>
-        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="api-keys" aria-expanded="false" aria-controls="st-keys-body" aria-label="กางคีย์เชื่อมต่อ" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="api-keys" aria-expanded="false" aria-controls="st-keys-body" aria-label="ดูเพิ่มคีย์เชื่อมต่อ" title="ดูเพิ่ม">${iconSvg('chevron-down', { size: 16 })}</button>
       </header>
       <div id="st-keys-body" class="space-y-3 hidden">
         <details id="st-keys-details" open class="tm-details rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
@@ -380,7 +380,7 @@ export function mountSettings(el) {
           </div>
           <p class="tm-helper mt-0.5">ตรวจสอบประวัติการซิงค์สำเร็จ/ล้มเหลวและสถานะเครือข่าย เพื่อช่วยวินิจฉัยปัญหาการเชื่อมต่อ (เก็บเฉพาะอุปกรณ์นี้)</p>
         </div>
-        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="sync-log" aria-expanded="false" aria-controls="st-sync-log-body" aria-label="กางประวัติการซิงค์ข้อมูล" title="กาง">${iconSvg('chevron-down', { size: 16 })}</button>
+        <button type="button" class="pl-collapse-btn shrink-0" data-st-collapse="sync-log" aria-expanded="false" aria-controls="st-sync-log-body" aria-label="ดูเพิ่มประวัติการซิงค์ข้อมูล" title="ดูเพิ่ม">${iconSvg('chevron-down', { size: 16 })}</button>
       </header>
       <div id="st-sync-log-body" class="space-y-3 hidden">
         <div id="st-sync-status-bar" class="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2"></div>
@@ -538,11 +538,11 @@ export function mountSettings(el) {
     const targetEl = targetId ? $('#' + targetId, el) : null;
     if (!btn || !targetEl) return;
     const nextCollapsed = !open;
-    const baseLabel = (btn.getAttribute('aria-label') || '').replace(/^(หุบ|กาง)/, '') || 'ส่วนนี้';
+    const baseLabel = (btn.getAttribute('aria-label') || '').replace(/^(ซ่อน|ดูเพิ่ม|หุบ|กาง)/, '') || 'ส่วนนี้';
     targetEl.classList.toggle('hidden', nextCollapsed);
     btn.setAttribute('aria-expanded', String(!nextCollapsed));
-    btn.setAttribute('aria-label', `${nextCollapsed ? 'กาง' : 'หุบ'}${baseLabel}`);
-    btn.title = nextCollapsed ? 'กาง' : 'หุบ';
+    btn.setAttribute('aria-label', `${nextCollapsed ? 'ดูเพิ่ม' : 'ซ่อน'}${baseLabel}`);
+    btn.title = nextCollapsed ? 'ดูเพิ่ม' : 'ซ่อน';
     btn.innerHTML = iconSvg(nextCollapsed ? 'chevron-down' : 'chevron-up', { size: 16 });
   };
 

@@ -945,17 +945,6 @@ export function renderReminders() {
     </article>`;
   };
 
-  const kpiCard = (key, title, count, toneClass, hint) => {
-    const activeKpi = statusFilter === key;
-    return `<button type="button" data-nt-status="${key}" aria-pressed="${activeKpi ? 'true' : 'false'}" class="rounded-2xl border p-3 text-left min-h-[44px] transition-colors tabular-nums ${activeKpi ? 'ring-2 ring-brand/45 border-brand bg-sky-soft/45' : `bg-white border-slate-200 hover:bg-slate-50`} ${toneClass}">
-      <div class="flex items-center justify-between gap-1">
-        <span class="text-xs font-semibold text-slate-600">${title}</span>
-        <span class="text-lg font-bold text-slate-800">${count}</span>
-      </div>
-      <p class="text-[11px] text-slate-500 mt-0.5 truncate">${hint}</p>
-    </button>`;
-  };
-
   const filterBarHtml = [
     ['all', `ทั้งหมด (${stats.all})`],
     ['due_soon', `ใกล้ถึง (${stats.dueSoon})`],
@@ -976,17 +965,10 @@ export function renderReminders() {
   root.innerHTML = `<div class="lg:col-span-3 space-y-5">
     <section class="card space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-1.5">${iconSvg('notifications', { size: 19, className: 'text-brand' })}<span>สรุปยอดและกำหนดการสำคัญ (ถึงเกณฑ์เตือน ${active.length} รายการ)</span></h2>
+        <h2 class="text-lg font-bold text-slate-800 inline-flex items-center gap-2">${iconSvg('notifications', { size: 19, className: 'text-brand' })}<span>การแจ้งเตือน</span><span class="tm-badge tm-badge-info tabular-nums" aria-label="ถึงเกณฑ์เตือน ${active.length} รายการ">${active.length}</span></h2>
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" data-page-go="remind" class="btn btn-soft btn-sm min-h-[44px] text-xs">${iconSvg('plus', { size: 14 })}<span>เพิ่ม/จัดการรายการเตือน</span></button>
         </div>
-      </div>
-
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        ${kpiCard('all', 'ติดตามทั้งหมด', stats.all, '', monthlyEstimate ? `ประจำ ~${monthlyEstimate.totalMonthly.toLocaleString('th-TH')} ฿/ด.` : `รอบทำซ้ำ ${stats.recurring} รายการ`)}
-        ${kpiCard('due_soon', 'ใกล้ถึง', stats.dueSoon, '', 'อยู่ในช่วงเตือน / วันนี้')}
-        ${kpiCard('overdue', 'เลยกำหนด', stats.overdue, '', stats.overdue > 0 ? 'ควรจัดการทันที' : 'ไม่มีรายการค้าง')}
-        ${kpiCard('done', 'เสร็จแล้ว', stats.done, '', 'เสร็จสิ้น / บันทึกรอบแล้ว')}
       </div>
 
       <div class="tm-seg tm-seg--4 overflow-x-auto" role="tablist" aria-label="กรองกำหนดการตามสถานะ">

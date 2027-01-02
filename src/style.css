@@ -170,6 +170,7 @@ input.input::-webkit-datetime-edit { padding: 0; }
 .subnav-row::-webkit-scrollbar { display: none; }
 .sub-chip { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; padding: .55rem .95rem; border-radius: 9999px; font-size: .82rem; font-weight: 500; background: #fff; color: var(--color-ink-secondary); border: 1px solid var(--color-border); scroll-snap-align: center; transition: background .15s, color .15s; cursor: pointer; }
 .sub-chip.is-active { background: var(--color-mint-soft); color: var(--color-ink); border-color: var(--color-mint); font-weight: 600; }
+.chip.is-active { background: var(--color-brand-fill-hover, #216CA6); color: #FFFFFF; border-color: var(--color-brand-fill-hover, #216CA6); font-weight: 600; }
 
 /* เมนูย่อยแบบการ์ดไอคอน (สุขภาพ & ดูแล) */
 .subnav.subnav--tiles { position: relative; top: auto; z-index: 1; margin-top: .45rem; padding-block: 0; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
@@ -1804,12 +1805,72 @@ img, video, canvas, svg { max-width: 100%; }
   min-height: 44px;
   padding: .4rem .8rem;
   font-size: .76rem;
+  background: var(--color-brand-fill-hover, #216CA6);
+  border-color: var(--color-brand-fill-hover, #216CA6);
+  color: #FFFFFF;
+}
+.preview-login-btn:hover {
+  background: #1B5A8C;
+  border-color: #1B5A8C;
 }
 @media (max-width: 374px) {
   .preview-banner-note-sm { display: none; }
 }
 @media (min-width: 768px) {
   .preview-banner-inner { padding: .45rem 1.5rem; gap: .75rem; }
+}
+.offline-banner {
+  background: #FEF3C7;
+  border-bottom: 1px solid #F59E0B;
+  color: #78350F;
+}
+.offline-banner-inner {
+  width: 100%;
+  padding: .45rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.offline-banner-dot {
+  width: .5rem;
+  height: .5rem;
+  border-radius: 9999px;
+  background: #B45309;
+  flex: none;
+}
+.offline-banner-text {
+  font-size: .76rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+@media (min-width: 768px) {
+  .offline-banner-inner { padding: .5rem 1.5rem; }
+}
+.tm-sticky-save {
+  position: sticky;
+  bottom: calc(var(--nav-h, 4rem) + var(--safe-b, 0px) + .6rem);
+  z-index: 20;
+  background: color-mix(in srgb, #FFFFFF 94%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  padding: .65rem .75rem;
+  margin-inline: -.25rem;
+  border-radius: 1rem;
+  border: 1px solid var(--color-border);
+  box-shadow: 0 8px 24px -10px rgb(25 73 113 / .2);
+}
+@media (min-width: 1024px) {
+  .tm-sticky-save {
+    position: static;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    padding: 0;
+    margin-inline: 0;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+  }
 }
 .preview-badge {
   display: inline-flex;

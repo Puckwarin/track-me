@@ -177,15 +177,15 @@ export function mountFood(el) {
           <div class="hx-cal-nav">
             <input type="date" id="f-date" class="sr-only" tabindex="-1" aria-hidden="true">
             <span id="f-month-label" class="hidden" aria-hidden="true"></span>
+            <button type="button" id="f-wk-prev" class="hx-cal-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 16 })}</button>
             <button type="button" id="f-wk-now" class="hx-cal-today hidden" aria-label="กลับไปวันนี้">วันนี้</button>
+            <button type="button" id="f-wk-next" class="hx-cal-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 16 })}</button>
             <button type="button" id="f-open-cal" class="hx-cal-btn" aria-label="ดูปฏิทินอาหารรายเดือน">${iconSvg('planner', { size: 14 })}<span>ปฏิทิน</span></button>
             <button type="button" id="f-day-add-btn" class="hx-cal-add bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })}<span>เพิ่มอาหาร</span></button>
           </div>
         </div>
         <div class="hx-cal-strip-row">
-          <button type="button" id="f-wk-prev" class="hx-cal-arrow hx-cal-strip-arrow" aria-label="ย้อนกลับ 7 วัน">${iconSvg('chevron-left', { size: 16 })}</button>
           <div id="f-week-strip" class="tm-week-strip hx-cal-strip tabular-nums" role="group" aria-label="ปฏิทินประวัติอาหารแบบเลื่อนซ้ายขวา"></div>
-          <button type="button" id="f-wk-next" class="hx-cal-arrow hx-cal-strip-arrow" aria-label="ถัดไป 7 วัน">${iconSvg('chevron-right', { size: 16 })}</button>
         </div>
       </div>
 
@@ -1261,7 +1261,7 @@ function updateFoodPreview() {
     : base.unit && base.unit !== 'หน่วย' && !/^\d/.test(base.unit) ? `${fmtAmount(qty)} ${base.unit}`
     : `${fmtAmount(qty)} หน่วย`;
   previewEl.textContent = `${Math.round(calories)} kcal · P ${round1(protein)} · C ${round1(carbs)} · F ${round1(fat)}`
-    + `${sugar !== null ? ` · น้ำตาล ${round1(sugar)}` : ''}${sodium !== null ? ` · Na ${Math.round(sodium)} mg` : ''} · ${amountText}`;
+    + `${sugar !== null ? ` · S ${round1(sugar)}` : ''}${sodium !== null ? ` · So ${Math.round(sodium)} mg` : ''} · ${amountText}`;
 }
 
 function clearFoodForm() {
@@ -1909,7 +1909,7 @@ function renderDay() {
         <header class="tm-meal-group-head">
           <div class="tm-meal-head-left">
             <input type="checkbox" data-meal-sel="${esc(meal)}" class="tm-meal-head-checkbox accent-brand w-4 h-4 shrink-0" aria-label="เลือกทั้งหมดใน${esc(meal)}" ${allMealSelected ? 'checked' : ''}>
-            <div class="tm-meal-head-info" data-meal-toggle="${esc(meal)}" role="button" tabindex="0" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'กาง' : 'หุบ'}รายการ${esc(meal)}">
+            <div class="tm-meal-head-info" data-meal-toggle="${esc(meal)}" role="button" tabindex="0" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'ดูเพิ่ม' : 'ซ่อน'}รายการ${esc(meal)}">
               <div class="tm-meal-head-title-row">
                 <span class="inline-flex items-center text-brand shrink-0">${iconSvg(mealIcon, { size: 16 })}</span>
                 <span class="font-semibold text-sm text-slate-800 truncate">${esc(meal)}</span>
@@ -1922,7 +1922,7 @@ function renderDay() {
           </div>
           <div class="tm-meal-head-actions">
             <button type="button" data-add-meal="${esc(meal)}" class="tm-meal-add-btn" aria-label="เพิ่มอาหารใน${esc(meal)}">${iconSvg('plus', { size: 13 })}<span>เพิ่ม</span></button>
-            <button type="button" data-meal-toggle="${esc(meal)}" class="pl-collapse-btn" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'กาง' : 'หุบ'}รายการ${esc(meal)}" title="${isCollapsed ? 'กาง' : 'หุบ'}">${iconSvg(isCollapsed ? 'chevron-down' : 'chevron-up', { size: 16 })}</button>
+            <button type="button" data-meal-toggle="${esc(meal)}" class="pl-collapse-btn" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'ดูเพิ่ม' : 'ซ่อน'}รายการ${esc(meal)}" title="${isCollapsed ? 'ดูเพิ่ม' : 'ซ่อน'}">${iconSvg(isCollapsed ? 'chevron-down' : 'chevron-up', { size: 16 })}</button>
           </div>
         </header>
         ${isCollapsed ? '' : `<div class="tm-swipe-list">
@@ -1931,8 +1931,8 @@ function renderDay() {
             const nameText = foodLogName(i.name);
             const portionText = foodLogPortion(i, presetsList) || '1 หน่วย';
             const macrosLine = `P ${round1(num(i.protein))}g · C ${round1(num(i.carbs))}g · F ${round1(num(i.fat))}g`
-              + (i.sugar != null ? ` · น้ำตาล ${round1(num(i.sugar))}g` : '')
-              + (i.sodium != null ? ` · Na ${Math.round(num(i.sodium))}mg` : '');
+              + (i.sugar != null ? ` · S ${round1(num(i.sugar))}g` : '')
+              + (i.sodium != null ? ` · So ${Math.round(num(i.sodium))}mg` : '');
             return `
               <div class="tm-swipe-row has-swipe-reveal" data-food-id="${esc(i.id)}">
                 <div class="tm-swipe-fav ${fav ? 'is-saved' : ''}" aria-hidden="true">
@@ -2734,7 +2734,7 @@ export function openLibrary(onPick) {
     $('#lib-list', m.el).innerHTML = presets.map((p, i) => {
       const catText = p.category || guessFoodCategory(p.name);
       const brandAndCat = [p.brand, catText].filter(Boolean).join(' · ');
-      const nutritionText = `${p.calories} kcal · P ${p.protein ?? '-'} · C ${p.carbs ?? '-'} · F ${p.fat ?? '-'}${p.sugar != null ? ' · น้ำตาล ' + p.sugar : ''}${p.sodium != null ? ' · Na ' + p.sodium : ''}`;
+      const nutritionText = `${p.calories} kcal · P ${p.protein ?? '-'} · C ${p.carbs ?? '-'} · F ${p.fat ?? '-'}${p.sugar != null ? ' · S ' + p.sugar : ''}${p.sodium != null ? ' · So ' + p.sodium : ''}`;
       return `
       <div class="food-library-item rounded-xl border border-slate-200 bg-white p-3 space-y-2.5 md:space-y-0 md:rounded-none md:border-0 md:grid md:grid-cols-[auto_minmax(0,1.7fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,1.25fr)_auto] md:items-center md:gap-3">
         <div class="flex items-start gap-2.5 min-w-0 md:contents">
@@ -3008,7 +3008,7 @@ function renderFoodBulkPreview(container, { items: parsedItems, errors }) {
   const errHtml = errors.length
     ? `<div class="rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700 space-y-1 mb-2">${errors.map(e => `<p>• ${esc(e.error)}</p>`).join('')}</div>`
     : '';
-  const extraTotals = `${totals.hasSugar ? ` · น้ำตาล ${round1(totals.sugar)}g` : ''}${totals.hasSodium ? ` · Na ${Math.round(totals.sodium)}mg` : ''}`;
+  const extraTotals = `${totals.hasSugar ? ` · S ${round1(totals.sugar)}g` : ''}${totals.hasSodium ? ` · So ${Math.round(totals.sodium)}mg` : ''}`;
   const tableHtml = parsedItems.length
     ? `<div class="rounded-xl border border-slate-200 overflow-x-auto">
         <div class="bg-lav-soft/40 px-3 py-1.5 text-xs font-semibold text-brand-dark flex flex-wrap justify-between gap-2 tabular-nums">
@@ -3016,7 +3016,7 @@ function renderFoodBulkPreview(container, { items: parsedItems, errors }) {
           <span>รวม ${Math.round(totals.kcal)} kcal · P ${round1(totals.p)}g · C ${round1(totals.c)}g · F ${round1(totals.f)}g${extraTotals}</span>
         </div>
         <table class="w-full text-xs text-left">
-          <thead class="bg-slate-50 text-slate-600"><tr><th class="p-2">ชื่อเมนู</th><th class="p-2">ปริมาณ</th><th class="p-2 text-right">kcal</th><th class="p-2 text-right">P</th><th class="p-2 text-right">C</th><th class="p-2 text-right">F</th><th class="p-2 text-right">น้ำตาล</th><th class="p-2 text-right">Na</th></tr></thead>
+          <thead class="bg-slate-50 text-slate-600"><tr><th class="p-2">ชื่อเมนู</th><th class="p-2">ปริมาณ</th><th class="p-2 text-right">kcal</th><th class="p-2 text-right">P</th><th class="p-2 text-right">C</th><th class="p-2 text-right">F</th><th class="p-2 text-right">S</th><th class="p-2 text-right">So</th></tr></thead>
           <tbody class="divide-y divide-slate-100 tabular-nums">${parsedItems.map(r => `
             <tr><td class="p-2 font-medium text-slate-800">${esc(r.name)}</td><td class="p-2 text-slate-500">${esc(r.amountDisplay)}</td><td class="p-2 text-right font-semibold">${esc(r.calories)}</td><td class="p-2 text-right">${esc(r.protein)}</td><td class="p-2 text-right">${esc(r.carbs)}</td><td class="p-2 text-right">${esc(r.fat)}</td><td class="p-2 text-right">${r.sugar != null ? esc(r.sugar) : '—'}</td><td class="p-2 text-right">${r.sodium != null ? esc(r.sodium) : '—'}</td></tr>`).join('')}
           </tbody>
@@ -3031,7 +3031,7 @@ function openQuickBulkFoodLog() {
   const meals = getMeals();
   const currentMealId = $('#f-meal', root)?.value || meals[0]?.id || '';
   const sampleText = [
-    'ยำวุ้นเส้นหมูสับ 1 จาน 280 kcal / P17 / C32 / F10',
+    'ยำวุ้นเส้นหมูสับ 1 จาน 280 kcal / P17 / C32 / F10 / S6 / So450',
     'ข้าวสวย 1.5 ทัพพี 200 kcal / P4 / C44 / F0',
     'อกไก่ต้ม 200 กรัม 330 kcal / P62 / C0 / F7',
     'อเมริกาโน่เย็น 15 kcal / P0 / C3 / F0'
@@ -3045,7 +3045,7 @@ function openQuickBulkFoodLog() {
     </div>
     <div class="rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-xs text-slate-600 mb-2 space-y-1">
       <p class="font-semibold text-slate-700">วาง 1 บรรทัดต่อ 1 เมนู (แปลงทันทีในเครื่อง ไม่เรียก AI):</p>
-      <p class="font-mono text-[11px] text-slate-500">ยำวุ้นเส้นหมูสับ 1 จาน 280 kcal / P17 / C32 / F10 / น้ำตาล 6g / Na 450mg</p>
+      <p class="font-mono text-[11px] text-slate-500">ยำวุ้นเส้นหมูสับ 1 จาน 280 kcal / P17 / C32 / F10 / S6 / So450</p>
       <p class="font-mono text-[11px] text-slate-500">ไก่ป๊อปสไปซี่ 1 ที่ ⇥ 380 ⇥ 20 g ⇥ 35 g ⇥ 18 g</p>
       <p class="text-[11px] text-slate-500">รองรับคัดลอกจากตาราง Excel/Google Sheets (5, 7 หรือ 9 คอลัมน์รวม น้ำตาล/โซเดียม), ทศนิยม (0.5 จาน, 1.5 ทัพพี, 200 กรัม), ไม่มีหน่วย, และค่ามาโครขาดเป็น 0</p>
     </div>

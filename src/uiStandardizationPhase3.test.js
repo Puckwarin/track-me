@@ -597,16 +597,16 @@ describe('Phase 3: Toast Stack, Optimistic UI/Guards, Accessibility & Standards'
       expect(readSrc('src/settings.js')).toContain('id="st-notif-perm-box"');
     });
 
-    it('unifies <details>/<summary> and collapse button labels ("หุบ" / "กาง") and icons', () => {
+    it('unifies <details>/<summary> and collapse button labels ("ซ่อน" / "ดูเพิ่ม") and icons', () => {
       const compactToggle = detailsToggleHtml({ compact: true });
       expect(compactToggle).toContain('tm-details-state is-compact');
-      expect(compactToggle).toContain('>หุบ</span>');
-      expect(compactToggle).toContain('>กาง</span>');
+      expect(compactToggle).toContain('>ซ่อน</span>');
+      expect(compactToggle).toContain('>ดูเพิ่ม</span>');
 
-      expect(readSrc('src/planner.js')).toContain('aria-label="หุบ Weekly Planner" title="หุบ"');
+      expect(readSrc('src/planner.js')).toContain('aria-label="ซ่อน Weekly Planner" title="ซ่อน"');
       expect(readSrc('src/home.js')).toContain('id="home-day-add-btn"');
       expect(readSrc('src/home.js')).not.toContain('id="home-planner-open"');
-      expect(readSrc('src/settings.js')).toContain("btn.setAttribute('aria-label', `${nextCollapsed ? 'กาง' : 'หุบ'}${baseLabel}`)");
+      expect(readSrc('src/settings.js')).toContain("btn.setAttribute('aria-label', `${nextCollapsed ? 'ดูเพิ่ม' : 'ซ่อน'}${baseLabel}`)");
       expect(readSrc('src/dashboard.js')).not.toContain('แตะเพื่อย่อ/ขยาย');
       expect(readSrc('src/dashboard.js')).toContain('detailsToggleHtml()');
       expect(readSrc('src/foodHistory.js')).toContain("data-fh-toggle-all-dates aria-expanded=\"${!allDatesCollapsed}\"");

@@ -1237,7 +1237,7 @@ export function renderPlanner() {
           <button type="button" data-pl-quick-add="${esc(selectedDate)}" class="chip min-h-[44px] bg-brand-fill text-white font-semibold hover:bg-brand-fill-hover">${iconSvg('plus', { size: 14 })} เพิ่มงาน</button>
         </div>
       </div>
-      <button type="button" data-pl-collapse class="pl-collapse-btn" aria-expanded="true" aria-label="หุบ Weekly Planner" title="หุบ">${iconSvg('chevron-up', { size: 16 })}</button>
+      <button type="button" data-pl-collapse class="pl-collapse-btn" aria-expanded="true" aria-label="ซ่อน Weekly Planner" title="ซ่อน">${iconSvg('chevron-up', { size: 16 })}</button>
     </div>
 
     <div class="pl-mobile-view space-y-2.5">

@@ -216,11 +216,25 @@ registerAccountResetHook(() => {
 function setExpenseTab(tab) {
   if (!root) return;
   activeExpenseTab = ['log', 'summary', 'reports', 'budgets', 'history'].includes(tab) ? tab : 'log';
-  root.querySelectorAll('[data-ex-tab]').forEach(btn => {
-    const on = btn.dataset.exTab === activeExpenseTab;
+  const group = (activeExpenseTab === 'log' || activeExpenseTab === 'history')
+    ? 'log'
+    : (activeExpenseTab === 'summary' || activeExpenseTab === 'reports')
+      ? 'summary'
+      : 'budgets';
+  root.querySelectorAll('[data-ex-group]').forEach(btn => {
+    const on = btn.dataset.exGroup === group;
     btn.classList.toggle('is-active', on);
     btn.setAttribute('aria-selected', on ? 'true' : 'false');
   });
+  root.querySelectorAll('[data-ex-tab]').forEach(btn => {
+    const target = btn.dataset.exTab;
+    const isTop = Boolean(btn.dataset?.exGroup);
+    const on = isTop ? btn.dataset.exGroup === group : target === activeExpenseTab;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  $('#ex-subbar-log', root)?.classList.toggle('hidden', group !== 'log');
+  $('#ex-subbar-summary', root)?.classList.toggle('hidden', group !== 'summary');
   $('#ex-panel-log', root)?.classList.toggle('hidden', activeExpenseTab !== 'log');
   $('#ex-panel-summary', root)?.classList.toggle('hidden', activeExpenseTab !== 'summary');
   $('#ex-panel-reports', root)?.classList.toggle('hidden', activeExpenseTab !== 'reports');
@@ -449,17 +463,25 @@ export function mountExpense(el) {
   pendingStatement = [];
   const today = localDateStr();
   root.innerHTML = `
-  <div class="lg:col-span-3 flex flex-wrap items-center justify-between gap-2.5">
-    <div class="tm-seg tm-seg--scroll sm:grid sm:grid-cols-5 w-full sm:w-auto sm:flex-1 max-w-3xl" role="tablist" aria-label="หมวดรายรับ-รายจ่าย">
-      <button type="button" role="tab" data-ex-tab="log" aria-selected="true" class="tm-seg-btn is-active">บันทึก & นำเข้า</button>
-      <button type="button" role="tab" data-ex-tab="summary" aria-selected="false" class="tm-seg-btn">ภาพรวม & งบประมาณ</button>
-      <button type="button" role="tab" data-ex-tab="reports" aria-selected="false" class="tm-seg-btn">รายงาน</button>
-      <button type="button" role="tab" data-ex-tab="budgets" aria-selected="false" class="tm-seg-btn">งบ & เป้าหมาย</button>
-      <button type="button" role="tab" data-ex-tab="history" aria-selected="false" class="tm-seg-btn">ประวัติ</button>
+  <div class="lg:col-span-3 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2.5">
+      <div class="tm-seg tm-seg--3 w-full sm:w-auto sm:flex-1 max-w-xl" role="tablist" aria-label="หมวดรายรับ-รายจ่าย">
+        <button type="button" role="tab" data-ex-group="log" data-ex-tab="log" aria-selected="true" class="tm-seg-btn is-active">บันทึก</button>
+        <button type="button" role="tab" data-ex-group="summary" data-ex-tab="summary" aria-selected="false" class="tm-seg-btn">ภาพรวม</button>
+        <button type="button" role="tab" data-ex-group="budgets" data-ex-tab="budgets" aria-selected="false" class="tm-seg-btn">งบและเป้าหมาย</button>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <label class="text-xs text-slate-500" for="ex-month">เดือนที่ดู</label>
+        <input id="ex-month" type="month" class="input !w-auto text-xs">
+      </div>
     </div>
-    <div class="flex items-center gap-2 shrink-0">
-      <label class="text-xs text-slate-500" for="ex-month">เดือนที่ดู</label>
-      <input id="ex-month" type="month" class="input !w-auto text-xs">
+    <div id="ex-subbar-log" class="flex flex-wrap items-center gap-2" role="tablist" aria-label="มุมมองการบันทึกและประวัติ">
+      <button type="button" role="tab" data-ex-tab="log" aria-selected="true" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700 is-active">บันทึกใหม่</button>
+      <button type="button" role="tab" data-ex-tab="history" aria-selected="false" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700">ประวัติรายการ</button>
+    </div>
+    <div id="ex-subbar-summary" class="hidden flex flex-wrap items-center gap-2" role="tablist" aria-label="มุมมองภาพรวมและรายงาน">
+      <button type="button" role="tab" data-ex-tab="summary" aria-selected="true" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700 is-active">สรุปภาพรวม</button>
+      <button type="button" role="tab" data-ex-tab="reports" aria-selected="false" class="chip min-h-[44px] bg-white border border-slate-200 text-slate-700">รายงานวิเคราะห์</button>
     </div>
   </div>
 
@@ -503,34 +525,40 @@ export function mountExpense(el) {
           ${iconSvg('swap', { size: 15, className: 'text-brand shrink-0 mt-0.5' })}
           <span>รายการโอนระหว่างบัญชีจะถูกแยกไว้ชัดเจน และไม่ถูกนำไปนับรวมในยอดรายรับ–รายจ่ายบนภาพรวม</span>
         </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="lbl" for="ex-date">วันที่ *</label>
-            <input id="ex-date" type="date" class="input" aria-describedby="ex-err-date">
-            <p id="ex-err-date" class="tx-field-err hidden" role="alert"></p>
-          </div>
-          <div>
-            <label class="lbl" for="ex-time">เวลา</label>
-            <input id="ex-time" type="time" class="input" aria-describedby="ex-err-time">
-            <p id="ex-err-time" class="tx-field-err hidden" role="alert"></p>
-          </div>
+        <div>
+          <label class="lbl" for="ex-date">วันที่ *</label>
+          <input id="ex-date" type="date" class="input" aria-describedby="ex-err-date">
+          <p id="ex-err-date" class="tx-field-err hidden" role="alert"></p>
         </div>
         <p id="ex-date-month-hint" class="hidden text-[11px] text-blue-700 bg-sky-soft/70 rounded-lg px-2.5 py-1.5"></p>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label id="ex-merchant-lbl" class="lbl" for="ex-merchant">ร้านค้า / ผู้รับเงิน</label>
-            <input id="ex-merchant" class="input" maxlength="120" placeholder="เช่น 7-Eleven, ค่าอาหาร, Grab" aria-describedby="ex-err-merchant">
-            <p id="ex-err-merchant" class="tx-field-err hidden" role="alert"></p>
+        <details id="ex-more-details" class="tm-details rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-1">
+          <summary class="tm-details-summary cursor-pointer text-sm font-semibold text-slate-700 select-none">
+            <span class="min-w-0 flex-1">เพิ่มรายละเอียด</span>
+            ${detailsToggleHtml({ compact: true })}
+          </summary>
+          <div class="space-y-2.5 pt-1 pb-2.5">
+            <div>
+              <label class="lbl" for="ex-time">เวลา</label>
+              <input id="ex-time" type="time" class="input" aria-describedby="ex-err-time">
+              <p id="ex-err-time" class="tx-field-err hidden" role="alert"></p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label id="ex-merchant-lbl" class="lbl" for="ex-merchant">ร้านค้า / ผู้รับเงิน</label>
+                <input id="ex-merchant" class="input" maxlength="120" placeholder="เช่น 7-Eleven, ค่าอาหาร, Grab" aria-describedby="ex-err-merchant">
+                <p id="ex-err-merchant" class="tx-field-err hidden" role="alert"></p>
+              </div>
+              <div>
+                <label class="lbl" for="ex-note">หมายเหตุ (ไม่บังคับ)</label>
+                <input id="ex-note" class="input" maxlength="200" placeholder="รายละเอียดเพิ่มเติม" aria-describedby="ex-err-note">
+                <p id="ex-err-note" class="tx-field-err hidden" role="alert"></p>
+              </div>
+            </div>
           </div>
-          <div>
-            <label class="lbl" for="ex-note">หมายเหตุ (ไม่บังคับ)</label>
-            <input id="ex-note" class="input" maxlength="200" placeholder="รายละเอียดเพิ่มเติม" aria-describedby="ex-err-note">
-            <p id="ex-err-note" class="tx-field-err hidden" role="alert"></p>
-          </div>
-        </div>
+        </details>
       </div>
 
-      <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+      <div class="tm-sticky-save flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" id="ex-cancel" class="btn btn-ghost w-full sm:w-auto justify-center hidden">${iconSvg('close', { size: 15 })} ยกเลิก</button>
         <button type="button" id="ex-save" class="btn btn-primary w-full sm:w-auto justify-center">${iconSvg('check', { size: 15 })} บันทึกรายการ</button>
       </div>
@@ -1553,6 +1581,7 @@ function resetForm() {
   if ($r('#ex-time')) $r('#ex-time').value = nowTimeStr();
   if ($r('#ex-merchant')) $r('#ex-merchant').value = '';
   if ($r('#ex-note')) $r('#ex-note').value = '';
+  if ($r('#ex-more-details')) $r('#ex-more-details').open = false;
   if ($r('#ex-edit-banner')) {
     $r('#ex-edit-banner').innerHTML = '';
     $r('#ex-edit-banner').classList.add('hidden');
@@ -1590,6 +1619,9 @@ function startEdit(item) {
   $r('#ex-time').value = item.time || '';
   $r('#ex-merchant').value = item.merchant || item.payee || '';
   $r('#ex-note').value = item.note || '';
+  if ($r('#ex-more-details')) {
+    $r('#ex-more-details').open = Boolean(item.merchant || item.payee || item.note || item.time);
+  }
   const banner = $r('#ex-edit-banner');
   if (banner) {
     const typeMeta = getTransactionTypeMeta(txType);

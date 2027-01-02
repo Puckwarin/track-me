@@ -195,6 +195,10 @@ describe('V1.1 Batch 3 — WP3.4 Multi-Add Sugar & Sodium Persistence', () => {
     });
     expect(tab9.items[0].unitNutrition.sugar).toBeCloseTo(4.5 / 200, 6);
     expect(tab9.items[0].unitNutrition.sodium).toBeCloseTo(140 / 200, 6);
+
+    const shorthand = parseBulkFoodText('ยำวุ้นเส้นหมูสับ 1 จาน 280 kcal / P17 / C32 / F10 / S6 / So450');
+    expect(shorthand.errors).toEqual([]);
+    expect(shorthand.items[0]).toMatchObject({ sugar: 6, sodium: 450 });
   });
 
   it('persists sugar and sodium in openQuickBulkFoodLog payloads and preview table', () => {
@@ -203,7 +207,7 @@ describe('V1.1 Batch 3 — WP3.4 Multi-Add Sugar & Sodium Persistence', () => {
     expect(foodSrc).toContain('...(item.sodium != null && { sodium: item.sodium })');
     expect(foodSrc).toContain('sugar: item.libraryRecord.sugar ?? null');
     expect(foodSrc).toContain('sodium: item.libraryRecord.sodium ?? null');
-    expect(foodSrc).toContain('>น้ำตาล</th><th class="p-2 text-right">Na</th>');
+    expect(foodSrc).toContain('>S</th><th class="p-2 text-right">So</th>');
   });
 });
 
