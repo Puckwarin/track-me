@@ -538,7 +538,8 @@ describe('UX/UI Overhaul v6.5.0 (Phases A–C): Runtime Behavior & Contracts', (
 
     it('improves Expense month context clarity and adds inline sleep/steps form in Body without duplicate modal IDs', () => {
       const expSrc = readSrc('src/expense.js');
-      expect(expSrc).toContain('ภาพรวม & งบประมาณ');
+      expect(expSrc).toContain('>ภาพรวม<');
+      expect(expSrc).toContain('>งบและเป้าหมาย<');
       expect(expSrc).toContain('เดือนที่ดู');
       expect(expSrc).toContain('data-ex-month-badge');
       expect(expSrc).toContain('id="ex-date-month-hint"');

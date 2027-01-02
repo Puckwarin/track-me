@@ -44,7 +44,8 @@ vi.mock('./preview.js', () => ({
 
 vi.mock('./ui.js', () => ({
   bindSwipeRows: vi.fn(),
-  bindChartInspector: vi.fn()
+  bindChartInspector: vi.fn(),
+  detailsToggleHtml: vi.fn(() => '')
 }));
 
 vi.mock('./util.js', async () => {

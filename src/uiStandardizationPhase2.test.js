@@ -200,7 +200,7 @@ describe('Phase 2 confirmDialog behavior & migration contracts', () => {
       ['src/chatWidget.js', 2],
       ['src/lab.js', 1],
       ['src/inventory.js', 1],
-      ['src/remindLog.js', 2],
+      ['src/remindLog.js', 3],
       ['src/backup.js', 1],
       ['src/homeWidgetSettings.js', 1],
       ['src/navigationSettings.js', 1],
